@@ -257,6 +257,115 @@ void Reject(F&& operation, const char* message) {
   Require(rejected, message);
 }
 
+CudaReadySlotLease PublishRam(CudaPacketRing& ring, const std::vector<std::uint8_t>& bytes) {
+  auto filling = ring.TryAcquireFilling();
+  Require(filling.has_value(), "RAM producer has no reusable host slot");
+  auto storage = filling->bytes();
+  Require(bytes.size() <= storage.capacity, "RAM fixture exceeds slot");
+  std::memset(storage.data, 0, storage.capacity);
+  std::copy(bytes.begin(), bytes.end(), storage.data);
+  const auto crc = Crc32c(bytes.data(), bytes.size());
+  Require(Crc32c(storage.data, bytes.size()) == crc, "RAM producer CRC mismatch");
+  return std::move(*filling).Publish({"ram-packet", bytes.size(), storage.capacity, crc});
+}
+
+void VerifyRam(CudaPacketTransfer& transfer, const std::vector<std::uint8_t>& expected) {
+  Require(transfer.Wait() == CompletionState::kComplete, "RAM transfer failed");
+  Require(transfer.Wait() == CompletionState::kComplete, "RAM terminal wait changed");
+  std::vector<std::uint8_t> actual(expected.size());
+  Check(cudaMemcpy(actual.data(), transfer.device_data(), actual.size(), cudaMemcpyDeviceToHost));
+  Require(actual == expected, "RAM payload changed on GPU");
+  const auto* sample = transfer.observation();
+  Require(sample && sample->logical_bytes == expected.size() && sample->physical_io_bytes == 0 &&
+          sample->io_service_us == 0 && std::string(sample->service_class_id) ==
+          "ram-h2d-pooled/host-observed-v1", "RAM transfer invented disk service");
+  Require(std::isfinite(sample->critical_path_us) && sample->critical_path_us > 0 &&
+          sample->h2d_service_us >= 0 && sample->h2d_service_us <= sample->critical_path_us,
+          "invalid RAM transfer intervals");
+}
+
+void TestRamAdmission() {
+  CudaPacketRing ring({1, 4096, 4096});
+  CudaPacketDevicePool pool(2, 4096);
+  const std::vector<std::uint8_t> a(3000, 0x2a), b(2053, 0xd7), c(133, 0x71);
+  auto first = PublishRam(ring, a);
+  auto one = CudaPacketTransfer::TryEnqueueFromRam(std::move(first), pool);
+  Require(one && !first.valid(), "RAM admission did not consume ready lease");
+  VerifyRam(*one, a);
+  const auto first_address = one->device_data();
+  auto second = PublishRam(ring, b);  // Wait recycled host slot but retained device destination.
+  auto two = CudaPacketTransfer::TryEnqueueFromRam(std::move(second), pool);
+  Require(two && one->device_data() != two->device_data() && pool.in_use() == 2,
+          "RAM cache entries alias or failed to retain GPU slots");
+  VerifyRam(*two, b);
+  VerifyRam(*one, a);  // Host slot overwrite must not affect the old destination.
+  auto blocked = PublishRam(ring, c);
+  const auto generation = blocked.view().generation;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    Require(!CudaPacketTransfer::TryEnqueueFromRam(std::move(blocked), pool) &&
+            blocked.valid() && blocked.view().generation == generation,
+            "RAM backpressure consumed ready or allocated overflow");
+  }
+  one.reset();
+  auto retry = CudaPacketTransfer::TryEnqueueFromRam(std::move(blocked), pool);
+  Require(retry && retry->device_data() == first_address && pool.in_use() == 2,
+          "RAM retry did not reuse the released allocation");
+  VerifyRam(*retry, c);
+  VerifyRam(*two, b);
+  Require(retry->MakeStreamWait(retry->consumer_stream()) == cudaErrorInvalidResourceHandle,
+          "RAM pooled transfer accepted an external consumer stream");
+}
+
+void TestRamErrorsAndFacades() {
+  auto ring = std::make_unique<CudaPacketRing>(PacketRingConfig{1, 4096, 4096});
+  auto pool = std::make_unique<CudaPacketDevicePool>(1, 4096);
+  const std::vector<std::uint8_t> bytes(2053, 0x93);
+  auto ready = PublishRam(*ring, bytes);
+  CudaPacketDevicePool small(1, 1);
+  auto moved = std::move(small);
+  for (auto* invalid : {&small, &moved}) {
+    Reject([&] { static_cast<void>(CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), *invalid)); },
+           "RAM ready accepted moved/undersized pool");
+  }
+  CudaReadySlotLease empty;
+  Reject([&] { static_cast<void>(CudaPacketTransfer::TryEnqueueFromRam(std::move(empty), *pool)); },
+         "empty RAM ready was admitted");
+  CudaPacketDevicePoolTestAccess::Fault(64);
+  Reject([&] { static_cast<void>(CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), *pool)); },
+         "RAM device mismatch accepted");
+  CudaPacketRingTestAccess::EventRecordFailure();
+  Reject([&] { static_cast<void>(CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), *pool)); },
+         "RAM enqueue failure ignored");
+  Require(ready.valid() && pool->in_use() == 0, "RAM rejection lost host or GPU lease");
+  CudaPacketDevicePoolTestAccess::Fault(1);
+  auto transfer = CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), *pool);
+  Require(transfer.has_value(), "RAM retry failed");
+  Reject([] { CudaPacketDevicePool allocation_probe(1, 4096); },
+         "RAM transfer secretly allocated a fresh pooled destination");
+  CudaPacketDevicePoolTestAccess::Fault(4);
+  Reject([&] { static_cast<void>(transfer->consumer_stream()); }, "RAM consumer dependency fault lost");
+  Require(pool->in_use() == 1, "RAM dependency error released device lease");
+  Check(cudaStreamSynchronize(transfer->consumer_stream()));
+  pool.reset(); ring.reset();  // Transfer retains both owners beyond facade destruction.
+  CudaPacketTransfer owner(std::move(*transfer));
+  Require(transfer->device_data() == nullptr && transfer->Wait() == CompletionState::kFailed,
+          "RAM moved-from transfer still owns destination");
+  VerifyRam(owner, bytes);
+
+  CudaPacketRing failed_ring({1, 4096, 4096});
+  CudaPacketDevicePool failed_pool(1, 4096);
+  auto retry_ready = PublishRam(failed_ring, bytes);
+  auto failed = CudaPacketTransfer::TryEnqueueFromRam(std::move(retry_ready), failed_pool);
+  CudaPacketRingTestAccess::EventQueryFailure();
+  Require(failed->Poll() == CompletionState::kFailed && failed->observation() == nullptr,
+          "failed RAM transfer reported success");
+  Require(failed_ring.TryAcquireFilling().has_value() && failed_pool.in_use() == 1,
+          "failed RAM H2D recycled the wrong owner");
+  Reject([&] { static_cast<void>(failed->consumer_stream()); }, "failed RAM transfer exposed stream");
+  failed.reset();
+  Require(failed_pool.in_use() == 0, "failed RAM transfer leaked device slot");
+}
+
 void TestPoolErrors(const Fixture& fixture) {
   for (const unsigned fault : {1U, 2U}) {
     CudaPacketDevicePoolTestAccess::Fault(fault, 1);  // Partial construction: second slot fails.
@@ -310,16 +419,24 @@ struct ConsumerEvent final {
   cudaEvent_t event = nullptr;
 };
 
-void TestPoolConsumerRelease(const Fixture& fixture, bool overwrite) {
+void TestPoolConsumerRelease(const Fixture& fixture, bool overwrite, bool ram = false) {
   std::atomic<bool> consumed{false};  // Callback state outlives every transfer, including on error.
   ConsumerEvent completion;
   PinnedOutput output(fixture.logical_bytes);
   std::memset(output.data, 0, fixture.logical_bytes);
   CudaPacketDevicePool pool(2, 4096);
-  CudaPacketRing ring({2, 4096, 4096});
-  CudaDirectPackFile source(ring, fixture.path, fixture.bytes.size());
-  auto ready = Load(source, fixture);
-  auto owner = std::move(*ready.ready).TryEnqueueH2d(pool);
+  CudaPacketRing ring({ram ? 1U : 2U, 4096, 4096});
+  std::unique_ptr<CudaDirectPackFile> source;
+  if (!ram) { source = std::make_unique<CudaDirectPackFile>(ring, fixture.path, fixture.bytes.size()); }
+  const auto upload = [&]() {
+    if (ram) {
+      auto ready = PublishRam(ring, {fixture.bytes.begin(), fixture.bytes.begin() + fixture.logical_bytes});
+      return CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), pool);
+    }
+    auto ready = Load(*source, fixture);
+    return std::move(*ready.ready).TryEnqueueH2d(pool);
+  };
+  auto owner = upload();
   const auto stream = owner->consumer_stream();
   // Delay a consumer independently of H2D. No latency threshold is an acceptance condition.
   Check(cudaLaunchHostFunc(stream, [](void* flag) {
@@ -331,8 +448,7 @@ void TestPoolConsumerRelease(const Fixture& fixture, bool overwrite) {
   Check(cudaEventRecord(completion.event, stream));
   Require(owner->Wait() == CompletionState::kComplete && pool.in_use() == 1,
           "H2D completion released device lease");
-  auto other_ready = Load(source, fixture);
-  auto other = std::move(*other_ready.ready).TryEnqueueH2d(pool);
+  auto other = upload();
   Require(pool.in_use() == 2 && owner->device_data() != other->device_data(), "live slots alias");
   if (overwrite) {
     *owner = std::move(*other);
@@ -504,8 +620,12 @@ int main(int argc, char** argv) {
     TestOrderedConsumer(fixture);
     TestPoolAdmission(fixture);
     TestPoolErrors(fixture);
+    TestRamAdmission();
+    TestRamErrorsAndFacades();
     TestPoolConsumerRelease(fixture, false);
     TestPoolConsumerRelease(fixture, true);
+    TestPoolConsumerRelease(fixture, false, true);
+    TestPoolConsumerRelease(fixture, true, true);
     TestPoolFacadeAndSizes();
     TestPoolFailClosed(argv[0]);
     TestConcurrentPollAndAbandonment(fixture);

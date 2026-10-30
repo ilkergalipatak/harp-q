@@ -52,6 +52,7 @@ class CudaPacketDevicePool final {
 
  private:
   friend class CudaDirectReadyPacket;
+  friend class CudaPacketTransfer;
   friend class CudaPacketDevicePoolTestAccess;
   // One-shot owner-thread faults: allocation/create/wait/sync/destroy/free/device.
   static void InjectFaultsForTest(std::uint32_t mask, std::size_t after) noexcept;
@@ -71,6 +72,16 @@ class CudaPacketTransfer final {
   CudaPacketTransfer& operator=(const CudaPacketTransfer&) = delete;
   CudaPacketTransfer(CudaPacketTransfer&&) noexcept;
   CudaPacketTransfer& operator=(CudaPacketTransfer&&) noexcept;
+
+  // RAM producer boundary: fill/verify CRC (and codec where required) before
+  // Publish, then pass that ready lease here. This does not perform disk I/O or
+  // codec verification. Copies logical bytes only; physical slot padding is not
+  // SSD traffic. Host-copy/validation time precedes this observation interval.
+  // Empty/incompatible/undersized input throws; exhaustion returns nullopt.
+  // Ready remains valid on every failure; success consumes it. Fixed pool only,
+  // with the same owned-consumer-stream lifetime as direct pooled transfers.
+  [[nodiscard]] static std::optional<CudaPacketTransfer> TryEnqueueFromRam(
+      CudaReadySlotLease&& ready, CudaPacketDevicePool& pool);
 
   [[nodiscard]] CompletionState Poll() noexcept;
   [[nodiscard]] CompletionState Wait() noexcept;

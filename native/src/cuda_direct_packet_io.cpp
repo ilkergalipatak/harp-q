@@ -159,6 +159,13 @@ class CudaPacketTransferState final {
     h2d_started_at_ = Clock::now();
     in_flight_ = std::move(ready).EnqueueH2d(data(), stats.logical_bytes);
   }
+  CudaPacketTransferState(CudaReadySlotLease& ready, DeviceLease lease)
+      : observation_{ready.view().packet_id, ready.view().logical_bytes, 0, 0, 0, 0,
+                     "ram-h2d-pooled/host-observed-v1"},
+        submitted_at_(Clock::now()), pooled_(std::move(lease)) {
+    h2d_started_at_ = Clock::now();
+    in_flight_ = std::move(ready).EnqueueH2d(data(), observation_.logical_bytes);
+  }
   void* data() const noexcept { return pooled_.valid() ? pooled_.data() : destination_->data(); }
   cudaStream_t ConsumerStream() {
     if (!pooled_.valid() || status_ == CompletionState::kFailed) {
@@ -222,6 +229,22 @@ CudaPacketTransfer::CudaPacketTransfer(CudaPacketTransfer&&) noexcept = default;
 CudaPacketTransfer& CudaPacketTransfer::operator=(CudaPacketTransfer&&) noexcept = default;
 CudaPacketTransfer::CudaPacketTransfer(
     std::unique_ptr<detail::CudaPacketTransferState> state) noexcept : state_(std::move(state)) {}
+
+std::optional<CudaPacketTransfer> CudaPacketTransfer::TryEnqueueFromRam(
+    CudaReadySlotLease&& ready, CudaPacketDevicePool& pool) {
+  const int device = PoolFault(64) ? -1 : pool.device_ordinal();
+  if (!pool.control_ || !ready.valid() || device != ready.device_ordinal() ||
+      pool.slot_capacity() < ready.view().logical_bytes) {
+    throw std::invalid_argument("invalid RAM ready lease or incompatible device pool");
+  }
+  for (std::size_t index = 0; index < pool.control_->slots.size(); ++index) {
+    if (!pool.control_->slots[index]->occupied) {
+      detail::DeviceLease lease(pool.control_, index);
+      return CudaPacketTransfer(std::make_unique<detail::CudaPacketTransferState>(ready, std::move(lease)));
+    }
+  }
+  return std::nullopt;
+}
 
 CompletionState CudaPacketTransfer::Poll() noexcept {
   return state_ ? state_->Complete(false) : CompletionState::kFailed;
