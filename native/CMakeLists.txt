@@ -36,6 +36,8 @@ if(BUILD_TESTING AND NOT (HARPQ_HAS_CUDA AND HARPQ_HAS_IO_URING))
   set_tests_properties(native.streamed_gemv PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME native.container_gemv COMMAND harpq_direct_h2d_unavailable)
   set_tests_properties(native.container_gemv PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME native.chunk_container_gemv COMMAND harpq_direct_h2d_unavailable)
+  set_tests_properties(native.chunk_container_gemv PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 if(UNIX)
