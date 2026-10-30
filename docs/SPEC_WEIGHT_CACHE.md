@@ -1,7 +1,7 @@
 # Spec: bounded persistent weight cache
 
-Status: **scope approved by the user ("tamam uygula")**. Implementation plan/task review is next;
-no cache runtime is implemented yet. See `tasks/plan.md` and `tasks/todo.md`.
+Status: **scope and implementation plan approved** ("tamam uygula", then "devam et").
+No cache runtime is implemented yet. See `tasks/plan.md` and `tasks/todo.md` for execution status.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
 
@@ -284,4 +284,5 @@ failure stays visible until independently resolved.
 The user approved zero retention defaults with explicit budgets, fixed-slot per-tier prefix
 closure, ordinary-RAM retention plus one pinned staging slot and serial demand-only scope.
 These choices trade utilization and potential speed for an auditable baseline. The implementation
-sequence and task list are now proposed in `tasks/plan.md` and `tasks/todo.md` for review before code.
+sequence and task list in `tasks/plan.md` and `tasks/todo.md` were approved by the subsequent
+"devam et"; proceed incrementally through the recorded review checkpoints.

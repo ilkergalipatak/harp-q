@@ -1,11 +1,12 @@
 # HARP-Q handoff
 
 Next-slice status: the user approved `docs/SPEC_WEIGHT_CACHE.md` / D-033 ("tamam uygula").
-`tasks/plan.md` and `tasks/todo.md` now contain the proposed K0–K10 execution plan and test gates.
-Await plan/task review before K0/K1; specification approval need not be requested again.
-No cache runtime is implemented. This documentation-only update ran no CPU/CUDA benchmarks or
-runtime tests; evidence below belongs to the completed C1–C9 baseline. The unrelated AGENTS.md
-user edit is preserved. New cache documents remain local on Mac, not in the old Linux bundle.
+`tasks/plan.md` and `tasks/todo.md` K0–K10 execution plan/tasks are approved ("devam et").
+K0–K2 are starting: create a fresh verified Linux checkout, run profile/CPU/CUDA baseline gates,
+then implement/test the Python and native policies. SSH read-only check succeeded: RTX 4090,
+driver 580.178.04, kernel 6.11.0-28-generic. No new cache test evidence yet; results below belong
+to the completed C1–C9 baseline. The unrelated AGENTS.md user edit and primary Ubuntu checkout
+remain untouched. Record the new K0 workspace/bundle below after transfer verification.
 
 Current milestone: C1–C9 bounded v2 execution and matched-capacity measurements are complete.
 The user requested proceeding after checkpoint C. Source `f369244` adds a checked benchmark
@@ -1052,8 +1053,8 @@ All 16 changed source/dependency/build files match across hosts: `source.sha256`
 
 ## Exact next implementation action
 
-Review the K0–K10 plan/task sequence with the user; the D-033 specification scope is approved.
-After plan approval, start K0 (verified isolated Linux checkout/profile/CPU gate) and K1
+The K0–K10 plan/task sequence and D-033 scope are approved. Start K0
+(verified isolated Linux checkout/profile/CPU gate) and K1
 (test-first independent Python policy oracle), then follow the recorded checkpoints. Python is
 the offline oracle, not runtime orchestration. `tasks/plan.md` and `tasks/todo.md` preserve C1–C9
 as completed history below the new pending tasks. No cache code or scheduler integration yet.

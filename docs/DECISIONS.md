@@ -539,7 +539,7 @@ remain out of scope. Full contract: `SPEC_CHUNKED_CONTAINER.md`. Plan/task revie
 
 ## D-033 — Bounded demand-cache contract
 
-Status: scope approved by the user ("tamam uygula"); implementation plan/task review pending.
+Status: scope approved ("tamam uygula"); implementation plan/tasks approved ("devam et").
 No cache code or new GPU evidence yet.
 Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
 

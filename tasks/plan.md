@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache
 
 Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam uygula"); D-033.
-Status: **implementation sequence and task list proposed for review; K0–K10 are not implemented**.
-This plan does not repeat specification approval. The next approval covers this execution order
-and the detailed tasks together. Earlier completed work remains below; all task state lives in
+Status: **implementation sequence and task list approved by the user ("devam et")**.
+K0–K2 are the current implementation group; later checkpoints remain review gates.
+Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
 ### Dependency order
@@ -90,7 +90,7 @@ is assumed. Report thrashing/regressions and preserve open W4/fio/H2D/model-qual
 
 No new product choice is needed within the approved scope. A format/dependency/policy change,
 real-model download, larger benchmark or automatic budget sizing still requires separate approval.
-The plan/task review gate is the only pending authorization before K0/K1.
+Plan/task approval is recorded; begin K0/K1 and follow the checkpoint gates above.
 
 ## Completed: bounded v2 chunk execution
 

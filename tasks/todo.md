@@ -1,8 +1,9 @@
 # HARP-Q tasks
 
-## Current: bounded persistent weight cache (plan/task review pending)
+## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
+Execution order and task list approved by the subsequent "devam et". K0–K2 are in progress.
 K0–K10 remain unchecked until executed and verified. Commands naming new modules/targets describe
 what each task must add; those targets do not exist yet. Full gates are in the spec. Select:
 
