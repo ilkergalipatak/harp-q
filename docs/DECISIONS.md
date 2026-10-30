@@ -470,6 +470,46 @@ an eviction cache, production fallback policy or copy/compute overlap. No qualit
 or novelty claim follows from these synthetic tests. A future fused multi-packet pipeline needs an
 explicit joint completion/ownership contract; do not bypass D-029 to obtain overlap.
 
+## D-031 — Read verified v1 containers into the serial GPU path
+
+Status: implemented and verified (`aede20c`); container/stage versions remain 1.
+
+`HARPQ::container` is a bounded POSIX reader for the existing Python writer, with a narrow public
+descriptor API and verbatim manifest/record JSON. Keep JSON and SHA-256 implementations private:
+pinned, unchanged MIT headers and licenses are listed in `native/third_party/README.md` and their
+hashes are tested. No configure-time network or Python interpreter is needed by the reader itself.
+Native contract tests use the locked Python/NumPy environment as an independent encoder/oracle.
+
+Validate types, versions, canonical child names, extents, stage identities, geometry and dependency
+closure before scanning pack hashes. SHA-256 is mandatory for the index and every present pack;
+an absent optional pack degrades availability, but an existing hash-invalid pack fails opening.
+Use retained regular-file descriptors, `openat`/`O_NOFOLLOW`, bounded metadata and 64 KiB hash
+buffers. Reject duplicate JSON keys, nesting beyond 64 and integer tokens outside int64/uint64
+rather than silently converting integers to doubles. These are explicit native-reader limits,
+not changes to the language-neutral format. Unknown boot metadata can round-trip; execution is
+limited to the progressive matrix codec.
+
+Linux reopens retained pack inodes through `/proc/self/fd` for direct I/O. Identity/size/timestamp
+checks detect subsequent in-place changes before reuse; files must still remain immutable.
+This is integrity checking, not publisher authentication or a hostile-writer snapshot guarantee.
+Opening scans all present pack bytes once: bounded RAM does not mean lazy startup I/O. Runtime
+byte counters exclude this scan and count only stage reads. No startup-latency claim is made.
+
+`HARPQ::container_gemv` exposes synchronous batch-one `RunContainerGemv(reader, matrix_id, input,
+prefix, bias, max_packet_bytes)`. It accepts host vectors, not test metadata. Prefix must be 1–4
+and within the matrix's declared stage count. The caller selects the CUDA device. One registered
+host slot and one pooled GPU destination feed the unchanged D-030 serial computation; each
+contribution completes before committing the prefix. Empty bias means zero. The default 64 MiB
+limit bounds each packet buffer, not total RAM/VRAM: metadata, temporary codec validation, vectors
+and two device outputs consume additional memory. Oversized whole-stage packets fail explicitly.
+
+Missing optional stages stop at the last committed prefix. Optional read/CRC/codec failure reports
+an invalid-residual stop; required-base, metadata and CUDA failures throw. Legacy unpadded tails
+remain CPU-readable but this GPU path refuses them explicitly, with no buffered fallback. Results
+report effective prefix, stop reason, physical bytes read, logical bytes applied and packet capacity.
+The API does not retain an eviction cache, overlap work, connect the live scheduler, or support a
+real-model adapter. Keep it as the differential baseline for a separately versioned chunking plan.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

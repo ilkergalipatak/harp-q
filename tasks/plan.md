@@ -29,3 +29,19 @@ Run in the isolated `/home/ilkergalipatak/harpq-stream.mSjdNy/repo` after hardwa
 Completed as code checkpoint `5399b18`: both fixture geometries, every prefix, failure policies,
 retry/lifetime checks, full gates and two controlled mutations verified. See HANDOFF for evidence
 and the next native descriptor-reader boundary. The original Mac user edit in AGENTS.md is untouched.
+
+## Native v1 container boundary
+
+Implement the existing FORMAT v1 contract: bounded POSIX reader, mandatory SHA-256, exact index
+metadata, progressive geometry/dependency validation and retained regular-file descriptors.
+Keep the old serial integration baseline and connect real Python-written containers to it.
+New parsing dependencies are vendored, pinned, private and header-only; no configure-time network.
+Threat boundary: container-controlled JSON, paths and extents must not cause out-of-root reads,
+unbounded metadata allocations, integer overflow or premature GPU access. Immutable files remain
+a runtime precondition; SHA verifies integrity, not publisher authenticity.
+Linux verification runs in `/home/ilkergalipatak/harpq-container.CnHfk1/repo` after CPU/profile gate.
+
+Completed as `aede20c`: public C++ reader and synchronous container GEMV API, 47 CPU/GPU contract
+cases, all 15 CUDA-ON tests, Mac ASan/UBSan and Linux host UBSan. Three weakened-reader mutants
+were rejected. Preserve this serial baseline; next specify bounded chunking and compatibility
+before introducing a live cache or real-model adapter. See HANDOFF for recovery and limitations.

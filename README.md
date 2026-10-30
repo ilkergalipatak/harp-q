@@ -76,7 +76,8 @@ CUDA olmayan bir hostta decoder/oracle ve açık skip testi:
 
 ```sh
 cmake -S . -B build/native-cpu \
-  -DHARPQ_ENABLE_CUDA=OFF -DHARPQ_ENABLE_IO_URING=OFF -DBUILD_TESTING=ON
+  -DHARPQ_ENABLE_CUDA=OFF -DHARPQ_ENABLE_IO_URING=OFF -DBUILD_TESTING=ON \
+  -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build/native-cpu --parallel
 ctest --test-dir build/native-cpu --output-on-failure
 ```
@@ -88,7 +89,7 @@ cmake -S . -B build/native-cuda \
   -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=ON -DBUILD_TESTING=ON \
   -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 \
   -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
-  -DCMAKE_CUDA_ARCHITECTURES=89
+  -DCMAKE_CUDA_ARCHITECTURES=89 -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build/native-cuda --parallel
 ctest --test-dir build/native-cuda --output-on-failure
 ```
@@ -102,11 +103,34 @@ Dördüncü dilimde eklenen Linux direct-I/O testinin sözleşmesi, canonical pa
 pack için `io_uring + O_DIRECT` yolunu buffered `pread` oracle'ıyla fonksiyonel olarak
 karşılaştırmak; legacy unpadded terminal tail'i sessizce fallback yapmak yerine açıkça
 `buffered-only` olarak sınıflandırmaktır. Beşinci dilim, direct okuyucuyu CUDA registered-ring'e
-bağlar; native test sayısı ona çıkar. Ortam ve doğrulama kayıtları `docs/HANDOFF.md` içindedir.
+bağlar. Güncel Linux CUDA-ON test sayısı 15'tir; ortam ve doğrulama kayıtları
+`docs/HANDOFF.md` içindedir. Container kontrat testleri kilitli Python/NumPy ortamını kullanır;
+C++ okuyucu ve GPU hesap arayüzü çalışma sırasında Python'a bağımlı değildir.
 CUDA CTest ayrıca materialize-plus-cuBLAS
 oracle'ını, doğrudan-decode fused GEMV'i, registered-ring `pread -> H2D -> stream-wait` zincirini ve
 küçük pinned-H2D smoke testini çalıştırır. Yeni köprü testi, direct/pread byte eşleşmesini,
 okuyucu/ring yok edildikten sonra lease ömrünü, hata/iptal politikasını ve GPU verisini doğrular.
+
+Gerçek `manifest.json`, `index.bin` ve pack dosyalarını C++ üzerinden hesap yoluna bağlamak için
+uygulama hedefini `HARPQ::container_gemv` ile linkleyin:
+
+```cpp
+#include "harpq/container_gemv.hpp"
+
+// CUDA device seçimi çağırana aittir. x: in_features elemanlı host FP32 vektör.
+harpq::native_runtime::ContainerReader reader("artifacts/query.harpq");
+auto result = harpq::native_runtime::RunContainerGemv(
+    reader, "layers.0.attention.query", x, 2);  // İstenen prefix: nominal 4 bit.
+// result.output, result.effective_prefix ve result.stop birlikte değerlendirilir.
+```
+
+Bu senkron batch-one yol SHA-256 doğrulamasından sonra SSD → registered RAM → pooled GPU →
+progressive GEMV zincirini çalıştırır. Eksik residual son geçerli prefix'e döner; base veya
+metadata hatası işlemi durdurur. Açılışta mevcut pack'lerin tamamı 64 KiB buffer ile hash için
+taranır, fakat tamamı RAM'e alınmaz. Varsayılan 64 MiB sınır **her bir paket buffer'ı** içindir;
+toplam RAM/VRAM bütçesi değildir. V1'de paket hâlâ matrisin bütün bir stage'idir. Bu arayüz henüz
+chunk scheduler, eviction cache, overlap veya gerçek LLM adaptörü değildir. Ayrıntılar:
+`docs/FORMAT.md`, D-031 ve `docs/HANDOFF.md`.
 
 Hedef NVMe üzerindeki **mevcut** bir test klasörünü seçerek gerçek aktarım kayıtlarını scheduler'a
 aktarma ve deterministik replay kontrolü (Python'u `-O` ile çalıştırmayın):

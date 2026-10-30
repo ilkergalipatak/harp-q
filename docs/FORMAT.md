@@ -120,6 +120,31 @@ The reader validates metadata, index SHA-256, dependency closure, extent non-ove
 SHA-256, then packet CRC32C. `--skip-sha256` may shorten local inspection but payload CRC32C remains
 available through explicit verification.
 
+## Native v1 reader policy
+
+`ContainerReader` (`HARPQ::container`) reads the existing v1 Python output on POSIX. It retains
+verbatim manifest and record JSON and checks the progressive matrix descriptors before use.
+Default ceilings are 16 MiB manifest, 64 MiB index, 256 MiB logical packet, 100,000 records and
+1,024 packs. A record is at most 16 MiB, JSON nesting at most 64; integer tokens must fit int64 or
+uint64, and extents must fit nonnegative int64. Duplicate keys, nonfinite values and unsupported
+matrix codecs are rejected. These implementation limits do not introduce a new wire version.
+
+SHA-256 is mandatory here (no skip flag). All present packs are scanned using a 64 KiB buffer at
+open; an existing corrupt optional pack is not treated as merely absent. Children must be regular
+files, not symlinks or FIFOs. Files must remain immutable while the reader is alive. Retained
+descriptors and identity/timestamp checks prevent pathname substitution and detect ordinary
+in-place modification, but do not authenticate the publisher or provide a concurrent-writer snapshot.
+
+`RunContainerGemv` (`HARPQ::container_gemv`, Linux/CUDA) consumes those descriptors and caller-owned
+host input/bias vectors. It uses the existing serial stage-addition kernel path with prefix 1–4;
+no test sample metadata is needed. Missing residuals or invalid optional payloads return the last
+committed prefix with an explicit stop reason; base/metadata/CUDA errors remain fatal. Canonical
+aligned files take `io_uring + O_DIRECT`; legacy unpadded tails are explicitly refused by this API,
+while `ReadStage` remains buffered-compatible. Physical-byte and applied-logical-byte counters
+exclude opening-time SHA scans. The default 64 MiB packet budget caps each host/GPU packet slot,
+not all memory. Whole-stage packets exceeding that cap require a future chunking design; the
+reader must not silently split them or alter the v1 interpretation. See D-031.
+
 ## Quantization contract
 
 Weights use `(out_features, in_features)` layout and are padded to `128 x 128` tiles by default.

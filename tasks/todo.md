@@ -30,3 +30,19 @@ Remaining limits: CUDA memcheck launcher, real multi-GPU testing, full-model/ove
 Code `5399b18`: 86 Python tests on both hosts; 13 CUDA-ON CTests; five CPU pass/eight CUDA skips;
 strict host UBSan; missing-dependency and missing-contribution mutants rejected. No public runtime,
 format or kernel change. Next boundary: validated native v1 manifest/index descriptors (HANDOFF).
+
+## Native container integration
+
+- [x] Python-writer/native-reader round trip and bounded metadata/SHA validation.
+- [x] Negative cases: malformed JSON/index, extents, geometry, paths, dependencies and integrity.
+- [x] Reuse serial GPU compute with real descriptors, all prefixes and missing optional packs.
+- [x] Mac/Linux CPU, CUDA-ON, sanitizers and mutation checks.
+- [x] Documentation and complete recovery-bundle checkpoint.
+
+Code `aede20c`: 87 Python tests on both hosts; 47 container contract cases on CPU/GPU; 15 CUDA-ON
+CTest passes; CPU-OFF six passes/nine explicit skips. Mac ASan/UBSan and Linux host UBSan pass;
+hash, dependency and post-validation identity-check mutants all fail as intended. Public C++
+RunContainerGemv has explicit prefix/shape/packet-budget validation and optional-residual stop
+reasons. No v1 format change, full-model, cache, overlap or NVIDIA performance claim.
+Recovery bundle: `build/container-check/validated-container.bundle`, with verified Linux copy at
+`/home/ilkergalipatak/harpq-container.CnHfk1/validated-container.bundle`. No GitHub push/merge.

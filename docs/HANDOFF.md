@@ -1,13 +1,14 @@
 # HARP-Q handoff
 
 Latest Linux verification: 2026-10-30 Europe/Istanbul on native Ubuntu 24.04 / RTX 4090,
-driver `580.178.04`, code checkpoint `5399b188f617dbbea6a0a2e239ea100eb20a7a53`.
-All 86 Python tests pass on Mac/Linux and all 13 CUDA-ON CTests pass on Linux. Synthetic serialized
-stage packets now feed the existing GEMV through real O_DIRECT reads, registered host slots and
-one pooled GPU destination. All prefixes match NumPy/native references; optional fallback,
-dependency rejection, backpressure and early facade destruction pass. This is a private serial
-integration harness, not a production container adapter, full-model runtime or overlap result.
-UBSan and two integration mutants passed their expected checks. CUDA memcheck's previously
+driver `580.178.04`, code checkpoint `aede20cd5009703b78ce688572be41bd2f7c9ff0`.
+All 87 Python tests pass on Mac/Linux and all 15 CUDA-ON CTests pass on Linux. The native v1 reader
+now validates actual Python-written manifest/index/pack files and exposes matrix descriptors to
+the public C++ `RunContainerGemv` API: real O_DIRECT reads → registered host slot → pooled GPU
+destination → existing serial progressive GEMV. Its 47 CPU/GPU contract cases cover every prefix,
+metadata round trips, missing optional packs and malformed/corrupt input. Mac ASan/UBSan, Linux
+host UBSan and three reader mutants pass their intended checks. The test weights are synthetic;
+this is not a real LLM, cache/overlap result or performance claim. CUDA memcheck's previously
 diagnosed launcher failure remains unresolved, not passing evidence.
 Historical five-trial 1 MiB SSD-to-GPU throughput (checkpoint `298a197`) improved from 2.246 to
 2.719 GB/s with the fixed destination pool and CRC enabled. That measurement was not repeated or
@@ -16,10 +17,10 @@ Earlier Mac and performance evidence is dated separately below. This file is the
 Codex task cannot be handed off directly.
 
 Current work: CRC acceleration `6da9b95`, destination diagnostic `47c8c55`, fixed pool `c003163`,
-matched bridge comparison `298a197`, and streamed GEMV `5399b18` are local on
+matched bridge comparison `298a197`, streamed GEMV `5399b18`, and native containers `aede20c` are local on
 `codex/crc32c-acceleration`. No merge or GitHub push has been performed. Runtime acceleration is
-retained. Serial streamed-GEMV integration is complete. Work directory:
-`/home/ilkergalipatak/harpq-stream.mSjdNy/repo`; primary Linux checkout remains untouched.
+retained. Native container-to-GEMV integration is complete. Work directory:
+`/home/ilkergalipatak/harpq-container.CnHfk1/repo`; primary Linux checkout remains untouched.
 This slice is serial stage accumulation, not fused multi-packet overlap or a full-model runtime.
 
 Driver blocker resolved on 2026-10-30 after the user's reboot: loaded and installed NVIDIA module
@@ -33,7 +34,7 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated source: `5399b188f617dbbea6a0a2e239ea100eb20a7a53`; changed-source manifest below.
+- Latest validated source: `aede20cd5009703b78ce688572be41bd2f7c9ff0`; changed-source manifest below.
 - Previous pooled-transfer performance source: `298a1974c235d0167ac7d262a1b9d1f40dc77e73`, source-list SHA-256
   `4c8a7f0d8e1211822ea043fdb711670e9d4844d17ab6bba7299e8fba3d500ef4`
 - Historical clean-checkout SSD-H2D baseline: `decdf707f4963b0aefae83d9252b304ef8728cc5`
@@ -102,7 +103,7 @@ The first three native correctness/performance-bring-up slices are validated:
 - The canonical v1 Python writer now zero-pads each non-empty pack tail to 4096 bytes while readers
   retain buffered compatibility with old unpadded terminal tails.
 - Root/native CMake: `HARPQ_ENABLE_CUDA=AUTO|ON|OFF`; explicit `ON` fails without CUDA, while a
-  CPU-only test run records all eight CUDA-dependent tests as explained CTest skips. CUDA architectures
+  CPU-only test run records all nine CUDA-dependent tests as explained CTest skips. CUDA architectures
   supplied through CMake or `CUDAARCHS` are preserved; otherwise the project defaults to `sm_89`.
 - CPU CI runs the Python suite, CLI smoke, generated-fixture drift check, and native CPU CTest on
   macOS and Ubuntu. The Linux job installs liburing and builds the direct-I/O adapter in `AUTO`
@@ -137,6 +138,13 @@ The measurement slice adds `harpq_transfer_benchmark` and `scripts/benchmark_tra
 changing runtime algorithms: bounded QD1 direct/bridge timing, fio QD1/QD8, and isolated pinned H2D.
 It records five-repeat medians/ranges, raw commands, snapshots and hashes; no acceptance/model or
 overlap claim. Full settings and current results are in `HOST_BASELINE.md`.
+
+The native container slice adds `HARPQ::container` and `HARPQ::container_gemv` (D-031). The reader
+has bounded metadata, private pinned JSON/SHA headers, canonical-path and progressive-geometry
+validation, and retained pack descriptors. The GPU API takes caller input/bias vectors, not test
+sample metadata; it reports effective prefix, stop reason and read/application byte accounting.
+Each host/GPU packet buffer is capped (64 MiB default); this is not a total-memory cap. Mandatory
+startup hashes scan all present packs without loading whole packs into RAM. See verification below.
 
 Architecture decisions are in `DECISIONS.md`; file/layout contracts are in `FORMAT.md`; benchmark
 gates are in `BENCHMARK_PROTOCOL.md`; the measured host summary is in `HOST_BASELINE.md`.
@@ -630,8 +638,9 @@ directory has no remaining fixture files. Measurement details and full ranges ar
   optimized against a production or library-parity static-W4 implementation. Its current naive-W4
   ratio is exploratory and cannot satisfy the ≥85% acceptance gate.
 - The cuBLAS path still materializes FP32 weights by design because it is the correctness oracle.
-- There is no native full-container/index reader, native scheduler or packet cache. The bridge now
-  offers both per-packet allocation and an opt-in fixed destination pool. The pool owns completion
+- A native v1 container/index reader and serial GPU API now exist; there is no live native scheduler
+  or packet cache. The bridge offers per-packet allocation and an opt-in fixed destination pool.
+  The pool owns completion
   only for its own consumer stream; allocating transfers retain caller-managed compute lifetimes.
   Neither path proves fixed io_uring buffer use, asynchronous GPU overlap or model throughput.
 - The CUDA ring registers its complete fixed allocation and has one copy stream plus per-slot
@@ -641,6 +650,11 @@ directory has no remaining fixture files. Measurement details and full ranges ar
 - The current v1 container makes one packet per whole matrix stage, not per tile/chunk. Fine-grained
   adaptive SSD/cache placement requires a measured coalescing/chunking decision and likely a
   versioned format extension.
+- The reader scans every present pack for SHA-256 at opening. This startup I/O is not included in
+  RunContainerGemv stage-byte counters. Its buffer budget excludes metadata, codec-validation
+  copies, input/bias and output vectors. Large whole-stage packets are rejected, not silently split.
+  Pack immutability is a precondition; retained descriptors/timestamps are not publisher signatures
+  or a hostile concurrent-writer snapshot guarantee.
 - No PyTorch custom op, Mistral/Mixtral adapter, real checkpoint, or model-quality evaluation exists.
 - The repeated SSD/H2D sweep is a bounded warm synthetic baseline, not production acceptance.
   After CRC acceleration, native direct reaches 75.9%/88.5% of its diagnostic QD1 fio denominator
@@ -711,15 +725,82 @@ by `source.sha256` (manifest digest `fe1d77e4e0dc4685e8adf02f429b9ea460137560d13
 | `no_dependency.log` | `20f36db161ad9ec1d964021653883a8ca08038f249d2f337583469bc94da2649` |
 | `no_contribution.log` | `3ca2c6754ddd0b75d37062056b9c3d8bec715006d1da9a0a09883db399638448` |
 
+## Native manifest/index → GPU verification — 2026-10-30
+
+Code checkpoints: private dependencies `9b98757`, reader `04d264c`, shared serial helper `fe487d9`,
+public integration `aede20c`. Isolated Linux clone: `/home/ilkergalipatak/harpq-container.CnHfk1/repo`,
+based on `744e65c` with a source overlay verified byte-for-byte against the final code checkpoint.
+The primary checkout and Mac's unrelated AGENTS.md user edit are untouched.
+Hardware profile: `/home/ilkergalipatak/harpq-container.CnHfk1/profile.json`. Ubuntu 24.04.4,
+kernel 6.11.0-28, Ryzen 9 7950X, 61 GiB RAM, RTX 4090 24 GiB, driver 580.178.04,
+CUDA 12.0.140, G++ 12.4, sm_89, Release; liburing 2.5 and ext4 `/dev/nvme0n1p4` on Samsung 980 PRO.
+CPU/profile gate completed before GPU work. No performance sweep or model download in this slice.
+
+Reproduce from the final branch using the locked Python/NumPy environment:
+
+```sh
+make check PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python NATIVE_CUDA=OFF NATIVE_IO_URING=ON
+cmake -S . -B build/native-cuda -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=ON \
+  -DCMAKE_CXX_COMPILER=g++-12 -DCMAKE_CUDA_HOST_COMPILER=g++-12 \
+  -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DPython3_EXECUTABLE=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
+cmake --build build/native-cuda --parallel 4
+mkdir -p build/scratch
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/scratch" ctest --test-dir build/native-cuda --output-on-failure
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/scratch" \
+  /home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/check_native_container.py \
+  --probe build/native-cuda/native/cuda/harpq_container_gemv_probe --gpu
+```
+
+Results: 87 Python tests on each host, CLI doctor and both golden drift checks pass. Final Linux
+CPU-OFF CTest: six pass/nine explicit CUDA skips. CUDA-ON: all 15 pass/zero skips. The container
+driver independently quantizes two matrices (`3x129`, `129x7`), with default `128x128` tiles,
+group size 32 and four stages, and writes real v1 files through the Python writer. GPU outputs
+match NumPy at all 2/4/6/8-bit prefixes (abs `2e-4` + rel `2e-4`); tests include default zero bias,
+invalid public prefix/input/budget, shorter indexed prefix and every missing residual pack.
+Each packet is 10,260 logical / 12,288 physical bytes. Multiple matrix offsets and Unicode IDs
+are exercised. Logical bytes applied and physical bytes actually read are checked separately,
+including a failed optional CRC read that must not advance the committed prefix.
+
+All 47 contract cases pass on CPU and GPU: exact metadata, bounded integer/JSON handling, SHA/CRC,
+path/symlink/FIFO rejection, extents/geometry/dependencies, truncated data, and post-validation
+padding modification. Legacy unpadded v1 tails pass CPU decoding but are explicitly refused by
+the GPU direct path. Present SHA-invalid optional packs fail opening; missing optional packs
+degrade. Tests create only scoped temporary synthetic packs and remove them on completion.
+
+Mac CMake remains unavailable; direct Apple Clang builds with `-Wall -Wextra -Wpedantic -Werror`
+and `-fsanitize=address,undefined -fno-sanitize-recover=all` pass all 47 CPU cases. Linux strict
+G++ host UBSan instruments the public API, reader, codec, ring, direct-I/O and bridge sources;
+the existing CUDA kernel archive is linked without sanitizer instrumentation. All 47 GPU cases
+pass. This is not CUDA memcheck evidence; its known launcher failure remains open.
+
+TDD observed missing-reader and missing-GPU-compute failures before implementation. Added numeric
+precision and invalid-UTF8 cases exposed silent integer rounding and unsafe raw parser diagnostics;
+both regressions now pass. Three controlled Mac mutations (omit SHA check, weaken dependency
+closure, omit file identity/timestamp check) each fail their intended case. No mutation is shipped.
+
+Evidence is under `/home/ilkergalipatak/harpq-container.CnHfk1/`; Mac copies are in
+`build/container-check/evidence/`. Mac sanitizer/mutation logs are in `build/container-check/`.
+All 16 changed source/dependency/build files match across hosts: `source.sha256` manifest digest
+`ba31fb01f2caa2ffd6664850d21cef917d03f52f462ca58b368264a5767788c2`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `api-cuda.log` | `58a27d8cf8d5ccdc7d6c8cfdadd91bd2ee15c82439bb77e5949c860de216945f` |
+| `api-cpu.log` | `48711d856a57d7c178ad62d62ed570f90fb0150ad1e2a2fb74a810dc7255de37` |
+| `api-ubsan.log` | `908d2a3485e6dd9c2bafdfb635d3179b3265cea50d49b1d40273a15cd8290764` |
+| Mac `mac-sanitized-final.log` | `a4d9778c548e6c7aeb7095681d2d43200cfad24f175ce0c9d9e1336c98dcdf26` |
+
 ## Exact next implementation action
 
-Keep D-028, D-029, D-030 and the allocating control path. The synthetic serial connection now
-passes. Next replace hardcoded fixture descriptors with validated v1 manifest/index-derived
-descriptors: define the narrow native reader boundary, then test exact Python-writer round trips,
-dependency closure, extents and integrity failures before feeding the same serial compute path.
-Do not silently extend the format, move all weights into RAM, or claim model throughput.
-Measured chunking and a bounded cache remain needed before real-model adapters; the current
-pool is not an eviction cache. Keep the serial harness as the differential correctness baseline.
+Keep D-028 through D-031 and the allocating control path. Real v1 manifest/index-derived execution
+now passes. Next specify a bounded tile/chunk layout and its version/compatibility boundary:
+map stage/tile dependencies, logical/physical bytes, scale/code layout and output-row accumulation
+before implementing chunk reads. Test full-matrix versus chunked results at every prefix, including
+edge tiles and missing residual chunks. Measure coalescing/read amplification on the NVIDIA host.
+Do not silently reinterpret v1 whole-stage packets, move all weights into RAM or claim model speed.
+A bounded eviction cache remains necessary after chunking and before real-model adapters. Keep
+the current public serial path and private lifetime harness as differential correctness baselines.
 
 After serial correctness, measure copy/compute overlap with an event timeline, not component sums.
 The small-packet SSD method-order effect remains open. CPU sampling is permission-blocked;
@@ -727,16 +808,16 @@ CUDA memcheck launcher diagnosis is also outstanding. The pool's warm serial spe
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
-Mistral/Mixtral integration yet; native container/chunk integration and bounded cache are still needed.
+Mistral/Mixtral integration yet; bounded chunk integration and an eviction cache are still needed.
 
 ## Recovery on either machine
 
 The newest commits are currently local on `codex/crc32c-acceleration`; GitHub and the primary
 Ubuntu checkout still have `main` at `1013fd2`. Do not expect `git pull main` to retrieve the CRC
-optimization, destination diagnostic, fixed pool or streamed integration until that branch is
+optimization, destination diagnostic, fixed pool or native container integration until that branch is
 published/merged. A complete branch bundle is retained at
-`/home/ilkergalipatak/harpq-stream.mSjdNy/validated-stream.bundle`
-(Mac copy: `build/stream-check/validated-stream.bundle`); clone its
+`/home/ilkergalipatak/harpq-container.CnHfk1/validated-container.bundle`
+(Mac copy: `build/container-check/validated-container.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 For the latest local branch, install the
 locked Python dependencies and run:
