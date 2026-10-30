@@ -2,8 +2,9 @@
 
 Status: **scope and implementation plan approved** ("tamam uygula", then "devam et").
 K0–K2 policy/reference components are implemented and verified (`14c059a`), as is the K3 verified-
-RAM pooled-transfer bridge (`d60cd25`). Persistent session, GPU/RAM payload retention and cache
-benchmarks are not implemented. See `tasks/plan.md` and
+RAM pooled-transfer bridge (`d60cd25`). K4 session construction/ownership is verified (`ebb8a5a`),
+but Run is explicitly unavailable. Demand execution, GPU/RAM cache population and cache benchmarks
+are not implemented. See `tasks/plan.md` and
 `tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.

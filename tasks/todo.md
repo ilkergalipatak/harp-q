@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K3 are complete;
-checkpoint A is approved ("devam et"); K4 is next. Later tasks remain unchecked. K1/K2 targets
-and the K3 bridge tests now exist; commands naming K4+ additions remain planned.
+Execution order and task list approved by the subsequent "devam et". K0–K4 are complete;
+checkpoint A is approved and K4 was explicitly requested. Checkpoint B is ready for review;
+K5 is next after that checkpoint. K1–K4 targets/tests exist; K5+ commands remain planned.
 Full gates are in the spec. Select:
 
 ```sh
@@ -75,9 +75,9 @@ Fresh Linux phase gate: 139 Python tests, CPU-OFF eight pass/ten explained skips
 capacity predicate, omitted consumer wait) fail; restored-source full CUDA gate passes again.
 All 112 source checksums match across hosts. No cache session or performance claim yet.
 
-### K4 — Session construction and ownership (medium, 5 files; depends: K3)
+### K4 — Session construction and ownership (medium, 7 files; depends: K3)
 
-- [ ] Add nonmovable session/config/stats API and a lifecycle probe; initialize fixed storage safely.
+- [x] Add nonmovable session/config/stats API and a lifecycle probe; initialize fixed storage safely.
 - Acceptance: default zero-retention reserves only mandatory workspaces; configured storage is
   exact and overflow/alignment failures precede allocation; clear/destruction and partial-init
   unwind obey ownership; wrong-device/thread access and unsupported platforms reject explicitly.
@@ -85,12 +85,28 @@ All 112 source checksums match across hosts. No cache session or performance cla
   full CPU/CUDA gates and controlled allocation/registration failure tests. Runtime `Run` remains
   explicitly unavailable until K5; no partial implementation is exposed through the default CLI.
 - Files: new `native/include/harpq/cached_chunk_session.hpp`, `native/src/cached_chunk_session.cpp`,
-  `native/tests/cached_chunk_probe.cpp`; `native/CMakeLists.txt`, `native/cuda/CMakeLists.txt`.
+  `native/src/cached_chunk_session_internal.hpp`, `native/tests/cached_chunk_probe.cpp`,
+  `scripts/check_native_cached_lifetime.py`; `native/CMakeLists.txt`, `native/cuda/CMakeLists.txt`.
+  The private layout permits lifecycle testing without public CUDA handles; the Python harness
+  reuses the existing real-v2 fixture writer, not a second handcrafted format encoder.
+
+Verified `ebb8a5a` (ownership implementation `47183e5`): exact zero/nonzero reservations, immutable
+config/snapshot, invalid/overflow geometry and reader-limit rejection, actual CUDA allocation and
+registration counts, repeated partial-init failure/unwind, owner-thread/device/reentrancy guards,
+poison-state inspection, held consumer clear/destruction and fail-stop destructor misuse pass.
+Tests seed private entries solely to exercise teardown; no public demand/retention execution exists.
+Corrupt index/pack SHA fails before payload allocation. One empty-boot-pack test setup error was
+fixed by selecting a nonempty weight pack. Mac/Linux: 139 Python tests; CUDA-ON 19/19, no skips;
+CPU-OFF eight pass/eleven explicit skips. Mac unsupported stub ASan/UBSan and Linux lifecycle host
+UBSan pass. Thread-predicate, slot-charge and omitted-clear mutants fail; restored full gate passes.
+All 117 source checksums match. No performance claim or device-memcheck pass.
 
 ### Checkpoint B — Persistent ownership
 
-- [ ] K3–K4 lifetime and failure gates pass on RTX 4090; no host-slot starvation or extra payload slot.
-- [ ] Review boundary and memory exclusions, update HANDOFF before real-file session execution.
+- [x] K3–K4 lifetime and failure gates pass on RTX 4090; no host-slot starvation or extra payload slot.
+- [x] Record boundary/memory exclusions in HANDOFF and present checkpoint before K5 execution.
+
+Ready for user review, not approval to skip directly to K6 retention. K5 remains unchecked.
 
 ### K5 — Zero-retention file-to-GEMV session (medium, 4 files; depends: checkpoint B)
 

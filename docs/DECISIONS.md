@@ -545,8 +545,12 @@ match on 29 traces / 3563 events, with cross-host tests and sanitizers. K3 (`d60
 verified-RAM ready-lease to pooled-GPU transfer boundary, with zero disk-service accounting and
 the same owned-consumer completion contract. Producer CRC/codec verification precedes this API;
 it performs neither file I/O nor codec validation. RTX 4090 regressions and host UBSan pass.
-Persistent GPU/RAM payload retention and session integration are still pending; this is not a
-completed GPU cache or a performance improvement.
+K4 (`ebb8a5a`, implementation `47183e5`) owns the verified reader, exact fixed storage and
+owner-device/thread lifecycle. Public Run remains unavailable until K5. Demand-driven GPU/RAM
+retention and GEMV session integration are pending; this is not a completed cache or speedup.
+K4 bookkeeping reports the session object and entry arrays, excluding reader and pool/ring control
+allocations, allocator/CUDA overhead and caller vectors. Host page alignment is checked before
+allocation so registration cannot silently round the staging slot beyond its capacity.
 Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
 
 Use a single-reader/device/thread session with independently budgeted fixed-slot GPU and
