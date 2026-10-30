@@ -1,6 +1,6 @@
 # Native Ubuntu host baseline
 
-Latest correctness verification and portable/SSE4.2 CRC comparison: 2026-10-30
+Latest correctness verification, serial destination diagnostic and portable/SSE4.2 CRC comparison: 2026-10-30
 Europe/Istanbul, on NVIDIA driver `580.178.04`. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
@@ -39,6 +39,51 @@ Xorg, GNOME, Firefox, and Nautilus. Performance runs must record or eliminate th
 The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsung SSD 980 PRO
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
+
+## Serial destination allocation diagnostic — 2026-10-30
+
+Source: `47c8c556615b58b11d2358beba5a246850ff6e13`, tested as `e7e930f` plus its subsequently
+committed source overlay in `/home/ilkergalipatak/harpq-destination.1iPAYo/repo`. Source-list SHA-256:
+`81c789eeec7a2fb2f262cb4c4cd828d3cce64f91a6d4256bfa87742502057aee` (Mac/Linux match).
+Executable SHA-256: `0066aaf42ef38845e86ad18d3bebfb41c2abd8c3a4ae52ab35d1fe95788c8b3f`.
+Same host above, driver 580.178.04, CUDA 12.0.140, G++ 12.4, Release `-O3 -DNDEBUG`, sm_89,
+CUDA/io_uring ON, CRC auto/SSE4.2. No filesystem I/O, model, batch or context in this diagnostic.
+
+One registered host slot; serialized enqueue/completion wait; fresh destination per transfer versus
+one preallocated destination reused only after completion. Host fill/CRC, registration, reusable
+allocation/teardown and two full D2H verification transfers are outside timing. CRC remains enabled.
+Each case has 16 MiB warm-up and 256 MiB timed volume, five trials; both size and mode order reverse
+on odd repetitions. The values below are medians across trial means, with full observed ranges.
+
+| Payload | Fresh transaction, us [range] | Reused transaction, us [range] | Ratio of medians |
+|---|---|---|---|
+| 64 KiB | 66.817 [66.799–70.882] | 6.432 [6.422–6.439] | 10.39x |
+| 256 KiB | 76.901 [76.669–77.221] | 14.103 [14.080–14.132] | 5.45x |
+| 1 MiB | 123.601 [123.236–123.759] | 49.636 [49.582–49.739] | 2.49x |
+
+Fresh allocation/free component medians (us) are 32.768/26.491, 34.639/27.078 and 36.825/34.100.
+Enqueue-plus-wait medians fresh → reuse are 7.624 → 6.383, 15.167 → 14.054 and 52.573 → 49.586 us.
+Fresh/reuse transaction p50 medians are 65.659/6.399, 75.379/14.060 and 123.088/49.709 us;
+p95 medians are 71.589/6.560, 83.209/14.200 and 127.799/50.059 us. Component medians need not sum
+exactly; the runner checks containing intervals for each trial. No CUDA-event bandwidth claim.
+
+GPU snapshots before/after: 235 MiB desktop allocation, 40 → 45 C, utilization 8 → 56%, P8 → P2,
+SM clock 210 → 2745 MHz, memory clock 405 → 10251 MHz, PCIe Gen4 x16. Clocks were not locked,
+background desktop processes were not stopped. Five warm trials are not cold-cache or steady-state
+production evidence. Raw summaries/snapshots/hashes remain in `benchmarks/results/destination-*`;
+all 15 JSON hashes validated after copying to the Mac's ignored `build/destination-check/`.
+
+83 Python tests pass on both hosts. Linux CPU-OFF: five pass, seven explained CUDA skips;
+CUDA-ON: all 12 pass. UBSan, invalid-argument checks and Python/native verification mutants behave
+as expected. CUDA memcheck remains unavailable as evidence: initial injection-library lookup failed;
+an explicit installed-library path then reached a launcher failure before instrumentation, also
+reproduced on the unchanged H2D executable. No package repair or security changes were attempted.
+
+Conclusion: allocation reuse merits a bounded owning-lease implementation. **The production bridge
+still allocates per packet.** No GPU pool/cache or compute ownership extension has been implemented,
+and these ratios must not be extrapolated to SSD-to-GPU or model throughput. All production
+acceptance gates remain open. See `BENCHMARK_PROTOCOL.md` for exact timing scope and `HANDOFF.md`
+for reproduction commands and the next implementation step.
 
 ## CRC acceleration comparison — 2026-10-30
 

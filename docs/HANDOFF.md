@@ -1,17 +1,18 @@
 # HARP-Q handoff
 
 Latest Linux verification: 2026-10-30 Europe/Istanbul on the native Ubuntu 24.04 / RTX 4090 host,
-after reboot into driver `580.178.04`. Tested source is byte-identical to optimized runtime commit
-`6da9b9535b67d07e24447dfaf87da9e2b1fdbe41`. All 78 Python tests passed; both auto-SSE4.2 and
-forced-portable builds passed all 11 CUDA-ON native tests and sanitizer/corruption checks.
-The measured 1 MiB SSD-to-GPU gain is 4.21x with validation enabled. Full five-trial ranges and
-limits are in `HOST_BASELINE.md`; this is not model or production acceptance evidence.
+driver `580.178.04`. Tested source is byte-identical to destination diagnostic commit
+`47c8c556615b58b11d2358beba5a246850ff6e13`. All 83 Python and 12 CUDA-ON native tests passed.
+The five-trial serial 1 MiB allocation/H2D/free diagnostic measured 123.601 us with fresh allocation
+versus 49.636 us with one reused destination. This does not change the runtime or demonstrate model
+speedup. Host UBSan passed; CUDA memcheck could not launch either the new or existing H2D executable.
+Full ranges, scope and previous CRC/SSD results are in `HOST_BASELINE.md`.
 Earlier Mac and performance evidence is dated separately below. This file is the recovery source if the
 Codex task cannot be handed off directly.
 
-Current work: diagnostic checkpoint `4122ca4` and validated acceleration `6da9b95` are local on
+Current work: CRC acceleration `6da9b95` and destination diagnostic `47c8c55` are local on
 `codex/crc32c-acceleration`. No merge or GitHub push has been performed. Runtime acceleration is
-retained; per-packet destination allocation and small-packet queue/order effects are next.
+retained; a bounded device-buffer lease retained through downstream compute is next.
 
 Driver blocker resolved on 2026-10-30 after the user's reboot: loaded and installed NVIDIA module
 versions are both `580.178.04`, `nvidia-smi` succeeds, and the bounded 64 KiB H2D probe passes.
@@ -24,8 +25,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated source: `6da9b9535b67d07e24447dfaf87da9e2b1fdbe41`, source-list SHA-256
-  `5fb26590b3ea8d733af3bb45681b2720e37eba9cab162293374f10db24d5abbd`
+- Latest validated source: `47c8c556615b58b11d2358beba5a246850ff6e13`, source-list SHA-256
+  `81c789eeec7a2fb2f262cb4c4cd828d3cce64f91a6d4256bfa87742502057aee`
 - Historical clean-checkout SSD-H2D baseline: `decdf707f4963b0aefae83d9252b304ef8728cc5`
 - Historical GEMV/performance baseline: `2a6c481a077fd11e46fc5e68a6da10b78389a9d5`
 - Python package: `harpq`, Python 3.11+
@@ -72,6 +73,9 @@ The first three native correctness/performance-bring-up slices are validated:
   materializes an FP32 weight matrix. Pointer/count contracts and buffer lifetimes are explicit.
 - `native/benchmarks/h2d_benchmark.cu`: bounded, page-aligned `cudaHostRegister` H2D denominator
   with CUDA-event timing and sampled D2H checksum verification.
+- `native/benchmarks/destination_benchmark.cpp`: bounded serial fresh-versus-reused CUDA
+  destination diagnostic using the existing host ring; no production pool or SSD access.
+  `scripts/benchmark_destinations.py` validates paired trials and preserves evidence.
 - `native/benchmarks/gemv_benchmark.cu`: exploratory direct-decode versus matched-naive W4 timing.
   The W4 path is CPU-oracle checked and the JSON explicitly says `acceptance_evidence=false`.
 - `native/src/packet_ring.cpp`: contiguous page-aligned slots with distinct format-I/O and host
@@ -87,7 +91,7 @@ The first three native correctness/performance-bring-up slices are validated:
 - The canonical v1 Python writer now zero-pads each non-empty pack tail to 4096 bytes while readers
   retain buffered compatibility with old unpadded terminal tails.
 - Root/native CMake: `HARPQ_ENABLE_CUDA=AUTO|ON|OFF`; explicit `ON` fails without CUDA, while a
-  CPU-only test run records all six CUDA-dependent tests as explained CTest skips. CUDA architectures
+  CPU-only test run records all seven CUDA-dependent tests as explained CTest skips. CUDA architectures
   supplied through CMake or `CUDAARCHS` are preserved; otherwise the project defaults to `sm_89`.
 - CPU CI runs the Python suite, CLI smoke, generated-fixture drift check, and native CPU CTest on
   macOS and Ubuntu. The Linux job installs liburing and builds the direct-I/O adapter in `AUTO`
@@ -502,6 +506,51 @@ copy: `build/crc-check/linux-sse-evidence/`. Raw test logs remain in remote `bui
 | `mutant.log` | `11636bc34a178a6a5b3ee710084fd61fabebcc54b01a46a8a83dd98381c7feff` |
 | `dispatch-gdb.log` | `12e87d2b233893b89747d3a13673ef2f213d0284a5131af82b82864296da4445` |
 
+## Destination allocation diagnostic — 2026-10-30
+
+Isolated workspace: `/home/ilkergalipatak/harpq-destination.1iPAYo/repo`, cloned from the previous
+`e7e930f` bundle with a source overlay subsequently committed as `47c8c55`. The source manifest
+matches on Mac and Linux; its digest is listed above. The primary Ubuntu checkout and prior CRC
+evidence remain untouched. The existing venv is `/home/ilkergalipatak/projects/harp-q/.venv/bin/python`.
+
+CPU gate: `make test smoke golden-check` with that Python; Release CMake `build/cpu` with explicit
+CUDA OFF, io_uring ON and G++ 12, then build and CTest. Results: 83 Python tests, five CPU tests,
+seven explained CUDA skips. Configure `build/cuda` with explicit CUDA/io_uring ON, G++ 12,
+`CMAKE_CUDA_HOST_COMPILER=g++-12`, architecture 89, Release and BUILD_TESTING ON; build with four jobs
+and run CTest. All 12 tests pass with zero skips. Mac ran Python/doctor/golden checks only for this
+slice; no local CMake or GPU result is claimed.
+
+```sh
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_destinations.py \
+  --build build/cuda --output benchmarks/results/destination-smoke --smoke
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_destinations.py \
+  --build build/cuda --output benchmarks/results/destination-sweep
+```
+
+Both completed with full-payload pre/post D2H verification and exact work counts. All 15 JSON
+artifact hashes verified after transfer to Mac (`build/destination-check/`). Five new validator
+tests cover complete pairing, skipped/unverified reports, invalid counts/times and hidden reuse
+allocations. Inverting the verification guard in an ignored Python copy fails the tests; inverting
+native D2H equality fails smoke with the expected mismatch. The native benchmark and linked host
+ring/I/O/codec sources also pass `-Wall -Wextra -Wpedantic -Werror` and UBSan smoke. Temporarily
+hiding the GPU for one process makes explicit CUDA-ON CTest fail, not skip; the normal smoke passes
+afterward. No settings or packages were changed.
+
+CUDA memcheck is **not passing evidence**: its default invocation cannot find the installed
+injection library. Specifying `/usr/lib/nvidia-cuda-toolkit/compute-sanitizer` resolves that lookup,
+but the tool then exits 255 before its first instrumented API call. The unchanged H2D executable
+fails identically under the tool; both run normally without it. The remaining launcher issue is
+unresolved. Preserve `build/evidence/memcheck*.log`; do not silently mark the check successful.
+
+Evidence SHA-256:
+
+| Artifact | SHA-256 |
+|---|---|
+| `build/evidence/cuda.log` | `e19282ed7813f630fd186baeba82d827a22954767080d36b8fa335e21e497b32` |
+| `build/evidence/cpu.log` | `85063de717541b130de0ff70d1fd0ed3f1d6241659343c1621e37fe4e8a15b54` |
+| `build/evidence/ubsan.log` | `97063d2ab6bb754d93c8e6457cf3fd1ddf5587ed2c5930e591becf8354dd6889` |
+| `benchmarks/results/destination-sweep/summary.json` | `5789cf3cbfdea85a04d37258acd4de3b7f7d472440c4cd65e873c13432060bf0` |
+
 ## Known limits — do not overclaim
 
 - The direct-decode CUDA path is batch-one GEMV only. It has no tensor-core/GEMM path and is not yet
@@ -536,14 +585,15 @@ copy: `build/crc-check/linux-sse-evidence/`. Raw test logs remain in remote `bui
 
 ## Exact next implementation action
 
-Keep D-028 and the portable control build. Isolate per-packet CUDA destination allocation/free
-cost and the 64/256 KiB method-order effect before changing queueing or caches. The current enqueue
-interval includes allocation/submission and overlaps H2D; it is not an exact allocation timer.
-Use a bounded measurement slice to compare existing ownership with a reusable destination, then
-design the smallest device-buffer lease that remains owned through downstream compute—not only
-copy completion. Preserve cancellation, backpressure and the fail-closed rule. Keep integrity
-checks enabled and use the same driver/settings for control runs; measure overlap with an event
-timeline instead of inferring it from component sums. CPU sampling remains permission-blocked.
+Keep D-028 and the portable control build. The isolated destination comparison now supports trying
+a fixed-capacity device-buffer pool. First specify and test the smallest move-only owning lease:
+no reuse while either H2D or downstream compute can access it, explicit capacity/backpressure,
+device affinity and fail-closed cleanup. Retain the existing allocating API as a control path.
+Integrate one serial leased destination with the SSD bridge before adding concurrency; repeat the
+matched direct/bridge/fio/H2D sweep with checksums and full verification. Do not apply the standalone
+2.49x–10.39x ratios to SSD or model throughput. The 64/256 KiB SSD method-order effect remains open.
+Measure later overlap with an event timeline instead of inferring it from component sums.
+CPU sampling remains permission-blocked; CUDA memcheck launcher diagnosis is also outstanding.
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
@@ -553,7 +603,11 @@ Mistral/Mixtral integration yet; native container/chunk integration and bounded 
 
 The newest commits are currently local on `codex/crc32c-acceleration`; GitHub and the primary
 Ubuntu checkout still have `main` at `1013fd2`. Do not expect `git pull main` to retrieve the CRC
-optimization until that branch is published/merged. For the latest local branch, install the
+optimization or destination diagnostic until that branch is published/merged. A complete branch
+bundle is also retained at `/home/ilkergalipatak/harpq-destination.1iPAYo/validated-destination.bundle`
+(Mac copy: `build/destination-check/validated-destination.bundle`); clone its
+`codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
+For the latest local branch, install the
 locked Python dependencies and run:
 
 ```sh
