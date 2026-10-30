@@ -137,6 +137,25 @@ this is a short, warm, synthetic baseline without model/compute overlap, cold-ca
 production queueing or locked clocks. Read amplification of 1 only describes these fully aligned
 fixtures. Preserve all command/stdout/stderr records, binary hashes, GPU snapshots and JSON hashes.
 
+### Opt-in pooled bridge comparison
+
+The transfer runner also accepts opt-in `--include-pooled`. This adds `bridge-pool` adjacent to
+`bridge` and reverses both with the other methods on odd repetitions. `bridge-pool` has one fixed
+destination and owned consumer stream created before timing; its release synchronization remains
+inside the timed read loop. No compute is submitted. CRC, SQE/CQE accounting, payloads, pre/post
+full D2H verification and volumes are identical to `bridge`; the runner validates the pool's exact
+one-slot byte budget, zero occupied slots at the end and distinct service class. Smoke includes
+corrupt-CRC rejection for the pooled path. Default runs retain the previous method set.
+
+```sh
+.venv/bin/python scripts/benchmark_transfers.py --build build/native-cuda \
+  --scratch /target/nvme/harpq-scratch --output benchmarks/results/pool-sweep --include-pooled
+```
+
+Pool construction/free is amortized outside timing; fresh-path per-packet allocation/free is inside.
+Report that asymmetry and the fixed VRAM reservation. This measures warm serial packet service,
+not cold-start TTFT, compute overlap, a production cache or full-model throughput.
+
 ## Standalone CRC32C diagnostic
 
 `harpq_crc32c_benchmark` measures the public CPU checksum implementation independently

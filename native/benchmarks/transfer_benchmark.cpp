@@ -45,7 +45,7 @@ struct Sample {
 
 template <class Source>
 Sample ReadOne(Source& source, const PacketReadRequest& request,
-               const std::vector<std::uint8_t>& expected, bool verify) {
+               const std::vector<std::uint8_t>& expected, bool verify, CudaPacketDevicePool* pool) {
   const auto begin = Clock::now();
   auto submitted = source.Submit(request);
   Require(submitted.status == DirectPacketLoadStatus::kSubmitted, "read not admitted");
@@ -60,11 +60,19 @@ Sample ReadOne(Source& source, const PacketReadRequest& request,
   sample.stats = ready.stats;
   if constexpr (std::is_same_v<Source, CudaDirectPackFile>) {
     const auto enqueue_begin = Clock::now();
-    auto transfer = std::move(*ready.ready).EnqueueH2d();
+    CudaPacketTransfer transfer;
+    if (pool != nullptr) {
+      auto admitted = std::move(*ready.ready).TryEnqueueH2d(*pool);
+      Require(admitted.has_value(), "serial destination pool exhausted");
+      transfer = std::move(*admitted);
+    } else { transfer = std::move(*ready.ready).EnqueueH2d(); }
     sample.enqueue_host_us = Micros(enqueue_begin, Clock::now());
     Require(transfer.Wait() == CompletionState::kComplete, "H2D did not complete");
     const auto* observation = transfer.observation();
     Require(observation != nullptr, "completed transfer has no observation");
+    Require(std::string(observation->service_class_id) ==
+                (pool ? "direct-h2d-pooled/host-observed-v1" : PacketServiceObservation::service_class),
+            "wrong transfer service class");
     sample.critical_us = observation->critical_path_us;
     sample.io_us = observation->io_service_us;
     sample.h2d_us = observation->h2d_service_us;
@@ -87,7 +95,7 @@ Sample ReadOne(Source& source, const PacketReadRequest& request,
 
 template <class Source>
 void Run(Source& source, const char* mode, std::uint64_t pack_bytes, std::size_t bytes,
-         std::size_t warmup, std::size_t iterations) {
+         std::size_t warmup, std::size_t iterations, CudaPacketDevicePool* pool = nullptr) {
   const auto capability = source.direct_capability();
   Require(capability.supported && capability.alignment.source == DirectIoAlignmentSource::kStatxDioalign,
           "authoritative direct-I/O capability unavailable");
@@ -99,7 +107,7 @@ void Run(Source& source, const char* mode, std::uint64_t pack_bytes, std::size_t
                             Crc32c(expected.data(), expected.size()), PacketRequirement::kRequired};
   const auto read = [&](std::size_t index, bool verify) {
     request.file_offset = (index % (pack_bytes / bytes)) * bytes;
-    return ReadOne(source, request, expected, verify);
+    return ReadOne(source, request, expected, verify, pool);
   };
   // Correctness checks are outside timing; every timed packet still validates CRC.
   static_cast<void>(read(0, true));
@@ -115,6 +123,8 @@ void Run(Source& source, const char* mode, std::uint64_t pack_bytes, std::size_t
   const double elapsed_us = Micros(begin, Clock::now());
   static_cast<void>(read(iterations - 1, true));
   Require(std::isfinite(elapsed_us) && elapsed_us > 0, "invalid benchmark clock duration");
+  Require(pool == nullptr || (pool->slot_count() == 1 && pool->slot_capacity() == bytes && pool->in_use() == 0),
+          "pool budget changed or destination not released");
 
   std::size_t physical = 0, logical = 0, submitted = 0, submissions = 0, completions = 0;
   double io = 0, h2d = 0, enqueue = 0;
@@ -139,6 +149,11 @@ void Run(Source& source, const char* mode, std::uint64_t pack_bytes, std::size_t
             << "\"acceptance_evidence\":false,\"payload_bytes\":" << bytes
             << ",\"pack_bytes\":" << pack_bytes << ",\"queue_depth\":1,\"ring_slots\":1"
             << ",\"warmup\":" << warmup << ",\"iterations\":" << iterations
+            << ",\"destination_pool_slots\":" << (pool ? pool->slot_count() : 0)
+            << ",\"destination_pool_capacity_bytes\":" << (pool ? pool->slot_capacity() : 0)
+            << ",\"destination_pool_in_use_after\":" << (pool ? pool->in_use() : 0)
+            << ",\"service_class\":\"" << (pool ? "direct-h2d-pooled/host-observed-v1" :
+                   (std::string(mode) == "bridge" ? PacketServiceObservation::service_class : "direct")) << '"'
             << ",\"logical_bytes\":" << logical << ",\"physical_io_bytes\":" << physical
             << ",\"bytes_submitted\":" << submitted << ",\"submissions\":" << submissions
             << ",\"completions\":" << completions << ",\"read_amplification\":1"
@@ -151,15 +166,15 @@ void Run(Source& source, const char* mode, std::uint64_t pack_bytes, std::size_t
             << ",\"mean_io_service_us\":" << io / iterations
             << ",\"mean_h2d_service_us\":" << h2d / iterations
             << ",\"mean_enqueue_host_us\":" << enqueue / iterations
-            << ",\"timing\":\"host wall includes CRC, dispatch, allocation/free; D2H outside timing\"}\n";
+            << ",\"timing\":\"host wall includes CRC, dispatch, destination release; fresh allocation/free included; pool setup and D2H outside timing\"}\n";
 }
 }  // namespace
 
 int main(int argc, char** argv) {
   try {
-    Require(argc == 6, "usage: harpq_transfer_benchmark direct|bridge PACK BYTES WARMUP ITERATIONS");
+    Require(argc == 6, "usage: harpq_transfer_benchmark direct|bridge|bridge-pool PACK BYTES WARMUP ITERATIONS");
     const std::string mode(argv[1]);
-    Require(mode == "direct" || mode == "bridge", "mode must be direct or bridge");
+    Require(mode == "direct" || mode == "bridge" || mode == "bridge-pool", "invalid transfer mode");
     const auto bytes = Number(argv[3], 1048576);
     Require(bytes == 65536 || bytes == 262144 || bytes == 1048576, "unsupported payload size");
     const auto warmup = Number(argv[4], 1000);
@@ -169,10 +184,13 @@ int main(int argc, char** argv) {
     const auto pack_bytes = std::filesystem::file_size(argv[2]);
     Require(pack_bytes >= bytes && pack_bytes <= 1073741824 && pack_bytes % bytes == 0,
             "pack must be aligned and no larger than 1 GiB");
-    if (mode == "bridge") {
+    if (mode != "direct") {
       CudaPacketRing ring(PacketRingConfig{1, bytes, 4096});
       CudaDirectPackFile source(ring, argv[2], pack_bytes, DirectPacketIoConfig{1});
-      Run(source, "bridge", pack_bytes, bytes, warmup, iterations);
+      if (mode == "bridge-pool") {
+        CudaPacketDevicePool pool(1, bytes);
+        Run(source, "bridge-pool", pack_bytes, bytes, warmup, iterations, &pool);
+      } else { Run(source, "bridge", pack_bytes, bytes, warmup, iterations); }
     } else {
       PacketRing ring(PacketRingConfig{1, bytes, 4096});
       DirectPackFile source(argv[2], pack_bytes, ring, DirectPacketIoConfig{1});

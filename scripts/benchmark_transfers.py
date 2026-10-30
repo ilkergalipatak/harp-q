@@ -60,7 +60,34 @@ def record(output: Path, label: str, command: list[str], *, decode: bool = True)
     return json.loads(result.stdout) if decode else result.stdout
 
 
-def native_negative_checks(output: Path, executable: Path, scratch: Path, pack: Path) -> None:
+def case_modes(repeat: int, *, smoke: bool, include_pooled: bool) -> list[str]:
+    modes = ["fio1", "fio8", "direct", "bridge"]
+    if include_pooled:
+        modes.append("bridge-pool")
+    modes.append("h2d")
+    if smoke:
+        modes.remove("fio8")
+    return modes[::-1] if repeat % 2 else modes
+
+
+def native_rate(data: dict, mode: str, size: int, volume: int) -> float:
+    if (data.get("status") != "ok" or data.get("mode") != mode or
+            data.get("verified") is not True or data.get("acceptance_evidence") is not False or
+            data.get("physical_io_bytes") != volume or data.get("logical_bytes") != volume or
+            data.get("payload_bytes") != size):
+        raise ValueError("native scope/volume/verification mismatch")
+    if mode == "bridge-pool" and (data.get("destination_pool_slots") != 1 or
+            data.get("destination_pool_capacity_bytes") != size or
+            data.get("destination_pool_in_use_after") != 0 or
+            data.get("service_class") != "direct-h2d-pooled/host-observed-v1"):
+        raise ValueError("pooled scope/budget/release mismatch")
+    rate = data.get("bandwidth_bytes_per_second", 0)
+    summarize([rate])
+    return rate
+
+
+def native_negative_checks(output: Path, executable: Path, scratch: Path, pack: Path,
+                           *, include_pooled: bool = False) -> None:
     cases = [("invalid-size", ["direct", str(pack), "65535", "1", "1"]),
              ("invalid-volume", ["direct", str(pack), "1048576", "1", "4096"]),
              ("invalid-mode", ["unknown", str(pack), "65536", "1", "1"])]
@@ -72,7 +99,7 @@ def native_negative_checks(output: Path, executable: Path, scratch: Path, pack: 
         stream.flush()
         os.fsync(stream.fileno())
     cases.extend((f"corrupt-{mode}", [mode, str(bad), "65536", "1", "1"])
-                 for mode in ("direct", "bridge"))
+                 for mode in (["direct", "bridge", "bridge-pool"] if include_pooled else ["direct", "bridge"]))
     for label, arguments in cases:
         try:
             record(output, label, [str(executable), *arguments], decode=False)
@@ -91,6 +118,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True, help="new evidence directory; never overwrite")
     parser.add_argument("--build", type=Path, required=True, help="explicit CUDA-ON/io_uring-ON Release build")
     parser.add_argument("--smoke", action="store_true", help="one small functional round, no performance claim")
+    parser.add_argument("--include-pooled", action="store_true", help="also compare the opt-in fixed device pool")
     args = parser.parse_args()
     if sys.platform != "linux" or not args.scratch.is_dir():
         parser.error("requires Linux and an existing scratch directory")
@@ -127,14 +155,10 @@ def main() -> None:
             stream.flush()
             os.fsync(stream.fileno())
         if args.smoke:
-            native_negative_checks(output, native, Path(scratch), pack)
+            native_negative_checks(output, native, Path(scratch), pack, include_pooled=args.include_pooled)
         for repeat in range(repeats):
             for size in sizes if repeat % 2 == 0 else reversed(sizes):
-                modes = ["fio1", "fio8", "direct", "bridge", "h2d"]
-                if args.smoke:
-                    modes.remove("fio8")
-                if repeat % 2:
-                    modes.reverse()
+                modes = case_modes(repeat, smoke=args.smoke, include_pooled=args.include_pooled)
                 for mode in modes:
                     label = f"{mode}-{size}-r{repeat}"
                     if mode.startswith("fio"):
@@ -156,20 +180,19 @@ def main() -> None:
                     else:
                         data = record(output, label, [str(native), mode, str(pack), str(size),
                                       str(warmup_volume // size), str(volume // size)])
-                        if (data.get("status") != "ok" or data.get("physical_io_bytes") != volume or
-                                data.get("logical_bytes") != volume or data.get("verified") is not True):
-                            raise ValueError("native volume/verification mismatch")
-                        rate = data["bandwidth_bytes_per_second"]
+                        rate = native_rate(data, mode, size, volume)
                     summarize([rate])
                     rates.setdefault(f"{mode}-{size}", []).append(rate)
                     print(f"{label}: {rate / 1e9:.4f} GB/s", flush=True)
             record(output, f"gpu-after-r{repeat}", snapshot, decode=False)
     summary = {"scope": "bounded synthetic transfer baseline; no model or overlap claim",
                "smoke": args.smoke, "acceptance_evidence": False,
+               "include_pooled": args.include_pooled,
                "timed_bytes_per_trial": volume, "warmup_bytes_per_trial": warmup_volume,
                "results": {key: summarize(values) for key, values in rates.items()},
                "note": "fio1 matches native QD1; fio8 and queued-event H2D are denominators only; "
-                       "native rates include CRC, dispatch and, for bridge, allocation/free"}
+                       "native rates include CRC, dispatch and destination release; bridge includes allocation/free; "
+                       "bridge-pool reserves one destination outside timing, no compute overlap"}
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(output.glob("*.json"))}
     (output / "sha256.json").write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")

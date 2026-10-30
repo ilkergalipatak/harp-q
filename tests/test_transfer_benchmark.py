@@ -45,6 +45,32 @@ class TransferBenchmarkTests(unittest.TestCase):
         self.assertEqual(pattern[:256], bytes(range(256)))
         self.assertEqual(pattern[-256:], bytes(range(256)))
 
+    def test_pool_comparison_is_opt_in_and_reverses_method_order(self) -> None:
+        modes = self.module["case_modes"]
+        self.assertEqual(modes(0, smoke=False, include_pooled=False),
+                         ["fio1", "fio8", "direct", "bridge", "h2d"])
+        paired = ["fio1", "fio8", "direct", "bridge", "bridge-pool", "h2d"]
+        self.assertEqual(modes(0, smoke=False, include_pooled=True), paired)
+        self.assertEqual(modes(1, smoke=False, include_pooled=True), paired[::-1])
+        self.assertNotIn("fio8", modes(0, smoke=True, include_pooled=True))
+
+    def test_pooled_results_require_exact_scope_budget_and_work(self) -> None:
+        data = {"status": "ok", "mode": "bridge-pool", "verified": True,
+                "acceptance_evidence": False, "physical_io_bytes": 1048576,
+                "logical_bytes": 1048576, "payload_bytes": 65536,
+                "destination_pool_slots": 1, "destination_pool_capacity_bytes": 65536,
+                "destination_pool_in_use_after": 0, "bandwidth_bytes_per_second": 1e9,
+                "service_class": "direct-h2d-pooled/host-observed-v1"}
+        parse = self.module["native_rate"]
+        self.assertEqual(parse(data, "bridge-pool", 65536, 1048576), 1e9)
+        for change in ({"mode": "bridge"}, {"verified": False}, {"acceptance_evidence": True},
+                       {"logical_bytes": 1}, {"payload_bytes": 1}, {"destination_pool_slots": 2},
+                       {"destination_pool_capacity_bytes": 1}, {"destination_pool_in_use_after": 1},
+                       {"service_class": "direct-h2d/host-observed-v1"},
+                       {"bandwidth_bytes_per_second": float("nan")}):
+            with self.assertRaises(ValueError):
+                parse({**data, **change}, "bridge-pool", 65536, 1048576)
+
 
 if __name__ == "__main__":
     unittest.main()
