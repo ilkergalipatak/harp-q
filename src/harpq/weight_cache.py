@@ -89,8 +89,8 @@ class TierPolicy:
 
     def __init__(self, capacity_bytes: int, packet_capacity_bytes: int):
         CacheConfig(packet_capacity_bytes, capacity_bytes, 0)
-        self.capacity_bytes = capacity_bytes
-        self.packet_capacity_bytes = packet_capacity_bytes
+        self._capacity_bytes = capacity_bytes
+        self._packet_capacity_bytes = packet_capacity_bytes
         self._slots = capacity_bytes // packet_capacity_bytes
         self._entries: dict[CacheKey, _Entry] = {}
         self._owner = object()
@@ -98,6 +98,14 @@ class TierPolicy:
         self._high_water_bytes = 0
         self._counters = dict(admissions=0, dependency_bypasses=0, capacity_bypasses=0,
                               evictions=0, cascade_victims=0)
+
+    @property
+    def capacity_bytes(self) -> int:
+        return self._capacity_bytes
+
+    @property
+    def packet_capacity_bytes(self) -> int:
+        return self._packet_capacity_bytes
 
     @property
     def counters(self) -> dict:

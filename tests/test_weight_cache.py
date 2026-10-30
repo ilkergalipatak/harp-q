@@ -178,6 +178,32 @@ class WeightCacheTests(unittest.TestCase):
             traces.append((trace, cache.snapshot()))
         self.assertEqual(traces[0], traces[1])
 
+    def test_tier_budgets_are_read_only_and_snapshots_are_detached(self):
+        tier = TierPolicy(C, C)
+        tier.commit(tier.plan(key()), 1, 20)
+        for name in ("capacity_bytes", "packet_capacity_bytes"):
+            with self.assertRaises(AttributeError):
+                setattr(tier, name, 2 * C)
+        state = tier.snapshot()
+        state["entries"][0]["key"]["matrix_id"] = "changed"
+        state["counters"]["admissions"] = 1000
+        self.assertTrue(tier.contains(key()))
+        self.assertEqual(tier.counters["admissions"], 1)
+
+    def test_hits_update_lru_and_nested_holds_require_balanced_release(self):
+        tier = TierPolicy(2 * C, C)
+        for seq, name in enumerate(("a", "b", "a"), 1):
+            tier.commit(tier.plan(key(name)), seq, 20)
+        self.assertEqual(tier.plan(key("c")).evicted, (key("b"),))
+        tier.hold(key("b"))
+        tier.hold(key("b"))
+        tier.release(key("b"))
+        self.assertEqual(tier.plan(key("c")).evicted, (key("a"),))
+        tier.release(key("b"))
+        self.assertEqual(tier.plan(key("c")).evicted, (key("b"),))
+        with self.assertRaises(ValueError):
+            tier.release(key("b"))
+
 
 if __name__ == "__main__":
     unittest.main()
