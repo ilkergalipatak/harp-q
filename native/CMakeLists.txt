@@ -1,5 +1,6 @@
 add_library(harpq_native STATIC
   src/stage_codec.cpp
+  src/weight_cache_policy.cpp
 )
 add_library(HARPQ::native ALIAS harpq_native)
 
@@ -53,6 +54,13 @@ if(UNIX)
   endif()
   if(BUILD_TESTING)
     find_package(Python3 3.11 COMPONENTS Interpreter REQUIRED)
+    add_executable(harpq_weight_cache_policy_probe tests/weight_cache_policy_probe.cpp)
+    target_link_libraries(harpq_weight_cache_policy_probe PRIVATE HARPQ::native)
+    target_include_directories(harpq_weight_cache_policy_probe SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+    target_compile_options(harpq_weight_cache_policy_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME native.weight_cache_policy COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_weight_cache.py --policy-probe $<TARGET_FILE:harpq_weight_cache_policy_probe>)
+    set_tests_properties(native.weight_cache_policy PROPERTIES TIMEOUT 90)
     add_executable(harpq_container_probe tests/container_probe.cpp)
     target_link_libraries(harpq_container_probe PRIVATE HARPQ::container)
     target_include_directories(harpq_container_probe SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
