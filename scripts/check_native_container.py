@@ -71,28 +71,45 @@ def main():
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--gpu", action="store_true")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="harpq-container-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="harpq-container-", dir=os.environ.get("HARPQ_DIRECT_IO_TEST_DIR")) as scratch:
         scratch = Path(scratch)
         cases = 0
         def invoke(path):
             return subprocess.run([str(args.probe.resolve()), str(path)], capture_output=True, text=True, timeout=30)
-        def success(label, mutation=lambda p: None, available=4):
+        def success(label, mutation=lambda p: None, available=4, indexed=4, runtime_cut=None):
             nonlocal cases
             path = scratch / label
             matrices, samples = fixture(path)
             mutation(path)
             completed = invoke(path)
+            if args.gpu and completed.returncode == 77:
+                print(completed.stderr, file=sys.stderr)
+                raise SystemExit(77)
             assert completed.returncode == 0, (label, completed.stderr)
             result = json.loads(completed.stdout)
             reference = ContainerReader(path)
             assert result["manifest"] == reference.manifest.to_dict()
             assert result["records"] == [r.to_dict() for r in reference.records]
             for name, matrix in matrices.items():
-                assert result["matrices"][name]["available"] == [i < available for i in range(4)]
+                assert result["matrices"][name]["available"] == [i < available for i in range(indexed)]
                 sample = samples[name]
+                cut = (runtime_cut or {}).get(name, available)
+                if args.gpu:
+                    np.testing.assert_allclose(result["matrices"][name]["no_bias"],
+                        progressive_matmul(sample["input"], matrix, prefix=1), atol=2e-4, rtol=2e-4)
                 for prefix in range(1, 5):
-                    expected = progressive_matmul(sample["input"], matrix, prefix=min(prefix, available), bias=sample["bias"])
+                    expected = progressive_matmul(sample["input"], matrix, prefix=min(prefix, available, cut), bias=sample["bias"])
                     np.testing.assert_allclose(result["matrices"][name]["prefixes"][prefix - 1], expected, atol=2e-4, rtol=2e-4)
+                    if args.gpu:
+                        service = result["matrices"][name]["services"][prefix - 1]
+                        effective = min(prefix, available, cut)
+                        failed_read = int(cut < min(prefix, available))
+                        records = [r for r in reference.records if r.metadata["matrix_id"] == name][:effective]
+                        assert service["prefix"] == effective and service["reads"] == effective + failed_read
+                        assert service["logical_bytes"] == sum(r.length for r in records)
+                        assert service["physical_bytes"] == (effective + failed_read) * ((records[0].length + 4095) // 4096 * 4096)
+                        assert service["pool_capacity"] == (records[0].length + 4095) // 4096 * 4096
+                        assert service["stop"] == (2 if failed_read else 0 if effective == prefix else 1)
             cases += 1
         def failure(label, mutation, error):
             nonlocal cases
@@ -103,6 +120,12 @@ def main():
             assert completed.returncode == 1 and error in completed.stderr, (label, completed.returncode, completed.stderr)
             cases += 1
         success("normal")
+        success("numeric-boundaries", lambda p: update_manifest(p, lambda m: m["metadata"].update(
+            low=-(2**63), high=2**64-1, finite=1e200, text='\\"123456789012345678901234567890')))
+        def indexed_prefix(path):
+            update_index(path, lambda records: records.__setitem__(slice(None), [r for r in records if r["stage"] < 2]))
+            update_manifest(path, lambda m: m.update(packet_count=4, packs=[p for p in m["packs"] if p["name"] not in ("refine-2.pack", "refine-3.pack")]))
+        success("indexed-prefix", indexed_prefix, available=2, indexed=2)
         for stage in range(1, 4):
             success(f"missing-{stage}", lambda p, s=stage: (p / f"refine-{s}.pack").unlink(), available=stage)
         failure("missing-base", lambda p: (p / "base.pack").unlink(), "cannot open")
@@ -136,6 +159,7 @@ def main():
             (path / "index.bin").write_bytes(value)
             index_digest(path)
         failure("index-short", lambda p: index_bytes(p, b"HARPQIDX"), "index header")
+        failure("index-utf8", lambda p: index_bytes(p, (p / "index.bin").read_bytes()[:20] + b"\xff" + (p / "index.bin").read_bytes()[21:]), "JSON")
         failure("index-tail", lambda p: index_bytes(p, (p / "index.bin").read_bytes() + b"x"), "trailing")
         failure("index-length", lambda p: index_bytes(p, (p / "index.bin").read_bytes()[:16] + struct.pack("<I", 2**32-1)), "record length")
         def duplicate_json(path):
@@ -169,6 +193,12 @@ def main():
             (path / "base.pack").write_bytes(data)
             pack_digest(path, "base.pack")
         failure("packet-crc", lambda p: damaged_payload(p, 20), "CRC32C")
+        def optional_crc(path):
+            update_index(path, lambda records: records[4].update(crc32c=records[4]["crc32c"] ^ 1))
+        if args.gpu:
+            success("optional-crc", optional_crc, runtime_cut={"a:katman/İ": 2})
+        else:
+            failure("optional-crc", optional_crc, "CRC32C")
         def legacy(path):
             reference = ContainerReader(path)
             for pack in reference.manifest.packs:
@@ -179,6 +209,24 @@ def main():
             failure("legacy", legacy, "buffered-only legacy extent")
         else:
             success("legacy", legacy)
+        # A descriptor retained by the reader must not accept later in-place changes.
+        path = scratch / "post-validation-change"
+        fixture(path)
+        with subprocess.Popen([str(args.probe.resolve()), str(path), "--gate"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True) as process:
+            try:
+                assert process.stdout.readline() == "READY\n"
+                data = bytearray((path / "base.pack").read_bytes())
+                data[-1] ^= 1  # Padding: packet CRC cannot detect this change.
+                (path / "base.pack").write_bytes(data)
+                output, error = process.communicate("continue\n", timeout=30)
+                assert process.returncode == 1 and "file changed" in error, (output, error)
+                cases += 1
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
     print(f"native container {'GPU' if args.gpu else 'CPU'}: {cases} contract cases passed")
 
 

@@ -2,7 +2,7 @@
 #include "harpq/progressive_gemv.hpp"
 #include "generated/golden_vectors.hpp"
 #include "generated/streamed_vectors.hpp"
-#include "serial_gemv_support.hpp"
+#include "../src/serial_gemv_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -146,7 +146,7 @@ class Pack final {
   std::array<std::optional<PacketReadRequest>, 4> requests;
 };
 
-using harpq::test_support::SerialGemv;
+using harpq::native_runtime::detail::SerialGemv;
 
 CudaDirectPacketLoadResult Read(CudaDirectPackFile& source, const PacketReadRequest& request) {
   const auto submitted = source.Submit(request);

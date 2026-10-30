@@ -83,10 +83,27 @@ if(HARPQ_HAS_IO_URING)
   target_compile_options(harpq_cuda_direct_packet_io PRIVATE -Wall -Wextra -Wpedantic)
   set_target_properties(harpq_cuda_direct_packet_io PROPERTIES
     CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+  add_library(harpq_container_gemv STATIC ../src/container_gemv.cpp)
+  add_library(HARPQ::container_gemv ALIAS harpq_container_gemv)
+  target_link_libraries(harpq_container_gemv PUBLIC
+    HARPQ::container HARPQ::cuda_direct_packet_io HARPQ::progressive_gemv)
+  target_compile_options(harpq_container_gemv PRIVATE -Wall -Wextra -Wpedantic)
+  set_target_properties(harpq_container_gemv PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
   add_executable(harpq_transfer_benchmark ../benchmarks/transfer_benchmark.cpp)
   target_link_libraries(harpq_transfer_benchmark PRIVATE HARPQ::cuda_direct_packet_io)
   target_compile_options(harpq_transfer_benchmark PRIVATE -Wall -Wextra -Wpedantic)
   if(BUILD_TESTING)
+    add_executable(harpq_container_gemv_probe ../tests/container_probe.cpp)
+    target_link_libraries(harpq_container_gemv_probe PRIVATE
+      HARPQ::container_gemv)
+    target_include_directories(harpq_container_gemv_probe SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
+    target_compile_options(harpq_container_gemv_probe PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_definitions(harpq_container_gemv_probe PRIVATE HARPQ_CONTAINER_GPU=1
+      HARPQ_TEST_REQUIRE_CUDA=$<STREQUAL:${HARPQ_ENABLE_CUDA},ON>
+      HARPQ_TEST_REQUIRE_IO=$<STREQUAL:${HARPQ_ENABLE_IO_URING},ON>)
+    add_test(NAME native.container_gemv COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_container.py --probe $<TARGET_FILE:harpq_container_gemv_probe> --gpu)
+    set_tests_properties(native.container_gemv PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
     add_executable(harpq_streamed_gemv_test ../tests/streamed_gemv_test.cpp)
     target_link_libraries(harpq_streamed_gemv_test PRIVATE
       HARPQ::cuda_direct_packet_io HARPQ::progressive_gemv)

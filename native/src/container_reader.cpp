@@ -339,7 +339,10 @@ ContainerReader::ContainerReader(const std::string& directory, ContainerLimits l
     for (std::size_t i = 0; i < impl_->files.size(); ++i) {
       if (impl_->files[i].fd >= 0) { VerifyHash(impl_->files[i], pack_digests[i]); }
     }
-  } catch (const Json::exception& error) { throw ContainerError(std::string("invalid container JSON: ") + error.what()); }
+  } catch (const Json::exception& error) {
+    // Parser diagnostics can contain raw invalid UTF-8 or attacker-controlled text.
+    throw ContainerError("invalid container JSON (error " + std::to_string(error.id) + ")");
+  }
 }
 ContainerReader::~ContainerReader() = default;
 ContainerReader::ContainerReader(ContainerReader&&) noexcept = default;

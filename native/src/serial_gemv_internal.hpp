@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace harpq::test_support {
+namespace harpq::native_runtime::detail {
 using namespace harpq::native_runtime;
 inline void Check(cudaError_t status) {
   if (status != cudaSuccess) { throw std::runtime_error(cudaGetErrorString(status)); }
@@ -25,7 +25,7 @@ class DeviceFloats final {
   float* data = nullptr;
 };
 
-// Test-only serial composition. Each kernel consumes ONE admitted packet on its
+// Private serial composition. Each kernel consumes ONE admitted packet on its
 // own stream; the logical prefix is enforced here, never by renumbering requests.
 // No multi-packet fused launch, async pipeline or FP32 weight materialization.
 class SerialGemv final {
@@ -88,4 +88,4 @@ class SerialGemv final {
   float* next_;
 };
 
-}  // namespace harpq::test_support
+}  // namespace harpq::native_runtime::detail
