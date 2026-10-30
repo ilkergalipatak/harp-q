@@ -1,6 +1,6 @@
 # Native Ubuntu host baseline
 
-Latest correctness verification, serial destination diagnostic and portable/SSE4.2 CRC comparison: 2026-10-30
+Latest correctness verification and fixed-pool SSD-to-GPU comparison: 2026-10-30
 Europe/Istanbul, on NVIDIA driver `580.178.04`. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
@@ -39,6 +39,62 @@ Xorg, GNOME, Firefox, and Nautilus. Performance runs must record or eliminate th
 The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsung SSD 980 PRO
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
+
+## Fixed destination pool: matched SSD-to-GPU comparison — 2026-10-30
+
+Tested source: `298a1974c235d0167ac7d262a1b9d1f40dc77e73` (pool code `c003163`), built as `7f165ab`
+plus its subsequently committed overlay in `/home/ilkergalipatak/harpq-pool.s0G7oL/repo`.
+Source-list SHA-256 `4c8a7f0d8e1211822ea043fdb711670e9d4844d17ab6bba7299e8fba3d500ef4` matches
+Mac/Linux. Transfer executable SHA-256:
+`2ee07f5ea76900dd2d4c87135702647fb11afb3e144a10d3f7141944b0fd669b`.
+
+Same Ryzen 9 7950X / RTX 4090 / native Ubuntu 24.04.4, kernel 6.11.0-28, driver 580.178.04,
+CUDA 12.0.140, G++ 12.4, liburing 2.5, fio 3.36, ext4 Samsung 980 PRO target. Release `-O3 -DNDEBUG`,
+CUDA/io_uring explicitly ON, architecture 89 and runtime-selected SSE4.2 CRC. No model, batch or
+context applies: this is serialized packet service with no compute submitted.
+
+The opt-in `--include-pooled` sweep retains identical direct/fio/H2D denominators and adds the
+one-slot `bridge-pool` beside allocating `bridge`. Both reverse order with all methods on odd trials.
+Each case uses 16 MiB warm-up, 256 MiB timed volume and five repetitions on the same temporary
+256 MiB pack. CRC stays enabled; each native case has pre/post full-payload D2H checks outside
+timing and exact read/SQE/CQE accounting. The pool reserves one payload-sized destination and one
+consumer stream before timing; its synchronization/release is inside the timed loop. Fresh-path
+allocation/free stays inside timing. Driver allocation/context/stream overhead is extra to the
+stated 64 KiB/256 KiB/1 MiB destination byte budgets.
+
+| Payload | Allocating bridge GB/s median [range] | Pooled bridge GB/s median [range] | Ratio |
+|---|---|---|---|
+| 64 KiB | 0.494 [0.489–0.497] | 1.268 [1.260–1.276] | 2.57x |
+| 256 KiB | 1.292 [1.287–1.300] | 2.004 [1.993–2.005] | 1.55x |
+| 1 MiB | 2.246 [2.222–2.255] | 2.719 [2.694–2.780] | 1.21x |
+
+Every pooled trial exceeds the allocating path's best trial at the same size; retain the opt-in
+pool. Host enqueue means (trial medians) fall from 42.592/43.756/44.918 us to 1.528/1.649/2.157 us.
+Critical-path p50 medians fall from 92.839/160.569/428.577 us to 39.900/118.529/383.297 us; p95
+medians from 150.999/204.219/448.717 us to 101.049/162.129/393.887 us. Critical path ends at H2D
+completion; the whole-loop throughput also includes release. These intervals are not additive
+bandwidth estimates or evidence of compute overlap.
+
+Denominator GB/s medians (64 KiB / 256 KiB / 1 MiB): native direct 0.699 / 1.870 / 3.104;
+fio QD1 1.570 / 2.397 / 3.486; fio QD8 4.474 / 5.592 / 5.592; queued H2D 18.434 / 24.144 / 25.944.
+Direct 64 KiB remains strongly order-sensitive: range 0.692–1.471 GB/s. Do not infer a universal
+direct-versus-pooled ranking or close the production fio/H2D gates from these short warm trials.
+Read amplification is 1 only for the aligned synthetic fixture, not real model packets.
+
+GPU snapshots: 235 MiB desktop usage, 46 C before and 47 C after, PCIe Gen4 x16, SM clock
+2745 → 2565 MHz, memory 10501 MHz, P2 → P0. Clocks were not locked and background desktop work
+remained active. No settings were changed. All 132 sweep and 20 smoke JSON hashes validate; raw
+evidence remains under `benchmarks/results/pool-*`, with ignored Mac copy `build/pool-check/`.
+
+85 Python tests pass on Mac/Linux; all 12 CUDA-ON CTests pass. The CPU-OFF gate has five native
+passes and seven explained CUDA skips. UBSan passes with strict compiler warnings. Removing the
+consumer wait makes the lifetime test fail; injected cleanup failures abort as required. Existing
+native feedback/replay still passes. Physical multi-GPU was not tested; device-mismatch validation
+uses injection. The previously recorded CUDA memcheck launcher failure remains unresolved.
+
+This completes the bounded allocation-pool slice, not a packet cache or full inference runtime.
+Consumers must use the owned stream; the existing GEMV/model adapters are not yet connected to
+pooled stage packets. No model-quality, TTFT, token-latency or production acceptance claim is made.
 
 ## Serial destination allocation diagnostic — 2026-10-30
 
@@ -79,11 +135,11 @@ as expected. CUDA memcheck remains unavailable as evidence: initial injection-li
 an explicit installed-library path then reached a launcher failure before instrumentation, also
 reproduced on the unchanged H2D executable. No package repair or security changes were attempted.
 
-Conclusion: allocation reuse merits a bounded owning-lease implementation. **The production bridge
-still allocates per packet.** No GPU pool/cache or compute ownership extension has been implemented,
-and these ratios must not be extrapolated to SSD-to-GPU or model throughput. All production
-acceptance gates remain open. See `BENCHMARK_PROTOCOL.md` for exact timing scope and `HANDOFF.md`
-for reproduction commands and the next implementation step.
+Conclusion at that diagnostic checkpoint: allocation reuse merited a bounded owning lease; the
+bridge still allocated per packet. The newer fixed-pool section above records its subsequent
+implementation and matched SSD measurements. The standalone diagnostic ratios must not be
+extrapolated to SSD-to-GPU or model throughput. All production acceptance gates remain open.
+See `BENCHMARK_PROTOCOL.md` for timing scope and `HANDOFF.md` for the current recovery state.
 
 ## CRC acceleration comparison — 2026-10-30
 

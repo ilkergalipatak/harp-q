@@ -1,18 +1,21 @@
 # HARP-Q handoff
 
 Latest Linux verification: 2026-10-30 Europe/Istanbul on the native Ubuntu 24.04 / RTX 4090 host,
-driver `580.178.04`. Tested source is byte-identical to destination diagnostic commit
-`47c8c556615b58b11d2358beba5a246850ff6e13`. All 83 Python and 12 CUDA-ON native tests passed.
-The five-trial serial 1 MiB allocation/H2D/free diagnostic measured 123.601 us with fresh allocation
-versus 49.636 us with one reused destination. This does not change the runtime or demonstrate model
-speedup. Host UBSan passed; CUDA memcheck could not launch either the new or existing H2D executable.
-Full ranges, scope and previous CRC/SSD results are in `HOST_BASELINE.md`.
+driver `580.178.04`. Tested source is byte-identical to pooled-bridge checkpoint
+`298a1974c235d0167ac7d262a1b9d1f40dc77e73` (pool implementation: `c003163`). All 85 Python and
+12 CUDA-ON native tests passed. The opt-in fixed destination pool retains ownership through H2D
+and its owned consumer stream. Five-trial serial 1 MiB SSD-to-GPU throughput improved from 2.246
+to 2.719 GB/s with CRC enabled. This is warm synthetic packet service, not model throughput.
+UBSan and an omitted-consumer-wait mutant passed their expected checks. The previously diagnosed
+CUDA memcheck launcher failure remains unresolved, not passing evidence. Full ranges and scope
+are in `HOST_BASELINE.md`.
 Earlier Mac and performance evidence is dated separately below. This file is the recovery source if the
 Codex task cannot be handed off directly.
 
-Current work: CRC acceleration `6da9b95` and destination diagnostic `47c8c55` are local on
+Current work: CRC acceleration `6da9b95`, destination diagnostic `47c8c55`, fixed pool `c003163`
+and matched bridge comparison `298a197` are local on
 `codex/crc32c-acceleration`. No merge or GitHub push has been performed. Runtime acceleration is
-retained; a bounded device-buffer lease retained through downstream compute is next.
+retained. Next: connect pooled stage transfers to the existing progressive GEMV on the owned stream.
 
 Driver blocker resolved on 2026-10-30 after the user's reboot: loaded and installed NVIDIA module
 versions are both `580.178.04`, `nvidia-smi` succeeds, and the bounded 64 KiB H2D probe passes.
@@ -25,8 +28,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated source: `47c8c556615b58b11d2358beba5a246850ff6e13`, source-list SHA-256
-  `81c789eeec7a2fb2f262cb4c4cd828d3cce64f91a6d4256bfa87742502057aee`
+- Latest validated source: `298a1974c235d0167ac7d262a1b9d1f40dc77e73`, source-list SHA-256
+  `4c8a7f0d8e1211822ea043fdb711670e9d4844d17ab6bba7299e8fba3d500ef4`
 - Historical clean-checkout SSD-H2D baseline: `decdf707f4963b0aefae83d9252b304ef8728cc5`
 - Historical GEMV/performance baseline: `2a6c481a077fd11e46fc5e68a6da10b78389a9d5`
 - Python package: `harpq`, Python 3.11+
@@ -551,16 +554,78 @@ Evidence SHA-256:
 | `build/evidence/ubsan.log` | `97063d2ab6bb754d93c8e6457cf3fd1ddf5587ed2c5930e591becf8354dd6889` |
 | `benchmarks/results/destination-sweep/summary.json` | `5789cf3cbfdea85a04d37258acd4de3b7f7d472440c4cd65e873c13432060bf0` |
 
+## Fixed device-pool verification and comparison — 2026-10-30
+
+User-approved `SPEC_DEVICE_POOL.md` is implemented; see D-029 and `tasks/todo.md`.
+Workspace: `/home/ilkergalipatak/harpq-pool.s0G7oL/repo`, initially `7f165ab` plus the source overlay
+subsequently committed as `298a197`. The source-list digest above matches Mac and Linux. The primary
+Ubuntu checkout and prior experiment directories remain unchanged. No model files were downloaded.
+
+The pool preallocates fixed-capacity destinations and consumer streams. Admission returns empty on
+exhaustion with ready data retained; capacity/device errors and H2D enqueue failures are retry-safe.
+H2D Wait/Poll does not free the device slot. Transfer destruction drains H2D and owned-stream work
+before reuse; moves and facade destruction retain correct ownership. Pooled async users must use
+`consumer_stream()` on the pool's device; the old allocating path keeps its original contract.
+`service_class_id` distinguishes pooled observations from the old static class identifier.
+The destination byte budget excludes CUDA allocator/context/stream overhead.
+
+Validation:
+
+- Before CUDA implementation, passive hardware profile and CPU-OFF/io_uring-ON `make check` passed:
+  83 then-existing Python tests, five CPU tests and seven explained CUDA skips. After runner changes,
+  all 85 Python tests, doctor and golden checks pass on both hosts. No Mac CUDA timing is used.
+- Release CUDA-ON/io_uring-ON build with G++ 12, CUDA host G++ 12, architecture 89 passes all 12 CTests
+  with no skips. The bridge test now includes capacity, reuse/non-aliasing, moves, facades, padded
+  64/256 KiB/1 MiB payloads, dependency/H2D errors and isolated fail-stop cleanup checks.
+- Wrong-device validation is exercised by fault injection, not a second physical GPU. Controlled
+  queued consumers finish before release/move assignment. An ignored mutant omitting the stream
+  wait fails with `consumer not drained before reuse`. Child abort checks disable their own core
+  dumps and unlink only their own fixtures before the deliberate abort.
+- Bridge, ring, direct-I/O and codec sources plus the bridge test compile under G++ 12 with
+  `-Wall -Wextra -Wpedantic -Werror -fsanitize=undefined -fno-sanitize-recover=all`; the suite passes.
+  An initial test-loop copy warning was fixed before this strict build passed.
+- Existing native feedback still exports nine real allocating-path observations; exact bucket
+  selection and trace round-trip/replay pass. Pooled class identity is unit checked, but no live
+  native scheduler or production pooled calibration has been integrated.
+- CUDA memcheck was not relabeled or repaired; its prior launcher failure remains an explicit
+  verification limitation. No package, driver, clock, power, permission or sysctl changes were made.
+
+Reproduction uses the CPU/CUDA commands in `SPEC_DEVICE_POOL.md`, with the shared locked interpreter
+`/home/ilkergalipatak/projects/harp-q/.venv/bin/python` and build directories `build/cpu`, `build/cuda`.
+After correctness:
+
+```sh
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_transfers.py \
+  --build build/cuda --scratch build/scratch --output benchmarks/results/pool-smoke --smoke --include-pooled
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_transfers.py \
+  --build build/cuda --scratch build/scratch --output benchmarks/results/pool-sweep --include-pooled
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/scratch" \
+  build/cuda/native/cuda/harpq_cuda_direct_packet_io_test --json > build/evidence/feedback.json
+PYTHONPATH=src /home/ilkergalipatak/projects/harp-q/.venv/bin/python \
+  scripts/check_native_feedback.py build/evidence/feedback.json
+```
+
+Use new output directories for reruns. Smoke includes corrupt-CRC rejection for all three native
+modes. All 132 sweep and 20 smoke JSON hashes verified on Mac (`build/pool-check/`); the scratch
+directory has no remaining fixture files. Measurement details and full ranges are in HOST_BASELINE.
+
+| Artifact | SHA-256 |
+|---|---|
+| `build/evidence/cuda-final.log` | `83f5fdbd1881052bc31f7e90583225751e387700a5a8d05407950807ba93d28d` |
+| `build/evidence/ubsan.log` | `5a060d3f1a30f42067c6529bba477dd270792c662c5ed6dd7ab0e17c9133c1fc` |
+| `build/evidence/mutant.log` | `ff08a82185df65ce4d4931fe938059bf7f9be1854c0064b5b1e78b0f01a3d0f1` |
+| `benchmarks/results/pool-sweep/summary.json` | `d2ced6253b100547e9c5548a59e93799efa5f1365c7587525db71d820b34588a` |
+
 ## Known limits — do not overclaim
 
 - The direct-decode CUDA path is batch-one GEMV only. It has no tensor-core/GEMM path and is not yet
   optimized against a production or library-parity static-W4 implementation. Its current naive-W4
   ratio is exploratory and cannot satisfy the ≥85% acceptance gate.
 - The cuBLAS path still materializes FP32 weights by design because it is the correctness oracle.
-- There is no native full-container/index reader, native scheduler or device cache. The owning
-  io_uring-to-CUDA bridge is a strict functional path against buffered `pread`/D2H, with per-packet
-  `cudaMalloc/cudaFree`. It proves neither fixed io_uring buffer use, asynchronous GPU overlap,
-  nor NVMe throughput. Downstream compute lifetime remains the consumer's responsibility.
+- There is no native full-container/index reader, native scheduler or packet cache. The bridge now
+  offers both per-packet allocation and an opt-in fixed destination pool. The pool owns completion
+  only for its own consumer stream; allocating transfers retain caller-managed compute lifetimes.
+  Neither path proves fixed io_uring buffer use, asynchronous GPU overlap or model throughput.
 - The CUDA ring registers its complete fixed allocation and has one copy stream plus per-slot
   events. It has no bounded registration-capacity probe, multi-ring concurrency policy, or measured
   runtime queue depth yet. Its catastrophic CUDA-safety policy is deliberately fail-stop rather
@@ -585,15 +650,16 @@ Evidence SHA-256:
 
 ## Exact next implementation action
 
-Keep D-028 and the portable control build. The isolated destination comparison now supports trying
-a fixed-capacity device-buffer pool. First specify and test the smallest move-only owning lease:
-no reuse while either H2D or downstream compute can access it, explicit capacity/backpressure,
-device affinity and fail-closed cleanup. Retain the existing allocating API as a control path.
-Integrate one serial leased destination with the SSD bridge before adding concurrency; repeat the
-matched direct/bridge/fio/H2D sweep with checksums and full verification. Do not apply the standalone
-2.49x–10.39x ratios to SSD or model throughput. The 64/256 KiB SSD method-order effect remains open.
-Measure later overlap with an event timeline instead of inferring it from component sums.
-CPU sampling remains permission-blocked; CUDA memcheck launcher diagnosis is also outstanding.
+Keep D-028, D-029 and the allocating control path. Next connect synthetic serialized stage packets
+from the existing SSD bridge to the existing progressive GEMV using the pooled transfer's owned
+consumer stream. Compare every supported prefix against the NumPy/native oracle; exercise missing
+optional residuals, backpressure and early owner destruction. Do not change the format or claim
+model throughput in that integration slice. Native container/index and measured chunking remain
+needed before real-model adapters. The current pool is not an eviction cache.
+
+After serial correctness, measure copy/compute overlap with an event timeline, not component sums.
+The small-packet SSD method-order effect remains open. CPU sampling is permission-blocked;
+CUDA memcheck launcher diagnosis is also outstanding. The pool's warm serial speedup is not TTFT.
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
@@ -603,9 +669,9 @@ Mistral/Mixtral integration yet; native container/chunk integration and bounded 
 
 The newest commits are currently local on `codex/crc32c-acceleration`; GitHub and the primary
 Ubuntu checkout still have `main` at `1013fd2`. Do not expect `git pull main` to retrieve the CRC
-optimization or destination diagnostic until that branch is published/merged. A complete branch
-bundle is also retained at `/home/ilkergalipatak/harpq-destination.1iPAYo/validated-destination.bundle`
-(Mac copy: `build/destination-check/validated-destination.bundle`); clone its
+optimization, destination diagnostic or fixed pool until that branch is published/merged. A complete
+branch bundle is retained at `/home/ilkergalipatak/harpq-pool.s0G7oL/validated-pool.bundle`
+(Mac copy: `build/pool-check/validated-pool.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 For the latest local branch, install the
 locked Python dependencies and run:

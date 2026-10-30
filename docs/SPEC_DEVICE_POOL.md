@@ -63,7 +63,7 @@ cudaStream_t compute = transfer->consumer_stream();
 The stream restriction deliberately trades flexibility for a bounded ownership proof. A caller-owned
 stream plus a manually recorded final event is an alternative, but a missing record could permit
 early reuse. Supporting multiple consumer streams requires a separately specified completion DAG.
-Simply destroying a CUDA stream is not a completion wait; the proposed release path must explicitly
+Simply destroying a CUDA stream is not a completion wait; the release path must explicitly
 synchronize. See the toolkit-matched [CUDA 12 stream API](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/group__CUDART__STREAM.html).
 
 ## Structure and stack
