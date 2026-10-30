@@ -38,6 +38,24 @@ endif()
 
 if(UNIX)
   find_package(Threads REQUIRED)
+  add_library(harpq_container STATIC src/container_reader.cpp)
+  add_library(HARPQ::container ALIAS harpq_container)
+  target_link_libraries(harpq_container PUBLIC HARPQ::native)
+  target_include_directories(harpq_container SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+  target_compile_options(harpq_container PRIVATE -Wall -Wextra -Wpedantic)
+  set_target_properties(harpq_container PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(harpq_container PRIVATE _FILE_OFFSET_BITS=64)
+  endif()
+  if(BUILD_TESTING)
+    find_package(Python3 3.11 COMPONENTS Interpreter REQUIRED)
+    add_executable(harpq_container_probe tests/container_probe.cpp)
+    target_link_libraries(harpq_container_probe PRIVATE HARPQ::container)
+    target_include_directories(harpq_container_probe SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+    add_test(NAME native.container COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_container.py --probe $<TARGET_FILE:harpq_container_probe>)
+    set_tests_properties(native.container PROPERTIES TIMEOUT 90)
+  endif()
   add_library(harpq_packet_io STATIC
     src/packet_ring.cpp
     src/packet_io_posix.cpp
