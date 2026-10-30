@@ -1,5 +1,11 @@
 # HARP-Q handoff
 
+Next-slice status: `docs/SPEC_WEIGHT_CACHE.md` and proposed D-033 are ready for user review.
+They specify bounded persistent GPU/ordinary-RAM retention with one pinned staging slot, not
+implemented cache functionality. Await specification approval before preparing the implementation
+plan or changing runtime code. This documentation-only update ran no CPU/CUDA benchmarks; the
+test/evidence statements below belong to the completed C1–C9 baseline.
+
 Current milestone: C1–C9 bounded v2 execution and matched-capacity measurements are complete.
 The user requested proceeding after checkpoint C. Source `f369244` adds a checked benchmark
 around the unchanged C++/CUDA serial path; no kernel, packet default or runtime algorithm changed.
@@ -1045,12 +1051,13 @@ All 16 changed source/dependency/build files match across hosts: `source.sha256`
 
 ## Exact next implementation action
 
-Review completed C8/C9 evidence before expanding scope. Next prepare a bounded persistent
-weight-cache specification, not implementation: explicit GPU/pinned/ordinary-RAM budgets,
-base/residual admission and dependency-safe eviction, reuse across calls, immutable container
-identity and consumer completion before eviction. Define hit/miss/wasted-prefetch accounting and
-quality-preserving differential tests against the current serial path. Get approval for that
-contract before implementing cache/scheduler integration; no trained-model download is authorized.
+Review `SPEC_WEIGHT_CACHE.md` and proposed D-033 with the user. The contract is written but not
+approved: explicit GPU/ordinary-RAM retention budgets, bounded pinned workspace, dependency-safe
+eviction, immutable reader identity, completion-safe reuse and differential tests against the
+serial path. After approval, prepare the implementation plan for separate review; do not implement
+the cache or scheduler yet. `tasks/plan.md` and `tasks/todo.md` still describe completed C1–C9.
+No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
+be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
 Small-row padding and full-pack startup hashing remain explicit limitations, not solved by a cache.
 Use the recovered clean clone below and preserve D-028–D-032 and the allocating control path.
@@ -1067,12 +1074,15 @@ Mistral/Mixtral integration yet; a bounded eviction cache and model-quality prot
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged, and the primary Ubuntu checkout was not modified. `git pull main` does not retrieve this
-unpublished work. The current complete branch recovery bundle is
+unpublished work. The complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-chunk-capacity.bundle`
 (Mac copy: `build/chunk-cap-check/validated-chunk-capacity.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
-It includes C1–C9 and this handoff; `git bundle verify` and cross-host SHA-256 checks establish
-transfer integrity. A clean recovery clone is `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
+It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
+establish transfer integrity. The new proposed cache spec/D-033/handoff update is local to the Mac,
+not included in that bundle or transferred to Linux. Transfer the approved specification before
+the next implementation handoff. A clean baseline recovery clone is
+`/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.
 The older `validated-chunk-gpu.bundle` remains beside the new bundle as C1–C7 recovery evidence.
@@ -1092,7 +1102,7 @@ On the NVIDIA host, follow with the explicit CUDA CMake command above. If direct
 start a new Codex task in the clone and instruct it:
 
 > Read AGENTS.md, docs/HANDOFF.md, docs/DECISIONS.md, docs/FORMAT.md, docs/FORMAT_V2.md,
-> docs/SPEC_CHUNKED_CONTAINER.md, tasks/plan.md, tasks/todo.md,
+> docs/SPEC_CHUNKED_CONTAINER.md, docs/SPEC_WEIGHT_CACHE.md (when transferred), tasks/plan.md, tasks/todo.md,
 > docs/BENCHMARK_PROTOCOL.md, docs/RESEARCH_PLAN.md, docs/PRIOR_ART.md, and
 > docs/HOST_BASELINE.md completely. Run the CPU suite and CUDA CTest. Continue from “Exact next
 > implementation action” without changing v1 observable semantics unless a new decision is

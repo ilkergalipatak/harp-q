@@ -537,6 +537,26 @@ matrices; one tile per read has excessive padding overhead; cross-row aggregatio
 complexity before a measured need. A full weight cache, scheduler, overlap engine and model adapter
 remain out of scope. Full contract: `SPEC_CHUNKED_CONTAINER.md`. Plan/task review precedes coding.
 
+## D-033 — Bounded demand-cache contract (proposed)
+
+Status: proposed, awaiting user approval; no cache code or new GPU evidence yet.
+Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
+
+Propose a single-reader/device/thread session with independently budgeted fixed-slot GPU and
+ordinary-RAM retention, both opt-in, plus one registered host and one device streaming slot.
+Ordinary RAM avoids pinning the whole host cache; mandatory workspace permits execution when
+neither tier can retain the base. Per-tier prefix closure and deterministic residual-first/LRU
+suffix eviction preserve dependencies. Cache pressure bypasses retention, never lowers precision.
+
+Keep whole-stage commit, immutable-file checking and completion-safe pooled ownership. Separate
+output rollback from retention of already verified packets. Compare old serial, persistent-zero-
+retention and cached sessions so resource-lifecycle savings are not mislabelled cache savings.
+
+Deferred alternatives: variable-sized allocation improves utilization but complicates fragmentation
+and budget proofs; cross-tier-only dependencies improve residency but complicate recovery; permanent
+base pinning requires a minimum model-sized budget. Prefetch, overlap, resizing and learned/quality-
+aware admission require later contracts. No format/default CLI change or trained-model download.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;
