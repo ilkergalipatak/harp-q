@@ -2,23 +2,38 @@
 #include "harpq/native/stage_codec.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <csignal>
+#include <thread>
 #include <stdexcept>
 #include <vector>
 
 #include <fcntl.h>
+#include <spawn.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char** environ;
 
 namespace harpq::native_runtime {
 class CudaPacketRingTestAccess final {
  public:
   static void EventRecordFailure() { CudaPacketRing::InjectFaultsForTest(1U << 1U); }
   static void EventQueryFailure() { CudaPacketRing::InjectFaultsForTest(1U << 2U); }
+};
+class CudaPacketDevicePoolTestAccess final {
+ public:
+  static void Fault(std::uint32_t mask, std::size_t after = 0) {
+    CudaPacketDevicePool::InjectFaultsForTest(mask, after);
+  }
 };
 }  // namespace harpq::native_runtime
 
@@ -202,6 +217,184 @@ void TestOrderedConsumer(const Fixture& fixture) {
   static_cast<void>(Verify(transfer, fixture));
 }
 
+void TestPoolAdmission(const Fixture& fixture) {
+  for (const auto& geometry : {std::pair<std::size_t, std::size_t>{0, 4096}, {1, 0},
+                             {2, std::numeric_limits<std::size_t>::max()}}) {
+    bool rejected = false;
+    try { CudaPacketDevicePool invalid(geometry.first, geometry.second); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    Require(rejected, "invalid pool geometry accepted");
+  }
+  CudaPacketRing ring({2, 4096, 4096});
+  CudaDirectPackFile source(ring, fixture.path, fixture.bytes.size());
+  CudaPacketDevicePool pool(1, 4096);
+  Require(pool.slot_count() == 1 && pool.slot_capacity() == 4096 && pool.in_use() == 0,
+          "pool geometry mismatch");
+  auto first = Load(source, fixture);
+  auto transfer = std::move(*first.ready).TryEnqueueH2d(pool);
+  Require(transfer.has_value() && !first.ready->valid(), "pooled admission failed");
+  const void* address = transfer->device_data();
+  auto observation = Verify(*transfer, fixture);
+  Require(std::string(observation.service_class_id) == "direct-h2d-pooled/host-observed-v1",
+          "pooled service class was mixed with allocating path");
+  auto second = Load(source, fixture);
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    Require(!std::move(*second.ready).TryEnqueueH2d(pool) && second.ready->valid(),
+            "exhaustion consumed ready or grew pool");
+  }
+  Require(pool.in_use() == 1, "H2D wait prematurely released device slot");
+  transfer.reset();
+  Require(pool.in_use() == 0, "destructor did not release pool slot");
+  auto retry = std::move(*second.ready).TryEnqueueH2d(pool);
+  Require(retry && retry->device_data() == address, "pool did not reuse allocation");
+  static_cast<void>(Verify(*retry, fixture));
+}
+
+template <class F>
+void Reject(F&& operation, const char* message) {
+  bool rejected = false;
+  try { operation(); } catch (const std::exception&) { rejected = true; }
+  Require(rejected, message);
+}
+
+void TestPoolErrors(const Fixture& fixture) {
+  for (const unsigned fault : {1U, 2U}) {
+    CudaPacketDevicePoolTestAccess::Fault(fault, 1);  // Partial construction: second slot fails.
+    Reject([] { CudaPacketDevicePool pool(2, 4096); }, "partial pool failure was ignored");
+  }
+  CudaPacketDevicePool pool(1, 4096), small(1, 1);
+  auto moved = std::move(small);
+  Require(small.slot_count() == 0 && small.device_ordinal() == -1 && small.in_use() == 0,
+          "moved pool still owns slots");
+  CudaPacketRing ring({1, 4096, 4096});
+  CudaDirectPackFile source(ring, fixture.path, fixture.bytes.size());
+  auto ready = Load(source, fixture);
+  Reject([&] { static_cast<void>(std::move(*ready.ready).TryEnqueueH2d(small)); }, "moved pool accepted");
+  Reject([&] { static_cast<void>(std::move(*ready.ready).TryEnqueueH2d(moved)); }, "small pool accepted");
+  CudaPacketDevicePoolTestAccess::Fault(64);
+  Reject([&] { static_cast<void>(std::move(*ready.ready).TryEnqueueH2d(pool)); }, "wrong device accepted");
+  CudaPacketRingTestAccess::EventRecordFailure();
+  Reject([&] { static_cast<void>(std::move(*ready.ready).TryEnqueueH2d(pool)); }, "enqueue fault ignored");
+  Require(ready.ready->valid() && pool.in_use() == 0, "error lost ready or leaked pool slot");
+  auto transfer = std::move(*ready.ready).TryEnqueueH2d(pool);
+  CudaPacketDevicePoolTestAccess::Fault(4);
+  Reject([&] { static_cast<void>(transfer->consumer_stream()); }, "dependency fault ignored");
+  Require(pool.in_use() == 1, "dependency error released owner");
+  const auto stream = transfer->consumer_stream();
+  Require(stream != nullptr && stream == transfer->consumer_stream(), "consumer stream not stable");
+  Require(transfer->MakeStreamWait(stream) == cudaErrorInvalidResourceHandle,
+          "pooled external-stream API accepted");
+  CudaPacketRingTestAccess::EventQueryFailure();
+  Require(transfer->Poll() == CompletionState::kFailed && transfer->observation() == nullptr,
+          "failed pooled transfer published success");
+  Reject([&] { static_cast<void>(transfer->consumer_stream()); }, "failed transfer exposed stream");
+  transfer.reset();
+  CudaPacketTransfer empty;
+  Reject([&] { static_cast<void>(empty.consumer_stream()); }, "empty transfer exposed stream");
+  auto old_ready = Load(source, fixture);
+  auto allocating = std::move(*old_ready.ready).EnqueueH2d();
+  Reject([&] { static_cast<void>(allocating.consumer_stream()); }, "allocating transfer exposed owned stream");
+  Require(std::string(Verify(allocating, fixture).service_class_id) == PacketServiceObservation::service_class,
+          "allocating service class changed");
+}
+
+struct PinnedOutput final {
+  explicit PinnedOutput(std::size_t size) { Check(cudaMallocHost(&data, size)); }
+  ~PinnedOutput() { if (cudaFreeHost(data) != cudaSuccess) { std::abort(); } }
+  void* data = nullptr;
+};
+
+struct ConsumerEvent final {
+  ConsumerEvent() { Check(cudaEventCreateWithFlags(&event, cudaEventDisableTiming)); }
+  ~ConsumerEvent() { if (cudaEventDestroy(event) != cudaSuccess) { std::abort(); } }
+  cudaEvent_t event = nullptr;
+};
+
+void TestPoolConsumerRelease(const Fixture& fixture, bool overwrite) {
+  std::atomic<bool> consumed{false};  // Callback state outlives every transfer, including on error.
+  ConsumerEvent completion;
+  PinnedOutput output(fixture.logical_bytes);
+  std::memset(output.data, 0, fixture.logical_bytes);
+  CudaPacketDevicePool pool(2, 4096);
+  CudaPacketRing ring({2, 4096, 4096});
+  CudaDirectPackFile source(ring, fixture.path, fixture.bytes.size());
+  auto ready = Load(source, fixture);
+  auto owner = std::move(*ready.ready).TryEnqueueH2d(pool);
+  const auto stream = owner->consumer_stream();
+  // Delay a consumer independently of H2D. No latency threshold is an acceptance condition.
+  Check(cudaLaunchHostFunc(stream, [](void* flag) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    static_cast<std::atomic<bool>*>(flag)->store(true);
+  }, &consumed));
+  Check(cudaMemcpyAsync(output.data, owner->device_data(), fixture.logical_bytes,
+                        cudaMemcpyDeviceToHost, stream));
+  Check(cudaEventRecord(completion.event, stream));
+  Require(owner->Wait() == CompletionState::kComplete && pool.in_use() == 1,
+          "H2D completion released device lease");
+  auto other_ready = Load(source, fixture);
+  auto other = std::move(*other_ready.ready).TryEnqueueH2d(pool);
+  Require(pool.in_use() == 2 && owner->device_data() != other->device_data(), "live slots alias");
+  if (overwrite) {
+    *owner = std::move(*other);
+    Require(other->device_data() == nullptr && other->Wait() == CompletionState::kFailed,
+            "move retained second owner");
+  } else { owner.reset(); }
+  const bool completed_before_return = consumed.load() && cudaEventQuery(completion.event) == cudaSuccess;
+  // Keep the test safe even when deliberately testing an omitted-wait mutant.
+  Check(cudaStreamSynchronize(stream));
+  Require(completed_before_return &&
+          std::equal(fixture.bytes.begin(), fixture.bytes.begin() + fixture.logical_bytes,
+                     static_cast<const std::uint8_t*>(output.data)), "consumer not drained before reuse");
+  Require(pool.in_use() == 1, "release/move occupancy mismatch");
+}
+
+void TestPoolFacadeAndSizes() {
+  for (std::size_t size : {65536U, 262144U, 1048576U}) {
+    Fixture fixture(size, size - 29);
+    auto pool = std::make_unique<CudaPacketDevicePool>(1, size);
+    auto ring = std::make_unique<CudaPacketRing>(PacketRingConfig{1, size, 4096});
+    auto source = std::make_unique<CudaDirectPackFile>(*ring, fixture.path, fixture.bytes.size());
+    PacketRing buffered_ring({1, size, 4096});
+    PreadPackFile buffered(fixture.path, fixture.bytes.size());
+    auto oracle = buffered.Load(buffered_ring, fixture.Request());
+    auto ready = Load(*source, fixture);
+    Require(std::equal(oracle.ready->view().data, oracle.ready->view().data + fixture.logical_bytes,
+                       ready.ready->view().data), "pooled source differs from buffered oracle");
+    auto transfer = std::move(*ready.ready).TryEnqueueH2d(*pool);
+    auto moved_pool = std::make_unique<CudaPacketDevicePool>(std::move(*pool));
+    pool.reset(); moved_pool.reset(); source.reset(); ring.reset();
+    CudaPacketTransfer moved_transfer(std::move(*transfer));
+    Require(transfer->device_data() == nullptr, "move construction duplicated owner");
+    static_cast<void>(Verify(moved_transfer, fixture));
+    Check(cudaStreamSynchronize(moved_transfer.consumer_stream()));
+  }
+}
+
+void PoolDeath(unsigned fault) {
+  const rlimit no_core{0, 0};
+  Require(setrlimit(RLIMIT_CORE, &no_core) == 0, "disable death-test core dump");
+  Fixture fixture;
+  CudaPacketRing ring({1, 4096, 4096});
+  CudaDirectPackFile source(ring, fixture.path, fixture.bytes.size());
+  CudaPacketDevicePool pool(1, 4096);
+  auto ready = Load(source, fixture);
+  auto owner = std::move(*ready.ready).TryEnqueueH2d(pool);
+  Require(unlink(fixture.path.c_str()) == 0, "remove death-test private fixture before abort");
+  CudaPacketDevicePoolTestAccess::Fault(fault);
+}  // Injected release/synchronization/destroy/free failure must abort.
+
+void TestPoolFailClosed(const char* executable) {
+  for (const auto* fault : {"8", "16", "32"}) {
+    char* args[]{const_cast<char*>(executable), const_cast<char*>("--pool-death"),
+                 const_cast<char*>(fault), nullptr};
+    pid_t pid = 0;
+    Require(posix_spawn(&pid, executable, nullptr, nullptr, args, environ) == 0, "spawn death test");
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) { Require(errno == EINTR, "wait death test"); }
+    Require(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "cleanup failure was not fail-closed");
+  }
+}
+
 void TestConcurrentPollAndAbandonment(const Fixture& fixture) {
   CudaPacketRing ring(PacketRingConfig{2, 4096, 4096});
   CudaDirectPackFile source(ring, fixture.path, fixture.bytes.size(), DirectPacketIoConfig{2});
@@ -265,7 +458,7 @@ void PrintObservations(const std::vector<PacketServiceObservation>& observations
     if (index) { std::cout << ','; }
     const auto& item = observations[index];
     std::cout << "{\"sequence_id\":" << index << ",\"packet_id\":\"packet\",\"service_class\":\""
-              << PacketServiceObservation::service_class << "\",\"logical_bytes\":" << item.logical_bytes
+              << item.service_class_id << "\",\"logical_bytes\":" << item.logical_bytes
               << ",\"physical_io_bytes\":" << item.physical_io_bytes
               << ",\"critical_path_us\":" << item.critical_path_us
               << ",\"io_service_us\":" << item.io_service_us
@@ -276,6 +469,10 @@ void PrintObservations(const std::vector<PacketServiceObservation>& observations
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc == 3 && std::strcmp(argv[1], "--pool-death") == 0) {
+    PoolDeath(static_cast<unsigned>(std::stoul(argv[2])));
+    return 1;
+  }
   const bool json = argc == 2 && std::strcmp(argv[1], "--json") == 0;
   if (argc != 1 && !json) { std::cerr << "usage: cuda_direct_packet_io_test [--json]\n"; return 2; }
   int devices = 0;
@@ -305,6 +502,12 @@ int main(int argc, char** argv) {
     TestFacadeLifetimes(fixture);
     TestPolicies(fixture);
     TestOrderedConsumer(fixture);
+    TestPoolAdmission(fixture);
+    TestPoolErrors(fixture);
+    TestPoolConsumerRelease(fixture, false);
+    TestPoolConsumerRelease(fixture, true);
+    TestPoolFacadeAndSizes();
+    TestPoolFailClosed(argv[0]);
     TestConcurrentPollAndAbandonment(fixture);
     const auto observations = TestMeasuredSizes();
     if (json) { PrintObservations(observations); }

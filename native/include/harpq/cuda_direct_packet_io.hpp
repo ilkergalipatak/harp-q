@@ -23,17 +23,46 @@ struct PacketServiceObservation {
   double critical_path_us = 0;
   double io_service_us = 0;
   double h2d_service_us = 0;
+  // Export this instance field: allocating and pooled services must not share calibration.
+  const char* service_class_id = service_class;
 };
 
 namespace detail {
 class CudaPacketTransferState;
+class CudaPacketDevicePoolControl;
 }
 
 class CudaDirectReadyPacket;
+class CudaPacketDevicePoolTestAccess;
+
+// Fixed allocation budget on the current device, owner-thread confined, no fork.
+// Slots and owned consumer streams survive facade destruction while transfers exist.
+class CudaPacketDevicePool final {
+ public:
+  CudaPacketDevicePool(std::size_t slots, std::size_t slot_capacity_bytes);
+  ~CudaPacketDevicePool() = default;
+  CudaPacketDevicePool(const CudaPacketDevicePool&) = delete;
+  CudaPacketDevicePool& operator=(const CudaPacketDevicePool&) = delete;
+  CudaPacketDevicePool(CudaPacketDevicePool&&) noexcept = default;
+  CudaPacketDevicePool& operator=(CudaPacketDevicePool&&) noexcept = default;
+  [[nodiscard]] std::size_t slot_count() const noexcept;
+  [[nodiscard]] std::size_t slot_capacity() const noexcept;
+  [[nodiscard]] std::size_t in_use() const noexcept;
+  [[nodiscard]] int device_ordinal() const noexcept;
+
+ private:
+  friend class CudaDirectReadyPacket;
+  friend class CudaPacketDevicePoolTestAccess;
+  // One-shot owner-thread faults: allocation/create/wait/sync/destroy/free/device.
+  static void InjectFaultsForTest(std::uint32_t mask, std::size_t after) noexcept;
+  std::shared_ptr<detail::CudaPacketDevicePoolControl> control_;
+};
 
 // Owns the destination allocation and H2D completion. Destruction waits for H2D
 // before freeing it. Consumers must retain this object through their own GPU
 // compute completion; MakeStreamWait orders compute but does not own its lifetime.
+// Pooled transfers instead retain their slot until destruction, which also waits
+// for the owned consumer stream. All their async consumers MUST use that stream.
 class CudaPacketTransfer final {
  public:
   CudaPacketTransfer() noexcept;
@@ -45,8 +74,14 @@ class CudaPacketTransfer final {
 
   [[nodiscard]] CompletionState Poll() noexcept;
   [[nodiscard]] CompletionState Wait() noexcept;
+  // Allocating transfers only; pooled transfers reject external streams.
   // Call before Wait/Poll recycles the completion event.
   [[nodiscard]] cudaError_t MakeStreamWait(cudaStream_t stream) noexcept;
+  // Pooled only: orders H2D before returning the owned nonblocking stream. Throws
+  // on empty/allocating/failed transfers or dependency failure (ownership retained).
+  // Caller selects the pool device; no graph capture, external stream destruction,
+  // or submissions concurrent with destruction. Handles cannot outlive this owner.
+  [[nodiscard]] cudaStream_t consumer_stream();
   // Pointer is usable only after successful Wait/Poll or on an ordered stream.
   [[nodiscard]] const void* device_data() const noexcept;
   [[nodiscard]] std::size_t size_bytes() const noexcept;
@@ -70,6 +105,9 @@ class CudaDirectReadyPacket final {
   [[nodiscard]] ReadyPacketView view() const { return ready_.view(); }
   // Allocation/enqueue failure preserves the ready lease for retry or release.
   [[nodiscard]] CudaPacketTransfer EnqueueH2d() &&;
+  // Opt-in fixed pool. Exhaustion returns nullopt with ready unchanged; validation
+  // and H2D submission failures throw with ready unchanged. Never allocates overflow.
+  [[nodiscard]] std::optional<CudaPacketTransfer> TryEnqueueH2d(CudaPacketDevicePool&) &&;
 
  private:
   friend class CudaDirectPackFile;

@@ -415,6 +415,36 @@ corruption smoke on the RTX 4090 host. At 1 MiB, five-trial median CRC time fell
 every tested size. Retain the change. See `HOST_BASELINE.md` for full ranges, artifact provenance
 and the sequential-variant/background-load limitations; the 64 KiB ordering effect remains.
 
+## D-029 — Fixed packet destination pool owns the consumer stream
+
+Status: user-approved opt-in design; implementation verification and measurements in HANDOFF.
+
+The isolated destination diagnostic identified repeated cudaMalloc/cudaFree as a substantial
+packet cost. `CudaPacketDevicePool` preallocates a fixed number of equal-capacity destinations and
+one nonblocking consumer stream per slot on the current device. It never grows or allocates an
+overflow slot. `TryEnqueueH2d` returns empty on exhaustion without consuming ready data; geometry,
+capacity and device validation errors throw before admission. The existing allocating API remains
+the control, with unchanged caller-owned downstream-compute lifetime obligations.
+
+The existing move-only `CudaPacketTransfer` owns a pooled slot until destruction, not merely H2D
+completion. Its `consumer_stream()` establishes the copy dependency and exposes the owned stream;
+all pooled asynchronous consumers must use it. External-stream MakeStreamWait is rejected for this
+new path. Shared backing survives pool/ring/reader facade destruction. Destruction first proves H2D
+safety, then synchronizes the consumer stream before freeing occupancy. Unprovable cleanup aborts;
+never put a potentially live allocation back into the pool. Owner-thread confinement, no fork or
+graph capture, and caller device selection for launches are explicit constraints.
+
+An externally supplied stream/final event would be more flexible, but a forgotten completion record
+would permit premature reuse. Multiple streams require a separate completion protocol. Stream
+destruction alone is not a completion proof; the explicit wait follows the
+[CUDA 12 stream contract](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/group__CUDART__STREAM.html).
+
+Export `PacketServiceObservation::service_class_id` per observation. The allocating identifier
+remains `direct-h2d/host-observed-v1`; pooled transfers use `direct-h2d-pooled/host-observed-v1`.
+Both end at host-observed H2D completion, not consumer completion. Keep separate calibration buckets.
+Pack v1, trace v2, quantization and kernels are unchanged. This pool is not a packet cache, eviction
+policy, async-overlap engine or model integration. Full contract: `SPEC_DEVICE_POOL.md`.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

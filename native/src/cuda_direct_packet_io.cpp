@@ -1,12 +1,22 @@
 #include "harpq/cuda_direct_packet_io.hpp"
 
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace harpq::native_runtime {
 namespace {
 using Clock = std::chrono::steady_clock;
+thread_local std::uint32_t pool_fault_mask = 0;
+thread_local std::size_t pool_fault_after = 0;
+bool PoolFault(std::uint32_t bit) noexcept {
+  if ((pool_fault_mask & bit) == 0) { return false; }
+  if (pool_fault_after > 0) { --pool_fault_after; return false; }
+  pool_fault_mask &= ~bit;
+  return true;
+}
 
 void CheckCuda(cudaError_t status, const char* operation) {
   if (status != cudaSuccess) {
@@ -35,15 +45,16 @@ class DeviceScope final {
 
 class DeviceAllocation final {
  public:
-  DeviceAllocation(int device, std::size_t bytes) : device_(device) {
+  DeviceAllocation(int device, std::size_t bytes, bool pooled = false) : device_(device), pooled_(pooled) {
     DeviceScope scope(device_);
-    // shortcut: per-packet cudaMalloc may serialize, replace when adding the GPU cache.
-    CheckCuda(cudaMalloc(&data_, bytes), "allocate packet destination");
+    // The control path allocates per packet; pooled slots allocate only at construction.
+    CheckCuda(pooled_ && PoolFault(1) ? cudaErrorMemoryAllocation : cudaMalloc(&data_, bytes),
+              "allocate packet destination");
   }
   ~DeviceAllocation() noexcept {
     try {
       DeviceScope scope(device_);
-      if (cudaFree(data_) != cudaSuccess) {
+      if ((pooled_ && PoolFault(32)) || cudaFree(data_) != cudaSuccess) {
         std::abort();
       }
     } catch (...) {
@@ -55,6 +66,7 @@ class DeviceAllocation final {
   void* data() const noexcept { return data_; }
  private:
   int device_;
+  bool pooled_;
   void* data_ = nullptr;
 };
 
@@ -64,6 +76,69 @@ double Microseconds(Clock::time_point begin, Clock::time_point end) noexcept {
 }  // namespace
 
 namespace detail {
+class CudaPacketDevicePoolControl final {
+ public:
+  struct Slot final {
+    Slot(int device, std::size_t bytes) : device(device), allocation(device, bytes, true) {
+      DeviceScope scope(device);
+      CheckCuda(PoolFault(2) ? cudaErrorUnknown : cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
+                "create consumer stream");
+    }
+    ~Slot() noexcept {
+      try {
+        DeviceScope scope(device);
+        if (PoolFault(16) || cudaStreamDestroy(stream) != cudaSuccess) { std::abort(); }
+      } catch (...) { std::abort(); }
+    }
+    int device;
+    DeviceAllocation allocation;
+    cudaStream_t stream = nullptr;
+    bool occupied = false;
+  };
+  CudaPacketDevicePoolControl(std::size_t count, std::size_t capacity) : capacity(capacity) {
+    if (count == 0 || capacity == 0 || count > std::numeric_limits<std::size_t>::max() / capacity) {
+      throw std::invalid_argument("invalid device pool geometry");
+    }
+    CheckCuda(cudaGetDevice(&device), "get pool CUDA device");
+    slots.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+      slots.push_back(std::make_unique<Slot>(device, capacity));
+    }
+  }
+  int device = -1;
+  std::size_t capacity;
+  std::vector<std::unique_ptr<Slot>> slots;
+};
+
+// Only transfer state owns this lease. Its following H2D member is destroyed
+// first; then Release drains consumers before making the destination available.
+class DeviceLease final {
+ public:
+  DeviceLease() noexcept = default;
+  DeviceLease(std::shared_ptr<CudaPacketDevicePoolControl> owner, std::size_t slot) noexcept
+      : owner_(std::move(owner)), slot_(slot) { owner_->slots[slot_]->occupied = true; }
+  ~DeviceLease() { Release(); }
+  DeviceLease(const DeviceLease&) = delete;
+  DeviceLease& operator=(const DeviceLease&) = delete;
+  DeviceLease(DeviceLease&& other) noexcept : owner_(std::move(other.owner_)), slot_(other.slot_) {}
+  DeviceLease& operator=(DeviceLease&&) = delete;
+  bool valid() const noexcept { return static_cast<bool>(owner_); }
+  void* data() const noexcept { return owner_->slots[slot_]->allocation.data(); }
+  cudaStream_t stream() const noexcept { return owner_->slots[slot_]->stream; }
+ private:
+  void Release() noexcept {
+    if (!owner_) { return; }
+    try {
+      DeviceScope scope(owner_->device);
+      if (PoolFault(8) || cudaStreamSynchronize(stream()) != cudaSuccess) { std::abort(); }
+      owner_->slots[slot_]->occupied = false;
+    } catch (...) { std::abort(); }
+    owner_.reset();
+  }
+  std::shared_ptr<CudaPacketDevicePoolControl> owner_;
+  std::size_t slot_ = 0;
+};
+
 class CudaPacketTransferState final {
  public:
   CudaPacketTransferState(CudaReadySlotLease& ready, const DirectPacketReadStats& stats,
@@ -71,9 +146,30 @@ class CudaPacketTransferState final {
       : observation_{ready.view().packet_id, stats.logical_bytes, stats.file_bytes_returned,
                      0, Microseconds(submitted_at, ready_at), 0},
         submitted_at_(submitted_at),
-        destination_(ready.device_ordinal(), stats.logical_bytes) {
+        destination_(std::in_place, ready.device_ordinal(), stats.logical_bytes) {
     h2d_started_at_ = Clock::now();
-    in_flight_ = std::move(ready).EnqueueH2d(destination_.data(), stats.logical_bytes);
+    in_flight_ = std::move(ready).EnqueueH2d(data(), stats.logical_bytes);
+  }
+  CudaPacketTransferState(CudaReadySlotLease& ready, const DirectPacketReadStats& stats,
+                         Clock::time_point submitted_at, Clock::time_point ready_at, DeviceLease lease)
+      : observation_{ready.view().packet_id, stats.logical_bytes, stats.file_bytes_returned,
+                     0, Microseconds(submitted_at, ready_at), 0,
+                     "direct-h2d-pooled/host-observed-v1"},
+        submitted_at_(submitted_at), pooled_(std::move(lease)) {
+    h2d_started_at_ = Clock::now();
+    in_flight_ = std::move(ready).EnqueueH2d(data(), stats.logical_bytes);
+  }
+  void* data() const noexcept { return pooled_.valid() ? pooled_.data() : destination_->data(); }
+  cudaStream_t ConsumerStream() {
+    if (!pooled_.valid() || status_ == CompletionState::kFailed) {
+      throw std::logic_error("consumer stream requires a valid pooled transfer");
+    }
+    if (!consumer_ordered_ && status_ == CompletionState::kPending) {
+      CheckCuda(PoolFault(4) ? cudaErrorInvalidResourceHandle : in_flight_.MakeStreamWait(pooled_.stream()),
+                "order pooled consumer");
+    }
+    consumer_ordered_ = true;
+    return pooled_.stream();
   }
 
   CompletionState Complete(bool wait) noexcept {
@@ -93,11 +189,32 @@ class CudaPacketTransferState final {
   Clock::time_point submitted_at_;
   Clock::time_point h2d_started_at_{};
   // in_flight_ is destroyed first and proves DMA completion before cudaFree.
-  DeviceAllocation destination_;
+  std::optional<DeviceAllocation> destination_;
+  DeviceLease pooled_;
   CudaInFlightSlotLease in_flight_;
   CompletionState status_ = CompletionState::kPending;
+  bool consumer_ordered_ = false;
 };
 }  // namespace detail
+
+CudaPacketDevicePool::CudaPacketDevicePool(std::size_t slots, std::size_t capacity)
+    : control_(std::make_shared<detail::CudaPacketDevicePoolControl>(slots, capacity)) {}
+void CudaPacketDevicePool::InjectFaultsForTest(std::uint32_t mask, std::size_t after) noexcept {
+  pool_fault_mask = mask;
+  pool_fault_after = after;
+}
+std::size_t CudaPacketDevicePool::slot_count() const noexcept {
+  return control_ ? control_->slots.size() : 0;
+}
+std::size_t CudaPacketDevicePool::slot_capacity() const noexcept {
+  return control_ ? control_->capacity : 0;
+}
+std::size_t CudaPacketDevicePool::in_use() const noexcept {
+  std::size_t count = 0;
+  if (control_) { for (const auto& slot : control_->slots) { count += slot->occupied; } }
+  return count;
+}
+int CudaPacketDevicePool::device_ordinal() const noexcept { return control_ ? control_->device : -1; }
 
 CudaPacketTransfer::CudaPacketTransfer() noexcept = default;
 CudaPacketTransfer::~CudaPacketTransfer() = default;
@@ -113,10 +230,15 @@ CompletionState CudaPacketTransfer::Wait() noexcept {
   return state_ ? state_->Complete(true) : CompletionState::kFailed;
 }
 cudaError_t CudaPacketTransfer::MakeStreamWait(cudaStream_t stream) noexcept {
-  return state_ ? state_->in_flight_.MakeStreamWait(stream) : cudaErrorInvalidResourceHandle;
+  return state_ && !state_->pooled_.valid() ? state_->in_flight_.MakeStreamWait(stream)
+                                         : cudaErrorInvalidResourceHandle;
+}
+cudaStream_t CudaPacketTransfer::consumer_stream() {
+  if (!state_) { throw std::logic_error("empty packet transfer"); }
+  return state_->ConsumerStream();
 }
 const void* CudaPacketTransfer::device_data() const noexcept {
-  return state_ ? state_->destination_.data() : nullptr;
+  return state_ ? state_->data() : nullptr;
 }
 std::size_t CudaPacketTransfer::size_bytes() const noexcept {
   return state_ ? state_->observation_.logical_bytes : 0;
@@ -132,6 +254,22 @@ CudaDirectReadyPacket::CudaDirectReadyPacket(
 CudaPacketTransfer CudaDirectReadyPacket::EnqueueH2d() && {
   return CudaPacketTransfer(std::make_unique<detail::CudaPacketTransferState>(
       ready_, stats_, submitted_at_, ready_at_));
+}
+
+std::optional<CudaPacketTransfer> CudaDirectReadyPacket::TryEnqueueH2d(CudaPacketDevicePool& pool) && {
+  const int device = PoolFault(64) ? -1 : pool.device_ordinal();
+  if (!pool.control_ || !ready_.valid() || device != ready_.device_ordinal() ||
+      pool.slot_capacity() < stats_.logical_bytes) {
+    throw std::invalid_argument("invalid, incompatible or undersized device pool");
+  }
+  for (std::size_t index = 0; index < pool.control_->slots.size(); ++index) {
+    if (!pool.control_->slots[index]->occupied) {
+      detail::DeviceLease lease(pool.control_, index);
+      return CudaPacketTransfer(std::make_unique<detail::CudaPacketTransferState>(
+          ready_, stats_, submitted_at_, ready_at_, std::move(lease)));
+    }
+  }
+  return std::nullopt;
 }
 
 CudaDirectPackFile::CudaDirectPackFile(CudaPacketRing& ring, std::string path,
