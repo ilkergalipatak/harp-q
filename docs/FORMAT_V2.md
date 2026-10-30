@@ -1,8 +1,9 @@
 # HARP-Q chunk container v2
 
-Status: Python encoder, POSIX reader and transactional CPU oracle implemented (C1–C3).
-Native/CUDA support is not implemented yet. See `SPEC_CHUNKED_CONTAINER.md` and decision D-032
-for the approved native execution contract. This format is opt-in: the default CLI and v1 APIs
+Status: Python encoder/reference and native POSIX reader/serial CUDA GEMV implemented (C1–C7).
+RTX 4090 functional verification is recorded in `HANDOFF.md`; capacity/performance sweeps remain
+pending. See `SPEC_CHUNKED_CONTAINER.md` and decision D-032 for the execution contract.
+This format is opt-in: the default CLI and v1 APIs
 still produce/read v1. V1 and v2 readers reject the other version; no implicit conversion occurs.
 
 ## Layout and payload
@@ -78,8 +79,8 @@ UTF-8 and finite values; readers also accept otherwise-valid JSON whitespace/key
 
 ## Reader validation and limits
 
-The POSIX reader retains regular-file descriptors opened relative to its directory descriptor,
-rejects symlinks for that directory and its immediate children, and uses nonblocking opens to
+Both POSIX readers retain regular-file descriptors opened relative to their directory descriptor,
+reject symlinks for that directory and its immediate children, and use nonblocking opens to
 reject FIFOs without waiting. Ancestor directories must be trusted. Files must remain immutable
 and the reader is confined to one owner thread; it is not a concurrent storage service.
 
@@ -97,11 +98,13 @@ must fit their unsigned-32-bit header fields. Duplicate JSON keys, unpaired Unic
 nonfinite numbers, extra schema fields, and trailing index data are rejected. The JSON depth
 check follows parsing; Python recursion errors are converted to format errors.
 
-The reader's `max_packet_bytes` defaults to **256 MiB** as an input-resource ceiling, not the
-writer's 256 KiB layout choice. Pass a smaller ceiling to reject packs exceeding a runtime budget;
-the reader never silently repartitions. Metadata is bounded but resident, with Python object
-overhead; the index-size limit is not a process-memory guarantee. Neither this reader nor the CPU
-oracle proves native pinned-memory/GPU allocation bounds or direct-I/O readiness.
+The Python reader's `max_packet_bytes` and native `ContainerLimits::packet_bytes` default to
+**256 MiB** as an input-resource ceiling, not the writer's 256 KiB layout choice. Pass a smaller
+ceiling to reject individual packets exceeding a runtime budget; neither reader silently
+repartitions. The native implementation requires a 64-bit host and also bounds the pack catalog
+with `ContainerLimits::packs` (default 1024). Metadata is bounded but resident, with parser/object
+overhead; the index-size limit is not a process-memory guarantee. Python reader/oracle tests alone
+do not prove pinned-memory/GPU allocation bounds or direct-I/O readiness.
 
 ## Explicit Python APIs
 
@@ -141,11 +144,55 @@ matrix-wide effective prefix. It never labels partial-stage output as a complete
 `logical_bytes_read` counts payloads returned by the callback, even if subsequent decode fails;
 it cannot count physical reads or bytes consumed before a callback raises. `committed_logical_bytes`
 counts only committed stages. `computed_chunks` includes subsequently discarded contributions;
-`discarded_chunks` counts computed chunks of the abandoned stage. Native physical/H2D/wasted-byte
-instrumentation remains C6–C8 work. The CPU oracle materializes a local FP32 chunk, not a whole
-stage; offline `reassemble_chunks` deliberately allocates whole stages and is not a runtime API.
+`discarded_chunks` counts computed chunks of the abandoned stage. The CPU oracle materializes a
+local FP32 chunk, not a whole stage; offline `reassemble_chunks` deliberately allocates whole
+stages and is not a runtime API.
+
+## Explicit C++/CUDA API
+
+Link `HARPQ::chunked_container_gemv` with CUDA and io_uring explicitly enabled on Linux:
+
+```cpp
+#include "harpq/chunked_container_gemv.hpp"
+using namespace harpq::native_runtime;
+
+// Caller selects the CUDA device. Files remain immutable while reader is alive.
+ContainerLimits limits;
+limits.packet_bytes = 256 * 1024;
+ChunkedContainerReader reader("model-v2", limits);
+auto result = RunChunkedContainerGemv(reader, "layer.q", x, 4, bias, 256 * 1024);
+// result.output, result.effective_prefix, result.stop
+```
+
+`x` and optional `bias` are caller-owned finite FP32 vectors, not manifest sample metadata.
+The CPU-only reader is in `HARPQ::container`; its `ReadChunk(id, stage, chunk)` returns one
+CRC-checked logical payload and never hides precision fallback. The GPU API implements the same
+matrix-wide commit contract as the reference. Base, metadata/file-identity, CUDA and nonfinite
+arithmetic failures throw; optional read/CRC/codec failures return the prior complete prefix.
+Present pack SHA failures remain fatal at open. Unsupported direct I/O is an explicit error.
+
+Execution uses one registered host packet slot and one pooled device packet slot, each no larger
+than the configured cap; their capacity is the largest stored chunk, not a whole matrix stage.
+Host codec-validation copies are O(cap). GPU input, committed/candidate outputs and 128-row scratch
+use `(columns + 2*rows + 128)*sizeof(float)` bytes. A 128-float host scratch checks finite outputs.
+All compute finishes before packet reuse. No whole FP32 weight matrix is materialized on the GPU.
+Serial per-chunk stream synchronization and small D2H finite checks are deliberate correctness
+overheads; this is not a tuned overlap path.
+
+`ChunkedGemvResult` reports reads, physical bytes actually returned, logical bytes read, submitted
+H2D bytes and `applied_logical_bytes` for committed stages. Unlike the Python callback counter,
+native `logical_bytes_read` includes bytes from a failed CRC read (capped by its logical length).
+`computed_chunks` includes discarded contributions. `discarded_chunks` and the three
+`discarded_*_bytes` counters isolate the abandoned stage, including failed read work. Allocation
+fields report owned packet storage, peak simultaneous host-validation vector capacities, GPU
+vectors and host row scratch separately. They exclude metadata, caller vectors, allocator/CUDA
+context overhead and startup hashing. They are not a total-process memory guarantee.
+
+Opening still scans all present packs. Timing/hash-volume instrumentation and matched capacity
+measurements are C8 work; runtime execution counters do not imply startup is free or on demand.
 
 Validation: `make test smoke golden-check`; focused tests are `test_chunk_codec.py`,
 `test_chunk_runtime.py`, `test_chunk_container.py`. All-prefix numerical tolerance stays
 `abs(error) <= 2e-4 + 2e-4*abs(reference)`. CPU results are functional evidence, never NVIDIA
-throughput or real-model quality evidence.
+throughput or real-model quality evidence. Native gates are `native.chunk_container` and
+`native.chunk_container_gemv`; the latter must pass without skips in an explicit CUDA-ON run.

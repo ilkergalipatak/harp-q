@@ -2,8 +2,9 @@
 
 Status: approved by the user ("devam", following the explicit approval question).
 The implementation plan/task list is approved; implementation proceeds in the recorded order.
-C1–C3 are implemented in Python (`FORMAT_V2.md`); checkpoint A is verified and ready for review.
-Native v2 parsing/execution and measured allocation/performance evidence remain pending.
+C1–C7 are implemented: Python reference, native v2 reader and serial transactional GPU execution
+(`FORMAT_V2.md`). Checkpoint C passes on RTX 4090, including allocation accounting and fault tests;
+see `HANDOFF.md` for evidence. Matched capacity/performance measurements (C8) remain pending.
 This is one capability: execute a progressive matrix whose whole stage exceeds a packet-buffer
 budget. It builds on D-031 and `aede20c`; it is not a live scheduler/cache or real-model milestone.
 
@@ -116,8 +117,8 @@ the global row offset and valid edge height. Padding must never read past the in
 
 ## Runtime interface and ownership
 
-Add an explicitly named chunked entry point without changing `RunContainerGemv`. Proposed shape
-(illustrative API, not an existing callable):
+The opt-in chunked entry point does not change `RunContainerGemv`. It is declared in
+`harpq/chunked_container_gemv.hpp` and provided by `HARPQ::chunked_container_gemv`:
 
 ```cpp
 // Synchronous; the caller selects the CUDA device. Empty bias means zeros.
@@ -163,7 +164,7 @@ to this new execution path yet.
 - Add Python tests under `tests/`, native probes under `native/tests/`, real-file differential
   checks under `scripts/`; use existing CMake/Makefile gates. Keep generated packs in ignored
   temporary/build directories. On acceptance, record the decision in `docs/DECISIONS.md` and the
-  exact v2 wire contract beside `docs/FORMAT.md`; do not label this proposal implemented.
+  exact v2 wire contract beside `docs/FORMAT.md`; label only verified milestones implemented.
 
 ## Verification commands
 
@@ -193,8 +194,8 @@ HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/chunk-scratch" \
 git diff --check -- . ':!AGENTS.md'
 ```
 
-These are required future gates, not results of this proposal. Add scoped sanitizer/measurement
-commands alongside their tools during implementation. Mac CMake remains unavailable; direct
+These gates passed for C1–C7 as recorded in `HANDOFF.md`; C8 measurement results remain pending.
+Scoped sanitizer commands are also recorded there. Mac CMake remains unavailable; direct
 Clang ASan/UBSan can validate new CPU code there. CUDA-ON tests cannot silently skip. The known
 CUDA memcheck launcher failure remains unresolved, not passing evidence.
 

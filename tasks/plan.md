@@ -4,7 +4,9 @@
 
 Specification: `docs/SPEC_CHUNKED_CONTAINER.md`, approved by the user; decision D-032.
 Status: plan/task list approved by the user ("Onaylıyorum, bu sırayla uygulamaya başla.").
-C1–C3 are implemented and cross-host verified; checkpoint A is ready for review before native work.
+C1–C7 are implemented and cross-host verified. The user's requested v2 GPU integration/testing
+passes on RTX 4090: 17 CUDA-ON CTests with no skips, including 66 v2 GPU contract cases.
+Functional source is `b8f7639`; checkpoint C is ready for review before C8 matched measurements.
 The completed work below is retained as history. Tasks are tracked only in `tasks/todo.md`.
 
 ### Execution order and checkpoints
@@ -42,11 +44,11 @@ Work is sequential: shared codecs, readers and ownership contracts are not deleg
 ### Verification environment
 
 Use the full commands in `docs/SPEC_CHUNKED_CONTAINER.md`; focused commands are attached to tasks.
-For Python commands select `HARPQ_PYTHON` as shown in `tasks/todo.md`. Test names/targets marked new below
-are proposed deliverables, not commands that already pass. No performance result exists for v2.
+For Python commands select `HARPQ_PYTHON` as shown in `tasks/todo.md`. C1–C7 targets exist and pass;
+C8 benchmark tools are still proposed deliverables. No performance result exists for v2.
 
-Before C4 Linux verification, clone the checkpoint bundle into a newly created isolated scratch
-directory, record its absolute path in HANDOFF, capture profile, and rerun the full CPU gate.
+The C4 profile/CPU gate and C4–C7 native tests ran in the isolated
+`/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/repo`; recovery paths are recorded in HANDOFF.
 Use CUDA OFF for CPU gates and CUDA/io_uring ON, g++-12, sm_89, Release for NVIDIA evidence. Keep
 the primary Linux checkout and unrelated AGENTS.md edit untouched. Mac native checks use direct
 Clang ASan/UBSan if CMake remains unavailable. Host UBSan is not CUDA memcheck; its known launcher

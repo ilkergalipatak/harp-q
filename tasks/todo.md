@@ -45,16 +45,20 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 - [x] C1–C3 tests, v1 regressions and exact-byte checks pass; review source and boundedness claims.
 - [x] Record code checkpoint and updated HANDOFF.
-- [ ] Present checkpoint A for human review before native expansion (C4).
+- [x] Present checkpoint A for human review before native expansion (C4).
+
+The user explicitly requested connecting v2 chunks to the GPU and testing on the RTX 4090.
+C4–C7 may proceed in order, with recorded technical reviews at B/C; no additional product
+approval is required for that requested integration. C8 performance sweeps remain separate.
 
 Source `b1a20e1`: 115 Python tests on Mac/Linux; Linux CPU CTest six passes/nine explicit CUDA-OFF
 skips. Wrong extraction, output aliasing, omitted SHA and omitted dependency-check mutants fail
-their intended tests. No v2 native/GPU or performance result yet. Evidence, limitations and recovery
-paths are in `docs/HANDOFF.md`; the v1 default writer/CLI and native source remain unchanged.
+their intended tests. This describes checkpoint A, before the native/GPU work below. Evidence,
+limitations and recovery paths are in `docs/HANDOFF.md`; the v1 default writer/CLI remains unchanged.
 
 ### C4 — Shared private native file safety (medium, up to 4 files; depends: checkpoint A)
 
-- [ ] Extract only the bounded JSON/regular-file/hash helpers required by the second reader.
+- [x] Extract only the bounded JSON/regular-file/hash helpers required by the second reader.
 - Acceptance: v1 public descriptors/errors and metadata remain unchanged; private helpers retain
   integer/depth limits, safe retained descriptors and SHA checks; no new dependencies.
 - Verify: profile/CPU gate in isolated Linux clone; `ctest --test-dir build/chunk-cpu --output-on-failure`;
@@ -65,7 +69,7 @@ paths are in `docs/HANDOFF.md`; the v1 default writer/CLI and native source rema
 
 ### C5 — Native v2 reader (medium, 5 files; depends: C3, C4)
 
-- [ ] Parse and validate Python-written v2 descriptors, read CRC-checked chunk payloads on CPU.
+- [x] Parse and validate Python-written v2 descriptors, read CRC-checked chunk payloads on CPU.
 - Acceptance: exact catalog/metadata and all-prefix numerical parity; malformed coverage/geometry,
   resource limits, optional gaps, symlinks and changed packs handled without weakening v1.
 - Verify: new `ctest --test-dir build/chunk-cpu -R 'native\.(chunk_container|container)$' --output-on-failure`;
@@ -76,12 +80,12 @@ paths are in `docs/HANDOFF.md`; the v1 default writer/CLI and native source rema
 
 ### Checkpoint B — Real-file native correctness
 
-- [ ] Python-written v2 files decode independently in C++; all supported prefixes and v1 gates pass.
-- [ ] Review malformed-input defenses and source hashes; update HANDOFF before GPU expansion.
+- [x] Python-written v2 files decode independently in C++; all supported prefixes and v1 gates pass.
+- [x] Review malformed-input defenses and source hashes; update HANDOFF before GPU expansion.
 
 ### C6 — Serial chunk GPU composition (medium, 5 files; depends: checkpoint B)
 
-- [ ] Connect retained descriptors, direct reads and one pooled GPU slot to stage-transaction GEMV.
+- [x] Connect retained descriptors, direct reads and one pooled GPU slot to stage-transaction GEMV.
 - Acceptance: finite input/bias and shape/cap validation; all-prefix/edge outputs within existing
   tolerance; distinct output scratch and owned-stream completion before packet reuse.
 - Verify: fresh CPU/profile gate before CUDA work; CUDA/io_uring explicitly ON; new
@@ -91,18 +95,28 @@ paths are in `docs/HANDOFF.md`; the v1 default writer/CLI and native source rema
 
 ### C7 — Rollback, lifetime and memory proof (medium, up to 5 files; depends: C6)
 
-- [ ] Add late-failure, allocation-budget and lifetime fault cases with explicit byte accounting.
+- [x] Add late-failure, allocation-budget and lifetime fault cases with explicit byte accounting.
 - Acceptance: failed optional work never reaches committed output; base/CUDA failures are fatal;
   per-owner weight allocations remain O(cap), not O(full stage), and no hidden overflow slot exists.
 - Verify: full CPU/CUDA gates, host UBSan, available device checks; commit-barrier and premature-reuse
   mutants fail deterministically. Record CUDA memcheck as blocked if its launcher still fails.
-- Files: `native/src/chunked_container_gemv.cpp`, new `native/tests/chunked_gemv_failure_test.cpp`,
-  `native/tests/chunked_container_probe.cpp`, `scripts/check_native_chunks.py`, `native/cuda/CMakeLists.txt`.
+- Files: `native/src/chunked_container_gemv.cpp`, `native/tests/chunked_container_probe.cpp`,
+  `scripts/check_native_chunks.py`. Fault cases reuse the probe; no second failure-test binary is needed.
 
 ### Checkpoint C — Safe bounded execution
 
-- [ ] All numerical, rollback, lifetime, memory-accounting and v1 regression gates pass.
-- [ ] Review before measurement; keep failures/limits visible and checkpoint the functional source.
+- [x] All numerical, rollback, lifetime, memory-accounting and v1 regression gates pass.
+- [x] Technical review, limitations and functional source checkpoint recorded before measurement.
+- [ ] Human review of checkpoint C before C8 measurement work.
+
+Verified source `b8f7639`: 115 Python tests on Mac/Linux; 17 CUDA-ON CTests, zero skips;
+CPU-OFF seven passes/ten explained skips. Native v2 checks cover 50 CPU and 66 GPU contract cases,
+including every prefix, all supported groups, wide/cancellation inputs, first/middle/last optional
+failures and fatal CUDA faults. Mac ASan/UBSan and Linux host UBSan pass. Partial-stage commit and
+early packet-release mutants fail. The latter is a deterministic live-lease invariant check, not
+CUDA race-detector evidence; the known device-memcheck launcher limitation remains unresolved.
+C4 `ff0a5b5`, C5 `52f4f3e`, C6 `c667112`, C7 `b8f7639` are separate local commits. No push/merge.
+Functional recovery is recorded now; C8 measurements and the full C9 performance handoff remain open.
 
 ### C8 — Matched chunk-capacity measurement (medium, 5 files; depends: checkpoint C)
 
