@@ -6,6 +6,7 @@ import numpy as np
 from harpq.chunk_codec import extract_chunk, plan_chunks
 from harpq.chunk_runtime import ChunkReadError, ChunkStop, run_chunked_reference
 from harpq.quantization import progressive_matmul, quantize_progressive
+from test_chunk_codec import patterned_matrix
 
 
 class ChunkRuntimeTests(unittest.TestCase):
@@ -109,6 +110,18 @@ class ChunkRuntimeTests(unittest.TestCase):
         for bias in (np.ones(128), np.full(129, np.inf), np.ones(129, dtype=complex)):
             with self.assertRaises(ValueError):
                 self.run_reference(read_chunk=read, bias=bias)
+
+    def test_wide_multichunk_edges_and_cancelling_inputs(self):
+        for shape in ((1, 1), (129, 7), (257, 4097), (129, 32769)):
+            matrix = patterned_matrix(shape)
+            layout = plan_chunks(shape, group_size=32, max_packet_bytes=65536)
+            x = np.linspace(-1 / 128, 1 / 128, shape[1], dtype=np.float32)
+            x[1::2] *= -1
+            for prefix in range(1, 5):
+                result = run_chunked_reference(layout, x, prefix,
+                    read_chunk=lambda s, c: extract_chunk(matrix, layout, c, s))
+                expected = progressive_matmul(x, matrix, prefix=prefix)
+                np.testing.assert_allclose(result.output, expected, atol=2e-4, rtol=2e-4)
 
 
 if __name__ == '__main__':
