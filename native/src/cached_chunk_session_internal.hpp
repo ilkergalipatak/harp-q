@@ -1,0 +1,37 @@
+#pragma once
+// Private ownership layout shared with the lifecycle probe, not a public API.
+#include "harpq/cached_chunk_session.hpp"
+#include "harpq/cuda_direct_packet_io.hpp"
+#include <thread>
+
+namespace harpq::native_runtime {
+struct CachedChunkSession::Impl {
+  struct RamEntry {
+    const ContainerChunk* chunk = nullptr;
+    const ContainerStage* stage = nullptr;
+  };
+  struct GpuEntry : RamEntry {
+    std::optional<CudaPacketTransfer> transfer;
+  };
+  Impl(const std::string& directory, WeightCacheConfig config, ContainerLimits limits);
+  void CheckAccess(bool allow_poisoned = false) const;
+  WeightCacheStats Snapshot() const;
+  static WeightCacheConfig Preflight(WeightCacheConfig config);
+  static thread_local bool fail_ram_allocation;  // One-shot, test-only injection.
+
+  const WeightCacheConfig config;
+  const std::thread::id owner_thread = std::this_thread::get_id();
+  int device = -1;
+  bool busy = false, poisoned = false;
+  ChunkedContainerReader reader;
+  WeightCacheCounters counters;
+  WeightCacheMemory memory;
+  // Reverse destruction: transfers before pools, pools before registered ring,
+  // reader last. No in-flight source escapes the later synchronous Run call.
+  std::unique_ptr<CudaPacketRing> ring;
+  std::unique_ptr<CudaPacketDevicePool> streaming_pool, retention_pool;
+  std::unique_ptr<std::uint8_t[]> ram_payload;
+  std::vector<RamEntry> ram_entries;
+  std::vector<GpuEntry> gpu_entries;
+};
+}  // namespace harpq::native_runtime
