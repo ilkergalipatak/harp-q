@@ -99,6 +99,7 @@ ChunkedGemvResult RunChunkedContainerGemv(
         view.stages[0] = {bytes + 20, chunk.code_bytes,
             reinterpret_cast<const std::uint16_t*>(bytes + 20 + chunk.code_bytes), decoded.scales.size()};
         const auto stream = transfer->consumer_stream();
+        if (pool.in_use() != 1) { throw ContainerError("chunk compute requires a held device lease"); }
         const ProgressiveGemvIoDeviceView io{x.data + chunk.column_offset, g.original_columns,
             candidate + chunk.row_offset, g.original_rows, scratch.data, g.original_rows};
         detail::Check(LaunchProgressiveGemv(io, view, 1, stream));
