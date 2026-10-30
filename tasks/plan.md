@@ -4,8 +4,8 @@
 
 Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam uygula"); D-033.
 Status: **implementation sequence and task list approved by the user ("devam et")**.
-K0–K2 are implemented and cross-host verified (`14c059a`); checkpoint A is ready for review.
-K3 is next after that checkpoint; later checkpoints remain review gates.
+K0–K2 are implemented and cross-host verified (`14c059a`); checkpoint A is approved ("devam et").
+K3 is verified on RTX 4090 (`d60cd25`). K4 is next; checkpoint B requires both K3 and K4.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
@@ -95,7 +95,10 @@ Plan/task approval is recorded. K0–K2: 139 Python tests on Mac/Linux, 18 CUDA-
 29 policy traces / 3563 events, Mac ASan/UBSan and Linux policy UBSan pass. CPU-OFF has eight
 passes/ten explained skips. Dependency and slot-accounting mutants fail; 112 source checksums
 match. The policy models payload reservations but does not allocate/cache real weights yet.
-Proceed to K3 only after checkpoint A review. Full evidence/recovery paths are in HANDOFF.
+After checkpoint A approval, K3 adds the verified-RAM pooled transfer bridge: all 18 CUDA CTests
+and focused host UBSan pass; SSD-accounting, capacity and early-release mutants fail as expected.
+The bridge alone is not a persistent session or weight cache. Proceed to K4 ownership/lifecycle
+work within the approved scope. Full evidence/recovery paths are in HANDOFF.
 
 ## Completed: bounded v2 chunk execution
 

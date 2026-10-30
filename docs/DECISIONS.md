@@ -541,9 +541,12 @@ remain out of scope. Full contract: `SPEC_CHUNKED_CONTAINER.md`. Plan/task revie
 
 Status: scope approved ("tamam uygula"); implementation plan/tasks approved ("devam et").
 K0–K2 implemented (`14c059a`): independent Python oracle and portable native retention policy
-match on 29 traces / 3563 events, with cross-host tests and sanitizers. Persistent GPU/RAM payload
-retention and session integration are still pending. New CUDA-ON regression runs validate the
-existing GPU path, not a completed GPU cache or a performance improvement.
+match on 29 traces / 3563 events, with cross-host tests and sanitizers. K3 (`d60cd25`) adds a
+verified-RAM ready-lease to pooled-GPU transfer boundary, with zero disk-service accounting and
+the same owned-consumer completion contract. Producer CRC/codec verification precedes this API;
+it performs neither file I/O nor codec validation. RTX 4090 regressions and host UBSan pass.
+Persistent GPU/RAM payload retention and session integration are still pending; this is not a
+completed GPU cache or a performance improvement.
 Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
 
 Use a single-reader/device/thread session with independently budgeted fixed-slot GPU and

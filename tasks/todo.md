@@ -3,9 +3,10 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K2 are complete;
-checkpoint A is ready for review before K3. Later tasks remain unchecked. K1/K2 targets now exist;
-commands naming K3+ additions remain planned. Full gates are in the spec. Select:
+Execution order and task list approved by the subsequent "devam et". K0–K3 are complete;
+checkpoint A is approved ("devam et"); K4 is next. Later tasks remain unchecked. K1/K2 targets
+and the K3 bridge tests now exist; commands naming K4+ additions remain planned.
+Full gates are in the spec. Select:
 
 ```sh
 # Mac:
@@ -56,7 +57,7 @@ Python commits `ea82320`, `6c390bd`; native/replay `14c059a`. No GitHub push or 
 
 ### K3 — Verified-RAM pooled transfer bridge (medium, 3 files; depends: checkpoint A)
 
-- [ ] Accept a verified ready host lease for pooled transfer without manufacturing disk statistics.
+- [x] Accept a verified ready host lease for pooled transfer without manufacturing disk statistics.
 - Acceptance: pool exhaustion and rejected enqueue preserve retryability; RAM provenance has zero
   disk bytes; one host slot can refill while earlier GPU transfers remain resident; consumers still
   finish before eviction/destruction and no external consumer stream is admitted.
@@ -64,6 +65,15 @@ Python commits `ea82320`, `6c390bd`; native/replay `14c059a`. No GitHub push or 
   existing allocating/direct tests and failure/move/facade-lifetime cases, full CUDA gate.
 - Files: `native/include/harpq/cuda_direct_packet_io.hpp`, `native/src/cuda_direct_packet_io.cpp`,
   `native/tests/cuda_direct_packet_io_test.cpp`. Do not change old observation meanings.
+
+Verified `d60cd25` on RTX 4090: one host slot feeds two distinct retained device slots; exhaustion,
+invalid/moved/undersized pool, injected device/enqueue/dependency/query errors, moves and facade
+destruction preserve the ownership contract. RAM observations have zero physical SSD bytes and
+zero I/O service time. Reset/move-assignment drains the owned consumer before device reuse.
+Fresh Linux phase gate: 139 Python tests, CPU-OFF eight pass/ten explained skips; full CUDA-ON
+18/18 pass, zero skips. Focused host UBSan passes. Three deliberate mutants (disk bytes,
+capacity predicate, omitted consumer wait) fail; restored-source full CUDA gate passes again.
+All 112 source checksums match across hosts. No cache session or performance claim yet.
 
 ### K4 — Session construction and ownership (medium, 5 files; depends: K3)
 
