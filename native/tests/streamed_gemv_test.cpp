@@ -2,6 +2,7 @@
 #include "harpq/progressive_gemv.hpp"
 #include "generated/golden_vectors.hpp"
 #include "generated/streamed_vectors.hpp"
+#include "serial_gemv_support.hpp"
 
 #include <algorithm>
 #include <array>
@@ -145,77 +146,7 @@ class Pack final {
   std::array<std::optional<PacketReadRequest>, 4> requests;
 };
 
-class DeviceFloats final {
- public:
-  explicit DeviceFloats(std::size_t count) {
-    void* allocation = nullptr;
-    Check(cudaMalloc(&allocation, count * sizeof(float)));
-    data = static_cast<float*>(allocation);
-  }
-  ~DeviceFloats() { if (cudaFree(data) != cudaSuccess) { std::abort(); } }
-  DeviceFloats(const DeviceFloats&) = delete;
-  DeviceFloats& operator=(const DeviceFloats&) = delete;
-  float* data = nullptr;
-};
-
-// Test-only serial composition. Each kernel consumes ONE admitted packet on its
-// own stream; the logical prefix is enforced here, never by renumbering requests.
-// No multi-packet fused launch, async pipeline or FP32 weight materialization.
-class SerialGemv final {
- public:
-  SerialGemv(const Fixture& fixture, bool biased)
-      : fixture_(fixture), input_(fixture.input.size()), first_(fixture.bias.size()),
-        second_(fixture.bias.size()), previous_(first_.data), next_(second_.data) {
-    Check(cudaMemcpy(input_.data, fixture.input.data(), fixture.input.size() * sizeof(float), cudaMemcpyHostToDevice));
-    const auto initial = biased ? fixture.bias : std::vector<float>(fixture.bias.size(), 0);
-    Check(cudaMemcpy(previous_, initial.data(), initial.size() * sizeof(float), cudaMemcpyHostToDevice));
-  }
-  bool Apply(CudaDirectReadyPacket& ready, CudaPacketDevicePool& pool, std::size_t stage,
-             const std::function<void()>& admitted = {}) {
-    if (stage != prefix || stage >= 4) { throw StageCodecError("non-contiguous compute prefix"); }
-    const auto host = ready.view();
-    const std::vector<std::uint8_t> payload(host.data, host.data + host.logical_bytes);
-    const auto decoded = DecodeStagePayload(payload, stage, fixture_.scale_shape);
-    const auto& g = fixture_.geometry;
-    const auto code_bytes = decoded.packed_codes.size();
-    constexpr std::size_t header_bytes = 20;  // Version-1 stage codec wire contract.
-    if (code_bytes != g.padded_rows * g.padded_columns / 4 ||
-        (header_bytes + code_bytes) % alignof(std::uint16_t) != 0) {
-      throw StageCodecError("invalid code extent or unaligned FP16 stage view");
-    }
-    auto transfer = std::move(ready).TryEnqueueH2d(pool);
-    if (!transfer) { return false; }  // Ready lease and output remain retryable.
-    if (admitted) { admitted(); }
-    const auto* bytes = static_cast<const std::uint8_t*>(transfer->device_data());
-    ProgressiveGemvDeviceView matrix{};
-    matrix.geometry = {g.original_rows, g.original_columns, g.padded_rows, g.padded_columns,
-                       g.tile_rows, g.tile_columns, g.group_size};
-    matrix.stage_count = 1;
-    matrix.stages[0] = {bytes + header_bytes, code_bytes,
-        reinterpret_cast<const std::uint16_t*>(bytes + header_bytes + code_bytes),
-        decoded.scales.size()};
-    const ProgressiveGemvIoDeviceView io{input_.data, g.original_columns, previous_,
-                                       g.original_rows, next_, g.original_rows};
-    Check(LaunchProgressiveGemv(io, matrix, 1, transfer->consumer_stream()));
-    // Release joins both H2D and real GEMV before either output or packet is reused.
-    // No pointer from another pool lease is consumed on this stream.
-    transfer.reset();
-    std::swap(previous_, next_);
-    ++prefix;
-    return true;
-  }
-  std::vector<float> Output() const {
-    std::vector<float> output(fixture_.bias.size());
-    Check(cudaMemcpy(output.data(), previous_, output.size() * sizeof(float), cudaMemcpyDeviceToHost));
-    return output;
-  }
-  std::size_t prefix = 0;
- private:
-  const Fixture& fixture_;
-  DeviceFloats input_, first_, second_;
-  float* previous_;
-  float* next_;
-};
+using harpq::test_support::SerialGemv;
 
 CudaDirectPacketLoadResult Read(CudaDirectPackFile& source, const PacketReadRequest& request) {
   const auto submitted = source.Submit(request);
@@ -234,7 +165,7 @@ Result Run(const Fixture& f, std::size_t target, bool biased, Fault fault = Faul
   CudaPacketRing ring(PacketRingConfig{1, pack.capacity, kAlignment});
   CudaDirectPackFile source(ring, pack.path, pack.size);
   CudaPacketDevicePool pool(1, pack.capacity);
-  SerialGemv compute(f, biased);
+  SerialGemv compute(f.geometry, f.scale_shape, f.input, biased ? f.bias : std::vector<float>(f.bias.size(), 0));
   std::size_t reads = 0;
   for (std::size_t stage = 0; stage < target; ++stage) {
     if (!pack.requests[stage]) {
@@ -294,7 +225,7 @@ void TestAdmissionAndLifetime(const Fixture& fixture) {
   auto ring = std::make_unique<CudaPacketRing>(PacketRingConfig{2, pack.capacity, kAlignment});
   auto source = std::make_unique<CudaDirectPackFile>(*ring, pack.path, pack.size);
   auto pool = std::make_unique<CudaPacketDevicePool>(1, pack.capacity);
-  SerialGemv compute(fixture, true);
+  SerialGemv compute(fixture.geometry, fixture.scale_shape, fixture.input, fixture.bias);
   auto blocker_ready = Read(*source, *pack.requests[0]);
   auto blocker = std::move(*blocker_ready.ready).TryEnqueueH2d(*pool);
   Require(blocker.has_value(), "blocker admission failed");
