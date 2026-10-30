@@ -1,5 +1,162 @@
 # HARP-Q tasks
 
+## Current: bounded persistent weight cache (plan/task review pending)
+
+Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
+K0–K10 remain unchecked until executed and verified. Commands naming new modules/targets describe
+what each task must add; those targets do not exist yet. Full gates are in the spec. Select:
+
+```sh
+# Mac:
+HARPQ_PYTHON=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
+# Linux (existing locked environment):
+HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
+```
+
+### K0 — Isolated baseline and Linux phase gate (small; depends: plan/task approval)
+
+- [ ] Prepare and verify a fresh source bundle/isolated checkout, preserving the primary checkout.
+- Acceptance: record exact commit/source hashes and non-invasive hardware profile; CPU tests pass
+  on Linux before CUDA work; explicit CUDA-ON baseline passes or reports a concrete blocker.
+- Verify: `git bundle verify` plus cross-host SHA-256; `PYTHONPATH=src "$HARPQ_PYTHON" scripts/profile_host.py --output build/cache-profile.json`;
+  CPU/CUDA configure/build/CTest commands from the spec and `make test smoke golden-check PYTHON="$HARPQ_PYTHON"`.
+- Files: `docs/HANDOFF.md`; generated profile, bundle and build logs remain ignored. No new SSD sweep.
+
+### K1 — Independent retention-policy oracle (small, 2 files; depends: approval; K0 may overlap logically)
+
+- [ ] Model demand lookup/admission/eviction, per-tier closure, source counters and clear in Python.
+- Acceptance: zero/one/full/oversubscribed slots obey the exact budget and deterministic ordering;
+  residuals cannot enter without resident ancestors; a rejected plan leaves prior residents intact.
+- Verify: failing then passing `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_weight_cache.py' -v`;
+  full Python/golden gate. Include protected suffixes, unsigned UTF-8 IDs, sequence overflow and
+  independent hand-calculated GPU/RAM/SSD trace counts; no payload I/O or performance claims.
+- Files: new `src/harpq/weight_cache.py`, `tests/test_weight_cache.py`.
+
+### K2 — Portable C++ policy and cross-language replay (medium, 5 files; depends: K0, K1)
+
+- [ ] Implement bounded slot-policy state with a native replay probe.
+- Acceptance: exact Python/C++ source selection, admissions, victims and final residents for fixed
+  adversarial traces; all events respect charged slot capacities and lease/ancestor protection.
+- Verify: failing then passing `ctest --test-dir build/cache-cpu -R '^native.weight_cache_policy$' --output-on-failure`;
+  Mac/Linux CPU gates and ASan/UBSan for the new portable code; dependency and accounting mutants fail.
+- Files: new `native/include/harpq/native/weight_cache_policy.hpp`, `native/src/weight_cache_policy.cpp`,
+  `native/tests/weight_cache_policy_probe.cpp`, `scripts/check_native_weight_cache.py`; `native/CMakeLists.txt`.
+
+### Checkpoint A — Policy parity
+
+- [ ] K0–K2 gates pass; source/counter expectations are independent of the native implementation.
+- [ ] Record source and evidence in HANDOFF; present checkpoint before CUDA ownership expansion.
+
+### K3 — Verified-RAM pooled transfer bridge (medium, 3 files; depends: checkpoint A)
+
+- [ ] Accept a verified ready host lease for pooled transfer without manufacturing disk statistics.
+- Acceptance: pool exhaustion and rejected enqueue preserve retryability; RAM provenance has zero
+  disk bytes; one host slot can refill while earlier GPU transfers remain resident; consumers still
+  finish before eviction/destruction and no external consumer stream is admitted.
+- Verify: fail/pass `ctest --test-dir build/cache-cuda -R '^native.cuda_direct_packet_io$' --output-on-failure`;
+  existing allocating/direct tests and failure/move/facade-lifetime cases, full CUDA gate.
+- Files: `native/include/harpq/cuda_direct_packet_io.hpp`, `native/src/cuda_direct_packet_io.cpp`,
+  `native/tests/cuda_direct_packet_io_test.cpp`. Do not change old observation meanings.
+
+### K4 — Session construction and ownership (medium, 5 files; depends: K3)
+
+- [ ] Add nonmovable session/config/stats API and a lifecycle probe; initialize fixed storage safely.
+- Acceptance: default zero-retention reserves only mandatory workspaces; configured storage is
+  exact and overflow/alignment failures precede allocation; clear/destruction and partial-init
+  unwind obey ownership; wrong-device/thread access and unsupported platforms reject explicitly.
+- Verify: new `ctest --test-dir build/cache-cuda -R '^native.cached_chunk_lifetime$' --output-on-failure`;
+  full CPU/CUDA gates and controlled allocation/registration failure tests. Runtime `Run` remains
+  explicitly unavailable until K5; no partial implementation is exposed through the default CLI.
+- Files: new `native/include/harpq/cached_chunk_session.hpp`, `native/src/cached_chunk_session.cpp`,
+  `native/tests/cached_chunk_probe.cpp`; `native/CMakeLists.txt`, `native/cuda/CMakeLists.txt`.
+
+### Checkpoint B — Persistent ownership
+
+- [ ] K3–K4 lifetime and failure gates pass on RTX 4090; no host-slot starvation or extra payload slot.
+- [ ] Review boundary and memory exclusions, update HANDOFF before real-file session execution.
+
+### K5 — Zero-retention file-to-GEMV session (medium, 4 files; depends: checkpoint B)
+
+- [ ] Implement synchronous `Run` using the owned reader/workspaces and current CUDA compute path.
+- Acceptance: zero-cache outputs, stop/effective prefix and I/O counters match the old serial path
+  for every prefix; finite/shape/cap preflight, identity checks and whole-stage rollback are intact;
+  invalid inputs leave the session usable, fatal execution failures poison it.
+- Verify: new `ctest --test-dir build/cache-cuda -R '^native.cached_chunk_gemv$' --output-on-failure`;
+  Python-written v2 fixtures, NumPy/serial all-prefix comparison and existing v1/v2 regression gates.
+- Files: `native/src/cached_chunk_session.cpp`, `native/tests/cached_chunk_probe.cpp`,
+  `scripts/check_native_weight_cache.py`, `native/cuda/CMakeLists.txt`.
+
+### K6 — GPU retention and pressure fallback (medium, up to 4 files; depends: K5)
+
+- [ ] Retain completed pooled transfers across calls and connect native policy admission/eviction.
+- Acceptance: a fitting warmed prefix gives exactly S GPU hits and zero SSD/weight-H2D bytes;
+  oversubscription preserves precision through streaming; valid siblings may survive optional
+  rollback without changing output commit; each live/evicted slot follows completion rules.
+- Verify: `ctest --test-dir build/cache-cuda -R '^native.cached_chunk_(gemv|lifetime)$' --output-on-failure`;
+  changing inputs/prefixes/matrices, clear/reuse, protected-lease and warm-file-mutation cases;
+  full gates after implementation and independent expected cache counters.
+- Files: session header/source, `native/tests/cached_chunk_probe.cpp`, `scripts/check_native_weight_cache.py`.
+
+### Checkpoint C — GPU reuse
+
+- [ ] K5–K6 prove zero-retention parity, warm reuse and pressure fallback without precision loss.
+- [ ] Record result/source and present checkpoint before adding ordinary-RAM residency.
+
+### K7 — Ordinary-RAM retention and promotion (medium, up to 4 files; depends: checkpoint C)
+
+- [ ] Admit verified SSD payloads into bounded ordinary RAM and promote hits via the K3 bridge.
+- Acceptance: fitting RAM-only cache gives zero SSD reads with exact weight-H2D/copy counts;
+  mixed independent tiers preserve prefix closure; cached-RAM corruption is fatal/poisoning;
+  no entire host cache is pinned and no GPU eviction triggers D2H demotion.
+- Verify: focused cached-session CTests, RAM-only/mixed/pressure/clear traces and per-event exact
+  reservations; all-prefix NumPy and serial comparisons, then full CPU/CUDA gates.
+- Files: session header/source, `native/tests/cached_chunk_probe.cpp`, `scripts/check_native_weight_cache.py`.
+
+### K8 — Adversarial integrity, rollback and accounting proof (medium, up to 5 files; depends: K7)
+
+- [ ] Complete fault/interruption coverage and check the integrated session against independent traces.
+- Acceptance: warm hits never suppress identity checks; first/middle/last optional failures preserve
+  stage commit; failure unwind/clear/destruction never reuse active payloads; byte and high-water
+  accounting hold for GPU/RAM/SSD paths and zero-denominator ratios are explicitly unavailable.
+- Verify: full Mac/Linux CPU and NVIDIA-ON suites, host ASan/UBSan where supported; dependency,
+  logical-versus-reserved accounting, double-counted transfer and rollback mutants must fail.
+  Attempt existing device instrumentation without system changes; preserve its explicit limitation
+  if unavailable. Do not equate host sanitizer or invariant assertions with a CUDA race detector.
+- Files: session source, cached probe, cache checker, policy probe and `tests/test_weight_cache.py`.
+
+### Checkpoint D — Functional cache complete
+
+- [ ] All approved functional, budget, failure and replay criteria pass; review before performance work.
+- [ ] Record exact source/environment and unresolved instrumentation limits in HANDOFF.
+
+### K9 — Matched cache measurement (medium, 5 files; depends: checkpoint D)
+
+- [ ] Add a checked runner comparing serial, persistent-zero-retention and cache-enabled modes.
+- Acceptance: same synthetic weights/inputs and 256 KiB cap; repeated A, alternating A/B and
+  over-budget traces at all prefixes; at least two nonzero budgets within 64 MiB per tier;
+  creation/SHA and calls timed separately with exact counters and numerical validation.
+- Verify: fail/pass `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_weight_cache_benchmark.py' -v`;
+  proposed `"$HARPQ_PYTHON" scripts/benchmark_weight_cache.py --build build/cache-cuda --scratch "$PWD/build/cache-scratch" --output build/cache-evidence/smoke --smoke`;
+  then a separate `sweep` output without `--smoke`. Five trials, two warm-up and three measured
+  calls per case; explicitly cleared-cache cases are separate. Numerical/counter mutants fail.
+- Files: new `native/benchmarks/weight_cache_benchmark.cpp`, `scripts/benchmark_weight_cache.py`,
+  `tests/test_weight_cache_benchmark.py`; `native/cuda/CMakeLists.txt`, `docs/BENCHMARK_PROTOCOL.md`.
+
+### K10 — Evidence and recovery handoff (medium, 5 documentation files; depends: K9)
+
+- [ ] Record verified source, measurements, limitations and a complete cross-host recovery bundle.
+- Acceptance: functional completion and measured speed are separate; cache state/budgets and
+  regressions are visible; no claim of lazy SHA startup, LLM TTFT/quality or closed W4/fio/H2D gates;
+  new clean recovery clone matches source and contains the full approved contract/implementation.
+- Verify: relevant final gates after last code change, scoped `git diff --check`, artifact/source
+  SHA-256 and `git bundle verify` on both hosts. No GitHub push/merge or user AGENTS.md changes.
+- Files: `docs/HANDOFF.md`, `docs/HOST_BASELINE.md`, `README.md`, `tasks/plan.md`, `tasks/todo.md`.
+
+### Checkpoint E — Delivery
+
+- [ ] K9–K10 evidence/recovery complete, results and limits reviewed with user.
+- [ ] Choose the next scope separately; prefetch/overlap/scheduler/model work is not implicit.
+
 ## Completed: v2 chunk execution (plan/task list approved)
 
 Scope and implementation sequence are approved by the user. Tasks remain unchecked until verified.

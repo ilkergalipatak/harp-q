@@ -537,12 +537,13 @@ matrices; one tile per read has excessive padding overhead; cross-row aggregatio
 complexity before a measured need. A full weight cache, scheduler, overlap engine and model adapter
 remain out of scope. Full contract: `SPEC_CHUNKED_CONTAINER.md`. Plan/task review precedes coding.
 
-## D-033 — Bounded demand-cache contract (proposed)
+## D-033 — Bounded demand-cache contract
 
-Status: proposed, awaiting user approval; no cache code or new GPU evidence yet.
+Status: scope approved by the user ("tamam uygula"); implementation plan/task review pending.
+No cache code or new GPU evidence yet.
 Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
 
-Propose a single-reader/device/thread session with independently budgeted fixed-slot GPU and
+Use a single-reader/device/thread session with independently budgeted fixed-slot GPU and
 ordinary-RAM retention, both opt-in, plus one registered host and one device streaming slot.
 Ordinary RAM avoids pinning the whole host cache; mandatory workspace permits execution when
 neither tier can retain the base. Per-tier prefix closure and deterministic residual-first/LRU

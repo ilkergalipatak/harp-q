@@ -1,10 +1,11 @@
 # HARP-Q handoff
 
-Next-slice status: `docs/SPEC_WEIGHT_CACHE.md` and proposed D-033 are ready for user review.
-They specify bounded persistent GPU/ordinary-RAM retention with one pinned staging slot, not
-implemented cache functionality. Await specification approval before preparing the implementation
-plan or changing runtime code. This documentation-only update ran no CPU/CUDA benchmarks; the
-test/evidence statements below belong to the completed C1–C9 baseline.
+Next-slice status: the user approved `docs/SPEC_WEIGHT_CACHE.md` / D-033 ("tamam uygula").
+`tasks/plan.md` and `tasks/todo.md` now contain the proposed K0–K10 execution plan and test gates.
+Await plan/task review before K0/K1; specification approval need not be requested again.
+No cache runtime is implemented. This documentation-only update ran no CPU/CUDA benchmarks or
+runtime tests; evidence below belongs to the completed C1–C9 baseline. The unrelated AGENTS.md
+user edit is preserved. New cache documents remain local on Mac, not in the old Linux bundle.
 
 Current milestone: C1–C9 bounded v2 execution and matched-capacity measurements are complete.
 The user requested proceeding after checkpoint C. Source `f369244` adds a checked benchmark
@@ -1051,11 +1052,11 @@ All 16 changed source/dependency/build files match across hosts: `source.sha256`
 
 ## Exact next implementation action
 
-Review `SPEC_WEIGHT_CACHE.md` and proposed D-033 with the user. The contract is written but not
-approved: explicit GPU/ordinary-RAM retention budgets, bounded pinned workspace, dependency-safe
-eviction, immutable reader identity, completion-safe reuse and differential tests against the
-serial path. After approval, prepare the implementation plan for separate review; do not implement
-the cache or scheduler yet. `tasks/plan.md` and `tasks/todo.md` still describe completed C1–C9.
+Review the K0–K10 plan/task sequence with the user; the D-033 specification scope is approved.
+After plan approval, start K0 (verified isolated Linux checkout/profile/CPU gate) and K1
+(test-first independent Python policy oracle), then follow the recorded checkpoints. Python is
+the offline oracle, not runtime orchestration. `tasks/plan.md` and `tasks/todo.md` preserve C1–C9
+as completed history below the new pending tasks. No cache code or scheduler integration yet.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
@@ -1079,9 +1080,9 @@ unpublished work. The complete C1–C9 baseline recovery bundle (through `409ad2
 (Mac copy: `build/chunk-cap-check/validated-chunk-capacity.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
-establish transfer integrity. The new proposed cache spec/D-033/handoff update is local to the Mac,
-not included in that bundle or transferred to Linux. Transfer the approved specification before
-the next implementation handoff. A clean baseline recovery clone is
+establish transfer integrity. The approved cache spec/D-033 and proposed K0–K10 plan/task/handoff
+updates are local to the Mac, not included in that bundle or transferred to Linux. K0 must transfer
+the approved scope/plan with current source before implementation handoff. A clean baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.

@@ -1,6 +1,7 @@
 # Spec: bounded persistent weight cache
 
-Status: **proposed; awaiting user approval**. Specification only, not an implementation plan.
+Status: **scope approved by the user ("tamam uygula")**. Implementation plan/task review is next;
+no cache runtime is implemented yet. See `tasks/plan.md` and `tasks/todo.md`.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
 
@@ -12,7 +13,7 @@ chooses ordinary-RAM and GPU retention budgets; a matrix need not fit either bud
 This is the deterministic demand-cache baseline for later adaptive scheduling, not a new quantizer
 or a claim of adaptive precision, model throughput, or universally faster execution.
 
-Assumptions proposed for approval:
+Approved scope assumptions:
 
 - One immutable container, one caller-selected CUDA device and one owner thread per session.
 - Retention is opt-in: GPU and ordinary-RAM cache budgets default to zero. Packet capacity remains
@@ -271,7 +272,7 @@ Platform-only omissions need explicit reasons. No CUDA test may silently skip in
 evidence gate. CPU/MPS timings are never NVIDIA evidence; the unresolved CUDA memcheck launcher
 failure stays visible until independently resolved.
 
-## Boundaries and approval questions
+## Boundaries and approval record
 
 - Always: preserve stage dependencies/integrity, deterministic tests, actual byte accounting,
   lifetime-safe completion, unchanged legacy controls and up-to-date handoff.
@@ -280,7 +281,7 @@ failure stays visible until independently resolved.
 - Never: page active KV to SSD, silently lower requested precision on a cache miss, exceed payload
   budgets, commit packs/secrets/raw large results or claim whole-process memory bounds.
 
-Approve or amend: zero retention defaults with explicit user budgets; fixed-slot per-tier prefix
-closure; ordinary-RAM retention plus one pinned staging slot; serial demand-only scope. These
-choices trade utilization and potential speed for an auditable baseline. After approval, prepare
-the separately reviewed implementation plan; this specification does not authorize coding yet.
+The user approved zero retention defaults with explicit budgets, fixed-slot per-tier prefix
+closure, ordinary-RAM retention plus one pinned staging slot and serial demand-only scope.
+These choices trade utilization and potential speed for an auditable baseline. The implementation
+sequence and task list are now proposed in `tasks/plan.md` and `tasks/todo.md` for review before code.

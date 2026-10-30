@@ -1,5 +1,97 @@
 # HARP-Q implementation plans
 
+## Current: bounded persistent weight cache
+
+Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam uygula"); D-033.
+Status: **implementation sequence and task list proposed for review; K0–K10 are not implemented**.
+This plan does not repeat specification approval. The next approval covers this execution order
+and the detailed tasks together. Earlier completed work remains below; all task state lives in
+`tasks/todo.md`, not a second checklist here.
+
+### Dependency order
+
+`K0 isolated Linux/profile gate → K1 Python policy oracle → K2 native policy/replay → checkpoint A
+→ K3 verified-RAM transfer bridge → K4 session ownership → checkpoint B
+→ K5 zero-retention streaming → K6 GPU retention → checkpoint C
+→ K7 ordinary-RAM retention → K8 adversarial/lifetime proof → checkpoint D
+→ K9 matched measurements → K10 evidence/handoff → checkpoint E`.
+
+K1 may be developed on Mac while Linux access is unavailable, but K0 must pass before K2's
+cross-host verification and before any K3 CUDA work. Work is sequential; no sub-agents or concurrent
+edits are required. Each task adds a tested path, not a generic cache framework. At checkpoints,
+record test results and present the completed group for review before expanding scope.
+
+### Architecture and implementation decisions
+
+- Python models deterministic retention decisions and expected counters independently. C++ owns
+  runtime cache state, payloads, I/O and orchestration; CUDA kernels remain unchanged. Do not invoke
+  Python in the runtime hot path or bind this work to the existing scheduler simulator.
+- A portable C++ policy operates on packet keys, validated byte sizes and residency/lease state.
+  It proposes admission/victim sets before mutation; payload owners establish completion and then
+  apply the decision. No CUDA handles or filesystem dependencies enter the policy oracle.
+- Use fixed slot tables bounded by `G/C` and `R/C`. Store descriptor references/indices scoped to
+  the owned reader, not an ever-growing duplicate map of every request. Deterministic linear victim
+  selection is acceptable for this baseline; report its cost before considering an index structure.
+- Keep the existing direct/allocating transfer APIs unchanged. Add a narrow pooled path from
+  verified `CudaReadySlotLease` with RAM provenance, zero disk bytes and retry-safe errors. Verify
+  H2D recycling separately from consumer completion before composing the cache.
+- The session owns one registered slot and a separate one-slot streaming pool. A nonzero GPU
+  retention budget creates its own pool; zero creates no retention pool. Resident entries retain
+  completed transfer owners, not raw pointers. Release a victim's consumer before slot reuse.
+- Ordinary-RAM slots keep logical serialized bytes in full-capacity storage. Copy through the
+  registered slot on a RAM hit, revalidate CRC/codec, and use the same pooled transfer boundary.
+  No D2H demotion or implicit inclusive-cache requirement is added.
+- Keep `RunChunkedContainerGemv` as a control. Add an opt-in session implementation that preserves
+  the stage transaction and existing kernel invocation. Share already-private helpers; do not
+  introduce a broad serial-runtime refactor alongside cache behavior.
+- Implement allocation/preflight guards and file identity checking from the first session path.
+  Later tasks expand fault coverage, not basic safety. A thrown CUDA/arithmetic/integrity failure
+  poisons the session as specified; invalid arguments before work leave it usable.
+- Per-call counters are deltas of cumulative counters; memory is a snapshot/high-water value,
+  not a counter to subtract. GPU-hit transfer observations are never counted twice. Checkpoint
+  gates distinguish reserved payload, validation scratch, vectors and excluded process overhead.
+
+### Verification and delivery
+
+Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. New target
+names below are planned, not existing passing tests. Every behavior change starts with a failing
+deterministic test, then a minimal implementation, relevant regressions and a scoped local commit.
+No publishing, merge, driver repair or primary-checkout reset is authorized.
+
+K0 creates an isolated Linux checkout from a verified bundle containing the approved scope/plan
+and current source. The old `validated-chunk-capacity.bundle` ends at `409ad2a`; it does not include
+the cache specification. Verify the new transfer's commit and source hashes instead of silently
+using that baseline bundle or uncommitted overlays. Preserve all historical benchmark workspaces.
+Update HANDOFF before moving work and after each checkpoint.
+
+Mac runs Python and CPU-native policy checks. Linux reruns CPU tests, then explicit CUDA/io_uring
+ON with G++ 12 and architecture 89. CUDA/O_DIRECT tests unavailable on Mac report a reason; the
+NVIDIA evidence gate allows no silent skips. If local CMake is absent, report that limit and use
+the established direct Clang sanitizer check for new portable code; do not pretend it is CTest.
+
+Performance compares old per-call serial, persistent zero-retention and cached modes with identical
+weights/input traces. Fix 256 KiB packets, use the approved <=64 MiB per-tier experiment ceiling,
+and separate session creation/SHA time from calls. Tests verify zero SSD/H2D for fitting warm GPU
+cache and zero SSD for fitting RAM-only cache before any latency comparison. No success percentage
+is assumed. Report thrashing/regressions and preserve open W4/fio/H2D/model-quality gates.
+
+### Risks and mitigation
+
+| Risk | Required proof |
+| --- | --- |
+| Retained GPU transfer keeps the sole host slot busy | One host slot loads multiple resident GPU entries; explicit H2D recycle |
+| Eviction races an outstanding consumer | Held-lease refusal, owned-stream completion and premature-release mutant |
+| Failed admission breaks prefix closure | Plan-before-mutate, protected ancestors, suffix eviction and exact replay |
+| Warm cache hides changed/corrupt files | Identity checks on every source, post-call checks and poisoned-session tests |
+| Optional failure leaks candidate output | Fail after earlier hits, compare whole-stage prefix with serial/NumPy |
+| Budget appears correct while allocation grows | Reserved-slot counters plus failure/unwind bounds, not logical byte counts |
+| Cache speed confused with persistent allocation savings | Separate zero-retention session control and initialization timings |
+| Policy scan/slot waste overwhelms useful reuse | Report actual occupancy, miss traffic and per-call latency; no hidden tuning |
+
+No new product choice is needed within the approved scope. A format/dependency/policy change,
+real-model download, larger benchmark or automatic budget sizing still requires separate approval.
+The plan/task review gate is the only pending authorization before K0/K1.
+
 ## Completed: bounded v2 chunk execution
 
 Specification: `docs/SPEC_CHUNKED_CONTAINER.md`, approved by the user; decision D-032.
