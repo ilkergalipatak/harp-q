@@ -2,12 +2,16 @@
 
 Approved specification: `docs/SPEC_CHUNKED_CONTAINER.md` defines opt-in v2 chunking, a 256 KiB
 default packet cap and matrix-wide stage rollback (D-032). The user approved this scope with
-"devam". Its implementation plan and tasks are now in `tasks/plan.md` and `tasks/todo.md`, awaiting
-review together; no v2 implementation or new runtime/performance result exists yet. The validated
-v1 code checkpoint and Linux recovery bundle below remain unchanged; they do not include these
-new specification/planning documents. After plan approval, start C1's failing lossless-layout tests.
+"devam" and then approved its implementation plan/tasks with "Onaylıyorum, bu sırayla uygulamaya
+başla." C1–C3 reference implementation is at `b1a20e1`: lossless chunk extraction/reassembly,
+matrix-wide CPU stage transactions, and real v2 manifest/index/pack writing/reading. All 115
+Python tests, doctor and both golden checks pass on Mac and Linux. Linux's existing native CPU
+gate passes six tests, with nine explicit CUDA-OFF skips. Checkpoint A is ready for review before
+C4; native v2/GPU execution and new performance results do not exist yet. Current isolated Linux
+workspace: `/home/ilkergalipatak/harpq-chunk-ref.8iDPyv/repo`; primary checkout unchanged.
+Use the chunk-reference recovery bundle below; the older v1 bundle does not contain this work.
 
-Latest Linux verification: 2026-10-30 Europe/Istanbul on native Ubuntu 24.04 / RTX 4090,
+Previous v1 Linux verification: 2026-10-30 Europe/Istanbul on native Ubuntu 24.04 / RTX 4090,
 driver `580.178.04`, code checkpoint `aede20cd5009703b78ce688572be41bd2f7c9ff0`.
 All 87 Python tests pass on Mac/Linux and all 15 CUDA-ON CTests pass on Linux. The native v1 reader
 now validates actual Python-written manifest/index/pack files and exposes matrix descriptors to
@@ -23,7 +27,7 @@ relabelled as streamed-GEMV throughput; full ranges and scope are in `HOST_BASEL
 Earlier Mac and performance evidence is dated separately below. This file is the recovery source if the
 Codex task cannot be handed off directly.
 
-Current work: CRC acceleration `6da9b95`, destination diagnostic `47c8c55`, fixed pool `c003163`,
+Earlier native work: CRC acceleration `6da9b95`, destination diagnostic `47c8c55`, fixed pool `c003163`,
 matched bridge comparison `298a197`, streamed GEMV `5399b18`, and native containers `aede20c` are local on
 `codex/crc32c-acceleration`. No merge or GitHub push has been performed. Runtime acceleration is
 retained. Native container-to-GEMV integration is complete. Work directory:
@@ -41,7 +45,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated source: `aede20cd5009703b78ce688572be41bd2f7c9ff0`; changed-source manifest below.
+- Latest validated reference source: `b1a20e1b9190042b754e99b01a35e7e9c37722ca` (C1–C3).
+- Latest CUDA-validated source: `aede20cd5009703b78ce688572be41bd2f7c9ff0` (v1, not v2).
 - Previous pooled-transfer performance source: `298a1974c235d0167ac7d262a1b9d1f40dc77e73`, source-list SHA-256
   `4c8a7f0d8e1211822ea043fdb711670e9d4844d17ab6bba7299e8fba3d500ef4`
 - Historical clean-checkout SSD-H2D baseline: `decdf707f4963b0aefae83d9252b304ef8728cc5`
@@ -65,6 +70,9 @@ Python remains the semantic and offline oracle:
   profiles.
 - `integrity.py`, `container.py`, `matrix_codec.py`: CRC32C/SHA-256, versioned manifest/binary
   index, 4 KiB pack alignment, stage codec, dependency checks, and optional fallback.
+- `chunk_codec.py`, `chunk_runtime.py`, `chunk_container.py`: lossless tile-row chunks,
+  matrix-wide atomic stage commit, opt-in v2 file format and bounded POSIX reader (`FORMAT_V2.md`).
+  No native v2 implementation yet; the offline quantizer still owns resident source matrices.
 - `allocator.py`: exact precedence-aware multiple-choice knapsack reference.
 - `scheduler.py`, `simulation.py`: deadline/cache policy, dependency-safe eviction, physical versus
   logical byte accounting, deterministic trace serialization, and exact replay.
@@ -157,6 +165,61 @@ Architecture decisions are in `DECISIONS.md`; file/layout contracts are in `FORM
 gates are in `BENCHMARK_PROTOCOL.md`; the measured host summary is in `HOST_BASELINE.md`.
 
 ## Verified commands and results
+
+### 2026-10-30 — chunk reference checkpoint A (C1–C3)
+
+Source commits: C1 `80087b8`, C2 `98c001f`, wide/cancellation tests `4dbf0a2`, C3 `b1a20e1`.
+No existing v1 source, native implementation, dependency lock or CLI default changed. New APIs
+are explicit opt-ins. Review found and closed two metadata validation gaps: unpaired Unicode
+surrogates and non-array dependencies. Both failures were reproduced before their fixes.
+
+```sh
+# Mac, source b1a20e1:
+make test smoke golden-check \
+  PYTHON=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
+
+# Isolated Linux clone, same source; profile is passive, no bandwidth probes:
+PYTHONPATH=src /home/ilkergalipatak/projects/harp-q/.venv/bin/python \
+  -m harpq.cli profile-host --output build/chunk-evidence/profile.json
+make check PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python \
+  NATIVE_BUILD_DIR=build/chunk-cpu NATIVE_CUDA=OFF NATIVE_IO_URING=ON
+```
+
+Both hosts: 115 Python tests (28 new), doctor and both golden drift checks pass. Linux CPU build:
+six native CTests pass, nine CUDA entries explicitly skipped because CUDA was OFF. Existing
+v1 container, stage, ring, buffered/direct-I/O and CRC-smoke tests remain green; these are not
+new v2 native tests. CPU compiler is GNU 13.3.0; CUDA is not compiled in this gate and future
+CUDA work still requires g++-12/sm_89. Host: Linux 6.11.0-28, RTX 4090 24 GiB, driver 580.178.04,
+Python 3.12.3, NumPy 2.3.5; Mac Python 3.12.14/NumPy 2.3.5. No new sanitizer or GPU run is claimed.
+
+Coverage includes exact packed-code/scale reconstruction at every supported prefix, group sizes
+1–128, padded edges, numeric ordering beyond chunk 9, wide 129×32769 and cancellation fixtures,
+bias-once execution, first/middle/last residual rollback, malformed coverage/geometry/versions,
+SHA/CRC, metadata limits, Unicode, FIFO/symlink rejection and post-open file changes. Numerical
+tolerance stays `2e-4 + 2e-4*abs(reference)`. No real-model quality or NVIDIA throughput claim.
+
+In-memory mutants were rejected by their intended assertions: C1 wrong source-column slice;
+C2 candidate aliasing committed output; C3 omitted present-pack SHA check; C3 omitted exact
+dependency check. Production files were not mutated. Local evidence is `build/chunk-check/`;
+Linux originals are `build/chunk-evidence/` in the isolated clone, copied to local `linux/`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Mac `c3-mac.log` | `b9c200699f2565b6264c6a7e4328e9867eedbbb29ea21846cffdd219e4e571b8` |
+| Linux `cpu-gate.log` | `f60b6eba4389e949a5b9ee9cfabf7d46e4fcd9a3690353e74d01b6db23c71831` |
+| Linux `profile.json` | `2601b1e277209c38aa010a129813a4409353170d7f6a2a4cbcd92298a0fe03f1` |
+| `c1-mutation.log` | `19c4e58030a573a23ace0c274aef3bf85bddc986241abe5fdbde63adcf068e94` |
+| `c2-mutation.log` | `7fe9f7559d1023f5b37ded6d56f5043802f7b5cfffd5f862bfa6b2c97c03229b` |
+| `c3-sha-mutant.log` | `f25fed09eb230c6e432ff08c93e0df4baa2d33d96b0ef8dd813620935b9be1f4` |
+| `c3-dependency-mutant.log` | `0c9cb3d43cdab018a06ddd3a6f4389303e8455eabe72054d505af897b351bcbe` |
+
+Limits: startup still hashes all present packs; metadata is bounded but resident; Python's
+local FP32 chunk is not native allocation evidence. Writer default cap is 256 KiB, reader input
+ceiling is 256 MiB unless explicitly reduced; neither is a total-model memory guarantee.
+Writer reserves a new destination, publishes manifest last, and can leave an incomplete directory
+on failure (no overwrite/deletion). It is not crash-atomic. V2 currently requires empty boot data.
+No overlap/cache/model adapter or per-chunk mixed precision was introduced. C4 starts only after
+checkpoint review; the known CUDA memcheck launcher issue remains unresolved.
 
 ### 2026-08-09 — previous baseline
 
@@ -800,12 +863,12 @@ All 16 changed source/dependency/build files match across hosts: `source.sha256`
 
 ## Exact next implementation action
 
-Keep D-028 through D-031 and the allocating control path. Real v1 manifest/index-derived execution
-now passes. Next specify a bounded tile/chunk layout and its version/compatibility boundary:
-map stage/tile dependencies, logical/physical bytes, scale/code layout and output-row accumulation
-before implementing chunk reads. Test full-matrix versus chunked results at every prefix, including
-edge tiles and missing residual chunks. Measure coalescing/read amplification on the NVIDIA host.
-Do not silently reinterpret v1 whole-stage packets, move all weights into RAM or claim model speed.
+Review checkpoint A's C1–C3 implementation, `FORMAT_V2.md`, tests and limits. After review, start
+C4 from `tasks/todo.md`: extract only the private bounded JSON/regular-file/hash helpers needed
+by both native readers. Make no v1 public behavior change and keep that refactor separate from
+C5's native v2 parser. Use the current isolated chunk-reference clone; preserve D-028–D-032 and
+the allocating control path. C5 must independently decode Python-written files before C6 adds GPU
+execution. Do not silently reinterpret v1, load all runtime weights into RAM or claim model speed.
 A bounded eviction cache remains necessary after chunking and before real-model adapters. Keep
 the current public serial path and private lifetime harness as differential correctness baselines.
 
@@ -819,13 +882,16 @@ Mistral/Mixtral integration yet; bounded chunk integration and an eviction cache
 
 ## Recovery on either machine
 
-The newest commits are currently local on `codex/crc32c-acceleration`; GitHub and the primary
-Ubuntu checkout still have `main` at `1013fd2`. Do not expect `git pull main` to retrieve the CRC
-optimization, destination diagnostic, fixed pool or native container integration until that branch is
-published/merged. A complete branch bundle is retained at
-`/home/ilkergalipatak/harpq-container.CnHfk1/validated-container.bundle`
-(Mac copy: `build/container-check/validated-container.bundle`); clone its
+The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
+merged, and the primary Ubuntu checkout was not modified. `git pull main` does not retrieve this
+unpublished work. The current complete branch recovery bundle is
+`/home/ilkergalipatak/harpq-chunk-ref.8iDPyv/validated-chunk-reference.bundle`
+(Mac copy: `build/chunk-check/validated-chunk-reference.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
+It includes C1–C3 and this handoff. The source-only bundle used for the Linux gate is also retained
+as `chunk-reference-source.bundle` beside it, at `b1a20e1`, SHA-256
+`211077383132eb0d672b4f1512a1f0e39ab002621ba5f083d87f9252485a4441` on both hosts.
+Earlier `build/container-check/validated-container.bundle` is historical v1 evidence only.
 For the latest local branch, install the
 locked Python dependencies and run:
 
@@ -836,7 +902,8 @@ make check PYTHON=.venv/bin/python NATIVE_CUDA=OFF
 On the NVIDIA host, follow with the explicit CUDA CMake command above. If direct task handoff fails,
 start a new Codex task in the clone and instruct it:
 
-> Read AGENTS.md, docs/HANDOFF.md, docs/DECISIONS.md, docs/FORMAT.md,
+> Read AGENTS.md, docs/HANDOFF.md, docs/DECISIONS.md, docs/FORMAT.md, docs/FORMAT_V2.md,
+> docs/SPEC_CHUNKED_CONTAINER.md, tasks/plan.md, tasks/todo.md,
 > docs/BENCHMARK_PROTOCOL.md, docs/RESEARCH_PLAN.md, docs/PRIOR_ART.md, and
 > docs/HOST_BASELINE.md completely. Run the CPU suite and CUDA CTest. Continue from “Exact next
 > implementation action” without changing v1 observable semantics unless a new decision is

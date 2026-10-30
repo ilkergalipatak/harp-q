@@ -1,7 +1,9 @@
 # Spec: bounded chunked container execution
 
 Status: approved by the user ("devam", following the explicit approval question).
-The implementation plan/task list awaits review. No v2 writer, reader or GPU execution exists yet.
+The implementation plan/task list is approved; implementation proceeds in the recorded order.
+C1–C3 are implemented in Python (`FORMAT_V2.md`); checkpoint A is verified and ready for review.
+Native v2 parsing/execution and measured allocation/performance evidence remain pending.
 This is one capability: execute a progressive matrix whose whole stage exceeds a packet-buffer
 budget. It builds on D-031 and `aede20c`; it is not a live scheduler/cache or real-model milestone.
 
@@ -235,6 +237,6 @@ CUDA memcheck launcher failure remains unresolved, not passing evidence.
   user edits or present Mac timings as NVIDIA performance.
 
 The user approved the opt-in v2 layout, initial 256 KiB packet cap and whole-stage rollback policy.
-Review the implementation plan/tasks in `tasks/plan.md` and `tasks/todo.md` before coding.
+The user also approved the implementation plan/tasks in `tasks/plan.md` and `tasks/todo.md`.
 The 256 KiB choice can later be tuned by measurement without changing the
 serialized meaning; per-chunk adaptive precision would require its own quality/runtime contract.

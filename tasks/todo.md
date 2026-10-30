@@ -1,9 +1,9 @@
 # HARP-Q tasks
 
-## Active: v2 chunk execution (plan/task review pending)
+## Active: v2 chunk execution (plan/task list approved)
 
-Scope is approved in `docs/SPEC_CHUNKED_CONTAINER.md`; the following implementation sequence
-is not yet approved or executed. Existing completed tasks are preserved below. New tests/targets
+Scope and implementation sequence are approved by the user. Tasks remain unchecked until verified.
+Existing completed tasks are preserved below. New tests/targets
 appear with their task. Select the interpreter for the current host before running focused commands:
 
 ```sh
@@ -15,7 +15,7 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### C1 — Lossless bounded chunk codec (small, 2 files; depends: approved plan)
 
-- [ ] Implement deterministic tile-row layout and extraction/reassembly of existing quantized data.
+- [x] Implement deterministic tile-row layout and extraction/reassembly of existing quantized data.
 - Acceptance: physical sizes fit the cap; exact codes/scales at every prefix including padded edges;
   invalid group/cap/geometry and overflow reject before allocation. No requantization or v1 change.
 - Verify: failing then passing `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_codec.py' -v`;
@@ -24,7 +24,7 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### C2 — Transactional CPU execution oracle (small, 2 files; depends: C1)
 
-- [ ] Define matrix-wide prefix commit and optional-stage rollback with deterministic chunk order.
+- [x] Define matrix-wide prefix commit and optional-stage rollback with deterministic chunk order.
 - Acceptance: all-prefix/bias/edge outputs match reference tolerance; first/middle/last optional
   failures preserve the prior output; required failures return no result and discarded work is counted.
 - Verify: failing then passing `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_runtime.py' -v`;
@@ -33,7 +33,7 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### C3 — Python v2 disk round trip (medium, up to 5 files; depends: C1, C2)
 
-- [ ] Write/read opt-in v2 catalogs, index records and aligned packs through explicit APIs.
+- [x] Write/read opt-in v2 catalogs, index records and aligned packs through explicit APIs.
 - Acceptance: deterministic real-file metadata/payload round trips and shorter optional prefixes;
   version/coverage/dependency/integrity failures reject; v1 default output and API behavior unchanged.
 - Verify: `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_container.py' -v`,
@@ -43,8 +43,14 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### Checkpoint A — Reference and wire contract
 
-- [ ] C1–C3 tests, v1 regressions and exact-byte checks pass; review source and boundedness claims.
-- [ ] Record code checkpoint and updated HANDOFF; review before native expansion.
+- [x] C1–C3 tests, v1 regressions and exact-byte checks pass; review source and boundedness claims.
+- [x] Record code checkpoint and updated HANDOFF.
+- [ ] Present checkpoint A for human review before native expansion (C4).
+
+Source `b1a20e1`: 115 Python tests on Mac/Linux; Linux CPU CTest six passes/nine explicit CUDA-OFF
+skips. Wrong extraction, output aliasing, omitted SHA and omitted dependency-check mutants fail
+their intended tests. No v2 native/GPU or performance result yet. Evidence, limitations and recovery
+paths are in `docs/HANDOFF.md`; the v1 default writer/CLI and native source remain unchanged.
 
 ### C4 — Shared private native file safety (medium, up to 4 files; depends: checkpoint A)
 

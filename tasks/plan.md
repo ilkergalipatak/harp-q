@@ -3,7 +3,8 @@
 ## Active: bounded v2 chunk execution
 
 Specification: `docs/SPEC_CHUNKED_CONTAINER.md`, approved by the user; decision D-032.
-Status: plan and task list proposed together for review; no chunk implementation has started.
+Status: plan/task list approved by the user ("Onaylıyorum, bu sırayla uygulamaya başla.").
+C1–C3 are implemented and cross-host verified; checkpoint A is ready for review before native work.
 The completed work below is retained as history. Tasks are tracked only in `tasks/todo.md`.
 
 ### Execution order and checkpoints
