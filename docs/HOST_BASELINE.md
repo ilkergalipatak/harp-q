@@ -1,7 +1,7 @@
 # Native Ubuntu host baseline
 
-Latest correctness verification, CRC diagnostic and bounded SSD/H2D sweep: 2026-10-30
-Europe/Istanbul, after the user rebooted into NVIDIA driver `580.178.04`. The earlier October
+Latest correctness verification and portable/SSE4.2 CRC comparison: 2026-10-30
+Europe/Istanbul, on NVIDIA driver `580.178.04`. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
 ignored artifacts on the measured host.
@@ -39,6 +39,99 @@ Xorg, GNOME, Firefox, and Nautilus. Performance runs must record or eliminate th
 The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsung SSD 980 PRO
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
+
+## CRC acceleration comparison — 2026-10-30
+
+Tested source is byte-identical to `6da9b9535b67d07e24447dfaf87da9e2b1fdbe41`. The measurement
+workspace recorded `4122ca4` plus the subsequently committed source diff; its preserved source
+list SHA-256 is `5fb26590b3ea8d733af3bb45681b2720e37eba9cab162293374f10db24d5abbd`.
+Isolated workspace: `/home/ilkergalipatak/harpq-crc-sse.g3QAP5/repo`. The primary Ubuntu checkout
+was not changed. Neither pack format, quantizer, CUDA kernels nor transfer benchmark logic changed.
+
+Same Ryzen 9 7950X / RTX 4090 host, Ubuntu 24.04.4 / kernel 6.11.0-28, driver 580.178.04,
+CUDA 12.0.140, GCC/G++ 12.4, liburing 2.5 and ext4 Samsung 980 PRO target. Both Release builds
+use `-O3 -DNDEBUG`, CUDA/io_uring explicitly ON and architecture 89; the only mode difference is
+`HARPQ_FORCE_PORTABLE_CRC32C=ON` (control) versus OFF (runtime-selected SSE4.2). A debugger
+breakpoint confirmed entry into `Crc32cSse42`; disassembly contains `crc32q/crc32b` only in the
+auto binary. The control CRC and transfer binaries match the earlier portable baseline hashes
+exactly. No global ISA flag or integrity-check bypass was used.
+
+Both modes passed their five CPU/direct-I/O tests (six explained CUDA skips only in the CUDA-OFF
+build), all 11 CUDA-ON tests with zero skips, GCC ASan+UBSan and the corruption/invalid-argument
+smoke. All 78 Python tests passed on Mac and Linux; Mac ARM passed its fallback sanitizer test.
+An ignored mutant skipping the final tail byte failed the CRC tests, including irregular chunking.
+No real CPU lacking SSE4.2, x86 Clang or MSVC run was performed; fallback was tested on Mac ARM and
+with forced-portable GCC builds. No additional platform-support claim is made.
+
+Each variant used the unchanged sweep: 64 KiB, 256 KiB, 1 MiB; five repeats; 16 MiB warm-up and
+256 MiB measured per case. Sizes/methods reverse on alternate repetitions. The complete portable
+sweep ran **before** the complete auto sweep: variants themselves were not interleaved. Both
+used their own fsynced temporary synthetic file on the same filesystem, deleted at completion.
+CRC probes used hot CPU buffers, five trials and the same volumes. Final checksums matched
+between variants for all 15 CRC trials. No model, batch/context, KV cache or compute was involved.
+
+Decimal **GB/s**, median **[min–max]**; every trial retained:
+
+| Payload | Direct + CRC, portable | Direct + CRC, SSE4.2 | SSD→GPU, portable | SSD→GPU, SSE4.2 |
+|---|---|---|---|---|
+| 64 KiB | 0.349 [0.345–0.456] | 0.725 [0.720–1.470] | 0.291 [0.291–0.292] | 0.495 [0.490–0.497] |
+| 256 KiB | 0.516 [0.511–0.545] | 1.756 [1.735–2.125] | 0.459 [0.445–0.459] | 1.275 [1.271–1.281] |
+| 1 MiB | 0.576 [0.451–0.582] | 3.126 [3.099–3.146] | 0.534 [0.403–0.540] | 2.246 [2.230–2.248] |
+
+| Payload | CRC µs/packet, portable median [min–max] | CRC µs/packet, SSE4.2 median [min–max] |
+|---|---|---|
+| 64 KiB | 94.879 [94.772–106.329] | 4.529 [4.504–4.743] |
+| 256 KiB | 380.960 [380.256–381.109] | 18.110 [18.092–18.121] |
+| 1 MiB | 1526.353 [1525.246–1529.394] | 72.557 [72.538–72.604] |
+
+Verdict: **retain**. At 1 MiB, isolated CRC is approximately 21.04x faster, direct+CRC throughput
+5.43x and SSD→GPU throughput 4.21x higher. At every size, the auto native paths' worst observed
+rates exceed the controls' best rates. The gains therefore exceed the observed variance, but the
+ratios are scoped to this warm synthetic, QD1 workload—not to model throughput or a production SLA.
+
+Control runs included a storage slowdown in the 1 MiB cases (fio QD1 down to 1.005 GB/s and QD8
+to 2.275 GB/s); those trials were not discarded. The 64/256 KiB direct path still varies with
+method order. GPU snapshots differed: portable 42–45°C / 810–2565 MHz, auto 46–48°C / 2565–2745 MHz,
+225 MiB VRAM occupied in both, 0–16% utilization across snapshots. Clocks were not locked and
+sampling was not continuous. Do not assign every observed difference to CRC or infer overlap.
+
+Capability medians (portable → auto), GB/s:
+
+| Payload | fio QD1 | fio QD8 | Isolated queued pinned H2D |
+|---|---|---|---|
+| 64 KiB | 1.570 → 1.579 | 4.474 → 4.130 | 18.371 → 18.390 |
+| 256 KiB | 2.376 → 2.314 | 5.711 → 5.263 | 24.143 → 24.153 |
+| 1 MiB | 3.486 → 3.532 | 5.592 → 5.478 | 25.925 → 25.927 |
+
+Auto native-direct/fio-QD1 median ratios are 45.9%, 75.9%, 88.5%. The two larger sizes exceed
+the diagnostic 75% line, but 64 KiB does not; no general production gate is closed. Runtime H2D
+remains timing/queue-semantics-unmatched to its isolated denominator. Read amplification was 1
+only for these aligned fixtures, with exact bytes and SQE/CQE counts. Model quality, optimized W4,
+TTFT, token latency and compute overlap remain unmeasured.
+
+At 1 MiB, bridge median-of-trial means changed: read/CRC/dispatch 1832.050 → 338.217 µs,
+host-observed H2D 52.949 → 52.705 µs, enqueue 46.467 → 44.763 µs. Critical-path p50 changed
+1905.942 → 431.418 µs and p95 1983.061 → 446.009 µs (medians of each trial's statistic, not pooled
+percentiles). Enqueue overlaps H2D; these components must not be added or used as exact attribution.
+Per-packet destination allocation/free and small-packet queue/order effects remain open targets.
+
+Raw evidence is in that isolated workspace's `build/evidence/` and `benchmarks/results/`:
+117 JSON hashes verified per full sweep and 18 per smoke, 270 in total. Ignored local copy:
+`build/crc-check/linux-sse-evidence/`. Test commands and log hashes are in `HANDOFF.md`.
+
+| Artifact | SHA-256 |
+|---|---|
+| `sweep-portable/summary.json` | `3252dd73edeef17f085b59d95c3547e8f9a60398ad55932abf9c91c41523f048` |
+| `sweep-auto/summary.json` | `6d742d610ccc7dc41d66d9e98a59b11b7c649807a61e9f64f0d67a1f04cefbc6` |
+| `sweep-portable/sha256.json` | `f42a56029f2712d52cf5014de93730042b8709f2bdf0d7d161789f5007847c0d` |
+| `sweep-auto/sha256.json` | `42d950eb1d930291aa948e74c1777a7311a323d3315870ab67c76be1b818b058` |
+| `build/evidence/crc-portable.json` | `21b03b46d9d9fca9121886100b58596a4329eb554f0f4fe40ee472d231b49148` |
+| `build/evidence/crc-auto.json` | `94c6cf2b7bcda34bff1dd2079665de0eeaf5edbae58f6e94dd5fa905b275a76f` |
+| `build/evidence/source.patch` | `be184891d3a797253e3f0cea13d31401a82ddd046cfc64bae4ca00a9e66a2f58` |
+| auto CRC binary | `38279fdc8731488c8bbc9bb21e92024ae97c792ea7b367635ba4ac3260fb318e` |
+| portable CRC binary | `97928c1383ae91f0a935055bba186b57a737c6401cb7072a5000a9bdff0ecc94` |
+| auto transfer binary | `fe164ef6cb6e40a29311220f3d6dd65b25014f7fb02843847beb97cd26da7f7b` |
+| portable transfer binary | `af7ba6d8ce7a806d4449466ba48512494568aca3895c404edbf1cd2831dbf446` |
 
 ## Post-reboot baseline and isolated CRC cost — 2026-10-30
 

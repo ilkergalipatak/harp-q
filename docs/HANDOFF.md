@@ -1,12 +1,17 @@
 # HARP-Q handoff
 
 Latest Linux verification: 2026-10-30 Europe/Istanbul on the native Ubuntu 24.04 / RTX 4090 host,
-after reboot into driver `580.178.04`. Source is `1013fd2` plus the uncommitted CRC diagnostic/test
-slice; all recorded source hashes match the Mac working tree. All 78 Python and 11 native
-CPU/CUDA tests passed. New-driver five-repeat SSD/H2D and standalone CRC measurements are in
-`HOST_BASELINE.md`; the earlier clean-commit baseline remains attributed to `decdf70` separately.
+after reboot into driver `580.178.04`. Tested source is byte-identical to optimized runtime commit
+`6da9b9535b67d07e24447dfaf87da9e2b1fdbe41`. All 78 Python tests passed; both auto-SSE4.2 and
+forced-portable builds passed all 11 CUDA-ON native tests and sanitizer/corruption checks.
+The measured 1 MiB SSD-to-GPU gain is 4.21x with validation enabled. Full five-trial ranges and
+limits are in `HOST_BASELINE.md`; this is not model or production acceptance evidence.
 Earlier Mac and performance evidence is dated separately below. This file is the recovery source if the
 Codex task cannot be handed off directly.
+
+Current work: diagnostic checkpoint `4122ca4` and validated acceleration `6da9b95` are local on
+`codex/crc32c-acceleration`. No merge or GitHub push has been performed. Runtime acceleration is
+retained; per-packet destination allocation and small-packet queue/order effects are next.
 
 Driver blocker resolved on 2026-10-30 after the user's reboot: loaded and installed NVIDIA module
 versions are both `580.178.04`, `nvidia-smi` succeeds, and the bounded 64 KiB H2D probe passes.
@@ -18,10 +23,10 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 ## Repository
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
-- Branch: `main`
-- Latest validated source: `1013fd2` plus the uncommitted CRC diagnostic/test slice, identified by
-  source-list SHA-256 `043b1c7c1fc5ea35b40838a7072cf7474480cac4533e1ecbb378dcfd86eb0d2d`
-- Latest clean-commit SSD-H2D baseline: `decdf707f4963b0aefae83d9252b304ef8728cc5`
+- Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
+- Latest validated source: `6da9b9535b67d07e24447dfaf87da9e2b1fdbe41`, source-list SHA-256
+  `5fb26590b3ea8d733af3bb45681b2720e37eba9cab162293374f10db24d5abbd`
+- Historical clean-checkout SSD-H2D baseline: `decdf707f4963b0aefae83d9252b304ef8728cc5`
 - Historical GEMV/performance baseline: `2a6c481a077fd11e46fc5e68a6da10b78389a9d5`
 - Python package: `harpq`, Python 3.11+
 - Native floor: CMake 3.24+, C++17; CUDA toolkit 11.8+ when enabled
@@ -54,7 +59,9 @@ The first three native correctness/performance-bring-up slices are validated:
 
 - `native/src/stage_codec.cpp`: dependency-free little-endian stage payload decoder, manual FP16
   conversion, signed-int2 prefix dequantization, CPU progressive-linear oracle, geometry checks,
-  and incremental CRC32C.
+  and incremental CRC32C. GNU-compatible x86-64 builds now select an SSE4.2 CRC path at runtime;
+  other targets retain the portable loop. `HARPQ_FORCE_PORTABLE_CRC32C=ON` forces the control path
+  for differential tests, never disables checksum validation (D-028).
 - `scripts/generate_native_golden.py`: deterministic Python-to-C++ golden generator. Its checked
   fixture uses original shape `5x9`, padded shape `8x16`, tiles `4x8`, group size 4, a `2x2` tile
   grid, edge padding, four stages, and prefixes zero through four.
@@ -351,7 +358,7 @@ No new CPU-only native configure, sanitizer, model, optimized-W4, cold-cache or 
 performed in this measurement slice. No CUDA/runtime algorithm, quantizer, format or dependency
 was changed; the user's unrelated local `AGENTS.md` edits were preserved.
 
-### 2026-10-30 — CRC diagnostic preparation (Mac only; uncommitted)
+### 2026-10-30 — CRC diagnostic preparation (later checkpointed in 4122ca4)
 
 Added `native/benchmarks/crc32c_benchmark.cpp`, its CMake target/smoke entry, and independent
 bitwise-oracle regression tests for CRC32C. Tests cover lengths 0–65 across 16 offsets, 4 KiB and
@@ -389,8 +396,9 @@ verified below. No Mac rate is NVIDIA evidence. `perf` exists on Ubuntu, but
 ### 2026-10-30 — post-reboot Linux verification
 
 Isolated clone: `/home/ilkergalipatak/harpq-crc-verify.fMcI3j`. The primary Ubuntu checkout remains
-clean at `1013fd2`; no Git push or merge was performed. Local source/test/documentation changes
-remain uncommitted. The original local `AGENTS.md` edits were preserved and not transferred.
+clean at `1013fd2`; no Git push or merge was performed. At this verification point the diagnostic
+changes were uncommitted; they were subsequently checkpointed in `4122ca4`. The original local
+`AGENTS.md` edits were preserved and not transferred.
 
 From the isolated clone (using the existing locked Ubuntu venv):
 
@@ -434,6 +442,66 @@ Test logs in `build/evidence/` have SHA-256:
 | `cuda.log` | `f91cdf07d894482ef33055ff7b9e570d9cf210d0a7c926e98451bd50ef1329e8` |
 | `stage-sanitized.log` | `6b72e8b0dcd5c6fa7c97c51ed39412b2f7d11e80944d11285b4b421dd66ccf6b` |
 
+### 2026-10-30 — SSE4.2 versus forced-portable verification
+
+Workspace: `/home/ilkergalipatak/harpq-crc-sse.g3QAP5/repo`, cloned from the `4122ca4` Git bundle
+and patched with the now-committed optimization. All tested source hashes match `6da9b95`.
+`build/evidence/source.patch` preserves the pre-commit diff; `source-sha256.txt` lists all tracked
+files under `CMakeLists.txt native src tests scripts Makefile pyproject.toml` in Git order.
+Source digest, binary hashes and full measurement records are in `HOST_BASELINE.md`.
+
+Use separate build directories for auto (`HARPQ_FORCE_PORTABLE_CRC32C=OFF`) and control (`ON`).
+For each mode, configure CPU tests first with explicit CUDA OFF / io_uring ON, then CUDA ON /
+io_uring ON, GCC/G++ 12, architecture 89, Release. Example auto commands:
+
+```sh
+cmake -S . -B build/cpu-auto -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DHARPQ_ENABLE_CUDA=OFF -DHARPQ_ENABLE_IO_URING=ON -DHARPQ_FORCE_PORTABLE_CRC32C=OFF \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-12
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/scratch" make check \
+  PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python \
+  NATIVE_BUILD_DIR=build/cpu-auto NATIVE_CUDA=OFF NATIVE_IO_URING=ON
+cmake -S . -B build/cuda-auto -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=ON -DHARPQ_FORCE_PORTABLE_CRC32C=OFF \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
+  -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build/cuda-auto --parallel 4
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/scratch" ctest --test-dir build/cuda-auto --output-on-failure
+build/cpu-auto/native/harpq_crc32c_benchmark > build/evidence/crc-auto.json
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_transfers.py \
+  --build build/cuda-auto --scratch build/scratch --output benchmarks/results/smoke-auto --smoke
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_transfers.py \
+  --build build/cuda-auto --scratch build/scratch --output benchmarks/results/sweep-auto
+```
+
+Create scratch/evidence directories first and use new result filenames/directories for reruns.
+For control, use distinct `cpu-portable` / `cuda-portable` directories and force portable ON.
+The actual measured order was the complete portable probe/smoke/sweep, then the complete auto
+probe/smoke/sweep; modes were not interleaved. No clocks, sysctls or user processes were changed.
+
+Verification: 78 Python tests, doctor and golden drift pass on Mac/Linux; five CPU/direct-I/O
+tests pass in each CUDA-OFF build with six explicit CUDA skips; all 11 tests pass in each CUDA-ON
+build with zero skips. Both Linux paths and the Mac ARM fallback pass ASan+UBSan. Tests include
+every short length/alignment, nonzero incremental seeds, null/empty input, large boundaries,
+single-bit corruption and irregular chunks. An ignored tail-skipping mutant failed as intended.
+A GDB breakpoint confirmed the SSE function was selected; auto disassembly contains CRC
+instructions and the forced-portable binary does not. Physical non-SSE x86 and x86 Clang/MSVC
+were not tested. Both transfer smoke runs rejected invalid inputs and corrupt CRCs.
+
+Each full sweep has 117 verified JSON artifact hashes; each smoke has 18. All 15 CRC checksums
+match between variants. Scratch was empty after the runner removed its own files. Local ignored
+copy: `build/crc-check/linux-sse-evidence/`. Raw test logs remain in remote `build/evidence/`:
+
+| Artifact | SHA-256 |
+|---|---|
+| `cpu-auto.log` | `eab9e3d485fc11c258ba431eb61557fa58e00d46614ece4b80c302072efa8f52` |
+| `cpu-portable.log` | `67999d7d6296d4de35927b244084662102692a838a5da88c1e9461ec722c617a` |
+| `cuda-auto.log` | `dc3074957da744c2f7b12127b16d4c48fca1fd68e7f60e9d41d51d2387674d02` |
+| `cuda-portable.log` | `4a0f2507216beea74615788d6a536a03879256cdd2071a0a95f7f287e5bae556` |
+| `sanitized-auto.log` / `sanitized-portable.log` | `6b72e8b0dcd5c6fa7c97c51ed39412b2f7d11e80944d11285b4b421dd66ccf6b` |
+| `mutant.log` | `11636bc34a178a6a5b3ee710084fd61fabebcc54b01a46a8a83dd98381c7feff` |
+| `dispatch-gdb.log` | `12e87d2b233893b89747d3a13673ef2f213d0284a5131af82b82864296da4445` |
+
 ## Known limits — do not overclaim
 
 - The direct-decode CUDA path is batch-one GEMV only. It has no tensor-core/GEMM path and is not yet
@@ -453,8 +521,9 @@ Test logs in `build/evidence/` have SHA-256:
   versioned format extension.
 - No PyTorch custom op, Mistral/Mixtral adapter, real checkpoint, or model-quality evaluation exists.
 - The repeated SSD/H2D sweep is a bounded warm synthetic baseline, not production acceptance.
-  Native direct performance is far below its QD1 fio denominator; runtime H2D, overlap, real-packet
-  read amplification, TTFT, inter-token latency and Pareto gates remain open.
+  After CRC acceleration, native direct reaches 75.9%/88.5% of its diagnostic QD1 fio denominator
+  at 256 KiB/1 MiB, but only 45.9% at 64 KiB. Small-packet order sensitivity, runtime H2D, overlap,
+  real-packet read amplification, TTFT, inter-token latency and Pareto gates remain open.
 - Native service observations now populate trace v2 in a functional integration check; their
   small synthetic sample set is not production calibration. No live native scheduler is connected.
 - Direct-I/O operation IDs are monotonic only within one `DirectPackFile`; multi-pack tracing must
@@ -467,19 +536,14 @@ Test logs in `build/evidence/` have SHA-256:
 
 ## Exact next implementation action
 
-Review and checkpoint the now-validated CRC diagnostic/test slice, then implement one
-feature-detected accelerated CRC32C path with the existing portable implementation as fallback.
-Verify both paths against the independent bitwise oracle, including incremental seeds, unaligned
-inputs and tails, and preserve every corruption/optional/base safety test. Keep checksums enabled.
-Rerun the standalone CRC probe and unchanged transfer sweep under the **same 580.178.04 driver**
-and settings; retain the optimization only if it beats the observed variance and all correctness
-gates pass. The older 580.173.02 run is not a matched before/after denominator. CPU sampling remains
-unavailable without additional system authority; these independent measurements do not prove an
-exact decomposition of storage wait versus dispatch. Runtime acceleration has not started yet.
-
-Then address per-packet GPU allocation and queueing using measured evidence, bounded reusable
-storage and ownership through downstream compute. Preserve cancellation, backpressure and the
-fail-closed rule; measure overlap with an event timeline instead of inferring it from components.
+Keep D-028 and the portable control build. Isolate per-packet CUDA destination allocation/free
+cost and the 64/256 KiB method-order effect before changing queueing or caches. The current enqueue
+interval includes allocation/submission and overlaps H2D; it is not an exact allocation timer.
+Use a bounded measurement slice to compare existing ownership with a reusable destination, then
+design the smallest device-buffer lease that remains owned through downstream compute—not only
+copy completion. Preserve cancellation, backpressure and the fail-closed rule. Keep integrity
+checks enabled and use the same driver/settings for control runs; measure overlap with an event
+timeline instead of inferring it from component sums. CPU sampling remains permission-blocked.
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
@@ -487,7 +551,10 @@ Mistral/Mixtral integration yet; native container/chunk integration and bounded 
 
 ## Recovery on either machine
 
-Clone or pull the `main` branch, install the locked Python dependencies, and run:
+The newest commits are currently local on `codex/crc32c-acceleration`; GitHub and the primary
+Ubuntu checkout still have `main` at `1013fd2`. Do not expect `git pull main` to retrieve the CRC
+optimization until that branch is published/merged. For the latest local branch, install the
+locked Python dependencies and run:
 
 ```sh
 make check PYTHON=.venv/bin/python NATIVE_CUDA=OFF
