@@ -18,3 +18,15 @@ Verified: 85 Python tests on both hosts; 12 CUDA-ON CTests; CPU-OFF five pass/se
 strict UBSan; cleanup death tests; omitted-consumer-wait mutant; 152 smoke/sweep JSON hashes;
 existing feedback/replay. Code checkpoint `298a197`, recovery bundle `build/pool-check/validated-pool.bundle`.
 Remaining limits: CUDA memcheck launcher, real multi-GPU testing, full-model/overlap/cache integration.
+
+## Streamed GEMV integration
+
+- [x] Hardware/profile and CPU gate in isolated Linux clone.
+- [x] NumPy-generated default-tile fixture and drift check; failing integration expectations.
+- [x] SSD → registered RAM → pooled GPU → serial GEMV; prefix and failure-policy tests.
+- [x] Full CPU/CUDA gates, mutation proof, review and documentation.
+- [x] Complete recovery bundle transfer/checksum verification.
+
+Code `5399b18`: 86 Python tests on both hosts; 13 CUDA-ON CTests; five CPU pass/eight CUDA skips;
+strict host UBSan; missing-dependency and missing-contribution mutants rejected. No public runtime,
+format or kernel change. Next boundary: validated native v1 manifest/index descriptors (HANDOFF).

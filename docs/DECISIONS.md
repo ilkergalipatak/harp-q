@@ -445,6 +445,31 @@ Both end at host-observed H2D completion, not consumer completion. Keep separate
 Pack v1, trace v2, quantization and kernels are unchanged. This pool is not a packet cache, eviction
 policy, async-overlap engine or model integration. Full contract: `SPEC_DEVICE_POOL.md`.
 
+## D-030 — Prove streamed GEMV serially before multi-packet scheduling
+
+Status: implemented and verified as a private integration harness (`5399b18`), not a public runtime API.
+
+A pooled packet's asynchronous consumers must all run on that slot's owned stream (D-029).
+Combining pointers from several independent leases into a fused launch on just one stream would
+not establish the other leases' compute lifetimes. The first integration therefore reads and
+validates stages in order, admits one packet, and uses the existing GEMV to add that stage's
+contribution to the already committed output. Two output buffers avoid undocumented bias/output
+aliasing. Transfer destruction joins H2D and the consumer before committing the new prefix and
+reusing storage. The kernel and wire format remain unchanged; FP32 weights are not materialized.
+
+The private orchestrator rejects standalone/reordered residuals. Missing, cancelled, CRC-invalid
+or codec-invalid optional stages stop at the last committed prefix; no dependent stage is read.
+A missing, cancelled or invalid required base fails the operation. Prefix zero is only a mathematical
+test control, not an executable model without a base. Backpressure preserves the ready packet and
+output for retry; it is not a reason to degrade precision.
+
+This proves functional composition only. The harness uses explicit fixture descriptors, retains
+host oracle data, decodes host metadata for validation and serializes each contribution. It does
+not implement a native manifest/index adapter, bounded whole-model RAM usage, tile/chunk scheduling,
+an eviction cache, production fallback policy or copy/compute overlap. No quality/speed superiority
+or novelty claim follows from these synthetic tests. A future fused multi-packet pipeline needs an
+explicit joint completion/ownership contract; do not bypass D-029 to obtain overlap.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

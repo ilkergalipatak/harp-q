@@ -1,6 +1,6 @@
 # Native Ubuntu host baseline
 
-Latest correctness verification and fixed-pool SSD-to-GPU comparison: 2026-10-30
+Latest serial streamed-GEMV correctness verification and historical fixed-pool SSD-to-GPU comparison: 2026-10-30
 Europe/Istanbul, on NVIDIA driver `580.178.04`. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain

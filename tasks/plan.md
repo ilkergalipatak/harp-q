@@ -16,3 +16,16 @@ Tasks and acceptance checks are tracked in `tasks/todo.md`. Test in
 Risks: premature reuse (owned stream + blocking release), error-path lifetime (RAII + death tests),
 timing attribution (same sweep/settings, no compute overlap), unavailable sanitizer (explicit report).
 The user requested implementation of the approved spec; no further product choice is outstanding.
+
+## Next slice: streamed stage computation
+
+Connect real direct reads and pooled H2D to the existing GEMV in a private integration harness.
+Use one reusable destination and serial residual accumulation on its owned consumer stream;
+two output buffers avoid undocumented input/output aliasing. Enforce contiguous committed stages.
+Validate NumPy golden results, optional fallback, required failures, backpressure, and facade
+lifetimes. No format/public API change, full-model claim, overlap or throughput claim.
+Run in the isolated `/home/ilkergalipatak/harpq-stream.mSjdNy/repo` after hardware/CPU gates.
+
+Completed as code checkpoint `5399b18`: both fixture geometries, every prefix, failure policies,
+retry/lifetime checks, full gates and two controlled mutations verified. See HANDOFF for evidence
+and the next native descriptor-reader boundary. The original Mac user edit in AGENTS.md is untouched.
