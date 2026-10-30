@@ -97,6 +97,10 @@ if(HARPQ_HAS_IO_URING)
   endif()
 endif()
 
+add_executable(harpq_destination_benchmark ../benchmarks/destination_benchmark.cpp)
+target_link_libraries(harpq_destination_benchmark PRIVATE HARPQ::cuda_packet_ring)
+target_compile_options(harpq_destination_benchmark PRIVATE -Wall -Wextra -Wpedantic)
+
 add_executable(harpq_h2d_benchmark
   ../benchmarks/h2d_benchmark.cu
 )
@@ -122,6 +126,8 @@ set_target_properties(harpq_gemv_benchmark PROPERTIES
 )
 
 if(BUILD_TESTING)
+  add_test(NAME native.destination_benchmark_smoke COMMAND harpq_destination_benchmark --smoke)
+  set_tests_properties(native.destination_benchmark_smoke PROPERTIES TIMEOUT 30)
   add_executable(harpq_cuda_oracle_test
     ../tests/cuda_oracle_test.cu
   )
@@ -200,6 +206,7 @@ if(BUILD_TESTING)
       native.progressive_gemv
       native.cuda_packet_ring
       native.h2d_smoke
+      native.destination_benchmark_smoke
       native.gemv_benchmark_smoke
       PROPERTIES SKIP_RETURN_CODE 77)
   endif()

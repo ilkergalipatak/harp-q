@@ -172,6 +172,40 @@ function is actually entered on the test host; an unsupported CPU falling back i
 evidence. The current implementation accelerates GNU-compatible x86-64 with SSE4.2 only; Mac ARM
 and other targets retain the portable loop. No project-wide ISA compiler flag is added.
 
+## Serial CUDA destination allocation diagnostic
+
+After the explicit CUDA-ON Release build, run:
+
+```sh
+.venv/bin/python scripts/benchmark_destinations.py \
+  --build build/native-cuda --output benchmarks/results/destination-sweep
+```
+
+This bounded diagnostic compares fresh `cudaMalloc/cudaFree` per packet with one destination
+allocated before the trial and reused **only after H2D completion**. It uses the existing registered
+host ring and its copy/event/wait path, one slot and no downstream compute. There is no SSD access,
+production device pool or change to runtime ownership. Host preparation, CRC verification,
+registration and reusable-buffer setup/teardown are outside each measured transaction; CRC remains
+enabled. Timed intervals are host wall-clock allocation, enqueue-plus-completion-wait, free and
+their containing transaction. They are not CUDA-event bandwidth or an exact decomposition of the
+SSD bridge, and cannot close the H2D, SSD or model acceptance gates.
+
+The full run tests 64 KiB, 256 KiB and 1 MiB with 16 MiB warm-up and 256 MiB timed transfer volume
+per case, five repetitions, reversing size and fresh/reuse order on odd repetitions. Payload
+patterns alternate. Before warm-up and after timing, two untimed transfers poison the destination,
+wait for the poison operation, then verify every byte via D2H. Explicit synchronization precedes
+the nonblocking copy stream because memset can be asynchronous with respect to the host; see
+[CUDA synchronization behavior](https://docs.nvidia.com/cuda/cuda-runtime-api/api-sync-behavior.html).
+The reused destination is never freed while a copy is in flight. This says nothing about reuse
+while a downstream compute consumer still owns the data.
+
+`--smoke` runs two 64 KiB cases, one warm-up and two measured transfers, plus invalid-argument
+rejection. The runner validates exact trial order, volume, allocation/free counts and timing
+consistency, reports median/min/max across trials, and preserves raw commands, source status,
+binary hashes and GPU snapshots. Keep the source diff/new files and hardware profile alongside
+these records when testing uncommitted code. An unavailable GPU exits 77 with an explicit reason;
+CUDA-ON CTest treats that as a failure, not a successful skip. No clocks or host settings change.
+
 ## End-to-end model protocol
 
 Start with Mistral-7B dense, then Mixtral-8x7B MoE. For each model use at least two constrained

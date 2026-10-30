@@ -140,6 +140,7 @@ elseif(BUILD_TESTING)
       native.progressive_gemv
       native.cuda_packet_ring
       native.h2d_smoke
+      native.destination_benchmark_smoke
       native.gemv_benchmark_smoke)
     add_test(NAME ${cuda_test} COMMAND harpq_cuda_unavailable)
     set_tests_properties(${cuda_test} PROPERTIES SKIP_RETURN_CODE 77)
