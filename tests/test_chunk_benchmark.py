@@ -3,7 +3,13 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
+
+import numpy as np
+from harpq.chunk_container import ChunkedContainerReader
+from harpq.chunk_codec import decode_chunk
+from harpq.chunk_runtime import ChunkReadError
 
 
 def fixture():
@@ -70,6 +76,49 @@ class ChunkBenchmarkTests(unittest.TestCase):
         for bad in (rows[:-1], rows + [rows[0]], [rows[0]] * 5):
             with self.assertRaises(ValueError):
                 self.module["summarize_trials"](bad, repeats=5)
+
+    def test_real_fixture_caps_share_weights_and_rollback_counts_include_failed_read(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            fixtures = self.module["prepare_fixtures"](Path(temporary), {"tail": (129, 7)})
+            self.assertEqual(len(fixtures), 6)
+            self.assertEqual(len({v["weights_sha256"] for v in fixtures.values()}), 1)
+            for key, fixture in fixtures.items():
+                with ChunkedContainerReader(fixture["path"]) as reader:
+                    expected = self.module["expected_case"](reader, 4, failed=key[0].endswith("-rollback"))
+                    counts = expected["counts"]
+                    self.assertEqual(expected["chunks"], 2)
+                    self.assertEqual(counts["host_packet_bytes"], 8192)
+                    if key[0].endswith("-rollback"):
+                        self.assertEqual(counts["effective_prefix"], 1)
+                        self.assertEqual(counts["reads"], 4)
+                        self.assertEqual(counts["computed_chunks"], 3)
+                        self.assertEqual(counts["discarded_chunks"], 1)
+                        self.assertEqual(counts["discarded_physical_bytes"], 16384)
+                        self.assertEqual(counts["discarded_h2d_bytes"], 5140)
+                        with self.assertRaises(ChunkReadError):
+                            reader.read_chunk("matrix", 1, 1)
+                    else:
+                        self.assertEqual(counts["physical_bytes"], 65536)
+                        for chunk in reader.layout("matrix").chunks():
+                            decoded = decode_chunk(reader.layout("matrix"), chunk.index, 0,
+                                                   reader.read_chunk("matrix", 0, chunk.index))
+                            self.assertTrue(np.all(np.isfinite(decoded.scales)))
+
+    def test_trial_plan_covers_caps_prefixes_failures_and_reverses_order(self):
+        full = self.module["trial_plan"](False)
+        smoke = self.module["trial_plan"](True)
+        self.assertEqual(len(full), 195)
+        self.assertEqual(len(smoke), 15)
+        self.assertEqual([r[2] for r in full[:3]], [65536, 262144, 1048576])
+        self.assertEqual([r[2] for r in full[39:42]], [1048576, 262144, 65536])
+        self.assertEqual(sum(r[0].endswith("rollback") for r in full), 15)
+
+    def test_evidence_requires_explicit_cuda_io_release_build(self):
+        cache = "HARPQ_ENABLE_CUDA:STRING=ON\nHARPQ_ENABLE_IO_URING:STRING=ON\nCMAKE_BUILD_TYPE:STRING=Release\n"
+        self.module["check_build"](cache)
+        for invalid in (cache.replace("=ON", "=AUTO"), cache.replace("Release", "Debug"), ""):
+            with self.assertRaises(ValueError):
+                self.module["check_build"](invalid)
 
 
 if __name__ == "__main__":
