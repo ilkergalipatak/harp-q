@@ -225,6 +225,43 @@ binary hashes and GPU snapshots. Keep the source diff/new files and hardware pro
 these records when testing uncommitted code. An unavailable GPU exits 77 with an explicit reason;
 CUDA-ON CTest treats that as a failure, not a successful skip. No clocks or host settings change.
 
+## V2 chunk-capacity measurement
+
+The opt-in C8 harness compares 64 KiB, 256 KiB and 1 MiB packet caps with identical quantized
+weights/input/bias, group 32 and batch one. The runtime and its 256 KiB default remain unchanged.
+Questions: how does capacity affect whole-call latency, physical/logical read amplification,
+packet memory and discarded optional-stage work? No model, overlap or optimized-W4 claim follows.
+
+`harpq_chunk_benchmark CONTAINER PREFIX CAP WARMUP ITERATIONS` emits schema-v1 JSON. It selects
+CUDA device zero, initializes CUDA outside startup/execution timing, measures reader construction
+as `open_validate_ms` (JSON/metadata validation AND mandatory index/present-pack SHA, not pure hash
+time), and reports the validated index-plus-present-pack byte count as `startup_hash_bytes`.
+The synchronous public GEMV call is timed with a steady host clock, including allocation,
+registration, direct reads, CRC/codec checks, H2D, compute, finite checks, D2H and cleanup. It is
+not isolated kernel time. Warm-up calls and measured calls return outputs/counters for independent
+Python validation outside timing. Startup metadata, host oracle and fixtures are not packet RAM.
+
+The runner requires a new evidence directory and existing scratch directory. It creates/removes
+only its own temporary fixtures, fsyncs files, preserves source/binary/fixture hashes and raw
+commands, and never drops caches or changes clocks/settings. Startup is warm/uncontrolled-cache;
+all present packs are scanned even when requesting a short prefix. Every output must meet
+`2e-4 + 2e-4*abs(reference)` before a timing is accepted. Failed work stays in the denominators.
+
+Full settings: shapes `129x7`, `257x4097`, `257x32769`; prefixes 1–4; two warm-up calls and three
+measured calls per process, five trials with capacity order reversed on odd trials. A separate
+wide-matrix case corrupts the indexed CRC of the last chunk of residual stage 1 (pack SHA remains
+valid), requests prefix 4 and must roll back to prefix 1. Report each trial's median, then median
+and full range across five trials; retain every sample. Smoke uses shapes `129x7`, `129x32769`,
+prefixes 1/4, all three caps, one warm-up, one measured call and one trial plus the rollback case.
+Smoke is correctness evidence only. No CUDA/device availability failure may become a successful skip.
+
+```sh
+python scripts/benchmark_chunks.py --build build/chunk-cuda --scratch "$PWD/build/chunk-scratch" \
+  --output build/chunk-evidence/cap-smoke --smoke
+python scripts/benchmark_chunks.py --build build/chunk-cuda --scratch "$PWD/build/chunk-scratch" \
+  --output build/chunk-evidence/cap-sweep
+```
+
 ## End-to-end model protocol
 
 Start with Mistral-7B dense, then Mixtral-8x7B MoE. For each model use at least two constrained
