@@ -40,7 +40,7 @@ endif()
 
 if(UNIX)
   find_package(Threads REQUIRED)
-  add_library(harpq_container STATIC src/container_reader.cpp)
+  add_library(harpq_container STATIC src/container_reader.cpp src/chunked_container_reader.cpp)
   add_library(HARPQ::container ALIAS harpq_container)
   target_link_libraries(harpq_container PUBLIC HARPQ::native)
   target_include_directories(harpq_container SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
@@ -57,6 +57,12 @@ if(UNIX)
     add_test(NAME native.container COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/scripts/check_native_container.py --probe $<TARGET_FILE:harpq_container_probe>)
     set_tests_properties(native.container PROPERTIES TIMEOUT 90)
+    add_executable(harpq_chunked_container_probe tests/chunked_container_probe.cpp)
+    target_link_libraries(harpq_chunked_container_probe PRIVATE HARPQ::container)
+    target_include_directories(harpq_chunked_container_probe SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+    add_test(NAME native.chunk_container COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_chunks.py --probe $<TARGET_FILE:harpq_chunked_container_probe>)
+    set_tests_properties(native.chunk_container PROPERTIES TIMEOUT 180)
   endif()
   add_library(harpq_packet_io STATIC
     src/packet_ring.cpp
