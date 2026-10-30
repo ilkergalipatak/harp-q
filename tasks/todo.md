@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Active: v2 chunk execution (plan/task list approved)
+## Completed: v2 chunk execution (plan/task list approved)
 
 Scope and implementation sequence are approved by the user. Tasks remain unchecked until verified.
 Existing completed tasks are preserved below. New tests/targets
@@ -48,8 +48,8 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 - [x] Present checkpoint A for human review before native expansion (C4).
 
 The user explicitly requested connecting v2 chunks to the GPU and testing on the RTX 4090.
-C4–C7 may proceed in order, with recorded technical reviews at B/C; no additional product
-approval is required for that requested integration. C8 performance sweeps remain separate.
+C4–C7 proceeded in order, with recorded technical reviews at B/C. The user's subsequent
+"Devam et kaldığın yerden" approved proceeding to the recorded C8/C9 next steps.
 
 Source `b1a20e1`: 115 Python tests on Mac/Linux; Linux CPU CTest six passes/nine explicit CUDA-OFF
 skips. Wrong extraction, output aliasing, omitted SHA and omitted dependency-check mutants fail
@@ -107,7 +107,7 @@ limitations and recovery paths are in `docs/HANDOFF.md`; the v1 default writer/C
 
 - [x] All numerical, rollback, lifetime, memory-accounting and v1 regression gates pass.
 - [x] Technical review, limitations and functional source checkpoint recorded before measurement.
-- [ ] Human review of checkpoint C before C8 measurement work.
+- [x] Human review of checkpoint C before C8 measurement work (user: "Devam et kaldığın yerden").
 
 Verified source `b8f7639`: 115 Python tests on Mac/Linux; 17 CUDA-ON CTests, zero skips;
 CPU-OFF seven passes/ten explained skips. Native v2 checks cover 50 CPU and 66 GPU contract cases,
@@ -116,11 +116,11 @@ failures and fatal CUDA faults. Mac ASan/UBSan and Linux host UBSan pass. Partia
 early packet-release mutants fail. The latter is a deterministic live-lease invariant check, not
 CUDA race-detector evidence; the known device-memcheck launcher limitation remains unresolved.
 C4 `ff0a5b5`, C5 `52f4f3e`, C6 `c667112`, C7 `b8f7639` are separate local commits. No push/merge.
-Functional recovery is recorded now; C8 measurements and the full C9 performance handoff remain open.
+This is the functional checkpoint; C8/C9 completion is recorded below.
 
 ### C8 — Matched chunk-capacity measurement (medium, 5 files; depends: checkpoint C)
 
-- [ ] Measure the same synthetic matrices/prefixes at 64 KiB, 256 KiB and 1 MiB caps on the 4090 host.
+- [x] Measure the same synthetic matrices/prefixes at 64 KiB, 256 KiB and 1 MiB caps on the 4090 host.
 - Acceptance: identical weights, integrity enabled and tail chunks included; startup hashing is
   separate from execution; five measured repetitions follow explicit warm-up and report ranges,
   actual bytes, wasted work and packet allocations. No model/overlap/optimized-W4 claim.
@@ -132,12 +132,19 @@ Functional recovery is recorded now; C8 measurements and the full C9 performance
 
 ### C9 — Evidence and recovery handoff (medium, 5 documentation files; depends: C8)
 
-- [ ] Record verified implementation state, command lines, measurements and remaining limits.
+- [x] Record verified implementation state, command lines, measurements and remaining limits.
 - Acceptance: numerical and performance claims stay separate; whole-model RAM/model-quality gates
   remain open; a complete Git bundle is verified locally and on Linux without publishing the branch.
 - Verify: final relevant gates after last code edit, source equality, `git diff --check` excluding only
   the existing AGENTS.md user edit, bundle verification and matching SHA-256; human review before merge.
 - Files: `docs/HANDOFF.md`, `docs/HOST_BASELINE.md`, `README.md`, `tasks/plan.md`, `tasks/todo.md`.
+
+Verified `f369244`: 122 Python tests on both hosts, 17 CUDA-ON CTests without skips, CPU-OFF
+seven passes/ten explicit skips; 15 smoke + 195 full trials, 243 artifact hashes and 106 source
+hashes verified. Benchmark-harness UBSan checks 15 GPU cases; its runtime archives are unchanged
+and not instrumented in that build. Numerical/counter-validation mutants are rejected. Large-matrix
+1 MiB execution is faster in this workload, but small-row read amplification is 1.594 (>1.2).
+No default/runtime optimization, full-model claim, GitHub push or merge. See HANDOFF for recovery.
 
 ## Completed: device-pool tasks
 

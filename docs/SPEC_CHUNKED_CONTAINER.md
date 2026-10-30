@@ -4,7 +4,8 @@ Status: approved by the user ("devam", following the explicit approval question)
 The implementation plan/task list is approved; implementation proceeds in the recorded order.
 C1–C7 are implemented: Python reference, native v2 reader and serial transactional GPU execution
 (`FORMAT_V2.md`). Checkpoint C passes on RTX 4090, including allocation accounting and fault tests;
-see `HANDOFF.md` for evidence. Matched capacity/performance measurements (C8) remain pending.
+see `HANDOFF.md` for evidence. C8 matched synthetic measurements and C9 recovery are recorded in
+`HOST_BASELINE.md` / `HANDOFF.md`; production/model acceptance gates remain open.
 This is one capability: execute a progressive matrix whose whole stage exceeds a packet-buffer
 budget. It builds on D-031 and `aede20c`; it is not a live scheduler/cache or real-model milestone.
 
@@ -194,7 +195,7 @@ HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/chunk-scratch" \
 git diff --check -- . ':!AGENTS.md'
 ```
 
-These gates passed for C1–C7 as recorded in `HANDOFF.md`; C8 measurement results remain pending.
+These gates passed as recorded in `HANDOFF.md`; C8 measurements are in `HOST_BASELINE.md`.
 Scoped sanitizer commands are also recorded there. Mac CMake remains unavailable; direct
 Clang ASan/UBSan can validate new CPU code there. CUDA-ON tests cannot silently skip. The known
 CUDA memcheck launcher failure remains unresolved, not passing evidence.

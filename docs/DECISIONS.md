@@ -512,7 +512,8 @@ real-model adapter. Keep it as the differential baseline for a separately versio
 
 ## D-032 — Opt-in v2 tile-row chunks with matrix-wide stage commit
 
-Status: specification approved by the user ("devam"); implementation not started.
+Status: specification approved by the user ("devam"); implemented and verified through C1–C9.
+Functional source `b8f7639`, matched-capacity measurement tooling `f369244`; see `HOST_BASELINE.md`.
 
 Keep v1 semantics and its default writer unchanged. Opt-in container/index v2 identifies bounded
 chunks explicitly through a matrix catalog and versioned chunk descriptors. A chunk contains one

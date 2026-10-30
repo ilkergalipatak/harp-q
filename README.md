@@ -103,7 +103,7 @@ Dördüncü dilimde eklenen Linux direct-I/O testinin sözleşmesi, canonical pa
 pack için `io_uring + O_DIRECT` yolunu buffered `pread` oracle'ıyla fonksiyonel olarak
 karşılaştırmak; legacy unpadded terminal tail'i sessizce fallback yapmak yerine açıkça
 `buffered-only` olarak sınıflandırmaktır. Beşinci dilim, direct okuyucuyu CUDA registered-ring'e
-bağlar. Güncel Linux CUDA-ON test sayısı 15'tir; ortam ve doğrulama kayıtları
+bağlar. Güncel Linux CUDA-ON test sayısı 17'dir; ortam ve doğrulama kayıtları
 `docs/HANDOFF.md` içindedir. Container kontrat testleri kilitli Python/NumPy ortamını kullanır;
 C++ okuyucu ve GPU hesap arayüzü çalışma sırasında Python'a bağımlı değildir.
 CUDA CTest ayrıca materialize-plus-cuBLAS
@@ -131,6 +131,26 @@ taranır, fakat tamamı RAM'e alınmaz. Varsayılan 64 MiB sınır **her bir pak
 toplam RAM/VRAM bütçesi değildir. V1'de paket hâlâ matrisin bütün bir stage'idir. Bu arayüz henüz
 chunk scheduler, eviction cache, overlap veya gerçek LLM adaptörü değildir. Ayrıntılar:
 `docs/FORMAT.md`, D-031 ve `docs/HANDOFF.md`.
+
+Opt-in v2 formatında bir stage, sınırlı boyutlu tile-row chunk'larına ayrılır. Python
+`write_chunked_container` ile üretilen dosyalar C++ `ChunkedContainerReader` ve
+`RunChunkedContainerGemv` üzerinden hesaplanır; hedef `HARPQ::chunked_container_gemv` ile linklenir.
+Tek host/GPU paket slotu kullanılır; yalnız bütün chunk'ları tamamlanan stage sonucu yayımlanır.
+Eksik/bozuk isteğe bağlı residual, son tamamlanmış stage'e döner. Varsayılan paket sınırı 256 KiB;
+metadata, doğrulama kopyaları ve giriş/çıkış vektörleri bu sınıra dahil değildir.
+[V2 API ve format](docs/FORMAT_V2.md), [4090 ölçümleri](docs/HOST_BASELINE.md).
+
+Yukarıdaki CMake yapılandırmasına `-DCMAKE_BUILD_TYPE=Release` ekleyip yeniden derledikten sonra,
+CUDA/io_uring **ON** ile eşleştirilmiş 64/256/1024 KiB karşılaştırması:
+
+```sh
+.venv/bin/python scripts/benchmark_chunks.py --build build/native-cuda \
+  --scratch /path/on/target/nvme --output benchmarks/results/chunk-sweep
+```
+
+Ön kontrol için `--smoke` ekleyin; çıktı klasörü yeni olmalıdır. Araç tüm sonuçları NumPy ile
+doğrular, başlangıçtaki SHA/metadata taramasını hesap süresinden ayırır ve beş tekrarın aralığını
+raporlar. Sentetik tek-matris ölçümüdür; gerçek LLM hızı, cache veya overlap sonucu değildir.
 
 Hedef NVMe üzerindeki **mevcut** bir test klasörünü seçerek gerçek aktarım kayıtlarını scheduler'a
 aktarma ve deterministik replay kontrolü (Python'u `-O` ile çalıştırmayın):

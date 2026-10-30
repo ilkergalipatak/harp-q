@@ -1,8 +1,8 @@
 # HARP-Q chunk container v2
 
 Status: Python encoder/reference and native POSIX reader/serial CUDA GEMV implemented (C1–C7).
-RTX 4090 functional verification is recorded in `HANDOFF.md`; capacity/performance sweeps remain
-pending. See `SPEC_CHUNKED_CONTAINER.md` and decision D-032 for the execution contract.
+RTX 4090 functional verification is recorded in `HANDOFF.md`; matched synthetic capacity
+measurements are in `HOST_BASELINE.md`. See `SPEC_CHUNKED_CONTAINER.md` and D-032 for the contract.
 This format is opt-in: the default CLI and v1 APIs
 still produce/read v1. V1 and v2 readers reject the other version; no implicit conversion occurs.
 
@@ -188,8 +188,9 @@ fields report owned packet storage, peak simultaneous host-validation vector cap
 vectors and host row scratch separately. They exclude metadata, caller vectors, allocator/CUDA
 context overhead and startup hashing. They are not a total-process memory guarantee.
 
-Opening still scans all present packs. Timing/hash-volume instrumentation and matched capacity
-measurements are C8 work; runtime execution counters do not imply startup is free or on demand.
+Opening still scans all present packs. The C8 benchmark reports reader-construction time
+(metadata plus SHA, not pure hash time) and index/present-pack hash volume separately from
+execution. Runtime execution counters do not imply startup is free or on demand.
 
 Validation: `make test smoke golden-check`; focused tests are `test_chunk_codec.py`,
 `test_chunk_runtime.py`, `test_chunk_container.py`. All-prefix numerical tolerance stays

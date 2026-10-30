@@ -1,19 +1,22 @@
 # HARP-Q handoff
 
-Current checkpoint C: the requested v2 chunk GPU integration is implemented and tested on the
-RTX 4090. C4–C7 source is `b8f7639`: native v2 manifest/index validation → io_uring/O_DIRECT →
-one registered host slot → one pooled GPU slot → existing CUDA GEMV, with whole-stage rollback.
-All 17 CUDA-ON CTests pass with zero skips, including 66 v2 GPU contract cases; 50 native v2 CPU
-cases and all 115 Python tests pass on both hosts. Mac ASan/UBSan and Linux host UBSan pass.
-CUDA is available; OFF is used only for the separate CPU gate (seven pass/ten explained skips).
+Current milestone: C1–C9 bounded v2 execution and matched-capacity measurements are complete.
+The user requested proceeding after checkpoint C. Source `f369244` adds a checked benchmark
+around the unchanged C++/CUDA serial path; no kernel, packet default or runtime algorithm changed.
+122 Python tests pass on Mac/Linux; all 17 CUDA-ON CTests pass without skips. CPU-OFF remains a
+separate gate (seven pass/ten explained skips), not a statement that the GPU is unavailable.
 
-Approved specification `docs/SPEC_CHUNKED_CONTAINER.md` and D-032 define opt-in v2, the 256 KiB
-default packet cap and matrix-wide prefix policy. The user explicitly requested C4–C7 integration
-and RTX 4090 testing after checkpoint A. Functional work is complete; review checkpoint C before
-C8 matched-capacity measurements. No new v2 throughput, full-model or overlap claim is made.
-Test workspace: `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/repo`. The primary Linux checkout and
-unrelated user AGENTS.md edit remain untouched. Use the chunk-GPU recovery bundle below; older
-reference/v1 bundles do not contain the native v2 implementation.
+195 full trials and 15 smoke trials on RTX 4090 compare 64/256/1024 KiB caps. For synthetic
+`257x32769`, prefix 4, execution medians are 34.551 / 18.637 / 13.816 ms; startup validation is
+separately 61.331 / 55.963 / 55.802 ms. Small `129x7` rows fail the <=1.2 read-amplification goal
+at 1.594 for every cap. See `HOST_BASELINE.md` for ranges, memory tradeoffs, byte accounting and
+limits. This is not LLM throughput, optimized W4 acceptance, lazy startup or copy/compute overlap.
+
+Approved spec `docs/SPEC_CHUNKED_CONTAINER.md` and D-032 retain the 256 KiB default, whole-stage
+rollback and mandatory SHA/CRC. C8 test workspace:
+`/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-repo` (now with tested source overlays).
+The primary Linux checkout and unrelated user AGENTS.md edit remain untouched. Use the complete
+chunk-capacity recovery bundle/clean clone below, not an older bundle or the test workspace HEAD.
 
 Previous v1 Linux verification: 2026-10-30 Europe/Istanbul on native Ubuntu 24.04 / RTX 4090,
 driver `580.178.04`, code checkpoint `aede20cd5009703b78ce688572be41bd2f7c9ff0`.
@@ -49,9 +52,10 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated CPU/CUDA source: `b8f763906368517faf09bc685c6c76fb899d825a` (C1–C7).
+- Latest validated CPU/CUDA/measurement source: `f36924469a6dc26e70d8eab4915b5936d0c9822a` (C1–C8).
+- Functional runtime checkpoint: `b8f763906368517faf09bc685c6c76fb899d825a` (C1–C7).
 - Reference-only checkpoint: `b1a20e1b9190042b754e99b01a35e7e9c37722ca` (C1–C3).
-- Linux tests used the isolated `54e0504` clone plus source overlays, byte-verified against the
+- C8 Linux tests used the isolated `f834b0f` clone plus source overlays, byte-verified against the
   latest source commit. Use the complete bundle/new clean clone below, not that old Git HEAD,
   to recover the implementation.
 - Previous pooled-transfer performance source: `298a1974c235d0167ac7d262a1b9d1f40dc77e73`, source-list SHA-256
@@ -181,6 +185,41 @@ Architecture decisions are in `DECISIONS.md`; file/layout contracts are in `FORM
 gates are in `BENCHMARK_PROTOCOL.md`; the measured host summary is in `HOST_BASELINE.md`.
 
 ## Verified commands and results
+
+### 2026-10-30 — matched chunk capacity and recovery (C8–C9)
+
+Code `f369244`, contract/test checkpoint `f6c01ca`. Reuse checkpoint C's explicit ON/Release
+CMake settings in `validated-repo`, then run:
+
+```sh
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_chunks.py \
+  --build build/chunk-cuda --scratch "$PWD/build/chunk-scratch" \
+  --output build/chunk-evidence/cap-smoke --smoke
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_chunks.py \
+  --build build/chunk-cuda --scratch "$PWD/build/chunk-scratch" \
+  --output build/chunk-evidence/cap-sweep
+```
+
+The new output directory must not exist. Native shape/cap/iteration bounds and all error exits
+are checked; the Python runner independently validates every warm-up/measured output and exact
+work/allocation counts. Startup reports constructor wall time (metadata plus SHA, not pure hash)
+and index/present-pack hash volume. Full settings, results and all limits are in
+`BENCHMARK_PROTOCOL.md` / `HOST_BASELINE.md`; no timing is reused from the old transfer benchmark.
+
+122 Python tests, doctor and both goldens pass on both hosts. CUDA: 17/17, no skip; CPU-only:
+seven pass/ten explicit skips. The new benchmark harness, compiled with strict G++12 host UBSan,
+passes 15 real-GPU cases. Its linked runtime/kernel archives are not instrumented in that build;
+the preceding C7 host-runtime sanitizer evidence remains separate. Device memcheck is still
+unresolved. In-memory mutants disabling numerical checks or exact counter comparison trigger
+two and twelve failed assertions respectively; no mutated code is retained.
+
+All 106 source hashes match Mac/Linux. All 33 smoke and 210 sweep artifact hashes validate after
+transfer to `build/chunk-cap-check/linux/`; raw logs and synthetic weights stay out of Git.
+Source-manifest/binary/summary hashes and the test workspace are recorded in HOST_BASELINE.
+Additional log hashes: `c8-cuda.log`
+`06ee30129d398bd6c326c4c338eaecf81bf4e907eabdd60f45d8583712532fef`,
+`c8-final-cpu.log` `9317a07094d3a8384b5c77ec19ab646f874085fa4f9c2f6f8438fb575fbc6a11`,
+`c8-ubsan.log` `e460872f07e9dcbfa4e64e53446fd996232f6a2c23427df978c46867b55d5279`.
 
 ### 2026-10-30 — native v2 GPU checkpoint C (C4–C7)
 
@@ -1006,15 +1045,15 @@ All 16 changed source/dependency/build files match across hosts: `source.sha256`
 
 ## Exact next implementation action
 
-Review checkpoint C's native reader/GPU implementation, `FORMAT_V2.md`, tests and limitations.
-Then start C8 from `tasks/todo.md`: add the matched-capacity benchmark runner and deterministic
-artifact validation, then measure identical synthetic matrices at 64 KiB, 256 KiB and 1 MiB on
-the RTX 4090. Separate mandatory startup hashes from execution, include row tails and failed work,
-record allocations/byte amplification, and use explicit warm-up plus five measured repetitions.
-Use the recovered clean clone below; preserve D-028–D-032 and the allocating control path.
-Do not reinterpret v1, load all runtime weights into RAM or claim model speed.
-A bounded eviction cache remains necessary after chunking and before real-model adapters. Keep
-the current public serial path and private lifetime harness as differential correctness baselines.
+Review completed C8/C9 evidence before expanding scope. Next prepare a bounded persistent
+weight-cache specification, not implementation: explicit GPU/pinned/ordinary-RAM budgets,
+base/residual admission and dependency-safe eviction, reuse across calls, immutable container
+identity and consumer completion before eviction. Define hit/miss/wasted-prefetch accounting and
+quality-preserving differential tests against the current serial path. Get approval for that
+contract before implementing cache/scheduler integration; no trained-model download is authorized.
+Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
+Small-row padding and full-pack startup hashing remain explicit limitations, not solved by a cache.
+Use the recovered clean clone below and preserve D-028–D-032 and the allocating control path.
 
 After serial correctness, measure copy/compute overlap with an event timeline, not component sums.
 The small-packet SSD method-order effect remains open. CPU sampling is permission-blocked;
@@ -1022,20 +1061,21 @@ CUDA memcheck launcher diagnosis is also outstanding. The pool's warm serial spe
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
-Mistral/Mixtral integration yet; chunk-capacity characterization and an eviction cache are still needed.
+Mistral/Mixtral integration yet; a bounded eviction cache and model-quality protocol are still needed.
 
 ## Recovery on either machine
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged, and the primary Ubuntu checkout was not modified. `git pull main` does not retrieve this
 unpublished work. The current complete branch recovery bundle is
-`/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-chunk-gpu.bundle`
-(Mac copy: `build/chunk-native-check/validated-chunk-gpu.bundle`); clone its
+`/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-chunk-capacity.bundle`
+(Mac copy: `build/chunk-cap-check/validated-chunk-capacity.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
-It includes C1–C7 and this handoff; `git bundle verify` and cross-host SHA-256 checks establish
-transfer integrity. A clean recovery clone is `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-repo`.
-The original `repo` test workspace retains overlays/build evidence and its historical Git HEAD;
-do not mistake that HEAD for tested source, reset it or copy its macOS AppleDouble sidecar files.
+It includes C1–C9 and this handoff; `git bundle verify` and cross-host SHA-256 checks establish
+transfer integrity. A clean recovery clone is `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
+The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
+HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.
+The older `validated-chunk-gpu.bundle` remains beside the new bundle as C1–C7 recovery evidence.
 The earlier reference-only bundle remains in `/home/ilkergalipatak/harpq-chunk-ref.8iDPyv/`.
 Its source-only bundle used for the C1–C3 Linux gate is also retained
 as `chunk-reference-source.bundle` beside it, at `b1a20e1`, SHA-256

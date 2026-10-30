@@ -1,12 +1,13 @@
 # HARP-Q implementation plans
 
-## Active: bounded v2 chunk execution
+## Completed: bounded v2 chunk execution
 
 Specification: `docs/SPEC_CHUNKED_CONTAINER.md`, approved by the user; decision D-032.
 Status: plan/task list approved by the user ("Onaylıyorum, bu sırayla uygulamaya başla.").
-C1–C7 are implemented and cross-host verified. The user's requested v2 GPU integration/testing
-passes on RTX 4090: 17 CUDA-ON CTests with no skips, including 66 v2 GPU contract cases.
-Functional source is `b8f7639`; checkpoint C is ready for review before C8 matched measurements.
+C1–C9 are implemented and cross-host verified. Source `f369244` adds matched-capacity measurement:
+195 full trials and 15 smoke trials pass; 122 Python tests and all 17 CUDA-ON CTests pass.
+Default packet capacity and runtime are unchanged. Results and remaining limits are in HANDOFF
+and HOST_BASELINE; a further runtime/cache change needs its own scoped specification.
 The completed work below is retained as history. Tasks are tracked only in `tasks/todo.md`.
 
 ### Execution order and checkpoints
@@ -44,8 +45,8 @@ Work is sequential: shared codecs, readers and ownership contracts are not deleg
 ### Verification environment
 
 Use the full commands in `docs/SPEC_CHUNKED_CONTAINER.md`; focused commands are attached to tasks.
-For Python commands select `HARPQ_PYTHON` as shown in `tasks/todo.md`. C1–C7 targets exist and pass;
-C8 benchmark tools are still proposed deliverables. No performance result exists for v2.
+For Python commands select `HARPQ_PYTHON` as shown in `tasks/todo.md`. C1–C8 targets exist and pass;
+C8 results describe synthetic serial execution, not full-model or production acceptance evidence.
 
 The C4 profile/CPU gate and C4–C7 native tests ran in the isolated
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/repo`; recovery paths are recorded in HANDOFF.

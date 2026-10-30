@@ -1,6 +1,6 @@
 # Native Ubuntu host baseline
 
-Latest serial streamed-GEMV correctness verification and historical fixed-pool SSD-to-GPU comparison: 2026-10-30
+Latest v2 chunk-capacity measurements and historical fixed-pool SSD-to-GPU comparison: 2026-10-30
 Europe/Istanbul, on NVIDIA driver `580.178.04`. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
@@ -39,6 +39,71 @@ Xorg, GNOME, Firefox, and Nautilus. Performance runs must record or eliminate th
 The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsung SSD 980 PRO
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
+
+## V2 chunk capacity: serial real-file GEMV — 2026-10-30
+
+Source `f369244` (measurement contract `f6c01ca`), tested as `f834b0f` plus byte-verified overlays in
+`/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-repo`. All 106 build/native/Python/test/lock
+files match Mac/Linux; source-manifest SHA-256:
+`b3dc24dc000eef87abd423758fbf2992613ef5af1683dd996a5a8e577fdda1dd`.
+Benchmark binary SHA-256: `7a29033402b2063834e2d03530cd401533c8bb4e22ac3fa610f8fb3d78f639d4`.
+
+Same host above: Ryzen 9 7950X, RTX 4090, driver 580.178.04, CUDA 12.0.140, G++ 12.4, ext4 Samsung
+980 PRO; explicit CUDA/io_uring ON, sm_89, Release `-O3 -DNDEBUG`, SSE4.2 CRC auto. Synthetic weights,
+group 32, 128x128 tiles, batch one, no context/KV. Each shape is quantized once, then losslessly
+repacked at all caps. Coordinate-based input/weights are deterministic (no random seed).
+All prefixes 1–4 are checked against NumPy, without changing `2e-4 + 2e-4*abs(reference)` tolerance.
+
+Five trials per shape/prefix/cap, two warm-up and three measured full API calls per process;
+capacity order reverses on odd trials. Values below are medians of trial medians with full
+trial-median ranges. Runtime allocation/registration, direct I/O, validation, H2D, compute, finite
+checks, output D2H and owned-resource cleanup are inside execution timing. Reader construction
+(metadata plus mandatory SHA scans) and CUDA initialization are separately timed. No pure kernel,
+pure hash or cold-cache measurement is implied. No runtime/kernel/default-cap change was made.
+
+Wide matrix `257x32769`, prefix 4 (nominal eight bits):
+
+| Packet cap | Execution ms median [range] | Reader open/validate ms [range] | Reads/call | Physical/logical reads |
+| --- | --- | --- | ---: | ---: |
+| 64 KiB | 34.551 [34.092–36.492] | 61.331 [60.997–61.645] | 264 | 1.06735 |
+| 256 KiB | 18.637 [18.389–18.895] | 55.963 [55.914–56.083] | 72 | 1.00536 |
+| 1 MiB | 13.816 [13.748–13.983] | 55.802 [55.384–57.998] | 24 | 1.00542 |
+
+For this workload 1 MiB is 2.50x faster than 64 KiB and takes 25.9% less execution time than 256 KiB;
+observed ranges do not overlap. This is a capacity/layout comparison, not an optimized algorithm
+or model speedup. Whole-call timings do not identify how much improvement comes from fewer reads,
+launches, file opens or synchronizations. Startup remains larger than one execution and scans
+16,970,148 / 15,906,379 / 15,886,205 index+pack bytes, even for requested prefix 1.
+Quantized-weight fingerprint: `eefd13aca3e6c29e961e800df0bb7cc504fbf4bc057aaed7a5a471d2663890f0`.
+
+Each host/device packet owner reserves 65,536 / 262,144 / 1,048,576 bytes. Peak host validation
+copies are 135,188 / 574,484 / 2,297,876 bytes; GPU vectors are 133,644 bytes at every cap, host
+row scratch 512 bytes. Metadata, caller arrays and CUDA/allocator overhead are additional.
+The larger packet trades memory for fewer serial operations; the 256 KiB default remains unchanged.
+
+`257x4097`, prefix 4: 5.793 [5.693–5.924] / 3.125 [3.106–3.131] / 3.091 [3.082–3.139] ms.
+Both larger caps produce the same 172,032-byte maximum packet and 12 reads, so their overlapping
+ranges do not establish a meaningful 256 KiB-versus-1 MiB difference.
+`129x7`, prefix 4: 1.172 / 1.161 / 1.153 ms, all with identical 8,192-byte packets and overlapping
+ranges. Its 65,536 physical / 41,120 logical bytes give **1.59377**, failing the project's <=1.2
+read-amplification goal at every cap. Increasing the cap cannot fix a single-tile row tail.
+These ratios include packet headers and padded-tile payloads, not original unpadded model bytes.
+
+Late optional failure: corrupted indexed CRC on the last stage-1 chunk, requested prefix 4.
+All 15 trials correctly return prefix 1. Median execution: 16.707 / 9.532 / 7.089 ms;
+physical/committed-logical bytes: 2.13469 / 2.01071 / 2.01083. Rolled-back H2D bytes remain counted
+(3,923,220 / 3,937,620 / 3,676,260 per call). Missing/wasted work is not hidden as useful throughput.
+
+195 full trials (585 measured, 390 warm-up calls) and 15 smoke trials pass. All 210 sweep and 33
+smoke artifact hashes validate; raw commands, fixture fingerprints, references, output vectors,
+counters, source/binary hashes, profiles and GPU snapshots remain under `build/chunk-evidence/cap-*`.
+Mac copies: `build/chunk-cap-check/linux/`. Sweep summary SHA-256:
+`768bfc2c15420655315da84b2699ec6175e314fe23cb6954afccf3498ecd9cec`.
+
+GPU before/after: 229 MiB desktop use, 41→48 C, SM 210→2565 MHz, memory 405→10251 MHz,
+P8→P2, PCIe Gen1→Gen4 x16. Clocks/cache/background work were uncontrolled. Only isolated temporary
+synthetic fixtures were created and removed; no host settings, original packs or drivers changed.
+Read amplification, production fio/H2D/W4, TTFT and real-model quality gates remain open.
 
 ## Fixed destination pool: matched SSD-to-GPU comparison — 2026-10-30
 
