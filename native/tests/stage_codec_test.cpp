@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -82,11 +83,63 @@ void TestCrc32c() {
       Crc32c(bytes + 4, standard.size() - 4, prefix) == 0xE3069283U,
       "CRC32C incremental update");
   Check(Crc32c(nullptr, 0) == 0U, "CRC32C empty payload");
+  Check(Crc32c(nullptr, 0, 0xDEADBEEFU) == 0xDEADBEEFU, "CRC32C empty preserves seed");
+  try {
+    static_cast<void>(Crc32c(nullptr, 1));
+    Check(false, "CRC32C rejects null non-empty payload");
+  } catch (const std::invalid_argument&) {
+  } catch (const std::exception& error) {
+    Check(false, std::string("CRC32C null payload wrong exception: ") + error.what());
+  }
   for (std::size_t index = 0; index < golden::kStageCount; ++index) {
     const auto& payload = golden::kStagePayloads[index];
     Check(
         Crc32c(payload.data(), payload.size()) == golden::kStageCrc32c[index],
         "CRC32C golden stage " + std::to_string(index));
+  }
+}
+
+// Independent bit-at-a-time oracle: no shared lookup table or hardware instructions.
+std::uint32_t BitwiseCrc32c(const std::uint8_t* data, std::size_t size, std::uint32_t seed) {
+  std::uint32_t value = seed ^ 0xFFFFFFFFU;
+  for (std::size_t index = 0; index < size; ++index) {
+    value ^= data[index];
+    for (int bit = 0; bit < 8; ++bit) {
+      value = (value >> 1U) ^ ((value & 1U) ? 0x82F63B78U : 0U);
+    }
+  }
+  return value ^ 0xFFFFFFFFU;
+}
+
+void CheckCrc32cBuffer(std::size_t size, std::size_t offset) {
+  // End exactly at the allocation boundary, so ASan detects any tail over-read.
+  std::vector<std::uint8_t> allocation(size + offset + 1);
+  auto* data = allocation.data() + offset + 1;
+  for (std::size_t index = 0; index < size; ++index) {
+    data[index] = static_cast<std::uint8_t>((index * 131U + index / 7U + 19U) & 0xFFU);
+  }
+  for (std::uint32_t seed : {0U, 0xDEADBEEFU, 0xFFFFFFFFU}) {
+    const auto expected = BitwiseCrc32c(data, size, seed);
+    const auto label = "CRC32C size=" + std::to_string(size) + " offset=" +
+        std::to_string(offset) + " seed=" + std::to_string(seed);
+    Check(Crc32c(data, size, seed) == expected, label);
+    for (std::size_t split : {std::size_t{0}, size / 2, size}) {
+      const auto prefix = Crc32c(data, split, seed);
+      Check(Crc32c(data + split, size - split, prefix) == expected, label + " incremental");
+    }
+  }
+}
+
+void TestCrc32cBoundaries() {
+  for (std::size_t size = 0; size <= 65; ++size) {
+    for (std::size_t offset = 0; offset < 16; ++offset) {
+      CheckCrc32cBuffer(size, offset);
+    }
+  }
+  for (std::size_t size : {4095U, 4096U, 4097U, 65535U, 65536U, 65537U, 1048576U}) {
+    for (std::size_t offset : {0U, 7U, 15U}) {
+      CheckCrc32cBuffer(size, offset);
+    }
   }
 }
 
@@ -212,6 +265,7 @@ void TestRuntimeValidation() {
 
 int main() {
   TestCrc32c();
+  TestCrc32cBoundaries();
   TestDecodeValidation();
   TestKnownSignedInt2Layout();
   TestGoldenPrefixes();

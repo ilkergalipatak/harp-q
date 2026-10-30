@@ -137,6 +137,31 @@ this is a short, warm, synthetic baseline without model/compute overlap, cold-ca
 production queueing or locked clocks. Read amplification of 1 only describes these fully aligned
 fixtures. Preserve all command/stdout/stderr records, binary hashes, GPU snapshots and JSON hashes.
 
+## Standalone CRC32C diagnostic
+
+`harpq_crc32c_benchmark` measures the unchanged public CPU checksum implementation independently
+of storage, CUDA, allocation and packet dispatch. After a Release build, run:
+
+```sh
+build/native-cpu/native/harpq_crc32c_benchmark
+```
+
+It tests hot buffers of 64 KiB, 256 KiB and 1 MiB in that order, with byte `i % 256`, checks each
+against an independent bitwise CRC oracle, and records five trials per size. Each trial has
+16 MiB warm-up and 256 MiB timed checksum volume. A changing seed and observable output prevent
+loop hoisting; wall time, process CPU time, bytes/second, microseconds/packet and final checksum
+are emitted as JSON. No files or devices are read or modified. `--smoke` uses one warm-up and four
+timed calls per size, one trial, and is registered as a CTest correctness check. Other arguments
+are rejected. An unavailable/wrapped process clock fails explicitly.
+
+Record source revision/dirty diff, compiler and flags, binary hash, CPU/OS and concurrent load with
+the raw output. Report medians and ranges, not a single best trial. This is a hot-buffer CPU
+diagnostic (`acceptance_evidence=false`), not NVIDIA throughput or a storage benchmark. Compare
+its per-packet cost with the direct-loop observations on the **same Linux host** before deciding
+on acceleration; do not subtract independently measured times as an exact decomposition. Rerun
+the unchanged end-to-end transfer sweep before and after any optimization under matched drivers
+and settings, with integrity checks enabled throughout.
+
 ## End-to-end model protocol
 
 Start with Mistral-7B dense, then Mixtral-8x7B MoE. For each model use at least two constrained

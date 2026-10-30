@@ -3,6 +3,9 @@ add_library(harpq_native STATIC
 )
 add_library(HARPQ::native ALIAS harpq_native)
 
+add_executable(harpq_crc32c_benchmark benchmarks/crc32c_benchmark.cpp)
+target_link_libraries(harpq_crc32c_benchmark PRIVATE HARPQ::native)
+
 target_include_directories(harpq_native
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -81,6 +84,8 @@ else()
 endif()
 
 if(BUILD_TESTING)
+  add_test(NAME native.crc32c_benchmark_smoke COMMAND harpq_crc32c_benchmark --smoke)
+  set_tests_properties(native.crc32c_benchmark_smoke PROPERTIES TIMEOUT 30)
   add_executable(harpq_native_tests tests/stage_codec_test.cpp)
   target_link_libraries(harpq_native_tests PRIVATE HARPQ::native)
   target_include_directories(harpq_native_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

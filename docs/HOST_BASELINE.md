@@ -1,7 +1,8 @@
 # Native Ubuntu host baseline
 
-Latest correctness verification and bounded SSD/H2D sweep: 2026-10-30 Europe/Istanbul
-(2026-10-29 UTC). Historical August measurements remain attributed separately below.
+Latest correctness verification, CRC diagnostic and bounded SSD/H2D sweep: 2026-10-30
+Europe/Istanbul, after the user rebooted into NVIDIA driver `580.178.04`. The earlier October
+sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
 ignored artifacts on the measured host.
 
@@ -24,7 +25,7 @@ CUDA 12.0.140, G++ 12.4.0, and liburing 2.5. Exact commands and CTest log hashes
 - CPU: AMD Ryzen 9 7950X, 16 cores / 32 threads
 - RAM: 61 GiB visible, 3.3 GiB swap
 - GPU: NVIDIA GeForce RTX 4090, 24,564 MiB VRAM, compute capability 8.9
-- NVIDIA driver: `580.173.02`
+- NVIDIA driver: `580.178.04` after reboot; historical runs below used `580.173.02`
 - CUDA toolkit compiler: `nvcc 12.0.140`
 - Host compiler candidates: GCC/G++ 13.3 default; GCC/G++ 12.4 installed for CUDA 12.0
 - Build tools: CMake 3.28.3, Ninja 1.11.1, Git 2.43.0
@@ -39,7 +40,89 @@ The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsu
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
 
-## Repeated SSD/H2D baseline — 2026-10-30
+## Post-reboot baseline and isolated CRC cost — 2026-10-30
+
+The user reboot resolved the loaded-module/NVML mismatch: both module versions and `nvidia-smi`
+now report `580.178.04`. No packages, clock policies or security settings were changed by the
+agent. Tests ran in `/home/ilkergalipatak/harpq-crc-verify.fMcI3j`, isolated from the clean primary
+Ubuntu checkout. Source was `1013fd26997b9a918f5b5f71fb90e623558f1972` plus the local CRC diagnostic,
+its CMake target and expanded stage-codec tests; **no runtime algorithm changed**. This is not
+a clean-commit performance claim. The patch, added source file and source hashes are retained
+under `build/evidence/`; all recorded source hashes match the Mac working tree.
+
+Toolchain: CMake 3.28.3, GCC/G++ 12.4.0, CUDA 12.0.140, liburing 2.5, Python 3.12.3 / NumPy 2.3.5.
+Release used `-O3 -DNDEBUG`, explicit CUDA/io_uring ON and architecture 89. Before enabling CUDA,
+the separate CUDA-OFF/io_uring-ON build passed all five CPU/direct-I/O tests and recorded six
+explicit CUDA skips. All 78 Python tests, doctor and golden drift passed. The CUDA-ON build then
+passed **all 11 native tests with zero skips**, including the new CRC smoke test. Expanded
+stage-codec tests also passed GCC ASan+UBSan with strict warnings. The transfer smoke runner
+rejected invalid arguments/volume and CRC corruption in both direct/bridge paths.
+
+Same bounded protocol as the earlier sweep: 64 KiB / 256 KiB / 1 MiB, five repeats, 16 MiB warm-up
+and 256 MiB timed volume, alternating size/method order, QD1 native paths, QD1/QD8 fio and queued
+CUDA-event H2D. Scratch: ext4 `/dev/nvme0n1p4`, `rw,relatime`, Samsung SSD 980 PRO 2 TB. The runner
+removed its synthetic fixture; the scratch directory was empty afterward. No model, batch,
+context, active KV cache, compute overlap or cold-cache claim is involved.
+
+Decimal **GB/s**, median **[min–max]**, all five trials retained:
+
+| Payload | fio QD1 | fio QD8 | Native direct + CRC | Native SSD→GPU | Isolated pinned H2D |
+|---|---|---|---|---|---|
+| 64 KiB | 1.570 [0.771–1.588] | 4.474 [4.401–4.550] | 0.350 [0.346–0.457] | 0.292 [0.290–0.294] | 18.394 [18.331–18.449] |
+| 256 KiB | 2.376 [2.355–2.397] | 5.592 [5.478–5.711] | 0.518 [0.512–0.544] | 0.459 [0.458–0.460] | 24.142 [24.122–24.187] |
+| 1 MiB | 3.486 [3.486–3.486] | 5.592 [5.478–5.592] | 0.583 [0.580–0.583] | 0.541 [0.539–0.544] | 25.924 [25.915–25.960] |
+
+At 64 KiB the native direct path varied with alternating method order; fio's first QD1 trial was
+also substantially slower. These are retained, not discarded as outliers. At 1 MiB, fio's five
+QD1 read durations all rounded to 77 ms, so the identical displayed rates do not establish zero
+variance. Do not attribute differences from the older-driver run to the driver itself: desktop
+load, clocks and device state were not controlled.
+
+The standalone CPU CRC diagnostic used the same three sizes, warm-up/timed volumes and five
+trials per size, but hot buffers without storage/CUDA/dispatch. Results:
+
+| Payload | CRC GB/s, median [min–max] | CRC µs/packet, median [min–max] | Bridge mean read/CRC/dispatch µs, median of trial means |
+|---|---|---|---:|
+| 64 KiB | 0.685 [0.670–0.686] | 95.699 [95.481–97.823] | 148.596 |
+| 256 KiB | 0.683 [0.683–0.684] | 383.598 [383.212–383.788] | 485.492 |
+| 1 MiB | 0.682 [0.682–0.682] | 1537.752 [1537.260–1538.128] | 1812.414 |
+
+Process CPU / wall time was approximately 0.9999 in each size's median trial ratio. **Inference:**
+the portable CRC implementation is a substantial CPU cost and now a measured optimization target.
+These independent runs do not provide an exact percentage decomposition of the storage path;
+do not subtract their times or infer overlap. Keep CRC checks enabled when evaluating acceleration.
+`perf_event_paranoid=4` still prevents CPU sampling; no permission setting was changed.
+
+Native-direct/fio-QD1 median ratios are 22.3%, 21.8% and 16.7%, below the diagnostic 75% target.
+The H2D measurements still have different queue/timing semantics from the serial runtime, so
+the 80% gate remains unevaluated. Synthetic logical/physical read amplification was 1, with
+exact SQE/CQE counts, statx memory/offset alignments 4/512 and a 4096-byte ring alignment. No
+model-quality, optimized-W4 or production acceptance gate is closed.
+
+GPU snapshots: 225 MiB occupied, 0–4% utilization, 43–45°C, SM 2565–2745 MHz, PCIe generation 2/4
+at x16. The GPU drives the desktop; clocks were not locked and snapshots are not a continuous
+timeline. Full command records and 117 checksum-verified JSON artifacts are under
+`benchmarks/results/reboot-baseline/`; smoke has 18 verified artifacts under `reboot-smoke/`.
+
+| Artifact in isolated clone | SHA-256 |
+|---|---|
+| `benchmarks/results/reboot-baseline/summary.json` | `6f555c430215f7922b4d99e3c4fdd07c66e9c42abbc046c1d55827741be1d415` |
+| `benchmarks/results/reboot-baseline/sha256.json` | `7684082ee9f43dfb6aad35154a574b34b025d3bcfde566d60edd3758591f07ae` |
+| `build/evidence/crc32c.json` | `28606877653aa7f3c92fb47fa04bb82c188071db8c4cb096044448e32cb565e9` |
+| `build/evidence/tracked-source-sha256.txt` | `043b1c7c1fc5ea35b40838a7072cf7474480cac4533e1ecbb378dcfd86eb0d2d` |
+| `build/evidence/source.patch` | `e6374ef0188ba79012c51242fd44e7f07ebcc1b05f32b5069fee25ba5da9df9b` |
+| `build/evidence/host.json` | `a60e6610e24e63e590b108d26e53f63a7ecd75cb36c4ecce1621a35d7ff45ce1` |
+| `build/cpu/native/harpq_crc32c_benchmark` binary | `97928c1383ae91f0a935055bba186b57a737c6401cb7072a5000a9bdff0ecc94` |
+| `build/cuda/native/cuda/harpq_transfer_benchmark` binary | `af7ba6d8ce7a806d4449466ba48512494568aca3895c404edbf1cd2831dbf446` |
+| `build/cuda/native/cuda/harpq_h2d_benchmark` binary | `022f9473aa6b506680247d9b01758344ab84bbb6d5403a7a640bbf023a665a1a` |
+
+The source list covers tracked `CMakeLists.txt`, `native`, `src`, `tests`, `scripts`, `Makefile`
+and `pyproject.toml`, followed by the new untracked `native/benchmarks/crc32c_benchmark.cpp`.
+The captured patch reflects documentation at test start; later results-only documentation edits
+do not affect this source digest. A local ignored copy of the records is under
+`build/crc-check/linux-reboot-evidence/`. Reproduction commands are in `HANDOFF.md`.
+
+## Earlier SSD/H2D baseline — 2026-10-30, driver 580.173.02
 
 Source: clean `decdf707f4963b0aefae83d9252b304ef8728cc5`, CMake Release (`-O3 -DNDEBUG`), G++ 12.4,
 CUDA 12.0.140, architecture 89, CUDA/io_uring explicitly ON. Runtime algorithms are unchanged from
