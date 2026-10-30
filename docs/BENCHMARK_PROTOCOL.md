@@ -139,7 +139,7 @@ fixtures. Preserve all command/stdout/stderr records, binary hashes, GPU snapsho
 
 ## Standalone CRC32C diagnostic
 
-`harpq_crc32c_benchmark` measures the unchanged public CPU checksum implementation independently
+`harpq_crc32c_benchmark` measures the public CPU checksum implementation independently
 of storage, CUDA, allocation and packet dispatch. After a Release build, run:
 
 ```sh
@@ -161,6 +161,16 @@ its per-packet cost with the direct-loop observations on the **same Linux host**
 on acceleration; do not subtract independently measured times as an exact decomposition. Rerun
 the unchanged end-to-end transfer sweep before and after any optimization under matched drivers
 and settings, with integrity checks enabled throughout.
+
+For the SSE4.2 comparison, build separate directories with
+`-DHARPQ_FORCE_PORTABLE_CRC32C=OFF` (default; runtime CPU detection) and `=ON` (portable control).
+Keep all other flags, compiler, driver, payloads and measurement settings identical. This option
+changes only the native checksum backend; it never bypasses validation. Run the full CPU suite,
+CUDA-ON/io_uring-ON suite, sanitizer boundary tests and corruption smoke for **both** builds before
+timing. Record the mode with each artifact and retain both binary hashes. Confirm the accelerated
+function is actually entered on the test host; an unsupported CPU falling back is not acceleration
+evidence. The current implementation accelerates GNU-compatible x86-64 with SSE4.2 only; Mac ARM
+and other targets retain the portable loop. No project-wide ISA compiler flag is added.
 
 ## End-to-end model protocol
 

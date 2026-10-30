@@ -143,6 +143,30 @@ void TestCrc32cBoundaries() {
   }
 }
 
+void TestCrc32cCorruptionAndChunking() {
+  std::vector<std::uint8_t> data(73);
+  for (std::size_t index = 0; index < data.size(); ++index) {
+    data[index] = static_cast<std::uint8_t>(index * 31U);
+  }
+  constexpr std::uint32_t seed = 0x12345678U;
+  const auto expected = BitwiseCrc32c(data.data(), data.size(), seed);
+  for (std::size_t index = 0; index < data.size(); ++index) {
+    for (unsigned bit = 0; bit < 8; ++bit) {
+      data[index] ^= static_cast<std::uint8_t>(1U << bit);
+      Check(Crc32c(data, seed) != expected, "CRC32C detects every single-bit corruption");
+      data[index] ^= static_cast<std::uint8_t>(1U << bit);
+    }
+  }
+  auto streamed = seed;
+  std::size_t offset = 0;
+  for (std::size_t chunk : {1U, 2U, 3U, 5U, 8U, 13U, 21U, 20U}) {
+    streamed = Crc32c(data.data() + offset, chunk, streamed);
+    streamed = Crc32c(nullptr, 0, streamed);
+    offset += chunk;
+  }
+  Check(offset == data.size() && streamed == expected, "CRC32C irregular chunks preserve seed");
+}
+
 void TestDecodeValidation() {
   const auto& fixture = golden::kStagePayloads[0];
   const std::vector<std::uint8_t> valid(fixture.begin(), fixture.end());
@@ -266,6 +290,7 @@ void TestRuntimeValidation() {
 int main() {
   TestCrc32c();
   TestCrc32cBoundaries();
+  TestCrc32cCorruptionAndChunking();
   TestDecodeValidation();
   TestKnownSignedInt2Layout();
   TestGoldenPrefixes();

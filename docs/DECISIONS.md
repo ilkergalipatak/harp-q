@@ -383,6 +383,38 @@ when exporting to D-026's schema, never reuses source-scoped operation IDs as gl
 native fixture emits nine samples for schema/p95/replay checks only. Production feedback requires
 representative queueing/warm-up and matched fio/H2D measurements. Pack v1 and trace v2 are unchanged.
 
+## D-028 — Runtime-selected SSE4.2 CRC32C preserves the portable checksum contract
+
+Status: accepted for the scoped CPU checksum optimization; production acceptance remains open.
+
+The isolated post-reboot CPU probe measured approximately 1.538 ms per 1 MiB checksum, making
+the portable byte-table loop a substantial software cost. Add one private x86-64 implementation
+using eight-byte CRC32C instructions and byte tails. Preserve the public signature, arbitrary
+incremental seeds, initial/final XOR, null/empty contract and every packet integrity check.
+Use guarded `memcpy` loads to support unaligned data without aliasing violations or tail over-read.
+The on-disk format and polynomial do not change.
+
+Use [GCC's runtime CPU detection](https://gcc.gnu.org/onlinedocs/gcc/x86-Built-in-Functions.html)
+for SSE4.2 and a function-local [target attribute](https://gcc.gnu.org/onlinedocs/gcc/x86-Attributes.html).
+This keeps the caller and existing portable loop free of a global SSE requirement. CRC32C operand
+intrinsics are documented in the [LLVM header reference](https://clang.llvm.org/doxygen/crc32intrin_8h_source.html).
+Do not use `-march=native` or global `-msse4.2`, a mutable backend selector, or disabled checksums.
+Non-GNU-compatible/non-x86-64 builds retain the original implementation.
+
+`HARPQ_FORCE_PORTABLE_CRC32C=ON` compiles out the accelerated path for differential testing and
+matched performance controls; the default is OFF, with runtime fallback. Test both builds against
+the independent bitwise oracle, multi-chunk seeds, all short lengths/alignments, large boundaries,
+single-bit corruption and ASan/UBSan. Keep this single-chain implementation only if the unchanged
+SSD/H2D sweep improves beyond variance. Multi-stream folding, PCLMUL and ARM acceleration are not
+part of this slice, nor is this a new quantization algorithm or a model-throughput claim.
+
+Both modes passed all 11 CUDA-ON native tests, the CPU-only gate, sanitizer boundary tests and
+corruption smoke on the RTX 4090 host. At 1 MiB, five-trial median CRC time fell from 1526.353 to
+72.557 µs; native direct throughput rose from 0.576 to 3.126 GB/s and SSD-to-GPU from 0.534 to
+2.246 GB/s. Auto-path worst trials exceeded portable-path best trials for both native modes at
+every tested size. Retain the change. See `HOST_BASELINE.md` for full ranges, artifact provenance
+and the sequential-variant/background-load limitations; the 64 KiB ordering effect remains.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

@@ -7,6 +7,11 @@
 #include <limits>
 #include <string>
 
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(HARPQ_FORCE_PORTABLE_CRC32C)
+#include <nmmintrin.h>
+#define HARPQ_CRC32C_X86 1
+#endif
+
 namespace harpq::native_runtime {
 namespace {
 
@@ -155,6 +160,29 @@ void ValidateMatrix(const ProgressiveMatrix& matrix) {
   }
   return table;
 }
+
+#if defined(HARPQ_CRC32C_X86)
+// Keep the ISA requirement local: the dispatcher and portable path remain baseline x86-64.
+__attribute__((target("sse4.2")))
+std::uint32_t Crc32cSse42(
+    const std::uint8_t* data, std::size_t size, std::uint32_t crc) noexcept {
+  std::uint64_t value = crc ^ 0xFFFFFFFFU;
+  while (size >= sizeof(std::uint64_t)) {
+    std::uint64_t word;
+    // memcpy permits unaligned/alias-safe loads; the size guard forbids tail over-read.
+    std::memcpy(&word, data, sizeof(word));
+    value = _mm_crc32_u64(value, word);
+    data += sizeof(word);
+    size -= sizeof(word);
+  }
+  auto tail = static_cast<std::uint32_t>(value);
+  while (size != 0) {
+    tail = _mm_crc32_u8(tail, *data++);
+    --size;
+  }
+  return tail ^ 0xFFFFFFFFU;
+}
+#endif
 
 }  // namespace
 
@@ -330,6 +358,11 @@ std::uint32_t Crc32c(
   if (data == nullptr && size != 0) {
     throw std::invalid_argument("CRC32C data cannot be null when size is non-zero");
   }
+#if defined(HARPQ_CRC32C_X86)
+  if (__builtin_cpu_supports("sse4.2")) {
+    return Crc32cSse42(data, size, crc);
+  }
+#endif
   static const std::array<std::uint32_t, 256> table = MakeCrc32cTable();
   std::uint32_t value = crc ^ 0xFFFFFFFFU;
   for (std::size_t index = 0; index < size; ++index) {

@@ -3,6 +3,10 @@ add_library(harpq_native STATIC
 )
 add_library(HARPQ::native ALIAS harpq_native)
 
+if(HARPQ_FORCE_PORTABLE_CRC32C)
+  target_compile_definitions(harpq_native PRIVATE HARPQ_FORCE_PORTABLE_CRC32C=1)
+endif()
+
 add_executable(harpq_crc32c_benchmark benchmarks/crc32c_benchmark.cpp)
 target_link_libraries(harpq_crc32c_benchmark PRIVATE HARPQ::native)
 
