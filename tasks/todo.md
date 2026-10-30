@@ -1,4 +1,125 @@
-# Device-pool tasks
+# HARP-Q tasks
+
+## Active: v2 chunk execution (plan/task review pending)
+
+Scope is approved in `docs/SPEC_CHUNKED_CONTAINER.md`; the following implementation sequence
+is not yet approved or executed. Existing completed tasks are preserved below. New tests/targets
+appear with their task. Select the interpreter for the current host before running focused commands:
+
+```sh
+# Original Mac:
+HARPQ_PYTHON=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
+# Or, in the isolated Linux checkout:
+HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
+```
+
+### C1 — Lossless bounded chunk codec (small, 2 files; depends: approved plan)
+
+- [ ] Implement deterministic tile-row layout and extraction/reassembly of existing quantized data.
+- Acceptance: physical sizes fit the cap; exact codes/scales at every prefix including padded edges;
+  invalid group/cap/geometry and overflow reject before allocation. No requantization or v1 change.
+- Verify: failing then passing `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_codec.py' -v`;
+  then `make test smoke golden-check PYTHON="$HARPQ_PYTHON"`.
+- Files: new `src/harpq/chunk_codec.py`, `tests/test_chunk_codec.py`.
+
+### C2 — Transactional CPU execution oracle (small, 2 files; depends: C1)
+
+- [ ] Define matrix-wide prefix commit and optional-stage rollback with deterministic chunk order.
+- Acceptance: all-prefix/bias/edge outputs match reference tolerance; first/middle/last optional
+  failures preserve the prior output; required failures return no result and discarded work is counted.
+- Verify: failing then passing `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_runtime.py' -v`;
+  mutation removing commit isolation must fail; full Python gate.
+- Files: new `src/harpq/chunk_runtime.py`, `tests/test_chunk_runtime.py`.
+
+### C3 — Python v2 disk round trip (medium, up to 5 files; depends: C1, C2)
+
+- [ ] Write/read opt-in v2 catalogs, index records and aligned packs through explicit APIs.
+- Acceptance: deterministic real-file metadata/payload round trips and shorter optional prefixes;
+  version/coverage/dependency/integrity failures reject; v1 default output and API behavior unchanged.
+- Verify: `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_container.py' -v`,
+  full Python suite and golden checks; v1/v2 mutual-rejection tests and on-disk SHA/CRC corruption cases.
+- Files: new `src/harpq/chunk_container.py`, `tests/test_chunk_container.py`, `docs/FORMAT_V2.md`;
+  `src/harpq/container.py` only if private byte-envelope sharing is necessary; `docs/FORMAT.md` link.
+
+### Checkpoint A — Reference and wire contract
+
+- [ ] C1–C3 tests, v1 regressions and exact-byte checks pass; review source and boundedness claims.
+- [ ] Record code checkpoint and updated HANDOFF; review before native expansion.
+
+### C4 — Shared private native file safety (medium, up to 4 files; depends: checkpoint A)
+
+- [ ] Extract only the bounded JSON/regular-file/hash helpers required by the second reader.
+- Acceptance: v1 public descriptors/errors and metadata remain unchanged; private helpers retain
+  integer/depth limits, safe retained descriptors and SHA checks; no new dependencies.
+- Verify: profile/CPU gate in isolated Linux clone; `ctest --test-dir build/chunk-cpu --output-on-failure`;
+  existing `"$HARPQ_PYTHON" scripts/check_native_container.py --probe build/chunk-cpu/native/harpq_container_probe`
+  and Mac ASan/UBSan.
+- Files: `native/src/container_reader.cpp`, new `native/src/container_file_internal.hpp`,
+  `native/src/container_file_internal.cpp` if needed, `native/CMakeLists.txt`.
+
+### C5 — Native v2 reader (medium, 5 files; depends: C3, C4)
+
+- [ ] Parse and validate Python-written v2 descriptors, read CRC-checked chunk payloads on CPU.
+- Acceptance: exact catalog/metadata and all-prefix numerical parity; malformed coverage/geometry,
+  resource limits, optional gaps, symlinks and changed packs handled without weakening v1.
+- Verify: new `ctest --test-dir build/chunk-cpu -R 'native\.(chunk_container|container)$' --output-on-failure`;
+  full CPU CTest, Python gate, Mac ASan/UBSan and Linux host UBSan.
+- Files: new `native/include/harpq/native/chunked_container_reader.hpp`,
+  `native/src/chunked_container_reader.cpp`, `native/tests/chunked_container_probe.cpp`,
+  `scripts/check_native_chunks.py`; `native/CMakeLists.txt`.
+
+### Checkpoint B — Real-file native correctness
+
+- [ ] Python-written v2 files decode independently in C++; all supported prefixes and v1 gates pass.
+- [ ] Review malformed-input defenses and source hashes; update HANDOFF before GPU expansion.
+
+### C6 — Serial chunk GPU composition (medium, 5 files; depends: checkpoint B)
+
+- [ ] Connect retained descriptors, direct reads and one pooled GPU slot to stage-transaction GEMV.
+- Acceptance: finite input/bias and shape/cap validation; all-prefix/edge outputs within existing
+  tolerance; distinct output scratch and owned-stream completion before packet reuse.
+- Verify: fresh CPU/profile gate before CUDA work; CUDA/io_uring explicitly ON; new
+  `ctest --test-dir build/chunk-cuda -R native.chunk_container_gemv --output-on-failure`, then full CTest.
+- Files: new `native/include/harpq/chunked_container_gemv.hpp`, `native/src/chunked_container_gemv.cpp`;
+  `native/tests/chunked_container_probe.cpp`, `scripts/check_native_chunks.py`, `native/cuda/CMakeLists.txt`.
+
+### C7 — Rollback, lifetime and memory proof (medium, up to 5 files; depends: C6)
+
+- [ ] Add late-failure, allocation-budget and lifetime fault cases with explicit byte accounting.
+- Acceptance: failed optional work never reaches committed output; base/CUDA failures are fatal;
+  per-owner weight allocations remain O(cap), not O(full stage), and no hidden overflow slot exists.
+- Verify: full CPU/CUDA gates, host UBSan, available device checks; commit-barrier and premature-reuse
+  mutants fail deterministically. Record CUDA memcheck as blocked if its launcher still fails.
+- Files: `native/src/chunked_container_gemv.cpp`, new `native/tests/chunked_gemv_failure_test.cpp`,
+  `native/tests/chunked_container_probe.cpp`, `scripts/check_native_chunks.py`, `native/cuda/CMakeLists.txt`.
+
+### Checkpoint C — Safe bounded execution
+
+- [ ] All numerical, rollback, lifetime, memory-accounting and v1 regression gates pass.
+- [ ] Review before measurement; keep failures/limits visible and checkpoint the functional source.
+
+### C8 — Matched chunk-capacity measurement (medium, 5 files; depends: checkpoint C)
+
+- [ ] Measure the same synthetic matrices/prefixes at 64 KiB, 256 KiB and 1 MiB caps on the 4090 host.
+- Acceptance: identical weights, integrity enabled and tail chunks included; startup hashing is
+  separate from execution; five measured repetitions follow explicit warm-up and report ranges,
+  actual bytes, wasted work and packet allocations. No model/overlap/optimized-W4 claim.
+- Verify: `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_chunk_benchmark.py' -v`;
+  new runner `"$HARPQ_PYTHON" scripts/benchmark_chunks.py --build build/chunk-cuda --scratch "$PWD/build/chunk-scratch" --output build/chunk-evidence/cap-smoke --smoke`,
+  then omit `--smoke` and use a new `cap-sweep` output path; validate artifact/source/environment hashes.
+- Files: new `native/benchmarks/chunk_benchmark.cpp`, `scripts/benchmark_chunks.py`,
+  `tests/test_chunk_benchmark.py`; `native/cuda/CMakeLists.txt`, `docs/BENCHMARK_PROTOCOL.md`.
+
+### C9 — Evidence and recovery handoff (medium, 5 documentation files; depends: C8)
+
+- [ ] Record verified implementation state, command lines, measurements and remaining limits.
+- Acceptance: numerical and performance claims stay separate; whole-model RAM/model-quality gates
+  remain open; a complete Git bundle is verified locally and on Linux without publishing the branch.
+- Verify: final relevant gates after last code edit, source equality, `git diff --check` excluding only
+  the existing AGENTS.md user edit, bundle verification and matching SHA-256; human review before merge.
+- Files: `docs/HANDOFF.md`, `docs/HOST_BASELINE.md`, `README.md`, `tasks/plan.md`, `tasks/todo.md`.
+
+## Completed: device-pool tasks
 
 - [x] Pool admission and serial bridge ownership (depends: existing bridge).
   Acceptance: fixed capacity, retry-safe exhaustion/errors, deterministic allocation reuse.

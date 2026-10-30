@@ -510,6 +510,32 @@ report effective prefix, stop reason, physical bytes read, logical bytes applied
 The API does not retain an eviction cache, overlap work, connect the live scheduler, or support a
 real-model adapter. Keep it as the differential baseline for a separately versioned chunking plan.
 
+## D-032 — Opt-in v2 tile-row chunks with matrix-wide stage commit
+
+Status: specification approved by the user ("devam"); implementation not started.
+
+Keep v1 semantics and its default writer unchanged. Opt-in container/index v2 identifies bounded
+chunks explicitly through a matrix catalog and versioned chunk descriptors. A chunk contains one
+128-row tile band and consecutive tile columns; codes are packed in local row-major order while
+FP16 scales retain tile order. Reuse the v1 stage payload encoding only under the new descriptor
+contract. Repacking must preserve codes/scales exactly, not repeat quantization.
+
+Use a configurable 256 KiB default physical packet capacity, with one registered host slot and
+one pooled GPU destination. This caps weight staging, not metadata, activations or total RAM/VRAM.
+The cap is a starting configuration, not a performance optimum. Small row tails can exceed the
+read-amplification target; measurement must include them.
+
+Commit a stage only after every chunk completes. A failed optional chunk discards candidate output
+and returns the prior matrix-wide prefix. Per-chunk mixed precision would be more adaptive, but
+needs a separate numerical/quality contract and cannot be labelled as one uniform prefix. Preserve
+the existing owned-stream completion rules, SHA/CRC checks and fatal-base policy. Full-pack SHA
+startup scanning remains explicit; chunking alone does not provide lazy startup verification.
+
+Alternatives deferred: full-width row strips cannot guarantee the cap for arbitrarily wide
+matrices; one tile per read has excessive padding overhead; cross-row aggregation adds layout
+complexity before a measured need. A full weight cache, scheduler, overlap engine and model adapter
+remain out of scope. Full contract: `SPEC_CHUNKED_CONTAINER.md`. Plan/task review precedes coding.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+Approved specification: `docs/SPEC_CHUNKED_CONTAINER.md` defines opt-in v2 chunking, a 256 KiB
+default packet cap and matrix-wide stage rollback (D-032). The user approved this scope with
+"devam". Its implementation plan and tasks are now in `tasks/plan.md` and `tasks/todo.md`, awaiting
+review together; no v2 implementation or new runtime/performance result exists yet. The validated
+v1 code checkpoint and Linux recovery bundle below remain unchanged; they do not include these
+new specification/planning documents. After plan approval, start C1's failing lossless-layout tests.
+
 Latest Linux verification: 2026-10-30 Europe/Istanbul on native Ubuntu 24.04 / RTX 4090,
 driver `580.178.04`, code checkpoint `aede20cd5009703b78ce688572be41bd2f7c9ff0`.
 All 87 Python tests pass on Mac/Linux and all 15 CUDA-ON CTests pass on Linux. The native v1 reader

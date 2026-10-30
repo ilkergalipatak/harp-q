@@ -1,4 +1,74 @@
-# Bounded device-pool implementation
+# HARP-Q implementation plans
+
+## Active: bounded v2 chunk execution
+
+Specification: `docs/SPEC_CHUNKED_CONTAINER.md`, approved by the user; decision D-032.
+Status: plan and task list proposed together for review; no chunk implementation has started.
+The completed work below is retained as history. Tasks are tracked only in `tasks/todo.md`.
+
+### Execution order and checkpoints
+
+`C1 lossless chunks → C2 transactional CPU oracle → C3 real v2 files → checkpoint A →
+C4 shared native byte safety → C5 native v2 reader → checkpoint B → C6 serial GPU execution →
+C7 failure/memory proof → checkpoint C → C8 matched measurements → C9 handoff`.
+
+Each task is a small independently verified change. C1/C2 exercise the highest semantic risks
+before I/O integration: row-major code extraction versus tile-major scales, column partitioning,
+and discarding work after an optional failure. C3 makes that same path file-backed. C4 is a
+separate no-behavior-change refactor so v1 regressions cannot hide inside new-format support.
+C5 adds real native decoding before C6 adds GPU execution. Keep all new entry points opt-in.
+
+At each checkpoint run the accumulated gates, record results and present the checkpoint for
+review before expanding into the next group. Do not repeatedly run unchanged-code tests merely
+for reassurance. Save each verified increment as a scoped local commit; no push/merge is implied.
+Work is sequential: shared codecs, readers and ownership contracts are not delegated concurrently.
+
+### Implementation boundaries
+
+- Python is the offline packer and independent oracle, not the GPU runtime. C++ owns parsing,
+  direct reads and orchestration; the existing CUDA GEMV consumes local chunk geometry.
+- Reuse the 20-byte stage payload; do not change v1 packet IDs, default writer, prefix rules or
+  numerical tolerance. Add a separately documented v2 catalog/index interpretation.
+- C2 defines committed versus candidate output and accounting independently of CUDA. C6 must
+  preserve that contract using two output vectors and bounded row scratch, without aliasing
+  kernel bias/output or treating the existing per-stage SerialGemv as a per-chunk prefix counter.
+- Keep native JSON/file/hash primitives private. Refactor only the helpers needed by both readers;
+  public v1 interfaces remain untouched. Do not create a generic storage framework.
+- Reuse explicit buffer caps and retained-inode/checksum checks. Distinguish missing optional
+  coverage, runtime payload failure, corrupt present packs and unsupported direct I/O.
+- No new dependencies, CI migration, real-model download, cache, overlap or active-KV paging.
+
+### Verification environment
+
+Use the full commands in `docs/SPEC_CHUNKED_CONTAINER.md`; focused commands are attached to tasks.
+For Python commands select `HARPQ_PYTHON` as shown in `tasks/todo.md`. Test names/targets marked new below
+are proposed deliverables, not commands that already pass. No performance result exists for v2.
+
+Before C4 Linux verification, clone the checkpoint bundle into a newly created isolated scratch
+directory, record its absolute path in HANDOFF, capture profile, and rerun the full CPU gate.
+Use CUDA OFF for CPU gates and CUDA/io_uring ON, g++-12, sm_89, Release for NVIDIA evidence. Keep
+the primary Linux checkout and unrelated AGENTS.md edit untouched. Mac native checks use direct
+Clang ASan/UBSan if CMake remains unavailable. Host UBSan is not CUDA memcheck; its known launcher
+failure stays explicitly open unless genuinely fixed in a separately authorized diagnostic.
+
+### Risks and mitigations
+
+| Risk | Verification/mitigation |
+| --- | --- |
+| Wrong scale/code subregion | Exact bitwise reassembly before any performance work |
+| Reordered FP32 sums | All-prefix NumPy comparisons and cancellation-heavy fixtures; never loosen tolerance silently |
+| Partial-stage leakage | Independent CPU transaction oracle, late-failure tests and commit-barrier mutant |
+| Hidden whole-stage allocation | Per-owner allocation accounting with matrices larger than the cap |
+| More records exhaust metadata limits | Checked catalog/count/extent arithmetic and explicit resource rejection |
+| Shared-reader refactor weakens v1 | Separate commit; existing 47 v1 contract cases and sanitizers |
+| Small chunks/tails inflate reads | Matched 64/256/1024 KiB runs including tails and failed work |
+| Benchmark conflates startup and runtime | Separate hash bytes/time, execution counters, warm-up and repeated ranges |
+
+No product choice beyond plan/task approval is outstanding. If measured numerical behavior needs
+a different accumulation contract or a scope change, stop and report evidence rather than weakening
+the agreed gate. Publishing and system changes still require separate authority.
+
+## Completed: bounded device-pool implementation
 
 Implement the user-approved `docs/SPEC_DEVICE_POOL.md`. Work is sequential: pool ownership and
 bridge admission → lifetime/failure proof → matched transfer measurement. Preserve the allocating
