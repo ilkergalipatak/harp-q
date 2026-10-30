@@ -3,6 +3,9 @@
 Status: executable reference specification. Integer fields are little-endian. Any incompatible
 change increments the relevant version and is recorded in `DECISIONS.md`.
 
+The opt-in [v2 chunk format](FORMAT_V2.md) has a separate Python writer/reader and CPU oracle.
+It does not change this v1 contract or the default CLI; native v2 support is still pending.
+
 ## Directory layout
 
 ```text
