@@ -2,13 +2,14 @@
 
 Next-slice status: the user approved `docs/SPEC_WEIGHT_CACHE.md` / D-033 ("tamam uygula").
 `tasks/plan.md` and `tasks/todo.md` K0–K10 execution plan/tasks are approved ("devam et").
-K0–K2 are starting: create a fresh verified Linux checkout, run profile/CPU/CUDA baseline gates,
-then implement/test the Python and native policies. SSH read-only check succeeded: RTX 4090,
-driver 580.178.04, kernel 6.11.0-28-generic. No new cache test evidence yet; results below belong
-to the completed C1–C9 baseline. The unrelated AGENTS.md user edit and primary Ubuntu checkout
-remain untouched. Record the new K0 workspace/bundle below after transfer verification.
+K0–K2 are complete at `14c059a`: Python and native deterministic retention policies, not a GPU
+weight cache yet. 139 Python tests pass on Mac/Linux; 18/18 CUDA-ON CTests pass without skips.
+CPU-OFF: eight passes/ten explained skips. Python/native replay matches 29 traces / 3563 events;
+Mac ASan/UBSan, Linux policy UBSan and two rejected mutants provide additional coverage.
+All 112 selected source checksums match. Review checkpoint A before K3 (RAM-to-pooled-GPU bridge).
+The unrelated AGENTS.md user edit, primary Ubuntu checkout and existing CUDA kernels are untouched.
 
-Current milestone: C1–C9 bounded v2 execution and matched-capacity measurements are complete.
+Previous milestone: C1–C9 bounded v2 execution and matched-capacity measurements are complete.
 The user requested proceeding after checkpoint C. Source `f369244` adds a checked benchmark
 around the unchanged C++/CUDA serial path; no kernel, packet default or runtime algorithm changed.
 122 Python tests pass on Mac/Linux; all 17 CUDA-ON CTests pass without skips. CPU-OFF remains a
@@ -60,7 +61,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated CPU/CUDA/measurement source: `f36924469a6dc26e70d8eab4915b5936d0c9822a` (C1–C8).
+- Latest validated policy/CPU/CUDA-regression source: `14c059a43b17b37637f64e4f9909db71311708bd` (K0–K2).
+- Latest matched-capacity measurement source: `f36924469a6dc26e70d8eab4915b5936d0c9822a` (C1–C8).
 - Functional runtime checkpoint: `b8f763906368517faf09bc685c6c76fb899d825a` (C1–C7).
 - Reference-only checkpoint: `b1a20e1b9190042b754e99b01a35e7e9c37722ca` (C1–C3).
 - C8 Linux tests used the isolated `f834b0f` clone plus source overlays, byte-verified against the
@@ -1051,13 +1053,75 @@ All 16 changed source/dependency/build files match across hosts: `source.sha256`
 | `api-ubsan.log` | `908d2a3485e6dd9c2bafdfb635d3179b3265cea50d49b1d40273a15cd8290764` |
 | Mac `mac-sanitized-final.log` | `a4d9778c548e6c7aeb7095681d2d43200cfad24f175ce0c9d9e1336c98dcdf26` |
 
+## K0–K2 cache-policy checkpoint A
+
+Isolated Linux workspace: `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+Initial approved-plan/source bundle `cache-start.bundle` contains `83fd372`; SHA-256
+`d9248503d18d6f728aec004d03d2cd4772cd1ac05725b2430d1a5dc8895cefe7` matches both hosts.
+The working clone was clean-fast-forwarded from a second verified `cache-policy.bundle` to
+`14c059a43b17b37637f64e4f9909db71311708bd`, with no source overlays. That functional bundle's
+SHA-256 is `dbf2a3c8683930fb149388a744158c058f3247dd51e29909c4ef5ec29c5b5218`.
+The complete checkpoint bundle below also carries the later documentation-only handoff.
+
+K0 captured `build/cache-profile.json` without an active SSD sweep: native Ubuntu, kernel
+6.11.0-28-generic, RTX 4090, driver 580.178.04. Baseline source passed 122 Python tests and
+17 CUDA-ON CTests; CPU-OFF seven passed/ten explained skips. The passive doctor reports
+`odirect_available=false`; the explicit io_uring-ON direct-I/O CTests pass on the selected scratch
+filesystem. Do not reinterpret the passive field as evidence that the validated direct path failed.
+
+K1 adds `src/harpq/weight_cache.py`: immutable budget configuration, validated packet keys,
+read-only admission plans, prefix-closed suffix eviction, protected holds, detached snapshots and
+independent GPU/RAM/SSD demand accounting. Failed source validation counts an attempt but no
+admission/transfer. The oracle does not model partial physical reads or numerical stage commit.
+Commits: `ea82320` and `6c390bd`; 17 new tests, 139 total. Initial missing-module RED and a later
+budget-mutability regression RED were observed before their implementations passed.
+
+K2 adds portable `WeightCacheTier`, opaque owner/revision-bound plans and checked native counters.
+The probe independently composes two tiers and compares every event against Python, including
+residency, hits, evictions, bytes, holds, clears and failed calls. UTF-8 ordering is unsigned;
+chunk/stage indices are numeric. Native full-cache replacement uses a bounded protected-stage
+index and victim scan; no throughput claim is made. Policy payload reservations are modeled:
+the policy allocates only metadata, not pinned RAM or VRAM. Runtime allocation proof is still K4+.
+
+Verification on functional source `14c059a`:
+
+- `make test smoke golden-check` with each host's locked interpreter: 139 tests pass on both.
+- Linux CMake `build/cache-cpu`: CUDA OFF, io_uring ON, G++ 12; eight pass/ten explicit CUDA skips.
+- Linux CMake `build/cache-cuda`: CUDA/io_uring ON, G++/CUDA host G++ 12, architecture 89,
+  Release, BUILD_TESTING ON; all 18 CTests pass, zero skips. Build with four jobs and run CTest
+  using `HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/cache-scratch"`.
+- Focused checker: `scripts/check_native_weight_cache.py --policy-probe <binary>`: 29 traces,
+  3563 events plus native stale/foreign-plan, immutable-key, overflow and ordering checks.
+- Mac lacks CMake: native policy/probe compiled directly with Clang C++17, `-Wall -Wextra
+  -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer`; replay passes.
+- Linux policy/probe compiled with G++ 12, `-fsanitize=undefined -fno-sanitize-recover=all`;
+  replay passes. These are host-code checks, not CUDA memcheck; its prior launcher issue remains.
+- Disabling native dependency checking fails trace 0/event 1; charging entry count instead of
+  full slot capacity fails trace 0/event 0. Both mutants were compiled and rejected by replay;
+  source was restored and final sanitizer replay passed before transfer.
+- All 112 selected source/build/dependency/test files pass cross-host SHA-256 comparison.
+  `build/cache-check/source.sha256` (Linux `build/cache-source.sha256`) hash:
+  `12c78d6490f8455dc6bb92b557debf2b51ed5d76a31a985f939ac944619c7e60`.
+
+Evidence stays ignored in the Mac `build/cache-check/` and Linux workspace `build/`:
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux `cache-profile.json` | `9b0abd2763345814af814225917b8445ce29753b2d24485fd43a24450dd80d4d` |
+| Linux `k2-python.log` | `b8fc095c5e16a4efd0bef922dad95ca87f68e590ea2f255d913f50c907904aeb` |
+| Linux `k2-cpu.log` | `75c8a544eb3736b854ce934dbb722ff7ccf50fd24fe32f0e97615f1ea860beb3` |
+| Linux `k2-cuda.log` | `5fb112010e49b7b24518be5eb0b5489cb08f8f175f967f9789cc09e15cc574ab` |
+| Linux `k2-ubsan.log` / Mac `k2-mac-final.log` | `6f2ffff4ab173820ee0e42bb0013427526d422fa94bd8f57116ca162b5e36766` |
+| Mac `k1-mac-final.log` | `5bc6d7dcde9de2100049b16122d54d5c9d7c3970c7eb3b24ae67059edd40056c` |
+
 ## Exact next implementation action
 
-The K0–K10 plan/task sequence and D-033 scope are approved. Start K0
-(verified isolated Linux checkout/profile/CPU gate) and K1
-(test-first independent Python policy oracle), then follow the recorded checkpoints. Python is
-the offline oracle, not runtime orchestration. `tasks/plan.md` and `tasks/todo.md` preserve C1–C9
-as completed history below the new pending tasks. No cache code or scheduler integration yet.
+Review completed checkpoint A (K0–K2). Then start K3 on the Linux workspace above: add tests for
+verified `CudaReadySlotLease` → pooled transfer with zero disk-byte provenance, retry-safe errors
+and one host slot refilling while GPU entries remain resident. Preserve current direct/allocating
+controls and owned-stream consumer completion. Do not skip straight to the full cache session.
+Python is the offline oracle, not runtime orchestration. Persistent GPU/RAM weights, scheduler
+integration and cache performance evidence remain pending. Follow `tasks/todo.md` for K3+ gates.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
@@ -1075,15 +1139,20 @@ Mistral/Mixtral integration yet; a bounded eviction cache and model-quality prot
 ## Recovery on either machine
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
-merged, and the primary Ubuntu checkout was not modified. `git pull main` does not retrieve this
-unpublished work. The complete C1–C9 baseline recovery bundle (through `409ad2a`) is
+merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
+retrieve this unpublished work. Complete checkpoint-A recovery bundle:
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-policy-checkpoint.bundle`
+(Mac: `build/cache-check/cache-policy-checkpoint.bundle`). It contains K0–K2 source plus this
+documentation checkpoint; verify the bundle and compare its SHA-256 before recovery. The current
+clean working/recovery clone is `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+
+The historical complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/validated-chunk-capacity.bundle`
 (Mac copy: `build/chunk-cap-check/validated-chunk-capacity.bundle`); clone its
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
-establish transfer integrity. The approved cache spec/D-033 and proposed K0–K10 plan/task/handoff
-updates are local to the Mac, not included in that bundle or transferred to Linux. K0 must transfer
-the approved scope/plan with current source before implementation handoff. A clean baseline recovery clone is
+establish transfer integrity. It does not include the later cache spec/plan/policy work; use the
+checkpoint-A bundle above for current work. A clean historical baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.
@@ -1104,7 +1173,7 @@ On the NVIDIA host, follow with the explicit CUDA CMake command above. If direct
 start a new Codex task in the clone and instruct it:
 
 > Read AGENTS.md, docs/HANDOFF.md, docs/DECISIONS.md, docs/FORMAT.md, docs/FORMAT_V2.md,
-> docs/SPEC_CHUNKED_CONTAINER.md, docs/SPEC_WEIGHT_CACHE.md (when transferred), tasks/plan.md, tasks/todo.md,
+> docs/SPEC_CHUNKED_CONTAINER.md, docs/SPEC_WEIGHT_CACHE.md, tasks/plan.md, tasks/todo.md,
 > docs/BENCHMARK_PROTOCOL.md, docs/RESEARCH_PLAN.md, docs/PRIOR_ART.md, and
 > docs/HOST_BASELINE.md completely. Run the CPU suite and CUDA CTest. Continue from “Exact next
 > implementation action” without changing v1 observable semantics unless a new decision is

@@ -4,7 +4,8 @@
 
 Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam uygula"); D-033.
 Status: **implementation sequence and task list approved by the user ("devam et")**.
-K0–K2 are the current implementation group; later checkpoints remain review gates.
+K0–K2 are implemented and cross-host verified (`14c059a`); checkpoint A is ready for review.
+K3 is next after that checkpoint; later checkpoints remain review gates.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
@@ -90,7 +91,11 @@ is assumed. Report thrashing/regressions and preserve open W4/fio/H2D/model-qual
 
 No new product choice is needed within the approved scope. A format/dependency/policy change,
 real-model download, larger benchmark or automatic budget sizing still requires separate approval.
-Plan/task approval is recorded; begin K0/K1 and follow the checkpoint gates above.
+Plan/task approval is recorded. K0–K2: 139 Python tests on Mac/Linux, 18 CUDA-ON CTests,
+29 policy traces / 3563 events, Mac ASan/UBSan and Linux policy UBSan pass. CPU-OFF has eight
+passes/ten explained skips. Dependency and slot-accounting mutants fail; 112 source checksums
+match. The policy models payload reservations but does not allocate/cache real weights yet.
+Proceed to K3 only after checkpoint A review. Full evidence/recovery paths are in HANDOFF.
 
 ## Completed: bounded v2 chunk execution
 

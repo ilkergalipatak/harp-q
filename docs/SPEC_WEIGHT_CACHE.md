@@ -1,7 +1,9 @@
 # Spec: bounded persistent weight cache
 
 Status: **scope and implementation plan approved** ("tamam uygula", then "devam et").
-No cache runtime is implemented yet. See `tasks/plan.md` and `tasks/todo.md` for execution status.
+K0–K2 policy/reference components are implemented and verified (`14c059a`); persistent session,
+GPU/RAM payload retention and cache benchmarks are not implemented. See `tasks/plan.md` and
+`tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
 

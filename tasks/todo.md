@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K2 are in progress.
-K0–K10 remain unchecked until executed and verified. Commands naming new modules/targets describe
-what each task must add; those targets do not exist yet. Full gates are in the spec. Select:
+Execution order and task list approved by the subsequent "devam et". K0–K2 are complete;
+checkpoint A is ready for review before K3. Later tasks remain unchecked. K1/K2 targets now exist;
+commands naming K3+ additions remain planned. Full gates are in the spec. Select:
 
 ```sh
 # Mac:
@@ -16,7 +16,7 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### K0 — Isolated baseline and Linux phase gate (small; depends: plan/task approval)
 
-- [ ] Prepare and verify a fresh source bundle/isolated checkout, preserving the primary checkout.
+- [x] Prepare and verify a fresh source bundle/isolated checkout, preserving the primary checkout.
 - Acceptance: record exact commit/source hashes and non-invasive hardware profile; CPU tests pass
   on Linux before CUDA work; explicit CUDA-ON baseline passes or reports a concrete blocker.
 - Verify: `git bundle verify` plus cross-host SHA-256; `PYTHONPATH=src "$HARPQ_PYTHON" scripts/profile_host.py --output build/cache-profile.json`;
@@ -25,7 +25,7 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### K1 — Independent retention-policy oracle (small, 2 files; depends: approval; K0 may overlap logically)
 
-- [ ] Model demand lookup/admission/eviction, per-tier closure, source counters and clear in Python.
+- [x] Model demand lookup/admission/eviction, per-tier closure, source counters and clear in Python.
 - Acceptance: zero/one/full/oversubscribed slots obey the exact budget and deterministic ordering;
   residuals cannot enter without resident ancestors; a rejected plan leaves prior residents intact.
 - Verify: failing then passing `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_weight_cache.py' -v`;
@@ -35,7 +35,7 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### K2 — Portable C++ policy and cross-language replay (medium, 5 files; depends: K0, K1)
 
-- [ ] Implement bounded slot-policy state with a native replay probe.
+- [x] Implement bounded slot-policy state with a native replay probe.
 - Acceptance: exact Python/C++ source selection, admissions, victims and final residents for fixed
   adversarial traces; all events respect charged slot capacities and lease/ancestor protection.
 - Verify: failing then passing `ctest --test-dir build/cache-cpu -R '^native.weight_cache_policy$' --output-on-failure`;
@@ -45,8 +45,14 @@ HARPQ_PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
 
 ### Checkpoint A — Policy parity
 
-- [ ] K0–K2 gates pass; source/counter expectations are independent of the native implementation.
-- [ ] Record source and evidence in HANDOFF; present checkpoint before CUDA ownership expansion.
+- [x] K0–K2 gates pass; source/counter expectations are independent of the native implementation.
+- [x] Record source and evidence in HANDOFF; present checkpoint before CUDA ownership expansion.
+
+Verified `14c059a`: 17 new policy tests / 139 total Python tests on Mac/Linux; 29 deterministic
+Python/native traces covering 3563 events; Mac ASan/UBSan and Linux native-policy UBSan pass.
+CPU-OFF: eight pass/ten explained skips. CUDA-ON: 18/18 pass, no skips; existing GPU runtime only,
+not new GPU retention. Two weakened-policy mutants fail. All 112 selected source hashes match.
+Python commits `ea82320`, `6c390bd`; native/replay `14c059a`. No GitHub push or main merge.
 
 ### K3 — Verified-RAM pooled transfer bridge (medium, 3 files; depends: checkpoint A)
 

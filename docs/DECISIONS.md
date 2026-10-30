@@ -540,7 +540,10 @@ remain out of scope. Full contract: `SPEC_CHUNKED_CONTAINER.md`. Plan/task revie
 ## D-033 — Bounded demand-cache contract
 
 Status: scope approved ("tamam uygula"); implementation plan/tasks approved ("devam et").
-No cache code or new GPU evidence yet.
+K0–K2 implemented (`14c059a`): independent Python oracle and portable native retention policy
+match on 29 traces / 3563 events, with cross-host tests and sanitizers. Persistent GPU/RAM payload
+retention and session integration are still pending. New CUDA-ON regression runs validate the
+existing GPU path, not a completed GPU cache or a performance improvement.
 Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
 
 Use a single-reader/device/thread session with independently budgeted fixed-slot GPU and
