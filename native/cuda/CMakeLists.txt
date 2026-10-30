@@ -87,6 +87,15 @@ if(HARPQ_HAS_IO_URING)
   target_link_libraries(harpq_transfer_benchmark PRIVATE HARPQ::cuda_direct_packet_io)
   target_compile_options(harpq_transfer_benchmark PRIVATE -Wall -Wextra -Wpedantic)
   if(BUILD_TESTING)
+    add_executable(harpq_streamed_gemv_test ../tests/streamed_gemv_test.cpp)
+    target_link_libraries(harpq_streamed_gemv_test PRIVATE
+      HARPQ::cuda_direct_packet_io HARPQ::progressive_gemv)
+    target_compile_options(harpq_streamed_gemv_test PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_definitions(harpq_streamed_gemv_test PRIVATE
+      HARPQ_TEST_REQUIRE_CUDA=$<STREQUAL:${HARPQ_ENABLE_CUDA},ON>
+      HARPQ_TEST_REQUIRE_IO=$<STREQUAL:${HARPQ_ENABLE_IO_URING},ON>)
+    add_test(NAME native.streamed_gemv COMMAND harpq_streamed_gemv_test)
+    set_tests_properties(native.streamed_gemv PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
     add_executable(harpq_cuda_direct_packet_io_test ../tests/cuda_direct_packet_io_test.cpp)
     target_link_libraries(harpq_cuda_direct_packet_io_test PRIVATE HARPQ::cuda_direct_packet_io)
     target_compile_definitions(harpq_cuda_direct_packet_io_test PRIVATE
