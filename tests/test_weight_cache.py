@@ -13,6 +13,29 @@ def key(name="a", chunk=0, stage=0):
 
 
 class WeightCacheTests(unittest.TestCase):
+    def test_small_budget_grid_preserves_prefix_closure_and_full_slot_charges(self):
+        for gpu_slots in range(5):
+            for ram_slots in range(5):
+                cache = WeightCachePolicy(CacheConfig(C, gpu_slots * C, ram_slots * C))
+                for cycle in range(4):
+                    for stage in (3, 0, 1, 2, 3):
+                        for name in ("a", "İ", "z"):
+                            cache.demand(key(name, cycle % 2, stage), 20 + stage)
+                            for tier, slots in ((cache.gpu, gpu_slots), (cache.ram, ram_slots)):
+                                state = tier.snapshot()
+                                entries = {CacheKey(**e["key"]) for e in state["entries"]}
+                                self.assertEqual(state["occupied_bytes"], len(entries) * C)
+                                self.assertLessEqual(state["occupied_bytes"], state["high_water_bytes"])
+                                self.assertLessEqual(state["high_water_bytes"], slots * C)
+                                for entry in entries:
+                                    self.assertTrue(all(CacheKey(entry.matrix_id, entry.chunk_index, s) in entries
+                                                        for s in range(entry.stage)))
+                before = cache.snapshot()
+                cache.clear()
+                after = cache.snapshot()
+                self.assertEqual(before["sequence"], after["sequence"])
+                self.assertEqual(before["counters"], after["counters"])
+
     def test_zero_budget_counts_sources_without_retaining_weights(self):
         cache = WeightCachePolicy(CacheConfig(C, 0, 0))
         for _ in range(2):

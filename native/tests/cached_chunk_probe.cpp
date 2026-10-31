@@ -41,6 +41,9 @@ std::uint64_t weight_upload_bytes = 0;
 std::atomic<bool> eviction_consumer_done{true};
 bool guard_eviction_upload = false;
 std::size_t eviction_guards = 0;
+int interrupt_compute_after = -1;
+std::atomic<bool> interrupted_consumer_done{true};
+std::size_t interrupted_consumers = 0, premature_vector_releases = 0;
 extern "C" cudaError_t __real_cudaMalloc(void**, std::size_t);
 extern "C" cudaError_t __real_cudaFree(void*);
 extern "C" cudaError_t __real_cudaHostRegister(void*, std::size_t, unsigned int);
@@ -48,6 +51,20 @@ extern "C" cudaError_t __real_cudaHostUnregister(void*);
 extern "C" cudaError_t __real_cudaMemcpyAsync(void*, const void*, std::size_t, cudaMemcpyKind, cudaStream_t);
 extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void* src, std::size_t bytes,
                                             cudaMemcpyKind kind, cudaStream_t stream) {
+  if (kind == cudaMemcpyDeviceToDevice && stream && interrupt_compute_after >= 0) {
+    if (interrupt_compute_after-- == 0) {
+      ++interrupted_consumers;
+      interrupted_consumer_done = false;
+      const auto queued = cudaLaunchHostFunc(stream, [](void*) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        interrupted_consumer_done = true;
+      }, nullptr);
+      if (queued != cudaSuccess) { interrupted_consumer_done = true; return queued; }
+      // The real GEMV is already queued on this stream. Its owner must drain before
+      // per-call vectors unwind. The guard below also makes lifetime mutants safe.
+      return cudaErrorUnknown;
+    }
+  }
   if (kind == cudaMemcpyHostToDevice && guard_eviction_upload && !eviction_consumer_done.load()) {
     return cudaErrorNotReady;  // Fail safely rather than overwrite a guarded consumer's payload.
   }
@@ -63,6 +80,10 @@ extern "C" cudaError_t __wrap_cudaMalloc(void** pointer, std::size_t bytes) {
   return status;
 }
 extern "C" cudaError_t __wrap_cudaFree(void* pointer) {
+  if (pointer && !interrupted_consumer_done.load()) {
+    ++premature_vector_releases;
+    if (cudaDeviceSynchronize() != cudaSuccess) { std::abort(); }
+  }
   const auto status = __real_cudaFree(pointer);
   if (status == cudaSuccess && pointer) { device_allocations.Remove(pointer); }
   return status;
@@ -245,7 +266,7 @@ void AccessGuards(const std::string& path) {
   Reject<std::logic_error>([&] { session.ClearWeights(); }, "poisoned session cleared");
   Reject<std::logic_error>([&] { static_cast<void>(session.Run("a/İ", {}, 1)); }, "poisoned session ran");
 }
-void RetainedConsumer(const std::string& path, bool destroy) {
+void RetainedConsumer(const std::string& path, bool destroy, bool execute = false) {
   std::atomic<bool> consumed{false};  // Outlives session even on assertion failure.
   auto session = std::make_unique<CachedChunkSession>(path, WeightCacheConfig{8192, 16384, 8192});
   auto& state = CachedChunkSessionTestAccess::State(*session);
@@ -253,21 +274,25 @@ void RetainedConsumer(const std::string& path, bool destroy) {
   const auto& chunk = matrix.chunks.front();
   const auto& stage = *chunk.stages[0];
   const auto payload = state.reader.ReadChunk(matrix.id, 0, 0);
-  for (auto& entry : state.gpu_entries) {
-    auto filling = state.ring->TryAcquireFilling();
-    Require(filling.has_value(), "retained entry starved host staging");
-    std::copy(payload.begin(), payload.end(), filling->bytes().data);
-    auto ready = std::move(*filling).Publish({stage.request.packet_id, payload.size(), 8192,
-                                            stage.request.expected_crc32c});
-    entry.transfer = CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), *state.retention_pool);
-    Require(entry.transfer && entry.transfer->Wait() == CompletionState::kComplete, "seed transfer failed");
-    entry.chunk = &chunk; entry.stage = &stage;
+  if (execute) {
+    static_cast<void>(session->Run(matrix.id, std::vector<float>(matrix.geometry.original_columns, 0.125F), 4));
+  } else {
+    for (auto& entry : state.gpu_entries) {
+      auto filling = state.ring->TryAcquireFilling();
+      Require(filling.has_value(), "retained entry starved host staging");
+      std::copy(payload.begin(), payload.end(), filling->bytes().data);
+      auto ready = std::move(*filling).Publish({stage.request.packet_id, payload.size(), 8192,
+                                              stage.request.expected_crc32c});
+      entry.transfer = CudaPacketTransfer::TryEnqueueFromRam(std::move(ready), *state.retention_pool);
+      Require(entry.transfer && entry.transfer->Wait() == CompletionState::kComplete, "seed transfer failed");
+      entry.chunk = &chunk; entry.stage = &stage;
+    }
+    state.ram_entries[0] = {&chunk, &stage};
+    std::copy(payload.begin(), payload.end(), state.ram_payload.get());
+    state.memory.gpu_high_water_bytes = 16384;
+    state.memory.ram_high_water_bytes = 8192;
+    state.counters.requests = 7;  // Prove Clear preserves totals, not fake demand execution.
   }
-  state.ram_entries[0] = {&chunk, &stage};
-  std::copy(payload.begin(), payload.end(), state.ram_payload.get());
-  state.memory.gpu_high_water_bytes = 16384;
-  state.memory.ram_high_water_bytes = 8192;
-  state.counters.requests = 7;  // Prove Clear preserves totals, not fake demand execution.
   const auto before = session->Stats();
   const auto* original_ram = state.ram_payload.get();
   const auto* original_pool = state.retention_pool.get();
@@ -288,7 +313,7 @@ void RetainedConsumer(const std::string& path, bool destroy) {
             "clear replaced fixed storage");
     Require(cleared.memory.gpu_occupied_bytes == 0 && cleared.memory.ram_occupied_bytes == 0 &&
             cleared.memory.gpu_high_water_bytes == 16384 && cleared.memory.ram_high_water_bytes == 8192 &&
-            cleared.counters.requests == 7 && cleared.memory.gpu_reserved_bytes == 16384 &&
+            cleared.counters.requests == before.counters.requests && cleared.memory.gpu_reserved_bytes == 16384 &&
             cleared.memory.ram_reserved_bytes == 8192, "clear changed storage/history or retained entries");
     CudaPacketDevicePoolTestAccess::Fault(1);
     session->ClearWeights();
@@ -342,6 +367,7 @@ void Gemv(const std::string& path) {
   Json responses = Json::array();
   for (const auto& operation : request.at("operations")) {
     Json response;
+    const auto interrupted_before = interrupted_consumers;
     std::optional<std::uint64_t> run_upload_start;
     try {
       if (operation.value("op", "run") == "clear") {
@@ -390,6 +416,7 @@ void Gemv(const std::string& path) {
           CudaPacketDevicePoolTestAccess::Fault(4, operation["consumer_failure_after"].get<std::size_t>());
         }
         malloc_failure_after = operation.value("malloc_failure_after", -1);
+        interrupt_compute_after = operation.value("interrupt_compute_after", -1);
         if (operation.contains("read_completions")) {
           DirectPacketIoTestAccess::Completions(operation["read_completions"].get<std::vector<int>>());
         }
@@ -473,6 +500,10 @@ void Gemv(const std::string& path) {
       Require(eviction_consumer_done.load(), "eviction consumer did not drain");
     }
     malloc_failure_after = -1; CudaPacketDevicePoolTestAccess::Fault(0);
+    interrupt_compute_after = -1;
+    Require(interrupted_consumer_done.load() && premature_vector_releases == 0,
+            "interrupted consumer outlived call vectors");
+    response["interrupted_consumers"] = interrupted_consumers - interrupted_before;
     DirectPacketIoTestAccess::Clear();
     Require(device_allocations.live == cap + gpu_budget && host_registrations.live == cap,
             "Run leaked per-call storage or changed persistent slots");
@@ -559,6 +590,8 @@ int main(int argc, char** argv) {
     EmptyResources();
     RetainedConsumer(argv[1], false);
     RetainedConsumer(argv[1], true);
+    RetainedConsumer(argv[1], false, true);
+    RetainedConsumer(argv[1], true, true);
     Death(argv[0], argv[1], "--death-thread");
     Death(argv[0], argv[1], "--death-busy");
     std::cout << "session reservations, guards, partial-init unwind and consumer lifetime pass\n";

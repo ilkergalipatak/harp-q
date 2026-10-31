@@ -484,6 +484,40 @@ def main():
                 for response in responses[1:]:
                     assert "poisoned" in response["error"] and response["total"] == expected
 
+        # Interrupt after a real kernel enqueue, not merely before compute starts.
+        # First/middle/final positions exercise uncommitted and completed prior stages.
+        path = root / "queued-compute-interruption"
+        matrices, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        with ChunkedContainerReader(path) as reader:
+            packets = sorted((r for r in reader.records if r.metadata["matrix_id"] == name),
+                             key=lambda r: (r.stage, r.metadata["chunk_index"]))
+        for gpu_slots, ram_slots, warm in ((0, 0, False), (32, 0, False), (32, 0, True),
+                                           (0, 32, True), (1, 32, True)):
+            for after in (0, 3, 7, 23):
+                good = demand(name, sample, control=False)
+                operations = ([good] if warm else []) + [good | dict(interrupt_compute_after=after), good, dict(op="clear")]
+                responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+                baseline = responses[0]["total"] if warm else empty_counts()
+                broken = responses[int(warm)]
+                assert "error" in broken and broken["poisoned"] and broken["interrupted_consumers"] == 1
+                delta = {k: v - baseline[k] for k, v in broken["total"].items()}
+                assert delta["requests"] == after + 1 and delta["computed"] == after
+                assert delta["discarded"] == after % 6
+                committed = sum(p.length for p in packets[:after // 6 * 6])
+                assert delta["applied"] == committed
+                assert broken["actual_weight_h2d"] == delta["h2d"]
+                if warm:
+                    assert delta["ssd_attempts"] == delta["logical"] == delta["physical"] == 0
+                    assert delta["gpu_hits"] + delta["ram_hits"] == after + 1
+                    assert delta["h2d"] == delta["ram_copy"] == delta["ram_bytes"]
+                else:
+                    assert delta["ssd_attempts"] == after + 1
+                    assert delta["physical"] == (after + 1) * 8192
+                    assert delta["h2d"] == delta["logical"] == sum(p.length for p in packets[:after+1])
+                for response in responses[int(warm)+1:]:
+                    assert "poisoned" in response["error"] and response["total"] == broken["total"]
+
         # Warm-cache failures must neither silently fall back nor permit later reuse.
         for label, fault in (("changed-before", dict(mutate_before=True)), ("changed-after", dict(mutate_after=True)),
                              ("arithmetic", dict(arithmetic=True)), ("allocation", dict(malloc_failure_after=2)),

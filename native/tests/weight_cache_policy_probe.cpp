@@ -81,16 +81,25 @@ void SelfTest() {
   Reject([&] { first.Plan({"", 0, 0}); });
   Reject([&] { first.Plan({"a", 0, 4}); });
   first.Commit(first.Plan(a), 1, 20);
+  const auto before_preflight = TierJson(first);
+  first.ValidateClear();
+  Require(TierJson(first) == before_preflight && first.Snapshot().occupied_bytes == c);
   auto stale = first.Plan({"b", 0, 0});
   first.Hold(a);
+  const auto held_state = TierJson(first);
+  Reject([&] { first.ValidateClear(); });
+  Require(TierJson(first) == held_state);
   Reject([&] { first.Commit(stale, 2, 20); });
   first.Release(a);
   WeightCachePolicyTestAccess::ExhaustAdmissions(first);
   Reject([&] { first.Commit(first.Plan({"b", 0, 0}), 2, 20); });
   Require(first.Contains(a));
   WeightCachePolicyTestAccess::ExhaustRevision(first);
+  const auto exhausted_state = TierJson(first);
+  Require(first.CanClear());  // Held-only predicate is deliberately not full clear preflight.
+  Reject([&] { first.ValidateClear(); });
   Reject([&] { first.Clear(); });
-  Require(first.Contains(a));
+  Require(first.Contains(a) && TierJson(first) == exhausted_state);
 }
 
 int main(int argc, char**) {
