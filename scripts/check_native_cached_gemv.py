@@ -15,7 +15,7 @@ from harpq.weight_cache import CacheKey, TierPolicy
 def empty_counts():
     return dict(requests=0, ssd_attempts=0, gpu_hits=0, ram_hits=0, physical=0, logical=0,
                 h2d=0, applied=0, computed=0, discarded=0, wasted_physical=0,
-                wasted_logical=0, wasted_h2d=0, ram_copy=0, gpu_bytes=0)
+                wasted_logical=0, wasted_h2d=0, ram_copy=0, gpu_bytes=0, ram_bytes=0)
 
 
 def demand(name, sample, prefix=4, **changes):
@@ -58,25 +58,29 @@ def check_success(op, response, matrices, reader, totals, failure=None):
     assert response["memory"]["metadata"] == len(reader.manifest["packs"])
 
 
-def check_gpu(operations, responses, matrices, reader, budget, failure=None, capacity=8192):
+def check_gpu(operations, responses, matrices, reader, budget, failure=None, capacity=8192, ram_budget=0):
     """Independent per-packet policy oracle plus numerical/physical-work accounting."""
     policy = TierPolicy(budget, capacity)
+    ram = TierPolicy(ram_budget, capacity)
     totals = empty_counts()
     sequence = 0
     for op, response in zip(operations, responses):
         action = op.get("op", "run")
         if action == "clear":
-            if not policy.can_clear():
+            if not policy.can_clear() or not ram.can_clear():
                 assert "error" in response and not response["poisoned"]
             else:
                 policy.clear()
+                ram.clear()
                 assert response["clear"]
         elif action in ("hold", "release"):
-            for entry in policy.snapshot()["entries"]:
-                getattr(policy, action)(CacheKey(**entry["key"]))
+            tier = ram if op.get("tier") == "ram" else policy
+            for entry in tier.snapshot()["entries"]:
+                getattr(tier, action)(CacheKey(**entry["key"]))
         else:
             assert "error" not in response and not response["poisoned"], response
             before = policy.counters
+            ram_before = ram.counters
             counts = empty_counts()
             effective, stop = 0, 0
             for stage in range(op["prefix"]):
@@ -96,15 +100,23 @@ def check_gpu(operations, responses, matrices, reader, budget, failure=None, cap
                         counts["gpu_hits"] += 1
                         counts["gpu_bytes"] += packet.length
                     else:
-                        counts["ssd_attempts"] += 1
-                        counts["physical"] += (packet.length + 4095) // 4096 * 4096
-                        counts["logical"] += packet.length
-                        if failure == (key.matrix_id, stage, key.chunk_index):
-                            stop = 2
-                            break
+                        if ram.contains(key):
+                            counts["ram_hits"] += 1
+                            counts["ram_bytes"] += packet.length
+                            counts["ram_copy"] += packet.length
+                        else:
+                            counts["ssd_attempts"] += 1
+                            counts["physical"] += (packet.length + 4095) // 4096 * 4096
+                            counts["logical"] += packet.length
+                            if failure == (key.matrix_id, stage, key.chunk_index):
+                                stop = 2
+                                break
+                        if ram_budget:
+                            ram.commit(ram.plan(key), sequence, packet.length)
                         counts["h2d"] += packet.length
-                    plan = policy.plan(key)
-                    policy.commit(plan, sequence, packet.length)
+                    if budget:
+                        plan = policy.plan(key)
+                        policy.commit(plan, sequence, packet.length)
                     counts["computed"] += 1
                     stage_applied += packet.length
                 if stop:
@@ -120,6 +132,7 @@ def check_gpu(operations, responses, matrices, reader, budget, failure=None, cap
             assert response["call"] == counts, (op, response["call"], counts)
             assert response["actual_weight_h2d"] == counts["h2d"]
             assert response["gpu_call"] == {k: v - before[k] for k, v in policy.counters.items()}
+            assert response["ram_call"] == {k: v - ram_before[k] for k, v in ram.counters.items()}
             for key, value in counts.items():
                 totals[key] += value
         assert response["total"] == totals, (response["total"], totals)
@@ -129,6 +142,13 @@ def check_gpu(operations, responses, matrices, reader, budget, failure=None, cap
         assert response["memory"]["gpu_occupied"] == snapshot["occupied_bytes"]
         assert response["memory"]["gpu_peak"] == snapshot["high_water_bytes"]
         assert response["resident"] == [dict(matrix=e["key"]["matrix_id"], chunk=e["key"]["chunk_index"],
+            stage=e["key"]["stage"], slot=e["slot"], last_use=e["last_use"], held=e["held"]) for e in snapshot["entries"]]
+        assert response["ram_total"] == ram.counters
+        snapshot = ram.snapshot()
+        assert response["memory"]["ram_reserved"] == ram_budget
+        assert response["memory"]["ram_occupied"] == snapshot["occupied_bytes"]
+        assert response["memory"]["ram_peak"] == snapshot["high_water_bytes"]
+        assert response["ram_resident"] == [dict(matrix=e["key"]["matrix_id"], chunk=e["key"]["chunk_index"],
             stage=e["key"]["stage"], slot=e["slot"], last_use=e["last_use"], held=e["held"]) for e in snapshot["entries"]]
 
 
@@ -240,6 +260,47 @@ def main():
             if slots == 24:
                 assert responses[-1]["gpu_total"]["cascade_victims"] > 0
 
+        # Same deterministic trace through two independently closed tiers, including
+        # RAM-only, oversized working sets and both directions of asymmetric budgets.
+        for gpu_slots, ram_slots in ((0, 1), (0, 3), (0, 7), (0, 24), (1, 1), (1, 24),
+                                     (6, 3), (7, 24), (24, 1), (24, 24)):
+            responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(operations, responses, matrices, reader, gpu_slots * 8192, ram_budget=ram_slots * 8192)
+            if (gpu_slots, ram_slots) == (7, 24):
+                replay = invoke(path, operations, gpu_budget=7 * 8192, ram_budget=24 * 8192)
+                assert replay == responses
+
+        first, second = list(samples)
+        for tier in ("gpu", "ram"):
+            held = [demand(first, samples[first], 1), dict(op="hold", tier=tier), dict(op="clear"),
+                    demand(second, samples[second]), dict(op="release", tier=tier), dict(op="clear"),
+                    demand(first, samples[first])]
+            responses = invoke(path, held, gpu_budget=6 * 8192, ram_budget=6 * 8192)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(held, responses, matrices, reader, 6 * 8192, ram_budget=6 * 8192)
+            assert responses[2]["resident"] == responses[1]["resident"]
+            assert responses[2]["ram_resident"] == responses[1]["ram_resident"]
+            assert responses[3][tier + "_call"]["capacity_bypasses"] > 0
+
+        for tier in ("gpu", "ram"):
+            clear_fault = [demand(first, samples[first]), dict(op="clear", exhaust_revision=tier),
+                           demand(first, samples[first]), dict(op="clear"), demand(first, samples[first])]
+            responses = invoke(path, clear_fault, gpu_budget=8192, ram_budget=24 * 8192)
+            assert "counter overflow" in responses[1]["error"] and not responses[1]["poisoned"]
+            for field in ("total", "gpu_total", "ram_total", "resident", "ram_resident", "memory"):
+                assert responses[0][field] == responses[1][field]
+            assert responses[2]["call"]["ssd_attempts"] == 0
+            assert responses[4]["call"]["ssd_attempts"] == 24
+
+        # Promotion must wait for the previous GPU consumer, just like disk uploads.
+        promoted = [demand(first, samples[first], 1),
+                    demand(first, samples[first], 1, queued_eviction=True, no_new_packet=True)]
+        responses = invoke(path, promoted, gpu_budget=8192, ram_budget=6 * 8192)
+        with ChunkedContainerReader(path) as reader:
+            check_gpu(promoted, responses, matrices, reader, 8192, ram_budget=6 * 8192)
+        assert responses[1]["guarded_evictions"] == responses[1]["call"]["ram_hits"] == 6
+
         # Active leases protect every victim; streaming must still execute at the requested prefix.
         first, second = list(samples)
         operations = [demand(first, samples[first], 1), dict(op="hold"), dict(op="clear"),
@@ -265,6 +326,11 @@ def main():
             responses = invoke(path, operations, capacity=65536, gpu_budget=32 * 65536)
             with ChunkedContainerReader(path) as reader:
                 check_gpu(operations, responses, matrices, reader, 32 * 65536, capacity=65536)
+            for gpu_slots in (0, 1):
+                responses = invoke(path, operations, capacity=65536, gpu_budget=gpu_slots * 65536, ram_budget=32 * 65536)
+                with ChunkedContainerReader(path) as reader:
+                    check_gpu(operations, responses, matrices, reader, gpu_slots * 65536,
+                              capacity=65536, ram_budget=32 * 65536)
 
         for codec in (False, True):
             for stage in (1, 2, 3):
@@ -279,6 +345,12 @@ def main():
                     with ChunkedContainerReader(path) as reader:
                         check_gpu(operations, responses, matrices, reader, 32 * 8192, (name, stage, chunk))
                     assert responses[4]["call"]["ssd_attempts"] == 1  # Retry only the failing packet.
+                    for gpu_slots in (0, 6):
+                        responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=32 * 8192)
+                        with ChunkedContainerReader(path) as reader:
+                            check_gpu(operations, responses, matrices, reader, gpu_slots * 8192,
+                                      (name, stage, chunk), ram_budget=32 * 8192)
+                        assert responses[4]["call"]["ssd_attempts"] == 1
 
         for stage in (1, 3):
             path = root / f"gpu-missing-{stage}"
@@ -292,6 +364,83 @@ def main():
             with ChunkedContainerReader(path) as reader:
                 check_gpu(operations, responses, matrices, reader, 32 * 8192)
             assert responses[-1]["call"]["ssd_attempts"] == responses[-1]["call"]["h2d"] == 0
+            responses = invoke(path, operations, ram_budget=32 * 8192)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(operations, responses, matrices, reader, 0, ram_budget=32 * 8192)
+            assert responses[-1]["call"]["ssd_attempts"] == 0
+
+        # Cached RAM is an internal trust boundary: CRC or codec damage is fatal,
+        # even in optional stages. No disk fallback, no partial output, no reuse.
+        for codec in ("crc", "codec"):
+            for stage, chunk in ((0, 0), (1, 3), (3, 5)):
+                path = root / f"ram-corrupt-{codec}-{stage}-{chunk}"
+                matrices, samples = fixture(path)
+                name, sample = next(iter(samples.items()))
+                good = demand(name, sample, control=False)
+                operations = [good, good | dict(corrupt_ram=codec, corrupt_stage=stage, corrupt_chunk=chunk),
+                              good, dict(op="clear")]
+                responses = invoke(path, operations, ram_budget=32 * 8192)
+                initial, broken = responses[:2]
+                assert "error" not in initial and "error" in broken and broken["poisoned"]
+                assert "CRC" in broken["error"] if codec == "crc" else "magic" in broken["error"]
+                with ChunkedContainerReader(path) as reader:
+                    preceding = [r for r in reader.records if r.metadata["matrix_id"] == name and
+                        (r.stage < stage or r.stage == stage and r.metadata["chunk_index"] < chunk)]
+                    copied = sum(r.length for r in preceding)
+                    bad_packet = next(r for r in reader.records if r.metadata["matrix_id"] == name and
+                                      r.stage == stage and r.metadata["chunk_index"] == chunk)
+                for key in ("physical", "logical", "ssd_attempts"):
+                    assert broken["total"][key] == initial["total"][key]
+                assert broken["total"]["ram_hits"] == len(preceding) + 1
+                assert broken["total"]["ram_bytes"] == copied + bad_packet.length
+                assert broken["total"]["ram_copy"] == copied
+                assert broken["total"]["h2d"] - initial["total"]["h2d"] == copied
+                assert broken["actual_weight_h2d"] == copied
+                for response in responses[2:]:
+                    assert "poisoned" in response["error"] and response["total"] == broken["total"]
+
+        # GPU source wins without touching a duplicate RAM entry (no hidden demotion).
+        path = root / "gpu-before-ram"
+        matrices, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        good = demand(name, sample, control=False)
+        responses = invoke(path, [good, good | dict(corrupt_ram="crc")],
+                           gpu_budget=32 * 8192, ram_budget=32 * 8192)
+        assert "error" not in responses[1] and responses[1]["call"]["gpu_hits"] == 24
+        assert responses[1]["call"]["ram_hits"] == responses[1]["call"]["h2d"] == 0
+        assert responses[1]["ram_resident"] == responses[0]["ram_resident"]
+
+        for label, fault in (("identity-before", dict(mutate_before=True)), ("identity-after", dict(mutate_after=True)),
+                             ("arithmetic", dict(arithmetic=True)), ("allocation", dict(malloc_failure_after=2)),
+                             ("consumer", dict(consumer_failure_after=0)),
+                             *((key, dict(exhaust_counter=key)) for key in ("ram_hits", "ram_bytes", "ram_copy", "ram_evictions"))):
+            path = root / ("ram-fatal-" + label)
+            _, samples = fixture(path)
+            name, sample = next(iter(samples.items()))
+            good = demand(name, sample, control=False)
+            responses = invoke(path, [good, good | fault, good, dict(op="clear")], ram_budget=32 * 8192)
+            initial, broken = responses[:2]
+            assert "error" not in initial and "error" in broken and broken["poisoned"]
+            assert broken["total"]["ssd_attempts"] == initial["total"]["ssd_attempts"]
+            for response in responses[2:]:
+                assert "poisoned" in response["error"] and response["total"] == broken["total"]
+
+        # A verified RAM admission is independent of a later GPU consumer failure.
+        path = root / "ram-admission-before-gpu-failure"
+        _, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        good = demand(name, sample, control=False)
+        responses = invoke(path, [good | dict(consumer_failure_after=0), good, dict(op="clear")],
+                           gpu_budget=8192, ram_budget=32 * 8192)
+        broken = responses[0]
+        assert "error" in broken and broken["poisoned"]
+        assert broken["ram_total"]["admissions"] == 1 and broken["gpu_total"]["admissions"] == 0
+        assert broken["memory"]["ram_occupied"] == 8192 and broken["memory"]["gpu_occupied"] == 0
+        assert broken["actual_weight_h2d"] == broken["total"]["h2d"] > 0
+        assert broken["total"]["requests"] == broken["total"]["ssd_attempts"] == 1
+        assert broken["total"]["computed"] == broken["total"]["ram_copy"] == 0
+        for response in responses[1:]:
+            assert "poisoned" in response["error"] and response["total"] == broken["total"]
 
         # Warm-cache failures must neither silently fall back nor permit later reuse.
         for label, fault in (("changed-before", dict(mutate_before=True)), ("changed-after", dict(mutate_after=True)),
@@ -349,14 +498,16 @@ def main():
         for fault in (dict(prefix=0), dict(prefix=5), dict(input=[]), dict(bias=[0]),
                       dict(matrix="absent"), dict(nonfinite="input"), dict(nonfinite="bias")):
             operations += [good | fault, good]
-        responses = invoke(path, operations, gpu_budget=32 * 8192)
-        for i in range(1, len(responses), 2):
-            bad, retry = responses[i:i+2]
-            assert "error" in bad and not bad["poisoned"]
-            for key in ("total", "gpu_total", "resident", "memory"):
-                assert bad[key] == responses[i-1][key]
-            assert "error" not in retry and retry["call"]["gpu_hits"] == retry["call"]["requests"]
-            assert retry["actual_weight_h2d"] == retry["call"]["ssd_attempts"] == 0
+        for gpu_slots, ram_slots in ((32, 0), (0, 32), (1, 32)):
+            responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+            for i in range(1, len(responses), 2):
+                bad, retry = responses[i:i+2]
+                assert "error" in bad and not bad["poisoned"]
+                for key in ("total", "gpu_total", "ram_total", "resident", "ram_resident", "memory"):
+                    assert bad[key] == responses[i-1][key]
+                assert "error" not in retry and retry["call"]["ssd_attempts"] == 0
+                assert retry["call"]["gpu_hits"] + retry["call"]["ram_hits"] == retry["call"]["requests"]
+                assert retry["actual_weight_h2d"] == retry["call"]["ram_copy"]
 
         path = root / "invalid-input"
         matrices, samples = fixture(path)

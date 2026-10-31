@@ -93,6 +93,10 @@ class CudaPacketRingTestAccess {
  public:
   static void FailRegistration() { CudaPacketRing::InjectFaultsForTest(1); }
 };
+class WeightCachePolicyTestAccess {
+ public:
+  static std::uint64_t& Revision(WeightCacheTier& tier) { return tier.revision_; }
+};
 }
 #endif
 
@@ -313,7 +317,8 @@ Json Counters(const WeightCacheCounters& c) {
           {"applied", c.committed_logical_bytes}, {"computed", c.computed_chunks},
           {"discarded", c.discarded_chunks}, {"wasted_physical", c.discarded_physical_bytes},
           {"wasted_logical", c.discarded_logical_bytes}, {"wasted_h2d", c.discarded_h2d_bytes},
-          {"ram_copy", c.ram_staging_copy_bytes}, {"gpu_bytes", c.gpu_hit_logical_bytes}};
+          {"ram_copy", c.ram_staging_copy_bytes}, {"gpu_bytes", c.gpu_hit_logical_bytes},
+          {"ram_bytes", c.ram_hit_logical_bytes}};
 }
 Json PolicyCounters(const CachePolicyCounters& c) {
   return {{"admissions", c.admissions}, {"dependency_bypasses", c.dependency_bypasses},
@@ -332,14 +337,27 @@ void Gemv(const std::string& path) {
   Json responses = Json::array();
   for (const auto& operation : request.at("operations")) {
     Json response;
+    std::optional<std::uint64_t> run_upload_start;
     try {
       if (operation.value("op", "run") == "clear") {
+        if (operation.contains("exhaust_revision")) {
+          auto* tier = operation["exhaust_revision"] == "ram" ? state.ram_policy.get() : state.gpu_policy.get();
+          Require(tier != nullptr, "revision injection requires enabled tier");
+          auto& revision = WeightCachePolicyTestAccess::Revision(*tier);
+          const auto saved = revision;
+          revision = std::numeric_limits<std::uint64_t>::max();
+          try { session.ClearWeights(); }
+          catch (...) { revision = saved; throw; }
+          revision = saved;
+          throw std::runtime_error("exhausted clear unexpectedly succeeded");
+        }
         session.ClearWeights(); response["clear"] = true;
       } else if (operation.value("op", "run") == "hold" || operation.value("op", "run") == "release") {
-        Require(bool(state.gpu_policy), "hold requires GPU policy");
-        for (const auto& entry : state.gpu_policy->Snapshot().entries) {
-          if (operation["op"] == "hold") { state.gpu_policy->Hold(entry.key); }
-          else { state.gpu_policy->Release(entry.key); }
+        auto* tier = operation.value("tier", "gpu") == "ram" ? state.ram_policy.get() : state.gpu_policy.get();
+        Require(tier != nullptr, "hold requires enabled tier");
+        for (const auto& entry : tier->Snapshot().entries) {
+          if (operation["op"] == "hold") { tier->Hold(entry.key); }
+          else { tier->Release(entry.key); }
         }
         response["control"] = operation["op"];
       } else {
@@ -357,6 +375,10 @@ void Gemv(const std::string& path) {
           else if (operation["exhaust_counter"] == "gpu_hits") { state.counters.gpu_hits = std::numeric_limits<std::uint64_t>::max(); }
           else if (operation["exhaust_counter"] == "gpu_bytes") { state.counters.gpu_hit_logical_bytes = std::numeric_limits<std::uint64_t>::max(); }
           else if (operation["exhaust_counter"] == "evictions") { state.counters.gpu.evictions = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "ram_hits") { state.counters.ram_hits = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "ram_bytes") { state.counters.ram_hit_logical_bytes = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "ram_copy") { state.counters.ram_staging_copy_bytes = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "ram_evictions") { state.counters.ram.evictions = std::numeric_limits<std::uint64_t>::max(); }
           else { state.counters.ssd_physical_bytes = std::numeric_limits<std::uint64_t>::max(); }
         }
         if (operation.contains("consumer_failure_after")) {
@@ -384,14 +406,30 @@ void Gemv(const std::string& path) {
           Require(bool(file), "fixture mutation failed");
         };
         if (operation.value("mutate_before", false)) { mutate_pack(); }
+        if (operation.contains("corrupt_ram")) {
+          const CacheKey key{id, operation.value("corrupt_chunk", std::uint64_t{0}),
+                             operation.value("corrupt_stage", std::uint64_t{0})};
+          Require(state.ram_policy && state.ram_policy->Contains(key), "RAM corruption needs resident packet");
+          const auto slot = *state.ram_policy->Plan(key).slot();
+          auto* bytes = state.ram_payload.get() + slot * cap;
+          // CRC case changes valid packed codes; codec case damages the header.
+          bytes[operation["corrupt_ram"] == "codec" ? 0 : 20] ^= 1;
+          if (operation["corrupt_ram"] == "codec") {
+            // Test-only: bypass CRC to prove the independent codec check is fatal too.
+            auto& descriptor = const_cast<ContainerStage&>(*state.ram_entries.at(slot).stage);
+            descriptor.request.expected_crc32c = Crc32c(bytes, descriptor.request.logical_bytes);
+          }
+        }
         if (operation.value("mutate_after", false)) {
           before_return = mutate_pack;
           state.before_return_for_test = [] { before_return(); };
         }
         const auto upload_before = weight_upload_bytes;
+        run_upload_start = upload_before;
         const auto guards_before = eviction_guards;
         const auto run = session.Run(id, input, prefix, bias);
         const auto actual_upload = weight_upload_bytes - upload_before;
+        run_upload_start.reset();  // Exclude the independent serial control below.
         Require(run.counters.weight_h2d_bytes == actual_upload, "reported/actual CUDA weight upload mismatch");
         if (operation.value("no_new_packet", false)) {
           Reject<std::exception>([&] { CudaPacketDevicePool extra(1, cap); }, "Run allocated a fresh packet destination");
@@ -410,10 +448,14 @@ void Gemv(const std::string& path) {
                 "Run exceeded retention budget");
         response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
         response["gpu_call"] = PolicyCounters(run.counters.gpu);
+        response["ram_call"] = PolicyCounters(run.counters.ram);
         response["actual_weight_h2d"] = actual_upload;
         response["guarded_evictions"] = eviction_guards - guards_before;
       }
-    } catch (const std::exception& error) { response["error"] = error.what(); }
+    } catch (const std::exception& error) {
+      response["error"] = error.what();
+      if (run_upload_start) { response["actual_weight_h2d"] = weight_upload_bytes - *run_upload_start; }
+    }
     state.before_return_for_test = nullptr; before_return = {};
     state.before_eviction_for_test = nullptr;
     if (guard_eviction_upload) {
@@ -430,6 +472,7 @@ void Gemv(const std::string& path) {
     response["total"] = Counters(stats.counters);
     response["poisoned"] = stats.poisoned;
     response["gpu_total"] = PolicyCounters(stats.counters.gpu);
+    response["ram_total"] = PolicyCounters(stats.counters.ram);
     if (!stats.poisoned) {
       auto residents = Json::array();
       if (state.gpu_policy) {
@@ -447,12 +490,29 @@ void Gemv(const std::string& path) {
         }
       }
       response["resident"] = std::move(residents);
+      auto ram_residents = Json::array();
+      if (state.ram_policy) {
+        const auto policy = state.ram_policy->Snapshot();
+        Require(policy.occupied_bytes == stats.memory.ram_occupied_bytes &&
+                policy.high_water_bytes == stats.memory.ram_high_water_bytes &&
+                PolicyCounters(policy.counters) == PolicyCounters(stats.counters.ram), "RAM policy/payload accounting mismatch");
+        for (const auto& entry : policy.entries) {
+          const auto& payload = state.ram_entries.at(entry.slot);
+          const auto& chunk = state.reader.matrix(entry.key.matrix_id).chunks.at(entry.key.chunk_index);
+          Require(payload.chunk == &chunk && payload.stage == &*chunk.stages.at(entry.key.stage),
+                  "RAM policy/payload residency mismatch");
+          ram_residents.push_back({{"matrix", entry.key.matrix_id}, {"chunk", entry.key.chunk_index},
+              {"stage", entry.key.stage}, {"slot", entry.slot}, {"last_use", entry.last_use}, {"held", entry.held}});
+        }
+      }
+      response["ram_resident"] = std::move(ram_residents);
     }
     response["memory"] = {{"host", stats.memory.registered_host_bytes},
         {"streaming", stats.memory.streaming_device_bytes}, {"vectors", stats.memory.device_vector_bytes},
         {"validation", stats.memory.host_validation_peak_bytes}, {"metadata", stats.memory.host_metadata_peak_bytes},
         {"gpu_reserved", stats.memory.gpu_reserved_bytes}, {"gpu_occupied", stats.memory.gpu_occupied_bytes},
-        {"gpu_peak", stats.memory.gpu_high_water_bytes}};
+        {"gpu_peak", stats.memory.gpu_high_water_bytes}, {"ram_reserved", stats.memory.ram_reserved_bytes},
+        {"ram_occupied", stats.memory.ram_occupied_bytes}, {"ram_peak", stats.memory.ram_high_water_bytes}};
     responses.push_back(std::move(response));
   }
   std::cout << responses.dump() << '\n';
