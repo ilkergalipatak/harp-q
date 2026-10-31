@@ -14,7 +14,7 @@ from check_native_chunks import fixture, corrupt_chunk, ChunkedContainerReader, 
 def empty_counts():
     return dict(requests=0, ssd_attempts=0, gpu_hits=0, ram_hits=0, physical=0, logical=0,
                 h2d=0, applied=0, computed=0, discarded=0, wasted_physical=0,
-                wasted_logical=0, wasted_h2d=0, ram_copy=0)
+                wasted_logical=0, wasted_h2d=0, ram_copy=0, gpu_bytes=0)
 
 
 def demand(name, sample, prefix=4, **changes):
@@ -98,6 +98,35 @@ def main():
                 for op, response in zip(operations, responses):
                     check_success(op, response, matrices, reader, totals)
 
+        path = root / "gpu-fitting"
+        matrices, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        operations = [demand(name, sample, prefix, no_new_packet=True) for prefix in (4, 1, 2, 3, 4)]
+        with ChunkedContainerReader(path) as reader:
+            records = [r for r in reader.records if r.metadata["matrix_id"] == name]
+            budget = len(records) * 8192
+            responses = invoke(path, operations, gpu_budget=budget)
+            totals = empty_counts()
+            for i, (op, response) in enumerate(zip(operations, responses)):
+                assert "error" not in response and not response["poisoned"], response
+                packets = [r for r in records if r.stage < op["prefix"]]
+                logical = sum(r.length for r in packets)
+                counts = empty_counts() | dict(requests=len(packets), computed=len(packets), applied=logical)
+                if i == 0:
+                    counts.update(ssd_attempts=len(packets), logical=logical, h2d=logical,
+                                  physical=sum((r.length + 4095) // 4096 * 4096 for r in packets))
+                else:
+                    counts.update(gpu_hits=len(packets), gpu_bytes=logical)
+                assert response["call"] == counts, (response["call"], counts)
+                for key, value in counts.items():
+                    totals[key] += value
+                assert response["total"] == totals
+                assert response["memory"]["gpu_occupied"] == response["memory"]["gpu_peak"] == budget
+                assert response["gpu_total"] == dict(admissions=len(records), evictions=0,
+                    cascade_victims=0, dependency_bypasses=0, capacity_bypasses=0)
+                np.testing.assert_allclose(response["result"]["output"], progressive_matmul(
+                    op["input"], matrices[name], prefix=op["prefix"], bias=op["bias"]), atol=2e-4, rtol=2e-4)
+
         path = root / "invalid-input"
         matrices, samples = fixture(path)
         name, sample = next(iter(samples.items()))
@@ -114,7 +143,7 @@ def main():
                     assert "error" in response and not response["poisoned"] and response["total"] == totals
                 else:
                     check_success(op, response, matrices, reader, totals)
-        for config in (dict(capacity=4096), dict(gpu_budget=8192), dict(ram_budget=8192)):
+        for config in (dict(capacity=4096), dict(ram_budget=8192)):
             response = invoke(path, [good], **config)[0]
             assert "error" in response and not response["poisoned"] and response["total"] == empty_counts()
 

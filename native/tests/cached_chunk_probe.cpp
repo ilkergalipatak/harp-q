@@ -299,7 +299,12 @@ Json Counters(const WeightCacheCounters& c) {
           {"applied", c.committed_logical_bytes}, {"computed", c.computed_chunks},
           {"discarded", c.discarded_chunks}, {"wasted_physical", c.discarded_physical_bytes},
           {"wasted_logical", c.discarded_logical_bytes}, {"wasted_h2d", c.discarded_h2d_bytes},
-          {"ram_copy", c.ram_staging_copy_bytes}};
+          {"ram_copy", c.ram_staging_copy_bytes}, {"gpu_bytes", c.gpu_hit_logical_bytes}};
+}
+Json PolicyCounters(const CachePolicyCounters& c) {
+  return {{"admissions", c.admissions}, {"dependency_bypasses", c.dependency_bypasses},
+          {"capacity_bypasses", c.capacity_bypasses}, {"evictions", c.evictions},
+          {"cascade_victims", c.cascade_victims}};
 }
 void Gemv(const std::string& path) {
   const auto request = Json::parse(std::cin);
@@ -354,11 +359,18 @@ void Gemv(const std::string& path) {
         }
         if (operation.value("control", true)) {
           const auto control = RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap);
-          Require(Computation(run.computation) == Computation(control), "session/serial mismatch");
+          const auto actual = Computation(run.computation), expected = Computation(control);
+          if (!gpu_budget) { Require(actual == expected, "session/serial mismatch"); }
+          else {
+            for (const auto* key : {"output", "prefix", "stop", "applied", "computed", "discarded"}) {
+              Require(actual.at(key) == expected.at(key), "cached/serial computation mismatch");
+            }
+          }
         }
-        Require(run.memory.gpu_occupied_bytes == 0 && run.memory.ram_occupied_bytes == 0,
-                "zero-retention Run retained payload");
+        Require(run.memory.gpu_occupied_bytes <= gpu_budget && run.memory.ram_occupied_bytes == 0,
+                "Run exceeded retention budget");
         response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
+        response["gpu_call"] = PolicyCounters(run.counters.gpu);
       }
     } catch (const std::exception& error) { response["error"] = error.what(); }
     state.before_return_for_test = nullptr; before_return = {};
@@ -370,9 +382,12 @@ void Gemv(const std::string& path) {
     const auto stats = session.Stats();
     response["total"] = Counters(stats.counters);
     response["poisoned"] = stats.poisoned;
+    response["gpu_total"] = PolicyCounters(stats.counters.gpu);
     response["memory"] = {{"host", stats.memory.registered_host_bytes},
         {"streaming", stats.memory.streaming_device_bytes}, {"vectors", stats.memory.device_vector_bytes},
-        {"validation", stats.memory.host_validation_peak_bytes}, {"metadata", stats.memory.host_metadata_peak_bytes}};
+        {"validation", stats.memory.host_validation_peak_bytes}, {"metadata", stats.memory.host_metadata_peak_bytes},
+        {"gpu_reserved", stats.memory.gpu_reserved_bytes}, {"gpu_occupied", stats.memory.gpu_occupied_bytes},
+        {"gpu_peak", stats.memory.gpu_high_water_bytes}};
     responses.push_back(std::move(response));
   }
   std::cout << responses.dump() << '\n';
