@@ -4,6 +4,7 @@
 #include <type_traits>
 #ifdef HARPQ_CACHED_CUDA
 #include "../src/cached_chunk_session_internal.hpp"
+#include "nlohmann/json.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -129,9 +130,9 @@ void Reservations(const std::string& path) {
             "stats snapshot aliases session");
     for (int i = 0; i < 3; ++i) { session.ClearWeights(); }
     Reject<std::logic_error>([&] { static_cast<void>(session.Run("a/İ", {}, 1)); },
-                             "K4 unexpectedly executes Run");
+                             "invalid/gated Run unexpectedly executes");
     Require(session.Stats().counters.requests == 0 && !session.Stats().poisoned,
-            "unavailable Run mutated session");
+            "rejected Run mutated session");
   }
   EmptyResources();
 }
@@ -278,6 +279,47 @@ void Death(const char* executable, const char* path, const char* mode) {
   Require(waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT,
           "unsafe session destruction was not fail-stop");
 }
+using Json = nlohmann::json;
+Json Computation(const ChunkedGemvResult& r) {
+  return {{"output", r.output}, {"prefix", r.effective_prefix}, {"stop", int(r.stop)},
+          {"reads", r.reads}, {"physical", r.physical_bytes}, {"logical", r.logical_bytes_read},
+          {"h2d", r.h2d_bytes}, {"applied", r.applied_logical_bytes}, {"computed", r.computed_chunks},
+          {"discarded", r.discarded_chunks}, {"wasted_physical", r.discarded_physical_bytes},
+          {"wasted_logical", r.discarded_logical_bytes}, {"wasted_h2d", r.discarded_h2d_bytes}};
+}
+Json Counters(const WeightCacheCounters& c) {
+  return {{"requests", c.requests}, {"gpu_hits", c.gpu_hits}, {"ram_hits", c.ram_hits},
+          {"ssd_attempts", c.ssd_attempts}, {"physical", c.ssd_physical_bytes},
+          {"logical", c.ssd_logical_bytes}, {"h2d", c.weight_h2d_bytes},
+          {"applied", c.committed_logical_bytes}, {"computed", c.computed_chunks},
+          {"discarded", c.discarded_chunks}, {"wasted_physical", c.discarded_physical_bytes},
+          {"wasted_logical", c.discarded_logical_bytes}, {"wasted_h2d", c.discarded_h2d_bytes},
+          {"ram_copy", c.ram_staging_copy_bytes}};
+}
+void Gemv(const std::string& path) {
+  const auto request = Json::parse(std::cin);
+  const auto cap = request.value("capacity", std::size_t{8192});
+  ChunkedContainerReader serial_reader(path);
+  CachedChunkSession session(path, {cap, 0, 0});
+  Json responses = Json::array();
+  for (const auto& operation : request.at("operations")) {
+    if (operation.value("op", "run") == "clear") { session.ClearWeights(); continue; }
+    const auto id = operation.at("matrix").get<std::string>();
+    const auto input = operation.at("input").get<std::vector<float>>();
+    const auto bias = operation.value("bias", std::vector<float>{});
+    const auto prefix = operation.at("prefix").get<std::size_t>();
+    const auto run = session.Run(id, input, prefix, bias);
+    const auto control = RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap);
+    Require(Computation(run.computation) == Computation(control), "session/serial mismatch");
+    Require(device_allocations.live == cap && host_registrations.live == cap,
+            "Run leaked per-call storage or changed persistent slots");
+    Require(run.memory.gpu_occupied_bytes == 0 && run.memory.ram_occupied_bytes == 0,
+            "zero-retention Run retained payload");
+    responses.push_back({{"result", Computation(run.computation)}, {"call", Counters(run.counters)},
+                         {"total", Counters(session.Stats().counters)}});
+  }
+  std::cout << responses.dump() << '\n';
+}
 #endif
 }
 
@@ -287,6 +329,9 @@ int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) { return 2; }
     int devices = 0;
     Require(cudaGetDeviceCount(&devices) == cudaSuccess && devices > 0, "K4 requires a working CUDA device");
+    if (argc == 3 && std::string(argv[2]) == "--gemv") {
+      Gemv(argv[1]); EmptyResources(); return 0;
+    }
     if (argc == 3) {
       const rlimit no_core{0, 0};
       setrlimit(RLIMIT_CORE, &no_core);

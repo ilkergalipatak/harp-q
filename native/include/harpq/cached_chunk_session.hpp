@@ -16,7 +16,9 @@ struct WeightCacheMemory {
   std::uint64_t gpu_reserved_bytes = 0, gpu_occupied_bytes = 0, gpu_high_water_bytes = 0;
   std::uint64_t ram_reserved_bytes = 0, ram_occupied_bytes = 0, ram_high_water_bytes = 0;
   std::size_t registered_host_bytes = 0, streaming_device_bytes = 0;
+  // Lifetime high-water of observed call workspaces, not live bytes after Run.
   std::size_t host_validation_peak_bytes = 0, device_vector_bytes = 0, host_row_scratch_bytes = 0;
+  std::size_t host_metadata_peak_bytes = 0;
   // Measured session object + fixed entry arrays only. Reader metadata, pool/ring
   // control objects, allocator/CUDA overhead and caller/returned vectors excluded.
   std::size_t bookkeeping_bytes = 0;
@@ -48,7 +50,10 @@ class CachedChunkSession final {
   CachedChunkSession& operator=(const CachedChunkSession&) = delete;
   CachedChunkSession(CachedChunkSession&&) = delete;
   CachedChunkSession& operator=(CachedChunkSession&&) = delete;
-  // K4: explicitly throws logic_error without work or poisoning. Execution is K5.
+  // K5: synchronous zero-retention execution. Nonzero retention budgets throw
+  // logic_error until K6/K7. Invalid arguments/cap leave the session usable;
+  // execution failures poison it. Optional I/O/CRC/codec failures roll back a
+  // whole stage. Present packs are identity-checked before use and before return.
   [[nodiscard]] CachedChunkGemvResult Run(const std::string& matrix_id,
       const std::vector<float>& input, std::size_t prefix, const std::vector<float>& bias = {});
   // Drains owned consumers, empties entries; preserves storage, counters/high-water.

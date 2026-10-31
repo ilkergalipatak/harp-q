@@ -1,6 +1,10 @@
 #include "harpq/cached_chunk_session.hpp"
 #ifdef HARPQ_CACHED_CUDA
 #include "cached_chunk_session_internal.hpp"
+#include "serial_gemv_internal.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <unistd.h>
@@ -106,10 +110,202 @@ void CachedChunkSession::ClearWeights() {
   for (auto& entry : impl_->gpu_entries) { entry = Impl::GpuEntry{}; }
   for (auto& entry : impl_->ram_entries) { entry = Impl::RamEntry{}; }
 }
-CachedChunkGemvResult CachedChunkSession::Run(const std::string&, const std::vector<float>&,
-                                            std::size_t, const std::vector<float>&) {
+CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::vector<float>& input,
+                                            std::size_t target, const std::vector<float>& bias) {
   impl_->CheckAccess();
-  throw std::logic_error("cached session Run is unavailable until K5");
+  auto& state = *impl_;
+  if (state.config.gpu_cache_bytes || state.config.ram_cache_bytes) {
+    throw std::logic_error("retention execution is unavailable until K6/K7");
+  }
+  const auto& matrix = state.reader.matrix(id);
+  const auto rows = matrix.geometry.original_rows, columns = matrix.geometry.original_columns;
+  const auto finite = [](const auto& values) {
+    return std::all_of(values.begin(), values.end(), [](float x) { return std::isfinite(x); });
+  };
+  if (!target || target > matrix.total_stage_count || input.size() != columns ||
+      (!bias.empty() && bias.size() != rows) || !finite(input) || !finite(bias)) {
+    throw std::invalid_argument("invalid session prefix, finite input/bias or shape");
+  }
+  for (const auto& chunk : matrix.chunks) {
+    if (chunk.stages[0]->request.physical_bytes > state.config.packet_capacity_bytes) {
+      throw ContainerError("stored chunk exceeds session packet capacity; repack offline");
+    }
+  }
+  const auto max_floats = std::numeric_limits<std::size_t>::max() / sizeof(float);
+  if (rows > (max_floats - 128) / 2 || columns > max_floats - 128 - rows * 2) {
+    throw ContainerError("session vector size overflow");
+  }
+  CallGuard call_guard(state.busy);
+  CachedChunkGemvResult result;
+  auto& r = result.computation;
+  auto& call = result.counters;
+  WeightCacheCounters stage_before;
+  bool stage_active = false;
+  const auto record = [&](std::uint64_t WeightCacheCounters::* field, std::uint64_t amount) {
+    // Whole-call headroom is checked below before any work or counter changes.
+    call.*field += amount;
+    state.counters.*field += amount;
+  };
+  const auto discard_stage = [&] {
+    record(&WeightCacheCounters::discarded_chunks, call.computed_chunks - stage_before.computed_chunks);
+    record(&WeightCacheCounters::discarded_logical_bytes, call.ssd_logical_bytes - stage_before.ssd_logical_bytes);
+    record(&WeightCacheCounters::discarded_physical_bytes, call.ssd_physical_bytes - stage_before.ssd_physical_bytes);
+    record(&WeightCacheCounters::discarded_h2d_bytes, call.weight_h2d_bytes - stage_before.weight_h2d_bytes);
+    stage_active = false;
+  };
+  try {
+    // Conservative bounds include optional/failed work. Counter exhaustion is fatal,
+    // but occurs before any partial request accounting or IO submission.
+    std::uint64_t packets = 0, logical = 0, physical = 0;
+    for (const auto& chunk : matrix.chunks) {
+      for (std::size_t stage = 0; stage < target; ++stage) {
+        if (!chunk.stages[stage]) { continue; }
+        packets = Add(packets, 1);
+        logical = Add(logical, chunk.stages[stage]->request.logical_bytes);
+        physical = Add(physical, chunk.stages[stage]->request.physical_bytes);
+      }
+    }
+    const auto headroom = [&](std::uint64_t current, std::uint64_t maximum) {
+      if (maximum > std::numeric_limits<std::uint64_t>::max() - current) {
+        throw std::overflow_error("session cumulative counter exhausted");
+      }
+    };
+    for (auto field : {&WeightCacheCounters::requests, &WeightCacheCounters::ssd_attempts,
+                       &WeightCacheCounters::computed_chunks, &WeightCacheCounters::discarded_chunks}) {
+      headroom(state.counters.*field, packets);
+    }
+    for (auto field : {&WeightCacheCounters::ssd_logical_bytes, &WeightCacheCounters::weight_h2d_bytes,
+                       &WeightCacheCounters::committed_logical_bytes, &WeightCacheCounters::discarded_logical_bytes,
+                       &WeightCacheCounters::discarded_h2d_bytes}) { headroom(state.counters.*field, logical); }
+    headroom(state.counters.ssd_physical_bytes, physical);
+    headroom(state.counters.discarded_physical_bytes, physical);
+    std::vector<std::uint8_t> touched(state.reader.packs().size(), 0);
+    state.memory.host_metadata_peak_bytes = std::max(state.memory.host_metadata_peak_bytes, touched.capacity());
+    const auto vector_peak = [&](std::size_t count) {
+      state.memory.device_vector_bytes = std::max(state.memory.device_vector_bytes, count * sizeof(float));
+    };
+    detail::DeviceFloats x(columns); vector_peak(columns);
+    detail::DeviceFloats first(rows); vector_peak(columns + rows);
+    detail::DeviceFloats second(rows); vector_peak(columns + 2 * rows);
+    detail::DeviceFloats scratch(128); vector_peak(columns + 2 * rows + 128);
+    float* committed = first.data;
+    float* candidate = second.data;
+    detail::Check(cudaMemcpy(x.data, input.data(), columns * sizeof(float), cudaMemcpyHostToDevice));
+    if (bias.empty()) { detail::Check(cudaMemset(committed, 0, rows * sizeof(float))); }
+    else { detail::Check(cudaMemcpy(committed, bias.data(), rows * sizeof(float), cudaMemcpyHostToDevice)); }
+    std::array<float, 128> finite_rows{};
+    state.memory.host_row_scratch_bytes = sizeof(finite_rows);
+    r.host_packet_bytes = state.memory.registered_host_bytes;
+    r.device_packet_bytes = state.memory.streaming_device_bytes;
+    r.device_vector_bytes = (columns + 2 * rows + 128) * sizeof(float);
+    r.host_row_scratch_bytes = sizeof(finite_rows);
+    for (std::size_t stage = 0; stage < target; ++stage) {
+      if (!std::all_of(matrix.chunks.begin(), matrix.chunks.end(), [&](const auto& chunk) {
+            return chunk.stages[stage] && chunk.stages[stage]->available;
+          })) {
+        if (stage == 0) { throw ContainerError("required base unavailable"); }
+        r.stop = ContainerGemvStop::kUnavailableResidual;
+        break;
+      }
+      stage_before = call;
+      stage_active = true;
+      std::uint64_t stage_applied = 0;
+      detail::Check(cudaMemcpy(candidate, committed, rows * sizeof(float), cudaMemcpyDeviceToDevice));
+      for (const auto& chunk : matrix.chunks) {
+        const auto& descriptor = *chunk.stages[stage];
+        record(&WeightCacheCounters::requests, 1);
+        record(&WeightCacheCounters::ssd_attempts, 1);
+        touched[descriptor.pack_index] = 1;
+        CudaDirectPackFile source(*state.ring, state.reader.DirectPackPath(descriptor.pack_index),
+                                 state.reader.packs()[descriptor.pack_index].size);
+        if (!source.direct_capability().supported) { throw ContainerDirectUnavailable("session requires direct IO"); }
+        const auto submitted = source.Submit(descriptor.request);
+        if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
+        CudaDirectPacketLoadResult loaded;
+        try { loaded = source.Wait(); }
+        catch (const RequiredPacketLoadError& error) {
+          record(&WeightCacheCounters::ssd_physical_bytes, error.failure().bytes_completed);
+          record(&WeightCacheCounters::ssd_logical_bytes,
+                 std::min(error.failure().bytes_completed, descriptor.request.logical_bytes));
+          throw;
+        }
+        record(&WeightCacheCounters::ssd_physical_bytes, loaded.stats.file_bytes_returned);
+        record(&WeightCacheCounters::ssd_logical_bytes,
+               std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes));
+        state.reader.CheckPackUnchanged(descriptor.pack_index);
+        if (loaded.status == DirectPacketLoadStatus::kOptionalUnavailable && stage > 0) {
+          r.stop = ContainerGemvStop::kInvalidResidual; break;
+        }
+        if (loaded.status != DirectPacketLoadStatus::kReady || !loaded.ready ||
+            loaded.operation_id != submitted.operation_id || !loaded.stats.used_ring_slot_buffer ||
+            loaded.stats.file_bytes_returned != descriptor.request.physical_bytes) {
+          throw ContainerError("unexpected session read completion");
+        }
+        try {
+          const auto host = loaded.ready->view();
+          const std::vector<std::uint8_t> payload(host.data, host.data + host.logical_bytes);
+          state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, payload.capacity());
+          const auto decoded = DecodeStagePayload(payload, stage, chunk.scale_shape);
+          r.host_validation_peak_bytes = std::max(r.host_validation_peak_bytes,
+              payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
+          state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
+          if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
+          auto transfer = std::move(*loaded.ready).TryEnqueueH2d(*state.streaming_pool);
+          if (!transfer) { throw ContainerError("unexpected session backpressure"); }
+          record(&WeightCacheCounters::weight_h2d_bytes, transfer->size_bytes());
+          const auto* bytes = static_cast<const std::uint8_t*>(transfer->device_data());
+          const auto& g = chunk.geometry;
+          ProgressiveGemvDeviceView view{};
+          view.geometry = {g.original_rows, g.original_columns, g.padded_rows, g.padded_columns, 128, 128, g.group_size};
+          view.stage_count = 1;
+          view.stages[0] = {bytes + 20, chunk.code_bytes,
+              reinterpret_cast<const std::uint16_t*>(bytes + 20 + chunk.code_bytes), decoded.scales.size()};
+          const auto stream = transfer->consumer_stream();
+          if (state.streaming_pool->in_use() != 1) { throw ContainerError("compute requires held session lease"); }
+          const ProgressiveGemvIoDeviceView io{x.data + chunk.column_offset, g.original_columns,
+              candidate + chunk.row_offset, g.original_rows, scratch.data, g.original_rows};
+          detail::Check(LaunchProgressiveGemv(io, view, 1, stream));
+          detail::Check(cudaMemcpyAsync(candidate + chunk.row_offset, scratch.data, g.original_rows * sizeof(float),
+                                       cudaMemcpyDeviceToDevice, stream));
+          detail::Check(cudaStreamSynchronize(stream));
+          detail::Check(cudaMemcpy(finite_rows.data(), scratch.data, g.original_rows * sizeof(float), cudaMemcpyDeviceToHost));
+          if (!std::all_of(finite_rows.begin(), finite_rows.begin() + g.original_rows,
+                           [](float value) { return std::isfinite(value); })) {
+            throw std::runtime_error("nonfinite session arithmetic");
+          }
+          transfer.reset();
+        } catch (const StageCodecError&) {
+          if (stage == 0) { throw; }
+          r.stop = ContainerGemvStop::kInvalidResidual; break;
+        }
+        if (state.streaming_pool->in_use()) { throw ContainerError("session streaming lease retained"); }
+        record(&WeightCacheCounters::computed_chunks, 1);
+        stage_applied += descriptor.request.logical_bytes;
+      }
+      if (r.stop == ContainerGemvStop::kInvalidResidual) { discard_stage(); break; }
+      std::swap(committed, candidate);  // Sole whole-matrix stage commit.
+      ++r.effective_prefix;
+      record(&WeightCacheCounters::committed_logical_bytes, stage_applied);
+      stage_active = false;
+    }
+    r.output.resize(rows);
+    detail::Check(cudaMemcpy(r.output.data(), committed, rows * sizeof(float), cudaMemcpyDeviceToHost));
+    if (state.before_return_for_test) { state.before_return_for_test(); }
+    for (std::size_t pack = 0; pack < touched.size(); ++pack) {
+      if (touched[pack]) { state.reader.CheckPackUnchanged(pack); }
+    }
+    r.reads = call.ssd_attempts; r.physical_bytes = call.ssd_physical_bytes;
+    r.logical_bytes_read = call.ssd_logical_bytes; r.h2d_bytes = call.weight_h2d_bytes;
+    r.applied_logical_bytes = call.committed_logical_bytes; r.computed_chunks = call.computed_chunks;
+    r.discarded_chunks = call.discarded_chunks; r.discarded_physical_bytes = call.discarded_physical_bytes;
+    r.discarded_logical_bytes = call.discarded_logical_bytes; r.discarded_h2d_bytes = call.discarded_h2d_bytes;
+    result.memory = state.Snapshot().memory;
+    return result;
+  } catch (...) {
+    if (stage_active) { discard_stage(); }
+    state.poisoned = true;
+    throw;
+  }
 }
 }  // namespace harpq::native_runtime
 #else
