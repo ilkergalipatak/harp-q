@@ -10,6 +10,8 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <limits>
 #include <spawn.h>
 #include <sys/resource.h>
@@ -34,11 +36,14 @@ struct AllocationLedger {
     std::abort();
   }
 } device_allocations, host_registrations;
+int malloc_failure_after = -1;  // Test-only vector-allocation failure, owner thread.
 extern "C" cudaError_t __real_cudaMalloc(void**, std::size_t);
 extern "C" cudaError_t __real_cudaFree(void*);
 extern "C" cudaError_t __real_cudaHostRegister(void*, std::size_t, unsigned int);
 extern "C" cudaError_t __real_cudaHostUnregister(void*);
 extern "C" cudaError_t __wrap_cudaMalloc(void** pointer, std::size_t bytes) {
+  if (malloc_failure_after == 0) { malloc_failure_after = -1; return cudaErrorMemoryAllocation; }
+  if (malloc_failure_after > 0) { --malloc_failure_after; }
   const auto status = __real_cudaMalloc(pointer, bytes);
   if (status == cudaSuccess) { device_allocations.Add(*pointer, bytes); }
   return status;
@@ -300,23 +305,75 @@ void Gemv(const std::string& path) {
   const auto request = Json::parse(std::cin);
   const auto cap = request.value("capacity", std::size_t{8192});
   ChunkedContainerReader serial_reader(path);
-  CachedChunkSession session(path, {cap, 0, 0});
+  const auto gpu_budget = request.value("gpu_budget", std::size_t{0});
+  const auto ram_budget = request.value("ram_budget", std::size_t{0});
+  CachedChunkSession session(path, {cap, gpu_budget, ram_budget});
+  auto& state = CachedChunkSessionTestAccess::State(session);
+  static std::function<void()> before_return;
   Json responses = Json::array();
   for (const auto& operation : request.at("operations")) {
-    if (operation.value("op", "run") == "clear") { session.ClearWeights(); continue; }
-    const auto id = operation.at("matrix").get<std::string>();
-    const auto input = operation.at("input").get<std::vector<float>>();
-    const auto bias = operation.value("bias", std::vector<float>{});
-    const auto prefix = operation.at("prefix").get<std::size_t>();
-    const auto run = session.Run(id, input, prefix, bias);
-    const auto control = RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap);
-    Require(Computation(run.computation) == Computation(control), "session/serial mismatch");
-    Require(device_allocations.live == cap && host_registrations.live == cap,
+    Json response;
+    try {
+      if (operation.value("op", "run") == "clear") {
+        session.ClearWeights(); response["clear"] = true;
+      } else {
+        const auto id = operation.at("matrix").get<std::string>();
+        auto input = operation.at("input").get<std::vector<float>>();
+        auto bias = operation.value("bias", std::vector<float>{});
+        const auto prefix = operation.at("prefix").get<std::size_t>();
+        if (operation.contains("nonfinite")) {
+          if (operation["nonfinite"] == "input") { input.at(0) = std::numeric_limits<float>::infinity(); }
+          else { bias.at(0) = std::numeric_limits<float>::quiet_NaN(); }
+        }
+        if (operation.value("arithmetic", false)) { std::fill(input.begin(), input.end(), std::numeric_limits<float>::max()); }
+        if (operation.contains("exhaust_counter")) {
+          if (operation["exhaust_counter"] == "requests") { state.counters.requests = std::numeric_limits<std::uint64_t>::max(); }
+          else { state.counters.ssd_physical_bytes = std::numeric_limits<std::uint64_t>::max(); }
+        }
+        if (operation.contains("consumer_failure_after")) {
+          CudaPacketDevicePoolTestAccess::Fault(4, operation["consumer_failure_after"].get<std::size_t>());
+        }
+        malloc_failure_after = operation.value("malloc_failure_after", -1);
+        if (operation.value("no_new_packet", false)) { CudaPacketDevicePoolTestAccess::Fault(1); }
+        const auto mutate_pack = [&, id] {
+          const auto& stage = *state.reader.matrix(id).chunks.front().stages[0];
+          std::fstream file(path + "/" + state.reader.packs()[stage.pack_index].name,
+                            std::ios::binary | std::ios::in | std::ios::out);
+          char byte = 0;
+          file.read(&byte, 1); byte ^= 1; file.seekp(0); file.write(&byte, 1); file.flush();
+          Require(bool(file), "fixture mutation failed");
+        };
+        if (operation.value("mutate_before", false)) { mutate_pack(); }
+        if (operation.value("mutate_after", false)) {
+          before_return = mutate_pack;
+          state.before_return_for_test = [] { before_return(); };
+        }
+        const auto run = session.Run(id, input, prefix, bias);
+        if (operation.value("no_new_packet", false)) {
+          Reject<std::exception>([&] { CudaPacketDevicePool extra(1, cap); }, "Run allocated a fresh packet destination");
+        }
+        if (operation.value("control", true)) {
+          const auto control = RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap);
+          Require(Computation(run.computation) == Computation(control), "session/serial mismatch");
+        }
+        Require(run.memory.gpu_occupied_bytes == 0 && run.memory.ram_occupied_bytes == 0,
+                "zero-retention Run retained payload");
+        response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
+      }
+    } catch (const std::exception& error) { response["error"] = error.what(); }
+    state.before_return_for_test = nullptr; before_return = {};
+    malloc_failure_after = -1; CudaPacketDevicePoolTestAccess::Fault(0);
+    Require(device_allocations.live == cap + gpu_budget && host_registrations.live == cap,
             "Run leaked per-call storage or changed persistent slots");
-    Require(run.memory.gpu_occupied_bytes == 0 && run.memory.ram_occupied_bytes == 0,
-            "zero-retention Run retained payload");
-    responses.push_back({{"result", Computation(run.computation)}, {"call", Counters(run.counters)},
-                         {"total", Counters(session.Stats().counters)}});
+    Require(state.streaming_pool->in_use() == 0 && state.ring->TryAcquireFilling().has_value(),
+            "Run leaked an active streaming lease");
+    const auto stats = session.Stats();
+    response["total"] = Counters(stats.counters);
+    response["poisoned"] = stats.poisoned;
+    response["memory"] = {{"host", stats.memory.registered_host_bytes},
+        {"streaming", stats.memory.streaming_device_bytes}, {"vectors", stats.memory.device_vector_bytes},
+        {"validation", stats.memory.host_validation_peak_bytes}, {"metadata", stats.memory.host_metadata_peak_bytes}};
+    responses.push_back(std::move(response));
   }
   std::cout << responses.dump() << '\n';
 }
