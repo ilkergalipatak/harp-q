@@ -546,12 +546,17 @@ verified-RAM ready-lease to pooled-GPU transfer boundary, with zero disk-service
 the same owned-consumer completion contract. Producer CRC/codec verification precedes this API;
 it performs neither file I/O nor codec validation. RTX 4090 regressions and host UBSan pass.
 K4 (`ebb8a5a`, implementation `47183e5`) owns the verified reader, exact fixed storage and
-owner-device/thread lifecycle. Public Run remains unavailable until K5. Demand-driven GPU/RAM
-retention and GEMV session integration are pending; this is not a completed cache or speedup.
+owner-device/thread lifecycle. After checkpoint B approval, K5 (`91298c5`, implementation `23fba88`)
+connects zero-retention Run to real v2 files and the unchanged GEMV kernel, with whole-stage commit,
+immutable-file checks, per-call/cumulative accounting and fatal-error poisoning. Nonzero retention
+Run remains explicitly gated for K6/K7. This is not a completed cache or speedup.
 K4 bookkeeping reports the session object and entry arrays, excluding reader and pool/ring control
 allocations, allocator/CUDA overhead and caller vectors. Host page alignment is checked before
 allocation so registration cannot silently round the staging slot beyond its capacity.
-Full contract: `SPEC_WEIGHT_CACHE.md`. D-032 remains the implemented runtime baseline.
+K5 reuses that fixed packet storage, not all runtime allocations: device vectors, validation
+temporaries, touched-pack flags and direct-source setup remain per call/packet. Workspace stats
+are observed lifetime peaks, not live post-call or whole-process bytes. Existing per-call serial
+execution remains the control. Full contract: `SPEC_WEIGHT_CACHE.md`; D-032 semantics are unchanged.
 
 Use a single-reader/device/thread session with independently budgeted fixed-slot GPU and
 ordinary-RAM retention, both opt-in, plus one registered host and one device streaming slot.

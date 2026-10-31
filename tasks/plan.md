@@ -6,7 +6,8 @@ Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam u
 Status: **implementation sequence and task list approved by the user ("devam et")**.
 K0–K2 are implemented and cross-host verified (`14c059a`); checkpoint A is approved ("devam et").
 K3 is verified on RTX 4090 (`d60cd25`); K4 ownership/lifecycle is verified (`ebb8a5a`).
-Checkpoint B is ready for review. K5 execution is next after that checkpoint.
+Checkpoint B is approved ("devam et"). K5 zero-retention execution is verified (`91298c5`);
+K6 GPU retention is next. Checkpoint C still requires K6.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
@@ -98,10 +99,12 @@ passes/ten explained skips. Dependency and slot-accounting mutants fail; 112 sou
 match. The policy models payload reservations but does not allocate/cache real weights yet.
 After checkpoint A approval, K3 adds the verified-RAM pooled transfer bridge: all 18 CUDA CTests
 and focused host UBSan pass; SSD-accounting, capacity and early-release mutants fail as expected.
-K4 owns the reader and exact fixed storage; its public Run still throws explicitly. All 19 CUDA
+K4 owns the reader and exact fixed storage; at that milestone Run threw explicitly. All 19 CUDA
 CTests pass, plus focused host UBSan, actual CUDA allocation/registration accounting and three K4
 mutants. CPU-OFF: eight pass/eleven explained skips, including the verified rejecting session stub.
-Review checkpoint B before K5 real-file execution. Full evidence/recovery paths are in HANDOFF.
+Following checkpoint B approval, K5 real-file Run passes 41 cases / 213 calls, all 20 CUDA CTests,
+focused host UBSan and five mutation checks. CPU-OFF: eight pass/twelve explained skips. All 118
+source hashes match; nonzero retention Run still rejects. Full evidence/recovery paths are in HANDOFF.
 
 ## Completed: bounded v2 chunk execution
 

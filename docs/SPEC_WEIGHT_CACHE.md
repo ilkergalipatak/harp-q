@@ -2,9 +2,10 @@
 
 Status: **scope and implementation plan approved** ("tamam uygula", then "devam et").
 K0–K2 policy/reference components are implemented and verified (`14c059a`), as is the K3 verified-
-RAM pooled-transfer bridge (`d60cd25`). K4 session construction/ownership is verified (`ebb8a5a`),
-but Run is explicitly unavailable. Demand execution, GPU/RAM cache population and cache benchmarks
-are not implemented. See `tasks/plan.md` and
+RAM pooled-transfer bridge (`d60cd25`). K4 session construction/ownership is verified (`ebb8a5a`).
+Checkpoint B is approved; K5 zero-retention Run is verified (`91298c5`, implementation `23fba88`).
+Run with nonzero retention budgets explicitly rejects until K6/K7. GPU/RAM cache population and
+cache benchmarks are not implemented. See `tasks/plan.md` and
 `tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
@@ -67,6 +68,7 @@ accounting, rounding up, hidden overflow slots or unbounded request history is a
 | Codec validation temporaries | Bounded by one packet/decoded chunk; report actual peak capacities | Call |
 | Device vectors/scratch | `(columns + 2*rows + 128) * sizeof(float)` | Call |
 | Host row finite-check scratch | `128 * sizeof(float)` | Call |
+| Touched-pack flags | Measured byte-vector capacity, bounded by reader pack count | Call |
 
 The cache budgets bound payload storage, **not whole-process RAM/VRAM**. Report metadata/control
 storage separately where measurable; cache bookkeeping is bounded by slot count, reader metadata
@@ -79,6 +81,11 @@ Unlike the existing per-call path, which sizes staging to the requested matrix's
 up to its cap, the session reserves `C` for reuse across matrices. Measurements must report this
 difference. Vector/codec temporaries remain per-call in this scope; do not attribute their costs
 to cache misses or claim that every runtime allocation has been removed.
+
+K5 stats report lifetime high-water of observed call workspaces, not still-live allocations after
+Run. Validation accounting observes the serialized payload and successfully returned decoded-code/
+scale capacities; it does not instrument decoder-internal temporaries on a throwing decode. This
+is not a whole-process peak measurement. Direct-I/O source setup also remains per packet.
 
 ## Lookup, admission and deterministic eviction
 
@@ -173,6 +180,12 @@ bytes but not SSD/H2D bytes. Add RAM-to-staging copy bytes; do not mix activatio
 Do not sum lifetime `CudaPacketTransfer` observations again on hits. Stats provide per-call deltas
 and cumulative totals, allocated/occupied/high-water slot bytes, validation peak and vector bytes.
 Fatal errors remain inspectable through cumulative stats; incomplete execution is not a success.
+
+K5 counts weight H2D logical bytes after a successful pooled enqueue, preserving the serial path's
+meaning; it does not measure partial DMA traffic on a failed enqueue. Required read failures count
+reported completed bytes. A final identity failure may leave completed-stage counters visible, but
+returns no output and poisons the session. Conservative whole-call counter headroom is checked
+before work; exhaustion poisons without partially incrementing counters.
 
 Report both SSD physical / SSD logical and SSD physical / committed logical ratios, with explicit
 denominators. Zero-denominator ratios are unavailable, not NaN/infinity or an invented success.

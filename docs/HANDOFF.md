@@ -1,9 +1,15 @@
 # HARP-Q handoff
 
+K5 is complete after the user's "devam et" approval of checkpoint B: Run implementation
+`23fba88`, expanded proof `91298c5`. Real v2 files execute through a persistent zero-retention
+session and the unchanged CUDA GEMV. RTX 4090: 20/20 CUDA CTests pass, zero skips; the new gate
+covers 41 cases / 213 calls. Host UBSan and five mutation checks pass. All 118 source hashes match.
+K6 GPU retention is next; nonzero retention Run remains gated. Checkpoint C is not complete.
+
 K4 is complete following the user's explicit approval: ownership source `47183e5`, expanded
 lifecycle proof `ebb8a5a`. RTX 4090: 19/19 CUDA CTests pass, zero skips; focused host UBSan passes.
 Mac/Linux: 139 Python tests pass; Linux CPU-OFF eight pass/eleven explained skips. All 117 source
-hashes match. Checkpoint B is ready for review; K5 real-file Run is next and is not implemented.
+hashes match. This historical checkpoint B was subsequently approved for K5 above.
 
 Prior checkpoints: the user approved `docs/SPEC_WEIGHT_CACHE.md` / D-033 ("tamam uygula").
 `tasks/plan.md` and `tasks/todo.md` K0–K10 execution plan/tasks are approved ("devam et").
@@ -71,7 +77,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated session/lifecycle source: `ebb8a5ad8654fc3f771e767ab3760adfa2d65c8d` (K4).
+- Latest validated session execution source: `91298c52ad7b937ac143fced0fb9a6c34dd343f0` (K5).
+- Prior validated session/lifecycle source: `ebb8a5ad8654fc3f771e767ab3760adfa2d65c8d` (K4).
 - Latest validated RAM-to-GPU transfer source: `d60cd252daf4042cec6260e30799c1ceb5e57695` (K3).
 - Latest validated policy/CPU/CUDA-regression source: `14c059a43b17b37637f64e4f9909db71311708bd` (K0–K2).
 - Latest matched-capacity measurement source: `f36924469a6dc26e70d8eab4915b5936d0c9822a` (C1–C8).
@@ -1262,15 +1269,94 @@ Ignored evidence: Linux `build/k4-*`, Mac `build/cache-check/k4-linux/`; Mac-onl
 Checkpoint B covers the K3 bridge plus K4 ownership. It does not close K5 execution, K6/K7
 retention, performance, real-model quality or any production acceptance gate.
 
+## 2026-10-31 — K5 zero-retention session execution
+
+Source `91298c52ad7b937ac143fced0fb9a6c34dd343f0`, implementation `23fba88`; isolated Linux
+workspace `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`, starting at `f2aa0e5`.
+Fresh passive `build/k5-profile.json` and pre-CUDA CPU/Python gate: native Ubuntu 24.04,
+kernel 6.11.0-28-generic, RTX 4090 (24,564 MiB), driver 580.178.04; CUDA toolkit 12.0, G++ 12.
+No packages, driver, primary checkout, kernels, formats or CLI defaults changed.
+
+The zero-budget `Run` now uses the owned SHA-verified reader and fixed registered/GPU streaming
+slots. It preserves stage-major/chunk-major arithmetic, bias and finite checks, with candidate/
+committed output vectors and one whole-stage commit point. Missing or corrupt optional residuals
+return the last complete prefix without negative caching. Invalid arguments/shape/cap reject before
+work and leave the session usable. Required I/O/codec, identity, CUDA, arithmetic, allocation and
+counter-exhaustion failures poison it; only Stats and destruction remain available. Checks cover
+each used pack before access and every touched pack before return, including reused-reader calls.
+
+Counter headroom is checked conservatively before work. Per-call and cumulative counters separate
+requests/SSD attempts, physical/logical reads, weight H2D, completed chunks, committed bytes and
+discarded-stage work. Required read errors retain reported completed bytes. H2D bytes mean logical
+bytes successfully enqueued, as in the serial control, not physical traffic of a failed enqueue.
+Final identity failure returns no output even if completed-stage counters are already visible.
+
+Only packet workspaces and the reader persist: vectors, codec validation temporaries, touched-pack
+flags and direct-I/O source setup still allocate per call/packet. Workspace stats are lifetime
+high-water of observed capacities, not live allocations after Run. Validation peaks cover payload
+and successfully decoded arrays, not decoder-internal temporaries on a throwing decode. Existing
+reader/control/allocator/CUDA/caller-output exclusions remain; this is not a process-memory bound.
+Nonzero GPU/RAM budgets may construct under K4 but Run rejects explicitly until K6/K7.
+
+Verification:
+
+- Test-first RED failed because K4 Run was unavailable (`build/k5-red.log`), then the implemented
+  path passed. `native.cached_chunk_gemv` now covers **41 deterministic cases / 213 calls**.
+- Prefixes 1–4, biased/unbiased, changing inputs/matrices, UTF-8 IDs, row/column tails and scale
+  groups 1/32/128 agree with NumPy (abs/rel `2e-4`) and the unchanged serial CUDA path. Independent
+  descriptor sums check per-call/cumulative read/H2D/commit/rollback counters.
+- CRC and codec corruption at first/middle/last chunks of each optional stage, missing optional
+  packs, repeated failures/clear, base corruption, four vector-allocation failure positions,
+  early/late consumer errors, nonfinite arithmetic, counter exhaustion and pre/post-use mutation
+  all obey rollback/poisoning. A changed pack after an earlier successful call also rejects.
+- Test-only CUDA allocation/registration wrappers verify fixed packet storage and cleanup after
+  every operation; retained streaming leases must be empty. No new packet destination can be
+  allocated during Run. Fatal retries/Clear leave totals unchanged; Stats remains inspectable.
+- Full Release CUDA/io_uring **ON**, G++/CUDA host G++ 12, architecture 89: **20/20 pass, no skips**.
+  Linux CPU-OFF: **eight pass/twelve explained skips**, not a claim CUDA is unavailable. 139 Python
+  tests, doctor and both golden checks pass on Mac/Linux (Linux at the fresh baseline phase gate).
+- Mac CMake is unavailable; direct Clang C++17 ASan/UBSan validates the unsupported rejecting stub,
+  exit 77. This is not Mac CTest or GPU evidence. Linux Debug host UBSan passes both session gates;
+  it is not device instrumentation. The known CUDA memcheck launcher issue remains unresolved.
+- Five mutants fail: inverted commit predicate; wrong touched-pack selection (missing optional
+  coverage); omitted final identity check (post-use mutation); missing poisoning (warm mutation);
+  partial-stage output commit (late optional corruption). All were restored. Runtime source is
+  byte-identical to `23fba88`; full CUDA/CPU and UBSan gates ran after restoration.
+- All **118** selected source/build/test/dependency hashes match before and after exact reverse-
+  patch removal/clean fast-forward to `91298c5`. `k5-source.sha256` SHA-256:
+  `20f9194febc1d494626d4d1deb91c80fabdab29466e64fcaf9eae5d989f319ae`.
+
+Reproduce in that isolated checkout with the explicit configure commands in `SPEC_WEIGHT_CACHE.md`:
+
+```sh
+cmake --build build/cache-cuda --parallel 4
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/cache-scratch" ctest --test-dir build/cache-cuda --output-on-failure
+# Focused gate:
+HARPQ_DIRECT_IO_TEST_DIR="$PWD/build/cache-scratch" ctest --test-dir build/cache-cuda \
+  -R '^native.cached_chunk_(gemv|lifetime)$' --output-on-failure
+```
+
+Ignored evidence: Linux `build/k5-*`; Mac copies `build/cache-check/k5-linux/` and Mac-specific
+`build/cache-check/k5-mac-*`. No cache-latency, TTFT, real-model or optimized-W4 acceptance claim;
+existing microbenchmark smoke remains only regression coverage. K6 is needed for checkpoint C.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `k5-profile.json` | `6f6998684c906edc49a5750ce5746466831ce8ff5575fbd58175c34c526460d4` |
+| `k5-final-cuda.log` | `53556d731c8e8cceed88998b3e7956b123b7551671b341f45560dccff5908131` |
+| `k5-final-cpu.log` | `4d83f4d15753db901fd44e97255a916160de080fe4ef2806c27f73fcb9fd8d90` |
+| `k5-ubsan.log` | `f0ac7d15523e1fb4102aa9d53a0b4f114f6d13e24b03acaff19c81f41042ed5f` |
+
 ## Exact next implementation action
 
-K3/K4 are complete and checkpoint B is ready for review. After that checkpoint, execute K5:
-connect synchronous zero-retention Run to the owned reader/workspaces and current CUDA GEMV.
-Prove all-prefix NumPy/old-serial parity, exact read/H2D/commit counters, input/shape/cap preflight,
-per-packet and post-call file identity, whole-stage rollback and fatal-error poisoning. Keep the
-current controls and K3 ownership contract; do not jump to retention or expose a partial CLI path.
-Python is the offline oracle, not runtime orchestration. Persistent GPU/RAM weights, scheduler
-integration and cache performance evidence remain pending. Follow `tasks/todo.md` for K5+ gates.
+K0–K5 are complete; checkpoint B is approved. Execute K6 next: connect the verified native
+admission/eviction policy to bounded GPU retention and retain completed transfer owners between
+calls. A fitting warmed prefix must give exact GPU hits with zero weight SSD/H2D bytes; pressure
+must stream without changing precision or allocating another packet slot. Preserve prefix closure,
+consumer lifetime, file identity and whole-stage rollback. Prove changing inputs/prefixes/matrices,
+clear/reuse and independent counters before checkpoint C; RAM retention remains K7 after C review.
+Keep both serial and persistent-zero controls and the K3 ownership contract. Python is the offline
+oracle, not runtime orchestration. Follow `tasks/todo.md`; no default CLI or scheduler change yet.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
@@ -1289,13 +1375,17 @@ Mistral/Mixtral integration yet; a bounded eviction cache and model-quality prot
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete K4/checkpoint-B recovery bundle (source plus current docs):
-`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-session-ownership.bundle`
-(Mac: `build/cache-check/cache-session-ownership.bundle`). Verify it with `git bundle verify`,
+retrieve this unpublished work. Complete K5 recovery bundle (source plus current docs):
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-zero-retention.bundle`
+(Mac: `build/cache-check/cache-zero-retention.bundle`). Verify it with `git bundle verify`,
 compare the same-directory `.bundle.sha256` sidecar on both hosts and use its
-`codex/crc32c-acceleration` ref. The source-only `k4-source.bundle` is also retained; SHA-256:
-`d50c647717ccad3eebe4faebb00bb2088acbb90437c2240dbbb4d7b210c76c4a`.
+`codex/crc32c-acceleration` ref. The source-only `k5-source.bundle` is also retained; SHA-256:
+`ff7b4b93d1bcb5756bad1412dbe19d0939c571ef21a40cb7406c4bdee849b398`.
 The clean working/recovery clone remains `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+
+Historical complete K4/checkpoint-B bundle (through `f2aa0e5`):
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-session-ownership.bundle`
+(Mac: `build/cache-check/cache-session-ownership.bundle`). It does not include K5 execution.
 
 Historical complete K3 recovery bundle (through `94b9ed2`):
 `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-ram-bridge.bundle`
@@ -1316,7 +1406,7 @@ The historical complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
 establish transfer integrity. It does not include the later cache spec/plan/policy work; use the
-K4 bundle above for current work. A clean historical baseline recovery clone is
+K5 bundle above for current work. A clean historical baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.

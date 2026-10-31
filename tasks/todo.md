@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K4 are complete;
-checkpoint A is approved and K4 was explicitly requested. Checkpoint B is ready for review;
-K5 is next after that checkpoint. K1–K4 targets/tests exist; K5+ commands remain planned.
+Execution order and task list approved by the subsequent "devam et". K0–K5 are complete;
+checkpoints A/B are approved and K4 was explicitly requested. K6 GPU retention is next;
+checkpoint C is not complete. K1–K5 targets/tests exist; K6+ behavior remains planned.
 Full gates are in the spec. Select:
 
 ```sh
@@ -106,18 +106,29 @@ All 117 source checksums match. No performance claim or device-memcheck pass.
 - [x] K3–K4 lifetime and failure gates pass on RTX 4090; no host-slot starvation or extra payload slot.
 - [x] Record boundary/memory exclusions in HANDOFF and present checkpoint before K5 execution.
 
-Ready for user review, not approval to skip directly to K6 retention. K5 remains unchecked.
+Approved by the user's subsequent "devam et"; K5 was implemented before retention work.
 
-### K5 — Zero-retention file-to-GEMV session (medium, 4 files; depends: checkpoint B)
+### K5 — Zero-retention file-to-GEMV session (medium, 7 files; depends: checkpoint B)
 
-- [ ] Implement synchronous `Run` using the owned reader/workspaces and current CUDA compute path.
+- [x] Implement synchronous `Run` using the owned reader/workspaces and current CUDA compute path.
 - Acceptance: zero-cache outputs, stop/effective prefix and I/O counters match the old serial path
   for every prefix; finite/shape/cap preflight, identity checks and whole-stage rollback are intact;
   invalid inputs leave the session usable, fatal execution failures poison it.
 - Verify: new `ctest --test-dir build/cache-cuda -R '^native.cached_chunk_gemv$' --output-on-failure`;
   Python-written v2 fixtures, NumPy/serial all-prefix comparison and existing v1/v2 regression gates.
-- Files: `native/src/cached_chunk_session.cpp`, `native/tests/cached_chunk_probe.cpp`,
-  `scripts/check_native_weight_cache.py`, `native/cuda/CMakeLists.txt`.
+- Files: session public header, source/private layout, `native/tests/cached_chunk_probe.cpp`,
+  new `scripts/check_native_cached_gemv.py`, native and CUDA CMake registration.
+
+Verified `91298c5` (Run implementation `23fba88`): 41 cases / 213 calls cover all-prefix NumPy/
+old-serial parity, changing inputs/matrices, biased/unbiased tails, independent traffic counters,
+early/middle/late optional CRC/codec rollback, missing optional coverage, invalid preflight/reuse,
+vector-allocation unwind, consumer/arithmetic errors, counter exhaustion and pre/post-use file
+mutation (also after a successful earlier call). Poisoned Run/Clear reject; stats remain inspectable.
+Actual CUDA allocation/registration wrappers prove fixed packet storage and per-call cleanup.
+Full CUDA: 20/20 pass, zero skips; Linux CPU-OFF eight pass/twelve explained skips; focused host
+UBSan passes. Mac/Linux Python: 139 tests; Mac unsupported-stub ASan/UBSan passes. Five mutants
+fail; restored runtime is byte-identical to `23fba88`; all 118 source hashes match across hosts.
+No retention, overlap, cache performance or device-memcheck claim. K6 remains the next slice.
 
 ### K6 — GPU retention and pressure fallback (medium, up to 4 files; depends: K5)
 
