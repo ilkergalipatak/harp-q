@@ -9,7 +9,9 @@ K3 is verified on RTX 4090 (`d60cd25`); K4 ownership/lifecycle is verified (`ebb
 Checkpoint B is approved ("devam et"). K5 zero-retention execution is verified (`91298c5`);
 K6 GPU retention is verified (`b5b3aee`, implementation `2b79022`). Checkpoint C is approved by
 the explicit K7 request. K7 ordinary-RAM retention is implemented (`dad32e1`, proof `651f05f`);
-cross-host results are in HANDOFF. K8 remains next; checkpoint D and K9 measurements are not closed.
+cross-host results are in HANDOFF. K8 proof and the v2 stage-initialization ordering repair are
+verified (`0e03e8b`): 20 CUDA CTests, 282 cache cases / 2454 calls, 140 Python tests, host sanitizers.
+Checkpoint D evidence is ready for user review; K9 is not started or approved by that checkpoint yet.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
@@ -58,7 +60,7 @@ record test results and present the completed group for review before expanding 
 
 ### Verification and delivery
 
-Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. K0–K7 policy/
+Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. K0–K8 policy/
 session gates exist; remaining tasks' new target names are planned. Every behavior change starts with a failing
 deterministic test, then a minimal implementation, relevant regressions and a scoped local commit.
 No publishing, merge, driver repair or primary-checkout reset is authorized.

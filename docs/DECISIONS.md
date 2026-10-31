@@ -558,7 +558,17 @@ RAM corruption is fatal even for residuals; optional disk failure retains whole-
 No GPU eviction demotes bytes with D2H and the RAM cache is not registered/pinned. A narrow native
 `ValidateClear()` addition checks both tiers, including revision overflow, before either changes;
 checking only held entries could otherwise leave a partially cleared healthy session.
-K8 integrated adversarial proof and K9 matched measurements remain pending. No cache latency claim.
+K8 (`0e03e8b`) adds integrated fault/replay/accounting proof and fixes a discovered stage-seed race
+in both cached and serial v2 execution. D2D `cudaMemcpy` may return before the default-stream copy
+finishes; nonblocking packet consumers do not implicitly wait for it. An explicit default-stream
+join after the seed establishes readiness of the candidate and prior input/bias initialization.
+The delayed-seed regression failed against NumPy before this fix without changing tolerances.
+This is a correctness repair, not overlap work or a new policy/API/kernel/format. K9 matched
+measurements remain pending; historical C8 timings precede this repair and are not current-path
+performance evidence. Checkpoint D evidence and instrumentation limits are recorded in HANDOFF.
+Sources: [CUDA 12.0 API synchronization](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/api-sync-behavior.html),
+[stream synchronization](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/stream-sync-behavior.html).
+
 K4 bookkeeping reports the session object and entry arrays, excluding reader and pool/ring control
 allocations, allocator/CUDA overhead and caller vectors. Host page alignment is checked before
 allocation so registration cannot silently round the staging slot beyond its capacity.

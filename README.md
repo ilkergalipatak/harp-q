@@ -161,7 +161,9 @@ yetmezse precision düşürmeden streaming yapılır. Varsayılan retention büt
 RAM'in tamamı pin edilmez; dahili RAM CRC/codec bozulması fatal hatadır.
 Hatalı yürütme sonrası poisoned oturum yeniden kullanılamaz.
 Bu özellik gerçek LLM veya latency hızlanması iddiası değildir.
-[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [K7 / RTX 4090 kanıtları](docs/HANDOFF.md).
+[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [K8 / RTX 4090 doğruluk kanıtları](docs/HANDOFF.md).
+K8, hata/rollback ve kaynak ömrü testlerini genişletir; v2 stage başlangıç kopyasının ayrı
+hesap stream'inden önce tamamlanmasını güvenceye alır. Cache latency karşılaştırması henüz yapılmadı.
 
 Yukarıdaki CMake yapılandırmasına `-DCMAKE_BUILD_TYPE=Release` ekleyip yeniden derledikten sonra,
 CUDA/io_uring **ON** ile eşleştirilmiş 64/256/1024 KiB karşılaştırması:

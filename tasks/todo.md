@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K7 are complete;
-checkpoints A/B/C are approved; K7 was explicitly requested. K8 integrated adversarial proof
-is next; checkpoint D remains open. K1–K7 targets/tests exist; K8+ behavior remains planned.
+Execution order and task list approved by the subsequent "devam et". K0–K8 are complete;
+checkpoints A/B/C are approved; K8 followed the user's continuation after K7. Checkpoint D's
+functional evidence is ready for review; user approval and K9 measurements remain pending.
 Full gates are in the spec. Select:
 
 ```sh
@@ -177,11 +177,11 @@ header/source gained only additive `ValidateClear()` so held/revision checks fin
 before either mutates. This is a justified expansion of the four-file estimate, not a new policy.
 RTX 4090: 160 cases / 1578 calls, RAM-only/mixed exact oracle, held/overflow atomic Clear,
 RAM CRC/codec fatality, warm file identity and failed-consumer accounting. Full CUDA/CPU and
-sanitizer evidence, limits and four rejected mutants are recorded in HANDOFF. K8 is not marked done.
+sanitizer evidence, limits and four rejected mutants are recorded in HANDOFF. K8 extends this below.
 
 ### K8 — Adversarial integrity, rollback and accounting proof (medium, up to 5 files; depends: K7)
 
-- [ ] Complete fault/interruption coverage and check the integrated session against independent traces.
+- [x] Complete fault/interruption coverage and check the integrated session against independent traces.
 - Acceptance: warm hits never suppress identity checks; first/middle/last optional failures preserve
   stage commit; failure unwind/clear/destruction never reuse active payloads; byte and high-water
   accounting hold for GPU/RAM/SSD paths and zero-denominator ratios are explicitly unavailable.
@@ -191,10 +191,20 @@ sanitizer evidence, limits and four rejected mutants are recorded in HANDOFF. K8
   if unavailable. Do not equate host sanitizer or invariant assertions with a CUDA race detector.
 - Files: session source, cached probe, cache checker, policy probe and `tests/test_weight_cache.py`.
 
+Completed `0e03e8b`, including a real stage-seed ordering repair found by final Release tests.
+The independent delayed-seed regression failed NumPy before the fix; both cached and serial v2
+paths now finish default-stream initialization before nonblocking consumers. This justified seven
+changed files (the existing serial v2 source and test wrapper CMake link added to the estimate),
+not a policy/kernel/API change. RTX 4090: 20/20 CUDA CTests, 282 cases / 2454 calls; Mac/Linux 140
+reference tests; Linux CPU-OFF eight passes/twelve explicit skips; host sanitizers pass. Seven
+mutants fail and are restored. Installed device instrumentation still cannot launch; details and
+cross-host source/artifact hashes are in HANDOFF. No performance result is claimed.
+
 ### Checkpoint D — Functional cache complete
 
-- [ ] All approved functional, budget, failure and replay criteria pass; review before performance work.
-- [ ] Record exact source/environment and unresolved instrumentation limits in HANDOFF.
+- [x] All approved functional, budget, failure and replay criteria pass; presented for review before performance work.
+- [x] Record exact source/environment and unresolved instrumentation limits in HANDOFF.
+- [ ] User approves checkpoint D before K9 starts.
 
 ### K9 — Matched cache measurement (medium, 5 files; depends: checkpoint D)
 

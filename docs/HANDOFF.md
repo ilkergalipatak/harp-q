@@ -1,11 +1,21 @@
 # HARP-Q handoff
 
+K8 is complete after the user's "Devam et" following K7: source `0e03e8b` on both hosts.
+RTX 4090: 20/20 CUDA CTests, no skips; 282 cache cases / 2454 calls; focused host UBSan passes.
+Mac/Linux: 140 reference tests pass. Seven deliberate mutants were rejected and restored.
+Final Release testing also found a real v2 stage-seed race: both cached and serial v2 execution
+now finish default-stream initialization before nonblocking compute. The delayed-seed regression
+fails against NumPy without this fix. All 118 source hashes match. Checkpoint D's functional
+evidence is ready for user review; that review has not yet approved K9 matched measurements.
+Device memcheck still cannot instrument the application. No performance claim, model download,
+package/driver repair, publishing or primary-checkout modification occurred. See the K8 report below.
+
 K7 ordinary-RAM retention and promotion is implemented after explicit user approval:
 implementation `dad32e1`, proof `651f05f`. Lookup is GPU → RAM → SSD with independent tier
 budgets and one pinned staging slot. RTX 4090: 20/20 CUDA CTests, zero skips; 160 session cases /
 1578 calls; four rejected mutants restored. All 118 source hashes match. A fitting RAM-only warm
-prefix reads zero SSD bytes but still copies/uploads its logical weights. K8 is next; checkpoint D
-and K9 measurements remain open. See the K7 evidence section and current recovery bundle below.
+prefix reads zero SSD bytes but still copies/uploads its logical weights. K8 subsequently extends
+that proof above; K9 measurements remain open. See the K7 evidence and current recovery bundle below.
 
 K6 is complete after explicit user approval: implementation `2b79022`, expanded proof `b5b3aee`.
 GPU-only retention reuses verified packets across calls; fitting warm calls have zero weight
@@ -90,7 +100,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated two-tier source: `651f05f6a4d5bcf5e6c40e91bbc30f0c58f703eb` (K7).
+- Latest validated cache source/proof: `0e03e8b670fedc26354ccabcab1c3a21474fd7ff` (K8).
+- Prior validated two-tier source: `651f05f6a4d5bcf5e6c40e91bbc30f0c58f703eb` (K7).
 - Prior validated GPU-retention source: `b5b3aee5c82557b8b0c883f635b8fb6fbb4af75b` (K6).
 - Prior validated zero-retention source: `91298c52ad7b937ac143fced0fb9a6c34dd343f0` (K5).
 - Prior validated session/lifecycle source: `ebb8a5ad8654fc3f771e767ab3760adfa2d65c8d` (K4).
@@ -1512,14 +1523,94 @@ Evidence SHA-256 (same on both hosts):
 | `k7-final-cpu.log` | `837e14fa6d78d69b3ae7a8a6f499d2e05448e3c4bf82d7f06ac6418c94155db7` |
 | `k7-ubsan.log` | `af29a63311487a58c0787c13e070478f7d5e6b4e0b9a3dfd1f7220a6d93d4936` |
 
+## 2026-11-01 — K8 integrated proof / checkpoint D review
+
+Source `0e03e8b670fedc26354ccabcab1c3a21474fd7ff`, starting from `b7bb3a9` on both hosts.
+Test slices: `e0242ca` (direct-read faults), `610264e` (queued-consumer lifetime), `dfb7c44`
+(accounting/replay); the final commit fixes initialization ordering and adds its regression.
+Same isolated Linux workspace, Ubuntu 24.04/kernel 6.11.0-28-generic, RTX 4090/24564 MiB,
+driver 580.178.04, CUDA toolkit 12.0, G++ 12, Release, explicit CUDA/io_uring ON, architecture 89.
+Scratch filesystem is ext4 on `/dev/nvme0n1p4`. CPU-OFF is a separate build. The fresh passive
+profile and CPU baseline passed before CUDA work.
+
+Proof added:
+
+- 80 direct-I/O fault/retry cases cover zero-byte EIO, aligned short read followed by EOF, EINTR,
+  fatal base failures and optional first/middle/last chunk failures across all residual stages.
+  Both tier policies and traffic match the independent oracle; verified siblings survive rollback.
+  Injection overrides CQE results after a real read, so fault-byte counts are **reported completion
+  accounting**, not physical SSD traffic or performance evidence.
+- 20 queued-compute interruption cases fail after a real kernel enqueue at early/middle/final
+  positions, cold and GPU/RAM/mixed warm. Completed prior stages and discarded current-stage
+  SSD/logical/H2D work are exact; reuse/Clear reject a poisoned session without new traffic.
+  An owned-stream callback and free guard expose premature vector release safely. This is not
+  a cancellation API or device race detector. Clear/destruction also drain entries populated by Run.
+- Seeded two-matrix/input/prefix/Clear traces repeat byte-identical JSON and match the independent
+  two-tier oracle. Warm unused-residual changes are detected when later touched; post-use changes
+  return no output. Actual allocation/registration peaks and descriptor counts are checked, with
+  serial-control allocations excluded from session peaks. Policy Clear preflight stays read-only.
+- Test reports independently check physical/read-logical and physical/committed-logical ratios.
+  A zero denominator is JSON `null`, while zero physical bytes over positive committed bytes is
+  zero. Production Stats remains raw counters; no new runtime reporting API was introduced.
+
+Correctness repair found during the final gate:
+
+The first Release rerun failed cached/serial parity. A stale-mutant object was suspected, but a
+clean-first build still failed; that hypothesis was not accepted as the cause. Delaying each
+default-stream D2D stage seed reproduced a NumPy mismatch in 128/129 rows (maximum absolute
+error 0.71640015). Both v2 paths lacked an explicit dependency before nonblocking compute.
+`cudaStreamSynchronize(nullptr)` after each seed now completes that copy and earlier input/bias
+initialization. Four new cases / 20 calls cover every prefix and all tier modes, without relaxing
+tolerances. The serial control needed the same repair. See D-033 and its NVIDIA API references.
+K8 therefore changes seven source/test/build files rather than the estimated five; policy, kernels,
+format, public API and dependencies are unchanged. Historical C8 timings predate this repair;
+do not present them as current-path performance or silently reuse them as the K9 serial baseline.
+
+Final verification after the repair:
+
+- 20/20 explicit CUDA-ON CTests pass, zero skips; **282 session cases / 2454 calls**. Existing
+  benchmark smoke tests run as regressions only; their timings are not acceptance evidence.
+- Mac and Linux: **140 Python tests**, smoke and golden checks pass. Linux CPU-OFF: eight passes,
+  twelve explicit CUDA skips. Mac CMake is absent; portable policy ASan/UBSan and 29 traces /
+  3563 events pass via direct Clang; the unsupported-session stub returns explicit skip 77.
+- Linux Debug host UBSan: policy, lifetime and all 282 session cases / 2454 calls pass (three
+  focused CTests). This instruments host C++, not device instructions.
+- Seven mutants rejected: inverted dependency; GPU and RAM logical-instead-of-slot charge;
+  doubled H2D; partial-stage commit; omitted queued-consumer join; fabricated zero-denominator
+  ratio. All restored. The seed regression separately fails the original runtime. Final builds
+  and full gates use restored source plus only the documented initialization fix.
+- Existing compute-sanitizer 2022.4.1 retried without installation/configuration changes: normal
+  two-call control exits 0; default memcheck exits 13 (injection library not found); the installed
+  injection-library path exits 255 before the first instrumented API. **No device memcheck pass**.
+- Five-axis review preserves fault boundaries, safe lifetime guards and existing test/oracle
+  structure, with no production instrumentation or new dependencies. No cache latency claim.
+
+All 118 source/build/test/dependency hashes match before and after exact reverse-overlay removal
+and clean fast-forward of the isolated checkout. `build/cache-check/k8-source.sha256` SHA-256:
+`a6cc07d1ca0c939f851cabc5d429ffb5d6deb139dda85bd355fa42f1c7b40c22`.
+Ignored evidence remains Linux `build/k8-*`, Mac `build/cache-check/k8-linux/` plus Mac-specific
+logs. `k8-evidence.sha256` verifies every copied log/profile/helper on both hosts; no raw artifacts
+or unrelated AGENTS.md edits were committed. Source-only bundle SHA-256:
+`ec8541642cb16c5f1182cde76ae01a8be136edb6f27d6a589f85c8d205da4cd9`.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| `k8-profile.json` | `613f43a213e2322aacdab31bc4c1d309da37876344849d454b74bd16b4c9bfcc` |
+| `k8-final-cuda.log` | `87e46a2718c48fbaf999a7136739fd492ec8cc43d7a3f022c13e7da695bea717` |
+| `k8-final-cpu.log` | `8ca56cb0859f71aba2b73e3c90d581ff078935b2d7c078dbad29f3091f7c9ef4` |
+| `k8-ubsan.log` | `9baf20b12813141013ad9f5cc5ae483488c528884c5b5280893f8f20a73fab87` |
+| `k8-device-instrumentation.jsonl` | `aa374728b5e015ba54275bdfa7eb6f58dc5c8d98f5c5ed67c997a17269d0ba1d` |
+| `k8-seed-red.log` | `117c28b0fcccdeea09ca05d8a7a861a9a9f0291a0f169bd83ce0403374207d2d` |
+
 ## Exact next implementation action
 
-K0–K7 are complete. Next is K8 integrated adversarial/integrity/lifetime proof per `tasks/todo.md`;
-do not call checkpoint D complete or begin K9 latency measurements yet. Extend fault/interruption
-coverage across GPU/RAM/SSD, verify whole-stage rollback and actual/failed-work accounting,
-include the specified dependency/reservation/transfer/rollback mutants and preserve the explicit
-device-instrumentation limitation if unresolved. Keep serial, zero-retention, GPU-only and RAM-only
-controls and ownership semantics. Python remains the offline oracle; no CLI/scheduler change yet.
+K0–K8 are complete. Present checkpoint D's functional evidence and the device-instrumentation
+limit for user review; do not begin K9 until that checkpoint is approved. Then implement the
+checked matched serial / persistent-zero / cached measurement runner per `tasks/todo.md`, using
+the repaired serial baseline, identical traces, fixed 256 KiB packets and <=64 MiB per-tier limits.
+Separate construction/SHA from call timings, validate numerical/byte counts and report regressions.
+Keep GPU-only and RAM-only controls and ownership semantics. Python remains the offline oracle;
+no CLI/scheduler change yet.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
@@ -1532,13 +1623,20 @@ CUDA memcheck launcher diagnosis is also outstanding. The pool's warm serial spe
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
-Mistral/Mixtral integration yet; K8 integrated cache proof and a model-quality protocol are still needed.
+Mistral/Mixtral integration yet; matched cache measurements and a model-quality protocol are still needed.
 
 ## Recovery on either machine
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete K7 recovery bundle (source plus current docs):
+retrieve this unpublished work. Complete K8/checkpoint-D recovery bundle (source plus current docs):
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-functional-checkpoint.bundle`
+(Mac: `build/cache-check/cache-functional-checkpoint.bundle`). Verify it with `git bundle verify`,
+compare its same-directory `.bundle.sha256` sidecar on both hosts and use its
+`codex/crc32c-acceleration` ref. The source-only `k8-source.bundle` hash is in the K8 report above.
+The clean working/recovery clone remains `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+
+Historical complete K7 recovery bundle (source plus docs through `b7bb3a9`):
 `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-ram-retention.bundle`
 (Mac: `build/cache-check/cache-ram-retention.bundle`). Verify it with `git bundle verify`, compare
 its same-directory `.bundle.sha256` sidecar on both hosts and use its `codex/crc32c-acceleration`
@@ -1581,7 +1679,7 @@ The historical complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
 establish transfer integrity. It does not include the later cache spec/plan/policy work; use the
-K6 bundle above for current work. A clean historical baseline recovery clone is
+K8 bundle above for current work. A clean historical baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.

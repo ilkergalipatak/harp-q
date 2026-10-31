@@ -7,8 +7,9 @@ Checkpoint B is approved; K5 zero-retention Run is verified (`91298c5`, implemen
 K6 GPU-only retention is verified (`b5b3aee`, implementation `2b79022`): warm reuse, pressure
 fallback and independent traffic/policy parity pass on RTX 4090. Checkpoint C is approved by the
 explicit K7 request. K7 implements bounded ordinary-RAM retention and promotion (`dad32e1`);
-verification details are in HANDOFF. K8 integrated adversarial proof and K9 measurements remain
-pending; this does not close checkpoint D. See `tasks/plan.md` and
+verification details are in HANDOFF. K8 expands integrated adversarial proof and fixes v2 stage
+initialization ordering (`0e03e8b`); checkpoint D evidence/review status is recorded in HANDOFF.
+K9 matched measurements remain gated by that review. See `tasks/plan.md` and
 `tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
@@ -222,6 +223,9 @@ either tier. Metadata remains excluded from whole-process accounting as specifie
 
 Report both SSD physical / SSD logical and SSD physical / committed logical ratios, with explicit
 denominators. Zero-denominator ratios are unavailable, not NaN/infinity or an invented success.
+The K8 test report encodes unavailable ratios as JSON `null`; production Stats still exposes raw
+counters. Injected direct-I/O completion results verify reported short/failed-byte accounting, not
+actual device traffic: the test overrides CQE results after the kernel completes a real read.
 No prefetch occurs: prefetch and wasted-prefetch bytes are explicitly zero/disabled. Demand-loaded
 entries evicted without a later hit may be counted separately, not labelled speculative traffic.
 
@@ -254,6 +258,13 @@ New behavior requires deterministic tests before implementation and independent 
 - One host slot with multiple retained device entries, held-consumer eviction rejection, clear and
   destruction after completion, upload failure and wrong-device/thread calls. Fault-injection and
   sanitizers complement numerical tests; unavailable device instrumentation is reported, not passed.
+- Stage initialization must finish before nonblocking packet consumers. D2D `cudaMemcpy` alone
+  does not establish this dependency. Both cached and serial v2 paths join the default stream
+  after each candidate seed, also completing earlier input/bias initialization. A delayed-seed
+  regression covers all prefixes with zero, GPU-only, RAM-only and mixed retention budgets.
+- Queued-compute interruption tests inject failure after a real kernel enqueue and require the
+  owned stream to drain before vectors are freed. Clear/destruction also cover caches populated
+  by real execution. These are lifetime/order checks, not device race detection or a cancellation API.
 - Mutants removing dependency checks, charging logical instead of reserved bytes, double-counting
   hit transfers or bypassing rollback must be rejected by the relevant tests.
 
