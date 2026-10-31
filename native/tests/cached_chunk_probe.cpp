@@ -97,6 +97,11 @@ class WeightCachePolicyTestAccess {
  public:
   static std::uint64_t& Revision(WeightCacheTier& tier) { return tier.revision_; }
 };
+class DirectPacketIoTestAccess {
+ public:
+  static void Completions(std::vector<int> results) { DirectPackFile::InjectCompletionResultsForTest(std::move(results)); }
+  static void Clear() { DirectPackFile::ClearCompletionResultsForTest(); }
+};
 }
 #endif
 
@@ -385,6 +390,9 @@ void Gemv(const std::string& path) {
           CudaPacketDevicePoolTestAccess::Fault(4, operation["consumer_failure_after"].get<std::size_t>());
         }
         malloc_failure_after = operation.value("malloc_failure_after", -1);
+        if (operation.contains("read_completions")) {
+          DirectPacketIoTestAccess::Completions(operation["read_completions"].get<std::vector<int>>());
+        }
         if (operation.value("no_new_packet", false)) { CudaPacketDevicePoolTestAccess::Fault(1); }
         if (operation.value("queued_eviction", false)) {
           state.before_eviction_for_test = [](CudaPacketTransfer& victim) {
@@ -430,6 +438,7 @@ void Gemv(const std::string& path) {
         const auto run = session.Run(id, input, prefix, bias);
         const auto actual_upload = weight_upload_bytes - upload_before;
         run_upload_start.reset();  // Exclude the independent serial control below.
+        DirectPacketIoTestAccess::Clear();
         Require(run.counters.weight_h2d_bytes == actual_upload, "reported/actual CUDA weight upload mismatch");
         if (operation.value("no_new_packet", false)) {
           Reject<std::exception>([&] { CudaPacketDevicePool extra(1, cap); }, "Run allocated a fresh packet destination");
@@ -464,6 +473,7 @@ void Gemv(const std::string& path) {
       Require(eviction_consumer_done.load(), "eviction consumer did not drain");
     }
     malloc_failure_after = -1; CudaPacketDevicePoolTestAccess::Fault(0);
+    DirectPacketIoTestAccess::Clear();
     Require(device_allocations.live == cap + gpu_budget && host_registrations.live == cap,
             "Run leaked per-call storage or changed persistent slots");
     Require(state.streaming_pool->in_use() == 0 && state.ring->TryAcquireFilling().has_value(),

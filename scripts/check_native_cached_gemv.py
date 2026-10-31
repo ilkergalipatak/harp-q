@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """NumPy/serial parity, independent traffic accounting and persistent-session failures."""
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -58,7 +59,8 @@ def check_success(op, response, matrices, reader, totals, failure=None):
     assert response["memory"]["metadata"] == len(reader.manifest["packs"])
 
 
-def check_gpu(operations, responses, matrices, reader, budget, failure=None, capacity=8192, ram_budget=0):
+def check_gpu(operations, responses, matrices, reader, budget, failure=None, capacity=8192, ram_budget=0,
+              failure_bytes=None):
     """Independent per-packet policy oracle plus numerical/physical-work accounting."""
     policy = TierPolicy(budget, capacity)
     ram = TierPolicy(ram_budget, capacity)
@@ -105,10 +107,13 @@ def check_gpu(operations, responses, matrices, reader, budget, failure=None, cap
                             counts["ram_bytes"] += packet.length
                             counts["ram_copy"] += packet.length
                         else:
+                            failed = failure == (key.matrix_id, stage, key.chunk_index) and (
+                                failure_bytes is None or op.get("io_failure", False))
+                            completed = failure_bytes if failed and failure_bytes is not None else (packet.length + 4095) // 4096 * 4096
                             counts["ssd_attempts"] += 1
-                            counts["physical"] += (packet.length + 4095) // 4096 * 4096
-                            counts["logical"] += packet.length
-                            if failure == (key.matrix_id, stage, key.chunk_index):
+                            counts["physical"] += completed
+                            counts["logical"] += min(completed, packet.length)
+                            if failed:
                                 stop = 2
                                 break
                         if ram_budget:
@@ -441,6 +446,43 @@ def main():
         assert broken["total"]["computed"] == broken["total"]["ram_copy"] == 0
         for response in responses[1:]:
             assert "poisoned" in response["error"] and response["total"] == broken["total"]
+
+        # Inject terminal CQEs only after the real read has relinquished its buffer.
+        # A short/error optional load must roll back the whole stage, without negative caching.
+        path = root / "completion-faults"
+        matrices, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        for gpu_slots, ram_slots in ((0, 0), (32, 0), (0, 32), (1, 32)):
+            for stage in (1, 2, 3):
+                for chunk in (0, 3, 5):
+                    for partial in (0, 4096):
+                        before_fault = (stage * 6 if not (gpu_slots or ram_slots) else 0) + chunk
+                        completions = [8192] * before_fault + ([4096, 0] if partial else [-errno.EIO])
+                        operations = [demand(name, sample, stage), demand(name, sample, io_failure=True,
+                                      read_completions=completions, control=False), demand(name, sample)]
+                        responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+                        with ChunkedContainerReader(path) as reader:
+                            check_gpu(operations, responses, matrices, reader, gpu_slots * 8192,
+                                      (name, stage, chunk), ram_budget=ram_slots * 8192, failure_bytes=partial)
+                        assert responses[1]["result"]["prefix"] == stage
+                        assert responses[2]["result"]["prefix"] == 4
+            responses = invoke(path, [demand(name, sample, read_completions=[-errno.EINTR], control=False)],
+                               gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu([demand(name, sample)], responses, matrices, reader, gpu_slots * 8192, ram_budget=ram_slots * 8192)
+
+        for partial in (0, 4096):
+            for gpu_slots, ram_slots in ((0, 0), (2, 8)):
+                good = demand(name, sample, control=False)
+                responses = invoke(path, [good | dict(read_completions=[4096, 0] if partial else [-errno.EIO]),
+                                         good, dict(op="clear")], gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+                broken = responses[0]
+                expected = empty_counts() | dict(requests=1, ssd_attempts=1, physical=partial, logical=partial,
+                                                 wasted_physical=partial, wasted_logical=partial)
+                assert "error" in broken and broken["poisoned"] and broken["total"] == expected
+                assert broken["actual_weight_h2d"] == broken["memory"]["gpu_occupied"] == broken["memory"]["ram_occupied"] == 0
+                for response in responses[1:]:
+                    assert "poisoned" in response["error"] and response["total"] == expected
 
         # Warm-cache failures must neither silently fall back nor permit later reuse.
         for label, fault in (("changed-before", dict(mutate_before=True)), ("changed-after", dict(mutate_after=True)),
