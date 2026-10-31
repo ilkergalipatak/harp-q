@@ -548,8 +548,10 @@ it performs neither file I/O nor codec validation. RTX 4090 regressions and host
 K4 (`ebb8a5a`, implementation `47183e5`) owns the verified reader, exact fixed storage and
 owner-device/thread lifecycle. After checkpoint B approval, K5 (`91298c5`, implementation `23fba88`)
 connects zero-retention Run to real v2 files and the unchanged GEMV kernel, with whole-stage commit,
-immutable-file checks, per-call/cumulative accounting and fatal-error poisoning. Nonzero retention
-Run remains explicitly gated for K6/K7. This is not a completed cache or speedup.
+immutable-file checks, per-call/cumulative accounting and fatal-error poisoning. K6 (`b5b3aee`,
+implementation `2b79022`) adds GPU-only retention through the unchanged native policy and pooled
+transfer owners. RTX 4090 proves warm zero-SSD/H2D, pressure fallback and all-prefix parity.
+RAM retention remains explicitly gated for K7; no cache latency or completed two-tier-cache claim.
 K4 bookkeeping reports the session object and entry arrays, excluding reader and pool/ring control
 allocations, allocator/CUDA overhead and caller vectors. Host page alignment is checked before
 allocation so registration cannot silently round the staging slot beyond its capacity.
@@ -557,6 +559,13 @@ K5 reuses that fixed packet storage, not all runtime allocations: device vectors
 temporaries, touched-pack flags and direct-source setup remain per call/packet. Workspace stats
 are observed lifetime peaks, not live post-call or whole-process bytes. Existing per-call serial
 execution remains the control. Full contract: `SPEC_WEIGHT_CACHE.md`; D-032 semantics are unchanged.
+
+K6 keeps a hit's transfer locally owned during compute so failure drains its consumer before call
+vectors unwind. Successful misses commit residency only after upload/compute completion and host
+lease recycling. Victim release waits for the owned consumer; failed replacement still records
+actual evictions and poisons the session. Runtime counters, not a partially applied poisoned policy,
+are the failure-accounting authority. Policy tables/keys/plan temporaries remain outside measured
+bookkeeping; fixed payload reservations do not imply a whole-process memory bound.
 
 Use a single-reader/device/thread session with independently budgeted fixed-slot GPU and
 ordinary-RAM retention, both opt-in, plus one registered host and one device streaming slot.

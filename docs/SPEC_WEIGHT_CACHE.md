@@ -4,8 +4,10 @@ Status: **scope and implementation plan approved** ("tamam uygula", then "devam 
 K0–K2 policy/reference components are implemented and verified (`14c059a`), as is the K3 verified-
 RAM pooled-transfer bridge (`d60cd25`). K4 session construction/ownership is verified (`ebb8a5a`).
 Checkpoint B is approved; K5 zero-retention Run is verified (`91298c5`, implementation `23fba88`).
-Run with nonzero retention budgets explicitly rejects until K6/K7. GPU/RAM cache population and
-cache benchmarks are not implemented. See `tasks/plan.md` and
+K6 GPU-only retention is verified (`b5b3aee`, implementation `2b79022`): warm reuse, pressure
+fallback and independent traffic/policy parity pass on RTX 4090. Checkpoint C is ready for review.
+Nonzero RAM budgets still reject Run until K7; RAM retention and cache benchmarks are not
+implemented. See `tasks/plan.md` and
 `tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
@@ -86,6 +88,12 @@ K5 stats report lifetime high-water of observed call workspaces, not still-live 
 Run. Validation accounting observes the serialized payload and successfully returned decoded-code/
 scale capacities; it does not instrument decoder-internal temporaries on a throwing decode. This
 is not a whole-process peak measurement. Direct-I/O source setup also remains per packet.
+
+K6 reuses the existing fixed-slot native policy. Its slot/key metadata and temporary admission
+plans are bounded by the configured slot count and reader limits, but are not included in the
+measured session/entry-array bookkeeping field. GPU occupancy is measured from retained transfer
+owners; reservation still charges every full slot, including empty ones. No extra payload slot or
+decoded-weight matrix is allocated. These counters do not measure total host/control overhead.
 
 ## Lookup, admission and deterministic eviction
 
@@ -186,6 +194,14 @@ meaning; it does not measure partial DMA traffic on a failed enqueue. Required r
 reported completed bytes. A final identity failure may leave completed-stage counters visible, but
 returns no output and poisons the session. Conservative whole-call counter headroom is checked
 before work; exhaustion poisons without partially incrementing counters.
+
+K6 uses cumulative request count as the demand sequence; Clear preserves it. GPU-hit logical bytes
+count source selection even when a subsequent identity/compute check fails. Runtime eviction
+counters count victims actually released, even if the incoming upload/compute later fails;
+admissions count only completed uploaded/computed packets installed in a slot. The poisoned
+policy is never reused or treated as a valid replay state. Stats still report remaining payload
+occupancy and actual completed/failed work. Successful call-boundary policy state/counters match
+the independent oracle exactly; no production request trace is retained.
 
 Report both SSD physical / SSD logical and SSD physical / committed logical ratios, with explicit
 denominators. Zero-denominator ratios are unavailable, not NaN/infinity or an invented success.

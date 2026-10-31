@@ -1,10 +1,16 @@
 # HARP-Q handoff
 
+K6 is complete after explicit user approval: implementation `2b79022`, expanded proof `b5b3aee`.
+GPU-only retention now reuses verified packets across calls; fitting warm calls have zero weight
+SSD/H2D traffic. RTX 4090: 20/20 CUDA CTests, no skips; 84 session cases / 739 calls; host UBSan
+and five mutation checks pass. All 118 source hashes match. Checkpoint C is ready for review;
+K7 ordinary-RAM retention follows approval. RAM Run remains explicitly gated; no latency claim.
+
 K5 is complete after the user's "devam et" approval of checkpoint B: Run implementation
 `23fba88`, expanded proof `91298c5`. Real v2 files execute through a persistent zero-retention
 session and the unchanged CUDA GEMV. RTX 4090: 20/20 CUDA CTests pass, zero skips; the new gate
 covers 41 cases / 213 calls. Host UBSan and five mutation checks pass. All 118 source hashes match.
-K6 GPU retention is next; nonzero retention Run remains gated. Checkpoint C is not complete.
+At that K5 milestone retention was gated; the subsequent K6 evidence is recorded above/below.
 
 K4 is complete following the user's explicit approval: ownership source `47183e5`, expanded
 lifecycle proof `ebb8a5a`. RTX 4090: 19/19 CUDA CTests pass, zero skips; focused host UBSan passes.
@@ -77,7 +83,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated session execution source: `91298c52ad7b937ac143fced0fb9a6c34dd343f0` (K5).
+- Latest validated GPU-retention source: `b5b3aee5c82557b8b0c883f635b8fb6fbb4af75b` (K6).
+- Prior validated zero-retention source: `91298c52ad7b937ac143fced0fb9a6c34dd343f0` (K5).
 - Prior validated session/lifecycle source: `ebb8a5ad8654fc3f771e767ab3760adfa2d65c8d` (K4).
 - Latest validated RAM-to-GPU transfer source: `d60cd252daf4042cec6260e30799c1ceb5e57695` (K3).
 - Latest validated policy/CPU/CUDA-regression source: `14c059a43b17b37637f64e4f9909db71311708bd` (K0–K2).
@@ -1347,16 +1354,95 @@ existing microbenchmark smoke remains only regression coverage. K6 is needed for
 | `k5-final-cpu.log` | `4d83f4d15753db901fd44e97255a916160de080fe4ef2806c27f73fcb9fd8d90` |
 | `k5-ubsan.log` | `f0ac7d15523e1fb4102aa9d53a0b4f114f6d13e24b03acaff19c81f41042ed5f` |
 
+## 2026-10-31 — K6 GPU retention / checkpoint C
+
+Source `b5b3aee5c82557b8b0c883f635b8fb6fbb4af75b`, implementation `2b79022`; same isolated
+Linux workspace, starting at `7e10a6e`. Fresh profile/CPU phase gate: Ubuntu 24.04, kernel
+6.11.0-28-generic, RTX 4090 (24,564 MiB), driver 580.178.04, CUDA toolkit 12.0, G++ 12.
+Primary checkout, unrelated AGENTS.md edit, kernels, formats, dependencies and CLI are untouched.
+
+`CachedChunkSession::Run` accepts GPU-only retention and preserves the zero-budget control.
+Native `WeightCacheTier` supplies deterministic admission/victims/slots, prefix closure and held-
+lease protection. No replacement policy was reimplemented. A miss uses a retained slot only when
+admitted; otherwise the existing mandatory streaming slot computes the same requested precision.
+A hit uses already verified packed device bytes with no weight read/upload, but still checks file
+identity before use and before return. Input/bias and results are recomputed on every call.
+
+Completed transfers retain their GPU destinations, while explicit Wait recycles the single host
+slot. Victim destruction drains the owned consumer before reuse. During hit compute, the transfer
+is locally owned so an exception drains it before call vectors unwind; the policy hold prevents
+eviction. Successful upload/compute precedes new residency commit. Optional-stage rollback keeps
+verified siblings without returning partial candidate output. Clear empties policy and payload
+state while preserving storage/counters/high-water/demand sequence; held entries reject Clear.
+
+Runtime counters count actual released victims even if replacement enqueue/compute fails, with
+no false admission. Poisoned policy internals may be partially applied and are never reused;
+Stats measure remaining transfer-owned payloads and completed/failed work, not a recoverable
+cache. A fresh session is required after poisoning. GPU-hit logical bytes count source selection,
+including a subsequent failed identity/compute check. Request count is the demand sequence.
+
+Payload budgets are exact fixed-slot reservations, not whole-process bounds. Policy slot/key and
+temporary-plan metadata are bounded by slot count/reader limits but excluded from measured
+bookkeeping, alongside existing control/allocator/CUDA exclusions. Vectors/validation still
+allocate per call; direct-source setup remains per miss. RAM retention, prefetch, overlap, automatic
+budget sizing, model integration and cache latency measurement are not part of K6.
+
+Verification on restored final source:
+
+- Initial RED reports the K5 nonzero-retention gate (`k6-red.log`). GREEN then exercises fitting
+  reuse and unchanged zero-retention/serial paths. Final gate: **84 cases / 739 calls**.
+- Eight budgets (1/3/6/7/8/12/24/32 slots at 8 KiB), changing inputs/prefixes/matrices, clear/reuse,
+  row/column tails and group sizes 1/32/128. Wide/scale-dense cases also use 64 KiB slots and
+  a 2 MiB GPU budget. No benchmark tuning or default-cap change.
+- NumPy abs/rel `2e-4` and exact serial computation comparisons pass at prefixes 1–4. Independent
+  Python policy replay checks source counts, admissions/bypasses, cascade victims, final keys,
+  slot indices, recency, holds and memory high-water after each healthy operation.
+- The 24-packet `a/İ` prefix-4 fixture initially reads 196,608 physical SSD bytes and uploads
+  123,360 logical weight bytes. Repeated fitting calls have 24 hits, zero SSD bytes and zero
+  weight H2D. Test-only `cudaMemcpyAsync` wrapping independently counts actual weight uploads;
+  activation copies and old-serial control uploads are excluded from the per-call comparison.
+- Active holds force pressure fallback; queued consumers must finish before an incoming upload.
+  A test-only H2D guard refuses unsafe overwrite during the deliberate early-release mutant.
+  Existing actual allocation/registration wrappers verify fixed storage and cleanup.
+- Early/middle/late optional CRC/codec faults at every residual stage preserve output commit and
+  valid sibling residency; retries read only the failing packet when siblings fit. Missing optional
+  packs, warm mutation before/after use, cached arithmetic failure, allocation/counter exhaustion,
+  rejected invalid input and failure after actual eviction all pass their expected assertions.
+- Explicit CUDA/io_uring ON, Release, G++/CUDA host G++ 12, architecture 89: **20/20 pass, no skips**.
+  CPU-OFF: eight pass/twelve explained skips. 139 Python tests, doctor and both golden checks pass
+  on Mac/Linux (Linux at the fresh phase gate). Use the spec's configure commands and the K5
+  focused/full CTest commands above; target names are unchanged.
+- Linux Debug host UBSan passes both session gates (host CXX/linker flags as K5). Mac direct Clang
+  C++17 ASan/UBSan validates the rejecting unsupported stub, exit 77; CMake is still unavailable
+  on Mac. Neither result is CUDA device instrumentation; its prior memcheck launcher issue remains.
+- Five mutants fail: inverted hit predicate, missing host recycle, stale policy after Clear,
+  missing pre-use warm-file check, and omitted consumer synchronization. All were restored; the
+  shared `cuda_direct_packet_io.cpp` is unchanged. Final full gates ran after restoration.
+- All **118** source/build/test/dependency hashes match before/after exact reverse-patch removal
+  and clean fast-forward to `b5b3aee`. `k6-source.sha256` SHA-256:
+  `370d0ce650ae71034e69fdf440205eee1b7f539172298358c2408a61a0cfff54`.
+
+Ignored evidence: Linux `build/k6-*`; Mac copies `build/cache-check/k6-linux/`, Mac-specific logs
+`build/cache-check/k6-mac-*`. This proves functional GPU reuse, not TTFT/LLM throughput, a cache
+latency speedup, optimized-W4 acceptance or completion of the two-tier cache. Checkpoint C is
+ready for user review; K7 is not implemented or approved by this checkpoint report.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `k6-profile.json` | `6cd72c142a11990681dd1a606143cac7f9b974416c75f4ffbf09ac8496ac809a` |
+| `k6-final-cuda.log` | `d72592e52873a017e6690887675c5256fc0310c5518d6cf901a5f80a54252915` |
+| `k6-final-cpu.log` | `5a237be62d6eaff5cacb31188771ce60f98ec9dc61eb1353efd50802e5afd5d9` |
+| `k6-ubsan.log` | `17c6d484ff983630b1e87021e191b5425a96494d1893a6a615dd4d3d2c0ed0ab` |
+
 ## Exact next implementation action
 
-K0–K5 are complete; checkpoint B is approved. Execute K6 next: connect the verified native
-admission/eviction policy to bounded GPU retention and retain completed transfer owners between
-calls. A fitting warmed prefix must give exact GPU hits with zero weight SSD/H2D bytes; pressure
-must stream without changing precision or allocating another packet slot. Preserve prefix closure,
-consumer lifetime, file identity and whole-stage rollback. Prove changing inputs/prefixes/matrices,
-clear/reuse and independent counters before checkpoint C; RAM retention remains K7 after C review.
-Keep both serial and persistent-zero controls and the K3 ownership contract. Python is the offline
-oracle, not runtime orchestration. Follow `tasks/todo.md`; no default CLI or scheduler change yet.
+K0–K6 are complete. Present checkpoint C for review before K7. After approval, add bounded ordinary-
+RAM retention and promotion through the K3 verified-RAM bridge: a fitting RAM-only cache must have
+zero SSD reads, exact staging-copy/H2D bytes and unchanged precision. Revalidate RAM CRC/codec,
+poison on internal corruption, preserve independent per-tier prefix closure and deterministic
+policy, and prove mixed-budget pressure/clear/failure behavior. Do not pin the whole RAM cache or
+demote GPU bytes with D2H. Keep serial, zero-retention and GPU-only controls and the ownership
+contract. Python remains the offline oracle. Follow `tasks/todo.md`; no CLI/scheduler change yet.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
@@ -1375,13 +1461,17 @@ Mistral/Mixtral integration yet; a bounded eviction cache and model-quality prot
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete K5 recovery bundle (source plus current docs):
-`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-zero-retention.bundle`
-(Mac: `build/cache-check/cache-zero-retention.bundle`). Verify it with `git bundle verify`,
+retrieve this unpublished work. Complete K6/checkpoint-C recovery bundle (source plus current docs):
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-gpu-retention.bundle`
+(Mac: `build/cache-check/cache-gpu-retention.bundle`). Verify it with `git bundle verify`,
 compare the same-directory `.bundle.sha256` sidecar on both hosts and use its
-`codex/crc32c-acceleration` ref. The source-only `k5-source.bundle` is also retained; SHA-256:
-`ff7b4b93d1bcb5756bad1412dbe19d0939c571ef21a40cb7406c4bdee849b398`.
+`codex/crc32c-acceleration` ref. The source-only `k6-source.bundle` is also retained; SHA-256:
+`f144b864c8bbfc5bd1b60c512ae5bffb28eb6dbca483cfccc4e4c652d444580d`.
 The clean working/recovery clone remains `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+
+Historical complete K5 bundle (through `7e10a6e`):
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-zero-retention.bundle`
+(Mac: `build/cache-check/cache-zero-retention.bundle`). It does not include GPU retention.
 
 Historical complete K4/checkpoint-B bundle (through `f2aa0e5`):
 `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-session-ownership.bundle`
@@ -1406,7 +1496,7 @@ The historical complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
 establish transfer integrity. It does not include the later cache spec/plan/policy work; use the
-K5 bundle above for current work. A clean historical baseline recovery clone is
+K6 bundle above for current work. A clean historical baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.

@@ -7,7 +7,8 @@ Status: **implementation sequence and task list approved by the user ("devam et"
 K0–K2 are implemented and cross-host verified (`14c059a`); checkpoint A is approved ("devam et").
 K3 is verified on RTX 4090 (`d60cd25`); K4 ownership/lifecycle is verified (`ebb8a5a`).
 Checkpoint B is approved ("devam et"). K5 zero-retention execution is verified (`91298c5`);
-K6 GPU retention is next. Checkpoint C still requires K6.
+K6 GPU retention is verified (`b5b3aee`, implementation `2b79022`). Checkpoint C is ready for
+review; K7 ordinary-RAM retention is next only after that checkpoint.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
@@ -56,8 +57,8 @@ record test results and present the completed group for review before expanding 
 
 ### Verification and delivery
 
-Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. New target
-names below are planned, not existing passing tests. Every behavior change starts with a failing
+Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. K0–K6 policy/
+session gates exist; remaining tasks' new target names are planned. Every behavior change starts with a failing
 deterministic test, then a minimal implementation, relevant regressions and a scoped local commit.
 No publishing, merge, driver repair or primary-checkout reset is authorized.
 
@@ -104,7 +105,10 @@ CTests pass, plus focused host UBSan, actual CUDA allocation/registration accoun
 mutants. CPU-OFF: eight pass/eleven explained skips, including the verified rejecting session stub.
 Following checkpoint B approval, K5 real-file Run passes 41 cases / 213 calls, all 20 CUDA CTests,
 focused host UBSan and five mutation checks. CPU-OFF: eight pass/twelve explained skips. All 118
-source hashes match; nonzero retention Run still rejects. Full evidence/recovery paths are in HANDOFF.
+source hashes match; at K5 nonzero retention Run still rejected. K6 now passes 84 session cases /
+739 calls, exact native/Python residency and traffic accounting, actual CUDA H2D counts, protected
+lease/queued-consumer tests and five rejected mutants. Full CUDA remains 20/20, no skips; focused
+host UBSan and CPU gates pass. RAM Run remains gated. Full evidence/recovery paths are in HANDOFF.
 
 ## Completed: bounded v2 chunk execution
 

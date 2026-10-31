@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K5 are complete;
-checkpoints A/B are approved and K4 was explicitly requested. K6 GPU retention is next;
-checkpoint C is not complete. K1–K5 targets/tests exist; K6+ behavior remains planned.
+Execution order and task list approved by the subsequent "devam et". K0–K6 are complete;
+checkpoints A/B are approved; K6 was explicitly requested. Checkpoint C is ready for review;
+K7 follows that checkpoint. K1–K6 targets/tests exist; K7+ behavior remains planned.
 Full gates are in the spec. Select:
 
 ```sh
@@ -128,23 +128,38 @@ Actual CUDA allocation/registration wrappers prove fixed packet storage and per-
 Full CUDA: 20/20 pass, zero skips; Linux CPU-OFF eight pass/twelve explained skips; focused host
 UBSan passes. Mac/Linux Python: 139 tests; Mac unsupported-stub ASan/UBSan passes. Five mutants
 fail; restored runtime is byte-identical to `23fba88`; all 118 source hashes match across hosts.
-No retention, overlap, cache performance or device-memcheck claim. K6 remains the next slice.
+These K5 results did not include retention, overlap, cache performance or device-memcheck evidence.
 
-### K6 — GPU retention and pressure fallback (medium, up to 4 files; depends: K5)
+### K6 — GPU retention and pressure fallback (medium, 6 files; depends: K5)
 
-- [ ] Retain completed pooled transfers across calls and connect native policy admission/eviction.
+- [x] Retain completed pooled transfers across calls and connect native policy admission/eviction.
 - Acceptance: a fitting warmed prefix gives exactly S GPU hits and zero SSD/weight-H2D bytes;
   oversubscription preserves precision through streaming; valid siblings may survive optional
   rollback without changing output commit; each live/evicted slot follows completion rules.
 - Verify: `ctest --test-dir build/cache-cuda -R '^native.cached_chunk_(gemv|lifetime)$' --output-on-failure`;
   changing inputs/prefixes/matrices, clear/reuse, protected-lease and warm-file-mutation cases;
   full gates after implementation and independent expected cache counters.
-- Files: session header/source, `native/tests/cached_chunk_probe.cpp`, `scripts/check_native_weight_cache.py`.
+- Files: session public header, source/private layout, `native/tests/cached_chunk_probe.cpp`,
+  `scripts/check_native_cached_gemv.py`, CUDA CMake test-only upload wrapper linkage.
+
+Verified `b5b3aee` (implementation `2b79022`): 84 session cases / 739 calls, eight GPU slot budgets,
+all-prefix NumPy/serial parity and independent Python policy/counter/slot/recency comparisons.
+A fitting warmed prefix has exact GPU hits and zero SSD/weight-H2D; CUDA upload calls are also
+counted independently. Held leases force streaming without precision loss; queued consumers drain
+before victim reuse. Optional failures preserve output commit and verified sibling residency.
+Warm identity/arithmetic/allocation/counter failures poison; invalid preflight leaves cache usable.
+Failed replacement reports actual evictions without claiming admission. Clear preserves totals and
+high-water values. Five mutants fail; all were restored, including the unchanged transfer primitive.
+Full CUDA: 20/20, no skips; CPU-OFF: eight pass/twelve explained skips; 139 Python tests on Mac/Linux,
+Mac unsupported-stub ASan/UBSan and Linux host UBSan pass. All 118 source hashes match.
+No latency/LLM/device-memcheck claim; nonzero RAM Run remains gated for K7.
 
 ### Checkpoint C — GPU reuse
 
-- [ ] K5–K6 prove zero-retention parity, warm reuse and pressure fallback without precision loss.
-- [ ] Record result/source and present checkpoint before adding ordinary-RAM residency.
+- [x] K5–K6 prove zero-retention parity, warm reuse and pressure fallback without precision loss.
+- [x] Record result/source and present checkpoint before adding ordinary-RAM residency.
+
+Ready for user review; checkpoint C has not yet been approved for K7.
 
 ### K7 — Ordinary-RAM retention and promotion (medium, up to 4 files; depends: checkpoint C)
 

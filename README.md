@@ -103,7 +103,7 @@ Dördüncü dilimde eklenen Linux direct-I/O testinin sözleşmesi, canonical pa
 pack için `io_uring + O_DIRECT` yolunu buffered `pread` oracle'ıyla fonksiyonel olarak
 karşılaştırmak; legacy unpadded terminal tail'i sessizce fallback yapmak yerine açıkça
 `buffered-only` olarak sınıflandırmaktır. Beşinci dilim, direct okuyucuyu CUDA registered-ring'e
-bağlar. Güncel Linux CUDA-ON test sayısı 17'dir; ortam ve doğrulama kayıtları
+bağlar. Güncel Linux CUDA-ON test sayısı 20'dir; ortam ve doğrulama kayıtları
 `docs/HANDOFF.md` içindedir. Container kontrat testleri kilitli Python/NumPy ortamını kullanır;
 C++ okuyucu ve GPU hesap arayüzü çalışma sırasında Python'a bağımlı değildir.
 CUDA CTest ayrıca materialize-plus-cuBLAS
@@ -139,6 +139,24 @@ Tek host/GPU paket slotu kullanılır; yalnız bütün chunk'ları tamamlanan st
 Eksik/bozuk isteğe bağlı residual, son tamamlanmış stage'e döner. Varsayılan paket sınırı 256 KiB;
 metadata, doğrulama kopyaları ve giriş/çıkış vektörleri bu sınıra dahil değildir.
 [V2 API ve format](docs/FORMAT_V2.md), [4090 ölçümleri](docs/HOST_BASELINE.md).
+
+V2 parçalarını çağrılar arasında GPU'da tutmak için opt-in `HARPQ::cached_chunk_session` hedefini
+linkleyin. CUDA cihazı ve çağıran thread oturum boyunca aynı kalmalıdır:
+
+```cpp
+#include "harpq/cached_chunk_session.hpp"
+
+harpq::native_runtime::WeightCacheConfig config{256 * 1024, 2 * 1024 * 1024, 0};
+harpq::native_runtime::CachedChunkSession session("artifacts/query-v2.harpq", config);
+auto result = session.Run("layers.0.attention.query", x, 2);
+// result.computation: çıktı/prefix/stop; result.counters: bu çağrı; session.Stats(): birikimli.
+```
+
+Bütçeye sığan sıcak prefix, ağırlıkları SSD'den okumadan ve H2D yapmadan hesaplanır. Bütçe
+yetmezse precision düşürmeden streaming yapılır. Varsayılan retention bütçeleri sıfırdır;
+nonzero RAM bütçesiyle `Run` henüz kapalıdır (K7). Hatalı yürütme sonrası poisoned oturum yeniden
+kullanılamaz. Bu özellik gerçek LLM veya latency hızlanması iddiası değildir.
+[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [K6 / RTX 4090 kanıtları](docs/HANDOFF.md).
 
 Yukarıdaki CMake yapılandırmasına `-DCMAKE_BUILD_TYPE=Release` ekleyip yeniden derledikten sonra,
 CUDA/io_uring **ON** ile eşleştirilmiş 64/256/1024 KiB karşılaştırması:
