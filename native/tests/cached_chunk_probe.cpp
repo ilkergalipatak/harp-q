@@ -37,10 +37,24 @@ struct AllocationLedger {
   }
 } device_allocations, host_registrations;
 int malloc_failure_after = -1;  // Test-only vector-allocation failure, owner thread.
+std::uint64_t weight_upload_bytes = 0;
+std::atomic<bool> eviction_consumer_done{true};
+bool guard_eviction_upload = false;
+std::size_t eviction_guards = 0;
 extern "C" cudaError_t __real_cudaMalloc(void**, std::size_t);
 extern "C" cudaError_t __real_cudaFree(void*);
 extern "C" cudaError_t __real_cudaHostRegister(void*, std::size_t, unsigned int);
 extern "C" cudaError_t __real_cudaHostUnregister(void*);
+extern "C" cudaError_t __real_cudaMemcpyAsync(void*, const void*, std::size_t, cudaMemcpyKind, cudaStream_t);
+extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void* src, std::size_t bytes,
+                                            cudaMemcpyKind kind, cudaStream_t stream) {
+  if (kind == cudaMemcpyHostToDevice && guard_eviction_upload && !eviction_consumer_done.load()) {
+    return cudaErrorNotReady;  // Fail safely rather than overwrite a guarded consumer's payload.
+  }
+  const auto status = __real_cudaMemcpyAsync(dst, src, bytes, kind, stream);
+  if (status == cudaSuccess && kind == cudaMemcpyHostToDevice) { weight_upload_bytes += bytes; }
+  return status;
+}
 extern "C" cudaError_t __wrap_cudaMalloc(void** pointer, std::size_t bytes) {
   if (malloc_failure_after == 0) { malloc_failure_after = -1; return cudaErrorMemoryAllocation; }
   if (malloc_failure_after > 0) { --malloc_failure_after; }
@@ -321,6 +335,13 @@ void Gemv(const std::string& path) {
     try {
       if (operation.value("op", "run") == "clear") {
         session.ClearWeights(); response["clear"] = true;
+      } else if (operation.value("op", "run") == "hold" || operation.value("op", "run") == "release") {
+        Require(bool(state.gpu_policy), "hold requires GPU policy");
+        for (const auto& entry : state.gpu_policy->Snapshot().entries) {
+          if (operation["op"] == "hold") { state.gpu_policy->Hold(entry.key); }
+          else { state.gpu_policy->Release(entry.key); }
+        }
+        response["control"] = operation["op"];
       } else {
         const auto id = operation.at("matrix").get<std::string>();
         auto input = operation.at("input").get<std::vector<float>>();
@@ -333,6 +354,9 @@ void Gemv(const std::string& path) {
         if (operation.value("arithmetic", false)) { std::fill(input.begin(), input.end(), std::numeric_limits<float>::max()); }
         if (operation.contains("exhaust_counter")) {
           if (operation["exhaust_counter"] == "requests") { state.counters.requests = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "gpu_hits") { state.counters.gpu_hits = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "gpu_bytes") { state.counters.gpu_hit_logical_bytes = std::numeric_limits<std::uint64_t>::max(); }
+          else if (operation["exhaust_counter"] == "evictions") { state.counters.gpu.evictions = std::numeric_limits<std::uint64_t>::max(); }
           else { state.counters.ssd_physical_bytes = std::numeric_limits<std::uint64_t>::max(); }
         }
         if (operation.contains("consumer_failure_after")) {
@@ -340,6 +364,17 @@ void Gemv(const std::string& path) {
         }
         malloc_failure_after = operation.value("malloc_failure_after", -1);
         if (operation.value("no_new_packet", false)) { CudaPacketDevicePoolTestAccess::Fault(1); }
+        if (operation.value("queued_eviction", false)) {
+          state.before_eviction_for_test = [](CudaPacketTransfer& victim) {
+            ++eviction_guards;
+            eviction_consumer_done = false;
+            guard_eviction_upload = true;
+            Check(cudaLaunchHostFunc(victim.consumer_stream(), [](void*) {
+              std::this_thread::sleep_for(std::chrono::milliseconds(80));
+              eviction_consumer_done = true;
+            }, nullptr));
+          };
+        }
         const auto mutate_pack = [&, id] {
           const auto& stage = *state.reader.matrix(id).chunks.front().stages[0];
           std::fstream file(path + "/" + state.reader.packs()[stage.pack_index].name,
@@ -353,7 +388,11 @@ void Gemv(const std::string& path) {
           before_return = mutate_pack;
           state.before_return_for_test = [] { before_return(); };
         }
+        const auto upload_before = weight_upload_bytes;
+        const auto guards_before = eviction_guards;
         const auto run = session.Run(id, input, prefix, bias);
+        const auto actual_upload = weight_upload_bytes - upload_before;
+        Require(run.counters.weight_h2d_bytes == actual_upload, "reported/actual CUDA weight upload mismatch");
         if (operation.value("no_new_packet", false)) {
           Reject<std::exception>([&] { CudaPacketDevicePool extra(1, cap); }, "Run allocated a fresh packet destination");
         }
@@ -371,9 +410,17 @@ void Gemv(const std::string& path) {
                 "Run exceeded retention budget");
         response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
         response["gpu_call"] = PolicyCounters(run.counters.gpu);
+        response["actual_weight_h2d"] = actual_upload;
+        response["guarded_evictions"] = eviction_guards - guards_before;
       }
     } catch (const std::exception& error) { response["error"] = error.what(); }
     state.before_return_for_test = nullptr; before_return = {};
+    state.before_eviction_for_test = nullptr;
+    if (guard_eviction_upload) {
+      guard_eviction_upload = false;
+      Check(cudaDeviceSynchronize());  // Also keeps deliberate early-release mutants safe.
+      Require(eviction_consumer_done.load(), "eviction consumer did not drain");
+    }
     malloc_failure_after = -1; CudaPacketDevicePoolTestAccess::Fault(0);
     Require(device_allocations.live == cap + gpu_budget && host_registrations.live == cap,
             "Run leaked per-call storage or changed persistent slots");
@@ -383,6 +430,24 @@ void Gemv(const std::string& path) {
     response["total"] = Counters(stats.counters);
     response["poisoned"] = stats.poisoned;
     response["gpu_total"] = PolicyCounters(stats.counters.gpu);
+    if (!stats.poisoned) {
+      auto residents = Json::array();
+      if (state.gpu_policy) {
+        const auto policy = state.gpu_policy->Snapshot();
+        Require(policy.occupied_bytes == stats.memory.gpu_occupied_bytes &&
+                policy.high_water_bytes == stats.memory.gpu_high_water_bytes &&
+                PolicyCounters(policy.counters) == PolicyCounters(stats.counters.gpu), "policy/payload accounting mismatch");
+        for (const auto& entry : policy.entries) {
+          const auto& payload = state.gpu_entries.at(entry.slot);
+          const auto& chunk = state.reader.matrix(entry.key.matrix_id).chunks.at(entry.key.chunk_index);
+          Require(payload.transfer && payload.transfer->device_data() && payload.chunk == &chunk &&
+                  payload.stage == &*chunk.stages.at(entry.key.stage), "policy/payload residency mismatch");
+          residents.push_back({{"matrix", entry.key.matrix_id}, {"chunk", entry.key.chunk_index},
+              {"stage", entry.key.stage}, {"slot", entry.slot}, {"last_use", entry.last_use}, {"held", entry.held}});
+        }
+      }
+      response["resident"] = std::move(residents);
+    }
     response["memory"] = {{"host", stats.memory.registered_host_bytes},
         {"streaming", stats.memory.streaming_device_bytes}, {"vectors", stats.memory.device_vector_bytes},
         {"validation", stats.memory.host_validation_peak_bytes}, {"metadata", stats.memory.host_metadata_peak_bytes},

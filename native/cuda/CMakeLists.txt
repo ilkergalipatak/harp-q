@@ -116,6 +116,7 @@ if(HARPQ_HAS_IO_URING)
     target_compile_definitions(harpq_cached_chunk_probe PRIVATE HARPQ_CACHED_CUDA=1)
     target_compile_options(harpq_cached_chunk_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_options(harpq_cached_chunk_probe PRIVATE -Wl,--wrap=cudaMalloc -Wl,--wrap=cudaFree
+      -Wl,--wrap=cudaMemcpyAsync
       -Wl,--wrap=cudaHostRegister -Wl,--wrap=cudaHostUnregister)
     add_test(NAME native.cached_chunk_lifetime COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/scripts/check_native_cached_lifetime.py --probe $<TARGET_FILE:harpq_cached_chunk_probe>)

@@ -290,6 +290,9 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
               std::size_t victim_number = 0;
               for (const auto& victim : plan->evicted()) {
                 const auto slot = *state.gpu_policy->Plan(victim).slot();
+                if (state.before_eviction_for_test) {
+                  state.before_eviction_for_test(*state.gpu_entries.at(slot).transfer);
+                }
                 state.gpu_entries.at(slot) = Impl::GpuEntry{};  // Join consumer before reuse.
                 record_gpu(&CachePolicyCounters::evictions, 1);
                 if (victim_number++) { record_gpu(&CachePolicyCounters::cascade_victims, 1); }

@@ -19,6 +19,7 @@ struct CachedChunkSession::Impl {
   static WeightCacheConfig Preflight(WeightCacheConfig config);
   static thread_local bool fail_ram_allocation;  // One-shot, test-only injection.
   void (*before_return_for_test)() = nullptr;  // Deterministic post-use file-mutation test gate.
+  void (*before_eviction_for_test)(CudaPacketTransfer&) = nullptr;  // Pending-consumer test gate.
 
   const WeightCacheConfig config;
   const std::thread::id owner_thread = std::this_thread::get_id();

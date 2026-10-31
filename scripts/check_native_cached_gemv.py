@@ -9,6 +9,7 @@ import tempfile
 
 import numpy as np
 from check_native_chunks import fixture, corrupt_chunk, ChunkedContainerReader, progressive_matmul
+from harpq.weight_cache import CacheKey, TierPolicy
 
 
 def empty_counts():
@@ -55,6 +56,80 @@ def check_success(op, response, matrices, reader, totals, failure=None):
     assert response["total"] == totals, (response["total"], totals)
     assert response["memory"]["vectors"] >= (layout.original_shape[1] + 2 * layout.original_shape[0] + 128) * 4
     assert response["memory"]["metadata"] == len(reader.manifest["packs"])
+
+
+def check_gpu(operations, responses, matrices, reader, budget, failure=None, capacity=8192):
+    """Independent per-packet policy oracle plus numerical/physical-work accounting."""
+    policy = TierPolicy(budget, capacity)
+    totals = empty_counts()
+    sequence = 0
+    for op, response in zip(operations, responses):
+        action = op.get("op", "run")
+        if action == "clear":
+            if not policy.can_clear():
+                assert "error" in response and not response["poisoned"]
+            else:
+                policy.clear()
+                assert response["clear"]
+        elif action in ("hold", "release"):
+            for entry in policy.snapshot()["entries"]:
+                getattr(policy, action)(CacheKey(**entry["key"]))
+        else:
+            assert "error" not in response and not response["poisoned"], response
+            before = policy.counters
+            counts = empty_counts()
+            effective, stop = 0, 0
+            for stage in range(op["prefix"]):
+                if not all(reader.available(op["matrix"], stage, c.index) for c in reader.layouts[op["matrix"]].chunks()):
+                    stop = 1
+                    break
+                stage_counts = counts.copy()
+                stage_applied = 0
+                packets = sorted((r for r in reader.records if r.metadata["matrix_id"] == op["matrix"] and r.stage == stage),
+                                 key=lambda r: r.metadata["chunk_index"])
+                for packet in packets:
+                    key = CacheKey(op["matrix"], packet.metadata["chunk_index"], stage)
+                    sequence += 1
+                    counts["requests"] += 1
+                    hit = policy.contains(key)
+                    if hit:
+                        counts["gpu_hits"] += 1
+                        counts["gpu_bytes"] += packet.length
+                    else:
+                        counts["ssd_attempts"] += 1
+                        counts["physical"] += (packet.length + 4095) // 4096 * 4096
+                        counts["logical"] += packet.length
+                        if failure == (key.matrix_id, stage, key.chunk_index):
+                            stop = 2
+                            break
+                        counts["h2d"] += packet.length
+                    plan = policy.plan(key)
+                    policy.commit(plan, sequence, packet.length)
+                    counts["computed"] += 1
+                    stage_applied += packet.length
+                if stop:
+                    for waste, work in (("discarded", "computed"), ("wasted_physical", "physical"),
+                                        ("wasted_logical", "logical"), ("wasted_h2d", "h2d")):
+                        counts[waste] += counts[work] - stage_counts[work]
+                    break
+                effective += 1
+                counts["applied"] += stage_applied
+            np.testing.assert_allclose(response["result"]["output"], progressive_matmul(
+                op["input"], matrices[op["matrix"]], prefix=effective, bias=op.get("bias") or None), atol=2e-4, rtol=2e-4)
+            assert (response["result"]["prefix"], response["result"]["stop"]) == (effective, stop)
+            assert response["call"] == counts, (op, response["call"], counts)
+            assert response["actual_weight_h2d"] == counts["h2d"]
+            assert response["gpu_call"] == {k: v - before[k] for k, v in policy.counters.items()}
+            for key, value in counts.items():
+                totals[key] += value
+        assert response["total"] == totals, (response["total"], totals)
+        assert response["gpu_total"] == policy.counters
+        snapshot = policy.snapshot()
+        assert response["memory"]["gpu_reserved"] == budget
+        assert response["memory"]["gpu_occupied"] == snapshot["occupied_bytes"]
+        assert response["memory"]["gpu_peak"] == snapshot["high_water_bytes"]
+        assert response["resident"] == [dict(matrix=e["key"]["matrix_id"], chunk=e["key"]["chunk_index"],
+            stage=e["key"]["stage"], slot=e["slot"], last_use=e["last_use"], held=e["held"]) for e in snapshot["entries"]]
 
 
 def main():
@@ -127,6 +202,142 @@ def main():
                 np.testing.assert_allclose(response["result"]["output"], progressive_matmul(
                     op["input"], matrices[name], prefix=op["prefix"], bias=op["bias"]), atol=2e-4, rtol=2e-4)
 
+        path = root / "gpu-pressure"
+        matrices, samples = fixture(path)
+        operations = []
+        for repeat in range(3):
+            operations.append(dict(op="clear"))
+            for prefix in (4, 1, 3, 2, 4, 4):
+                for matrix, sample in samples.items():
+                    operations.append(demand(matrix, sample, prefix, no_new_packet=True,
+                        input=(np.asarray(sample["input"]) * (repeat - 0.75)).tolist(),
+                        bias=sample["bias"] if repeat % 2 == 0 else []))
+        for slots in (1, 3, 6, 7, 8, 12, 24, 32):
+            budget = slots * 8192
+            responses = invoke(path, operations, gpu_budget=budget)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(operations, responses, matrices, reader, budget)
+            if slots == 24:
+                assert responses[-1]["gpu_total"]["cascade_victims"] > 0
+
+        # Active leases protect every victim; streaming must still execute at the requested prefix.
+        first, second = list(samples)
+        operations = [demand(first, samples[first], 1), dict(op="hold"), dict(op="clear"),
+                      demand(second, samples[second]), dict(op="release"),
+                      demand(second, samples[second]), dict(op="clear"), demand(first, samples[first])]
+        responses = invoke(path, operations, gpu_budget=8192)
+        with ChunkedContainerReader(path) as reader:
+            check_gpu(operations, responses, matrices, reader, 8192)
+        assert responses[3]["gpu_call"]["capacity_bypasses"] > 0
+
+        operations = [demand(first, samples[first], 1), demand(second, samples[second], 1,
+                      queued_eviction=True, no_new_packet=True)]
+        responses = invoke(path, operations, gpu_budget=8192)
+        with ChunkedContainerReader(path) as reader:
+            check_gpu(operations, responses, matrices, reader, 8192)
+        assert responses[1]["guarded_evictions"] == 2
+
+        # Different codec geometry and large chunks must also reuse packed GPU bytes.
+        for label, shape, group in (("wide", (129, 2049), 128), ("scales", (5, 9), 1)):
+            path = root / ("gpu-" + label)
+            matrices, samples = fixture(path, shapes=[(label, shape)], cap=65536, group=group)
+            operations = [demand(label, samples[label], p, no_new_packet=True) for p in (4, 1, 4, 2, 3, 4)]
+            responses = invoke(path, operations, capacity=65536, gpu_budget=32 * 65536)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(operations, responses, matrices, reader, 32 * 65536, capacity=65536)
+
+        for codec in (False, True):
+            for stage in (1, 2, 3):
+                for chunk in (0, 3, 5):
+                    path = root / f"gpu-optional-{codec}-{stage}-{chunk}"
+                    matrices, samples = fixture(path)
+                    name = next(iter(samples))
+                    corrupt_chunk(path, name, stage, chunk, codec=codec)
+                    operations = [demand(name, samples[name], p) for p in (1, 2, 3, 4, 4)]
+                    operations += [dict(op="clear"), operations[-1]]
+                    responses = invoke(path, operations, gpu_budget=32 * 8192)
+                    with ChunkedContainerReader(path) as reader:
+                        check_gpu(operations, responses, matrices, reader, 32 * 8192, (name, stage, chunk))
+                    assert responses[4]["call"]["ssd_attempts"] == 1  # Retry only the failing packet.
+
+        for stage in (1, 3):
+            path = root / f"gpu-missing-{stage}"
+            matrices, samples = fixture(path)
+            name = next(iter(samples))
+            with ChunkedContainerReader(path) as reader:
+                missing = next(r.pack_name for r in reader.records if r.stage == stage)
+            (path / missing).unlink()  # This test's disposable optional-pack fixture.
+            operations = [demand(name, samples[name], p) for p in (4, 1, 2, 3, 4)]
+            responses = invoke(path, operations, gpu_budget=32 * 8192)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(operations, responses, matrices, reader, 32 * 8192)
+            assert responses[-1]["call"]["ssd_attempts"] == responses[-1]["call"]["h2d"] == 0
+
+        # Warm-cache failures must neither silently fall back nor permit later reuse.
+        for label, fault in (("changed-before", dict(mutate_before=True)), ("changed-after", dict(mutate_after=True)),
+                             ("arithmetic", dict(arithmetic=True)), ("allocation", dict(malloc_failure_after=2)),
+                             ("counter", dict(exhaust_counter="requests")),
+                             ("hit-counter", dict(exhaust_counter="gpu_hits")),
+                             ("hit-bytes", dict(exhaust_counter="gpu_bytes")),
+                             ("evictions", dict(exhaust_counter="evictions"))):
+            path = root / ("gpu-fatal-" + label)
+            matrices, samples = fixture(path)
+            name = next(iter(samples))
+            good = demand(name, samples[name], control=False)
+            operations = [good, good | fault, good, dict(op="clear")]
+            responses = invoke(path, operations, gpu_budget=32 * 8192)
+            assert "error" not in responses[0]
+            broken = responses[1]
+            assert "error" in broken and broken["poisoned"], (label, broken)
+            for response in responses[2:]:
+                assert "poisoned" in response["error"] and response["total"] == broken["total"]
+            expected_policy = responses[0]["gpu_total"] | (dict(evictions=2**64 - 1) if label == "evictions" else {})
+            assert broken["gpu_total"] == expected_policy
+            assert broken["total"]["h2d"] == responses[0]["total"]["h2d"]
+            assert broken["total"]["ssd_attempts"] == responses[0]["total"]["ssd_attempts"]
+            if label in ("changed-before", "arithmetic"):
+                assert broken["total"]["gpu_hits"] == 1
+            if label == "changed-after":
+                assert broken["total"]["gpu_hits"] == responses[0]["total"]["requests"]
+
+        path = root / "gpu-eviction-error"
+        matrices, samples = fixture(path)
+        first, second = list(samples)
+        warm = demand(first, samples[first], control=False)
+        failed = demand(second, samples[second], 1, control=False, consumer_failure_after=0)
+        responses = invoke(path, [warm, failed, warm, dict(op="clear")], gpu_budget=8192)
+        with ChunkedContainerReader(path) as reader:
+            check_gpu([warm], responses[:1], matrices, reader, 8192)
+            packet = next(r for r in reader.records if r.metadata["matrix_id"] == second and r.stage == 0)
+        initial, broken = responses[:2]
+        assert "error" in broken and broken["poisoned"] and broken["memory"]["gpu_occupied"] == 0
+        expected = initial["total"].copy()
+        for key, amount in dict(requests=1, ssd_attempts=1, logical=packet.length, h2d=packet.length,
+                physical=(packet.length + 4095) // 4096 * 4096, wasted_logical=packet.length,
+                wasted_h2d=packet.length, wasted_physical=(packet.length + 4095) // 4096 * 4096).items():
+            expected[key] += amount
+        assert broken["total"] == expected
+        assert broken["gpu_total"] == initial["gpu_total"] | dict(evictions=initial["gpu_total"]["evictions"] + 1)
+        for response in responses[2:]:
+            assert "poisoned" in response["error"] and response["total"] == expected
+
+        path = root / "gpu-invalid-input"
+        _, samples = fixture(path)
+        name = next(iter(samples))
+        good = demand(name, samples[name])
+        operations = [good]
+        for fault in (dict(prefix=0), dict(prefix=5), dict(input=[]), dict(bias=[0]),
+                      dict(matrix="absent"), dict(nonfinite="input"), dict(nonfinite="bias")):
+            operations += [good | fault, good]
+        responses = invoke(path, operations, gpu_budget=32 * 8192)
+        for i in range(1, len(responses), 2):
+            bad, retry = responses[i:i+2]
+            assert "error" in bad and not bad["poisoned"]
+            for key in ("total", "gpu_total", "resident", "memory"):
+                assert bad[key] == responses[i-1][key]
+            assert "error" not in retry and retry["call"]["gpu_hits"] == retry["call"]["requests"]
+            assert retry["actual_weight_h2d"] == retry["call"]["ssd_attempts"] == 0
+
         path = root / "invalid-input"
         matrices, samples = fixture(path)
         name, sample = next(iter(samples.items()))
@@ -143,7 +354,7 @@ def main():
                     assert "error" in response and not response["poisoned"] and response["total"] == totals
                 else:
                     check_success(op, response, matrices, reader, totals)
-        for config in (dict(capacity=4096), dict(ram_budget=8192)):
+        for config in (dict(capacity=4096), dict(ram_budget=8192), dict(gpu_budget=8192, ram_budget=8192)):
             response = invoke(path, [good], **config)[0]
             assert "error" in response and not response["poisoned"] and response["total"] == empty_counts()
 
