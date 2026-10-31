@@ -4,6 +4,7 @@ import argparse
 import errno
 import json
 import os
+import random
 from pathlib import Path
 import subprocess
 import tempfile
@@ -176,6 +177,14 @@ def main():
             assert len(responses) == len(operations)
             for response in responses:
                 assert response["memory"]["host"] == response["memory"]["streaming"] == config.get("capacity", 8192)
+                reports = [(response["total"], response["total_ratios"])]
+                if "call" in response:
+                    reports.append((response["call"], response["call_ratios"]))
+                for counts, ratios in reports:
+                    for label, denominator in (("physical_per_read_logical", "logical"),
+                                               ("physical_per_committed_logical", "applied")):
+                        expected = counts["physical"] / counts[denominator] if counts[denominator] else None
+                        assert ratios[label] == expected, (ratios, counts)
             cases += 1
             calls += len(operations)
             return responses
@@ -565,6 +574,46 @@ def main():
         assert broken["gpu_total"] == initial["gpu_total"] | dict(evictions=initial["gpu_total"]["evictions"] + 1)
         for response in responses[2:]:
             assert "poisoned" in response["error"] and response["total"] == expected
+
+        # Seeded end-to-end traces differ from the fixed pressure pattern above.
+        path = root / "seeded-cache-replay"
+        matrices, samples = fixture(path)
+        for seed in (19, 77):
+            rng = random.Random(seed)
+            operations = []
+            for index in range(40):
+                if index % 13 == 0:
+                    operations.append(dict(op="clear"))
+                name = rng.choice(list(samples))
+                operations.append(demand(name, samples[name], rng.randrange(1, 5), no_new_packet=True,
+                    input=(np.asarray(samples[name]["input"]) * rng.choice((-1.25, 0.5, 1))).tolist(),
+                    bias=samples[name]["bias"] if rng.randrange(2) else []))
+            for gpu_slots, ram_slots in ((0, 7), (5, 9), (9, 5)):
+                config = dict(gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+                first = invoke(path, operations, **config)
+                assert invoke(path, operations, **config) == first
+                with ChunkedContainerReader(path) as reader:
+                    check_gpu(operations, first, matrices, reader, config["gpu_budget"], ram_budget=config["ram_budget"])
+
+        # An unused residual pack is outside this call's touched set, but must be
+        # checked as soon as a later call uses it, including fully warm tiers.
+        for gpu_slots, ram_slots in ((32, 0), (0, 32), (1, 32)):
+            for after in (False, True):
+                path = root / f"warm-residual-identity-{gpu_slots}-{after}"
+                _, samples = fixture(path)
+                name, sample = next(iter(samples.items()))
+                good = demand(name, sample, control=False)
+                fault = good | dict(mutate_stage=3, **({"mutate_after": True} if after else {"mutate_before": True, "prefix": 2}))
+                operations = [good, fault, good, dict(op="clear")]
+                responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+                broken_index = 1 if after else 2
+                if not after:
+                    assert "error" not in responses[1] and responses[1]["result"]["prefix"] == 2
+                broken = responses[broken_index]
+                assert "error" in broken and broken["poisoned"]
+                assert broken["total"]["ssd_attempts"] == responses[0]["total"]["ssd_attempts"]
+                for response in responses[broken_index+1:]:
+                    assert "poisoned" in response["error"] and response["total"] == broken["total"]
 
         path = root / "gpu-invalid-input"
         _, samples = fixture(path)

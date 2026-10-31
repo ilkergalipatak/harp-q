@@ -355,6 +355,14 @@ Json PolicyCounters(const CachePolicyCounters& c) {
           {"capacity_bypasses", c.capacity_bypasses}, {"evictions", c.evictions},
           {"cascade_victims", c.cascade_victims}};
 }
+// Evidence-report ratios only; the production API deliberately exposes raw counters.
+Json Ratios(const WeightCacheCounters& c) {
+  const auto divide = [&](std::uint64_t denominator) {
+    return denominator ? Json(static_cast<double>(c.ssd_physical_bytes) / static_cast<double>(denominator)) : Json(nullptr);
+  };
+  return {{"physical_per_read_logical", divide(c.ssd_logical_bytes)},
+          {"physical_per_committed_logical", divide(c.committed_logical_bytes)}};
+}
 void Gemv(const std::string& path) {
   const auto request = Json::parse(std::cin);
   const auto cap = request.value("capacity", std::size_t{8192});
@@ -363,6 +371,13 @@ void Gemv(const std::string& path) {
   const auto ram_budget = request.value("ram_budget", std::size_t{0});
   CachedChunkSession session(path, {cap, gpu_budget, ram_budget});
   auto& state = CachedChunkSessionTestAccess::State(session);
+  const auto session_fds = FileCount();
+  std::size_t observed_vector_high_water = 0;
+  const auto observe_run_peak = [&] {
+    Require(device_allocations.peak >= cap + gpu_budget && host_registrations.peak == cap,
+            "Run changed pinned registration or device reservation");
+    observed_vector_high_water = std::max(observed_vector_high_water, device_allocations.peak - cap - gpu_budget);
+  };
   static std::function<void()> before_return;
   Json responses = Json::array();
   for (const auto& operation : request.at("operations")) {
@@ -433,7 +448,7 @@ void Gemv(const std::string& path) {
           };
         }
         const auto mutate_pack = [&, id] {
-          const auto& stage = *state.reader.matrix(id).chunks.front().stages[0];
+          const auto& stage = *state.reader.matrix(id).chunks.front().stages.at(operation.value("mutate_stage", std::size_t{0}));
           std::fstream file(path + "/" + state.reader.packs()[stage.pack_index].name,
                             std::ios::binary | std::ios::in | std::ios::out);
           char byte = 0;
@@ -461,9 +476,12 @@ void Gemv(const std::string& path) {
         }
         const auto upload_before = weight_upload_bytes;
         run_upload_start = upload_before;
+        device_allocations.peak = device_allocations.live;
+        host_registrations.peak = host_registrations.live;
         const auto guards_before = eviction_guards;
         const auto run = session.Run(id, input, prefix, bias);
         const auto actual_upload = weight_upload_bytes - upload_before;
+        observe_run_peak();
         run_upload_start.reset();  // Exclude the independent serial control below.
         DirectPacketIoTestAccess::Clear();
         Require(run.counters.weight_h2d_bytes == actual_upload, "reported/actual CUDA weight upload mismatch");
@@ -485,12 +503,16 @@ void Gemv(const std::string& path) {
         response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
         response["gpu_call"] = PolicyCounters(run.counters.gpu);
         response["ram_call"] = PolicyCounters(run.counters.ram);
+        response["call_ratios"] = Ratios(run.counters);
         response["actual_weight_h2d"] = actual_upload;
         response["guarded_evictions"] = eviction_guards - guards_before;
       }
     } catch (const std::exception& error) {
       response["error"] = error.what();
-      if (run_upload_start) { response["actual_weight_h2d"] = weight_upload_bytes - *run_upload_start; }
+      if (run_upload_start) {
+        observe_run_peak();
+        response["actual_weight_h2d"] = weight_upload_bytes - *run_upload_start;
+      }
     }
     state.before_return_for_test = nullptr; before_return = {};
     state.before_eviction_for_test = nullptr;
@@ -510,7 +532,10 @@ void Gemv(const std::string& path) {
     Require(state.streaming_pool->in_use() == 0 && state.ring->TryAcquireFilling().has_value(),
             "Run leaked an active streaming lease");
     const auto stats = session.Stats();
+    Require(FileCount() == session_fds, "Run/Clear leaked file descriptors");
+    Require(stats.memory.device_vector_bytes == observed_vector_high_water, "observed/reported vector high-water mismatch");
     response["total"] = Counters(stats.counters);
+    response["total_ratios"] = Ratios(stats.counters);
     response["poisoned"] = stats.poisoned;
     response["gpu_total"] = PolicyCounters(stats.counters.gpu);
     response["ram_total"] = PolicyCounters(stats.counters.ram);
