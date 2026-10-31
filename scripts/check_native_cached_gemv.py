@@ -256,6 +256,19 @@ def main():
                 np.testing.assert_allclose(response["result"]["output"], progressive_matmul(
                     op["input"], matrices[name], prefix=op["prefix"], bias=op["bias"]), atol=2e-4, rtol=2e-4)
 
+        # Delay default-stream stage initialization: nonblocking compute must not
+        # consume the candidate until its seed (and earlier input/bias) is ready.
+        path = root / "stage-seed-order"
+        matrices, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        for gpu_slots, ram_slots in ((0, 0), (32, 0), (0, 32), (1, 32)):
+            operations = [demand(name, sample)]
+            operations += [demand(name, sample, p, delay_stage_seed=True,
+                           bias=sample["bias"] if p % 2 else []) for p in (1, 2, 3, 4)]
+            responses = invoke(path, operations, gpu_budget=gpu_slots * 8192, ram_budget=ram_slots * 8192)
+            with ChunkedContainerReader(path) as reader:
+                check_gpu(operations, responses, matrices, reader, gpu_slots * 8192, ram_budget=ram_slots * 8192)
+
         path = root / "gpu-pressure"
         matrices, samples = fixture(path)
         operations = []
@@ -515,6 +528,10 @@ def main():
                 assert delta["discarded"] == after % 6
                 committed = sum(p.length for p in packets[:after // 6 * 6])
                 assert delta["applied"] == committed
+                failed_stage_bytes = sum(p.length for p in packets[after // 6 * 6:after+1])
+                assert delta["wasted_physical"] == (0 if warm else (after % 6 + 1) * 8192)
+                assert delta["wasted_logical"] == (0 if warm else failed_stage_bytes)
+                assert delta["wasted_h2d"] == (0 if warm and gpu_slots == 32 else failed_stage_bytes)
                 assert broken["actual_weight_h2d"] == delta["h2d"]
                 if warm:
                     assert delta["ssd_attempts"] == delta["logical"] == delta["physical"] == 0

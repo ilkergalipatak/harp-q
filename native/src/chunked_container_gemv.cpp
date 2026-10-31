@@ -58,6 +58,9 @@ ChunkedGemvResult RunChunkedContainerGemv(
       break;
     }
     detail::Check(cudaMemcpy(candidate, committed, rows * sizeof(float), cudaMemcpyDeviceToDevice));
+    // D2D cudaMemcpy is host-asynchronous and the packet consumer is nonblocking.
+    // Finish the seed and prior input/bias initialization before launching compute.
+    detail::Check(cudaStreamSynchronize(nullptr));
     const auto before_reads = result.logical_bytes_read, before_physical = result.physical_bytes;
     const auto before_h2d = result.h2d_bytes, before_computed = result.computed_chunks;
     std::size_t stage_applied = 0;

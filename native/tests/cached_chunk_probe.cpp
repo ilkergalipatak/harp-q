@@ -42,6 +42,7 @@ std::atomic<bool> eviction_consumer_done{true};
 bool guard_eviction_upload = false;
 std::size_t eviction_guards = 0;
 int interrupt_compute_after = -1;
+bool delay_stage_seed = false;
 std::atomic<bool> interrupted_consumer_done{true};
 std::size_t interrupted_consumers = 0, premature_vector_releases = 0;
 extern "C" cudaError_t __real_cudaMalloc(void**, std::size_t);
@@ -49,6 +50,17 @@ extern "C" cudaError_t __real_cudaFree(void*);
 extern "C" cudaError_t __real_cudaHostRegister(void*, std::size_t, unsigned int);
 extern "C" cudaError_t __real_cudaHostUnregister(void*);
 extern "C" cudaError_t __real_cudaMemcpyAsync(void*, const void*, std::size_t, cudaMemcpyKind, cudaStream_t);
+extern "C" cudaError_t __real_cudaMemcpy(void*, const void*, std::size_t, cudaMemcpyKind);
+extern "C" cudaError_t __wrap_cudaMemcpy(void* dst, const void* src, std::size_t bytes, cudaMemcpyKind kind) {
+  if (delay_stage_seed && kind == cudaMemcpyDeviceToDevice) {
+    // Widen the default-stream seed / nonblocking-consumer race on warm cache hits.
+    const auto status = cudaLaunchHostFunc(nullptr, [](void*) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    }, nullptr);
+    if (status != cudaSuccess) { return status; }
+  }
+  return __real_cudaMemcpy(dst, src, bytes, kind);
+}
 extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void* src, std::size_t bytes,
                                             cudaMemcpyKind kind, cudaStream_t stream) {
   if (kind == cudaMemcpyDeviceToDevice && stream && interrupt_compute_after >= 0) {
@@ -432,6 +444,7 @@ void Gemv(const std::string& path) {
         }
         malloc_failure_after = operation.value("malloc_failure_after", -1);
         interrupt_compute_after = operation.value("interrupt_compute_after", -1);
+        delay_stage_seed = operation.value("delay_stage_seed", false);
         if (operation.contains("read_completions")) {
           DirectPacketIoTestAccess::Completions(operation["read_completions"].get<std::vector<int>>());
         }
@@ -494,7 +507,8 @@ void Gemv(const std::string& path) {
           if (!gpu_budget && !ram_budget) { Require(actual == expected, "session/serial mismatch"); }
           else {
             for (const auto* key : {"output", "prefix", "stop", "applied", "computed", "discarded"}) {
-              Require(actual.at(key) == expected.at(key), "cached/serial computation mismatch");
+              Require(actual.at(key) == expected.at(key), ("cached/serial computation mismatch: " + std::string(key) +
+                      " actual=" + actual.at(key).dump() + " expected=" + expected.at(key).dump()).c_str());
             }
           }
         }
@@ -523,6 +537,7 @@ void Gemv(const std::string& path) {
     }
     malloc_failure_after = -1; CudaPacketDevicePoolTestAccess::Fault(0);
     interrupt_compute_after = -1;
+    delay_stage_seed = false;
     Require(interrupted_consumer_done.load() && premature_vector_releases == 0,
             "interrupted consumer outlived call vectors");
     response["interrupted_consumers"] = interrupted_consumers - interrupted_before;

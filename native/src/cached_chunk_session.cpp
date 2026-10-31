@@ -237,6 +237,9 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
       stage_active = true;
       std::uint64_t stage_applied = 0;
       detail::Check(cudaMemcpy(candidate, committed, rows * sizeof(float), cudaMemcpyDeviceToDevice));
+      // D2D cudaMemcpy returns before completion; nonblocking consumers do not
+      // wait for this default-stream seed (or earlier input/bias initialization).
+      detail::Check(cudaStreamSynchronize(nullptr));
       for (const auto& chunk : matrix.chunks) {
         const auto& descriptor = *chunk.stages[stage];
         const CacheKey key{state.gpu_policy || state.ram_policy ? id : "", chunk.index, stage};
