@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K6 are complete;
-checkpoints A/B are approved; K6 was explicitly requested. Checkpoint C is ready for review;
-K7 follows that checkpoint. K1–K6 targets/tests exist; K7+ behavior remains planned.
+Execution order and task list approved by the subsequent "devam et". K0–K7 are complete;
+checkpoints A/B/C are approved; K7 was explicitly requested. K8 integrated adversarial proof
+is next; checkpoint D remains open. K1–K7 targets/tests exist; K8+ behavior remains planned.
 Full gates are in the spec. Select:
 
 ```sh
@@ -159,17 +159,25 @@ No latency/LLM/device-memcheck claim; nonzero RAM Run remains gated for K7.
 - [x] K5–K6 prove zero-retention parity, warm reuse and pressure fallback without precision loss.
 - [x] Record result/source and present checkpoint before adding ordinary-RAM residency.
 
-Ready for user review; checkpoint C has not yet been approved for K7.
+Checkpoint C is approved by the user's explicit K7 implementation/test request.
 
 ### K7 — Ordinary-RAM retention and promotion (medium, up to 4 files; depends: checkpoint C)
 
-- [ ] Admit verified SSD payloads into bounded ordinary RAM and promote hits via the K3 bridge.
+- [x] Admit verified SSD payloads into bounded ordinary RAM and promote hits via the K3 bridge.
 - Acceptance: fitting RAM-only cache gives zero SSD reads with exact weight-H2D/copy counts;
   mixed independent tiers preserve prefix closure; cached-RAM corruption is fatal/poisoning;
   no entire host cache is pinned and no GPU eviction triggers D2H demotion.
 - Verify: focused cached-session CTests, RAM-only/mixed/pressure/clear traces and per-event exact
   reservations; all-prefix NumPy and serial comparisons, then full CPU/CUDA gates.
 - Files: session header/source, `native/tests/cached_chunk_probe.cpp`, `scripts/check_native_weight_cache.py`.
+
+Implemented `dad32e1`; proof `651f05f`. Actual changes also include the private ownership header
+and the existing cached-GEMV harness (`scripts/check_native_cached_gemv.py`). The native policy
+header/source gained only additive `ValidateClear()` so held/revision checks finish for both tiers
+before either mutates. This is a justified expansion of the four-file estimate, not a new policy.
+RTX 4090: 160 cases / 1578 calls, RAM-only/mixed exact oracle, held/overflow atomic Clear,
+RAM CRC/codec fatality, warm file identity and failed-consumer accounting. Full CUDA/CPU and
+sanitizer evidence, limits and four rejected mutants are recorded in HANDOFF. K8 is not marked done.
 
 ### K8 — Adversarial integrity, rollback and accounting proof (medium, up to 5 files; depends: K7)
 

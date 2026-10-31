@@ -1,10 +1,17 @@
 # HARP-Q handoff
 
+K7 ordinary-RAM retention and promotion is implemented after explicit user approval:
+implementation `dad32e1`, proof `651f05f`. Lookup is GPU → RAM → SSD with independent tier
+budgets and one pinned staging slot. RTX 4090: 20/20 CUDA CTests, zero skips; 160 session cases /
+1578 calls; four rejected mutants restored. All 118 source hashes match. A fitting RAM-only warm
+prefix reads zero SSD bytes but still copies/uploads its logical weights. K8 is next; checkpoint D
+and K9 measurements remain open. See the K7 evidence section and current recovery bundle below.
+
 K6 is complete after explicit user approval: implementation `2b79022`, expanded proof `b5b3aee`.
-GPU-only retention now reuses verified packets across calls; fitting warm calls have zero weight
+GPU-only retention reuses verified packets across calls; fitting warm calls have zero weight
 SSD/H2D traffic. RTX 4090: 20/20 CUDA CTests, no skips; 84 session cases / 739 calls; host UBSan
-and five mutation checks pass. All 118 source hashes match. Checkpoint C is ready for review;
-K7 ordinary-RAM retention follows approval. RAM Run remains explicitly gated; no latency claim.
+and five mutation checks pass. All 118 source hashes match. The user subsequently approved
+checkpoint C and K7 above. At the K6 milestone RAM Run was still gated; no latency claim.
 
 K5 is complete after the user's "devam et" approval of checkpoint B: Run implementation
 `23fba88`, expanded proof `91298c5`. Real v2 files execute through a persistent zero-retention
@@ -83,7 +90,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated GPU-retention source: `b5b3aee5c82557b8b0c883f635b8fb6fbb4af75b` (K6).
+- Latest validated two-tier source: `651f05f6a4d5bcf5e6c40e91bbc30f0c58f703eb` (K7).
+- Prior validated GPU-retention source: `b5b3aee5c82557b8b0c883f635b8fb6fbb4af75b` (K6).
 - Prior validated zero-retention source: `91298c52ad7b937ac143fced0fb9a6c34dd343f0` (K5).
 - Prior validated session/lifecycle source: `ebb8a5ad8654fc3f771e767ab3760adfa2d65c8d` (K4).
 - Latest validated RAM-to-GPU transfer source: `d60cd252daf4042cec6260e30799c1ceb5e57695` (K3).
@@ -1434,15 +1442,84 @@ ready for user review; K7 is not implemented or approved by this checkpoint repo
 | `k6-final-cpu.log` | `5a237be62d6eaff5cacb31188771ce60f98ec9dc61eb1353efd50802e5afd5d9` |
 | `k6-ubsan.log` | `17c6d484ff983630b1e87021e191b5425a96494d1893a6a615dd4d3d2c0ed0ab` |
 
+## 2026-10-31 — K7 ordinary-RAM retention and GPU promotion
+
+Source `651f05f6a4d5bcf5e6c40e91bbc30f0c58f703eb`, implementation `dad32e1`, starting from
+`8c41333` on both hosts. Same isolated Linux checkout and RTX 4090 environment: Ubuntu 24.04,
+kernel 6.11.0-28-generic, driver 580.178.04, CUDA toolkit 12.0, G++ 12, Release, explicit CUDA and
+io_uring ON, architecture 89. No model download, production data, kernel/format/dependency/CLI
+change, publishing or primary-checkout modification. The unrelated user AGENTS.md edit is preserved.
+
+The session owns fixed ordinary-RAM payload slots, not pinned retention memory. It checks GPU,
+then RAM, then disk; RAM and GPU prefix closure/replacement are independent. Verified SSD loads
+admit to RAM before GPU. RAM hits recheck CRC/codec/geometry and immutable pack identity, copy
+logical bytes into the single registered slot and use the existing K3 pooled transfer. GPU eviction
+does not demote with D2H. Budget pressure streams without changing requested precision. Internal
+RAM corruption is fatal/poisoning, unlike optional disk failure's whole-stage rollback.
+
+The two-tier Clear preflights held state and revision overflow for both policies before mutation.
+Its additive native `ValidateClear()` is the only policy API change; victim ordering is unchanged.
+RAM admission remains visible in poisoned stats if a later GPU consumer fails. RAM hit demand
+bytes and actual staging-copy bytes are distinct; H2D remains successfully enqueued logical bytes,
+not partial-DMA measurement on enqueue failure. Payload budgets exclude the documented metadata,
+validation, allocator and driver overhead; this is not a total-process memory cap.
+
+Verification:
+
+- Initial RED fails explicitly at the old K7 RAM gate (`build/k7-red.log`). Final restored tests
+  cover 160 cases / 1578 calls: all prefixes, changed inputs/bias, two UTF-8 matrix IDs, tails,
+  64-KiB wide/scale-dense geometry, zero/one-slot/oversubscribed/asymmetric budgets and exact replay.
+- Independent Python policy oracle matches both tiers' residency, recency, holds, admissions,
+  evictions/cascades, occupancy/high-water and source/traffic counters. A test-only CUDA wrapper
+  checks actual weight H2D; registration/allocation ledgers enforce one pinned/streaming slot.
+- RAM-only `129x257`, group 32, prefix 4, batch one, `C=8192,G=0,R=196608`: 24 packets.
+  Cold read is 196608 physical SSD / 123360 logical SSD and H2D bytes. After that one warm-up,
+  a warm prefix-4 call has 24 RAM hits, zero SSD bytes, 123360 staging-copy and H2D bytes.
+  These are exact functional byte counts, not timed measurements or an LLM context workload.
+- RAM-only and mixed optional CRC/codec failures at stages 1/2/3 and chunks 0/3/5 preserve stage
+  rollback and retry only the failed packet when fitting. Missing residuals, warm pack changes,
+  invalid-input retry, counter exhaustion, internal RAM CRC/codec corruption, GPU consumer failure,
+  held/revision-overflow Clear and pending-consumer GPU eviction during RAM promotion are covered.
+- Full explicit-ON suite: 20/20 passed, zero skips (`build/k7-final-cuda.log`). Linux CPU-OFF:
+  eight passed / twelve explicit CUDA skips (`build/k7-final-cpu.log`). Mac/Linux reference:
+  139 tests plus smoke and golden checks pass. Mac CMake is unavailable; the unsupported-session
+  stub instead compiles with ASan/UBSan and returns explicit skip 77, not NVIDIA evidence.
+- Four temporary mutants were rejected: inverted RAM-hit predicate, omitted RAM CRC, omitted
+  second-tier Clear preflight, omitted RAM-to-pinned copy. All were restored; focused CUDA gates
+  pass again (`build/k7-restored.log`). No transfer primitive or kernel mutation remains.
+- Linux host UBSan Debug repeats both focused gates successfully, including all 160 cases /
+  1578 calls (`build/k7-ubsan.log`). This instruments host C++, not CUDA device instructions.
+- Five-axis review: CRC/file boundaries and fatal-vs-optional handling preserved; consumer ownership
+  and fixed reservations retained; one existing policy/bridge reused without dependencies. The
+  linear policy and per-hit validation/copy cost are deliberate baseline costs, not optimized claims.
+
+The passive profile intentionally leaves O_DIRECT unverified until an active fio probe; actual
+native direct-I/O tests above passed. No fresh fio/bandwidth or cache-latency benchmark was run.
+CUDA device memcheck's known launcher limitation is still open; host sanitizers are not a device
+race detector. K8 broader adversarial checkpoint and K9 matched measurements remain pending.
+
+118-file manifest `build/cache-check/k7-source.sha256` SHA-256:
+`2d7eef828387b47353966c335a6f54c7d4d8c675a0a242211a8e7083bf31f47c`.
+Ignored logs/profile are Linux `build/k7-*`; local copies are `build/cache-check/k7-linux/` and
+`build/cache-check/k7-mac-*`. Git contains neither packs nor large outputs.
+
+Evidence SHA-256 (same on both hosts):
+
+| File | SHA-256 |
+| --- | --- |
+| `k7-profile.json` | `21dd6f39055ef9e17c3f2da89b93b02e13e2a4758b8bdf1883a93b6e12dc4a30` |
+| `k7-final-cuda.log` | `87ba7c544ae20c1f4808dffea4fed4379273480b925a5a96aa96f6fdd38a4842` |
+| `k7-final-cpu.log` | `837e14fa6d78d69b3ae7a8a6f499d2e05448e3c4bf82d7f06ac6418c94155db7` |
+| `k7-ubsan.log` | `af29a63311487a58c0787c13e070478f7d5e6b4e0b9a3dfd1f7220a6d93d4936` |
+
 ## Exact next implementation action
 
-K0–K6 are complete. Present checkpoint C for review before K7. After approval, add bounded ordinary-
-RAM retention and promotion through the K3 verified-RAM bridge: a fitting RAM-only cache must have
-zero SSD reads, exact staging-copy/H2D bytes and unchanged precision. Revalidate RAM CRC/codec,
-poison on internal corruption, preserve independent per-tier prefix closure and deterministic
-policy, and prove mixed-budget pressure/clear/failure behavior. Do not pin the whole RAM cache or
-demote GPU bytes with D2H. Keep serial, zero-retention and GPU-only controls and the ownership
-contract. Python remains the offline oracle. Follow `tasks/todo.md`; no CLI/scheduler change yet.
+K0–K7 are complete. Next is K8 integrated adversarial/integrity/lifetime proof per `tasks/todo.md`;
+do not call checkpoint D complete or begin K9 latency measurements yet. Extend fault/interruption
+coverage across GPU/RAM/SSD, verify whole-stage rollback and actual/failed-work accounting,
+include the specified dependency/reservation/transfer/rollback mutants and preserve the explicit
+device-instrumentation limitation if unresolved. Keep serial, zero-retention, GPU-only and RAM-only
+controls and ownership semantics. Python remains the offline oracle; no CLI/scheduler change yet.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
@@ -1455,13 +1532,21 @@ CUDA memcheck launcher diagnosis is also outstanding. The pool's warm serial spe
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
-Mistral/Mixtral integration yet; a bounded eviction cache and model-quality protocol are still needed.
+Mistral/Mixtral integration yet; K8 integrated cache proof and a model-quality protocol are still needed.
 
 ## Recovery on either machine
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete K6/checkpoint-C recovery bundle (source plus current docs):
+retrieve this unpublished work. Complete K7 recovery bundle (source plus current docs):
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-ram-retention.bundle`
+(Mac: `build/cache-check/cache-ram-retention.bundle`). Verify it with `git bundle verify`, compare
+its same-directory `.bundle.sha256` sidecar on both hosts and use its `codex/crc32c-acceleration`
+ref. Source-only `k7-source.bundle` SHA-256:
+`d43e588aeca217e770b97f988179a910f62caf51ab4d8b32d13360233ddf6308`.
+The clean working/recovery clone remains `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+
+Historical complete K6/checkpoint-C recovery bundle (source plus docs through `8c41333`):
 `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-gpu-retention.bundle`
 (Mac: `build/cache-check/cache-gpu-retention.bundle`). Verify it with `git bundle verify`,
 compare the same-directory `.bundle.sha256` sidecar on both hosts and use its

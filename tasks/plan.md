@@ -7,8 +7,9 @@ Status: **implementation sequence and task list approved by the user ("devam et"
 K0–K2 are implemented and cross-host verified (`14c059a`); checkpoint A is approved ("devam et").
 K3 is verified on RTX 4090 (`d60cd25`); K4 ownership/lifecycle is verified (`ebb8a5a`).
 Checkpoint B is approved ("devam et"). K5 zero-retention execution is verified (`91298c5`);
-K6 GPU retention is verified (`b5b3aee`, implementation `2b79022`). Checkpoint C is ready for
-review; K7 ordinary-RAM retention is next only after that checkpoint.
+K6 GPU retention is verified (`b5b3aee`, implementation `2b79022`). Checkpoint C is approved by
+the explicit K7 request. K7 ordinary-RAM retention is implemented (`dad32e1`, proof `651f05f`);
+cross-host results are in HANDOFF. K8 remains next; checkpoint D and K9 measurements are not closed.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 
@@ -57,7 +58,7 @@ record test results and present the completed group for review before expanding 
 
 ### Verification and delivery
 
-Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. K0–K6 policy/
+Use the commands in `SPEC_WEIGHT_CACHE.md` and focused commands in `tasks/todo.md`. K0–K7 policy/
 session gates exist; remaining tasks' new target names are planned. Every behavior change starts with a failing
 deterministic test, then a minimal implementation, relevant regressions and a scoped local commit.
 No publishing, merge, driver repair or primary-checkout reset is authorized.

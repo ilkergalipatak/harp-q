@@ -5,9 +5,10 @@ K0–K2 policy/reference components are implemented and verified (`14c059a`), as
 RAM pooled-transfer bridge (`d60cd25`). K4 session construction/ownership is verified (`ebb8a5a`).
 Checkpoint B is approved; K5 zero-retention Run is verified (`91298c5`, implementation `23fba88`).
 K6 GPU-only retention is verified (`b5b3aee`, implementation `2b79022`): warm reuse, pressure
-fallback and independent traffic/policy parity pass on RTX 4090. Checkpoint C is ready for review.
-Nonzero RAM budgets still reject Run until K7; RAM retention and cache benchmarks are not
-implemented. See `tasks/plan.md` and
+fallback and independent traffic/policy parity pass on RTX 4090. Checkpoint C is approved by the
+explicit K7 request. K7 implements bounded ordinary-RAM retention and promotion (`dad32e1`);
+verification details are in HANDOFF. K8 integrated adversarial proof and K9 measurements remain
+pending; this does not close checkpoint D. See `tasks/plan.md` and
 `tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.
@@ -202,6 +203,22 @@ admissions count only completed uploaded/computed packets installed in a slot. T
 policy is never reused or treated as a valid replay state. Stats still report remaining payload
 occupancy and actual completed/failed work. Successful call-boundary policy state/counters match
 the independent oracle exactly; no production request trace is retained.
+
+K7 applies those counters independently to RAM. GPU hits do not touch a duplicate RAM entry.
+RAM-hit logical bytes count source selection before integrity checks; staging-copy bytes count
+only the completed logical-byte CPU copy. CRC/codec checks occur before publication and are
+outside optional disk-failure recovery. RAM admission commits after successful SSD validation,
+before GPU admission/compute; that valid RAM entry survives a later GPU error in poisoned stats.
+The GPU admission counter still requires successful compute. RAM victim-slot discovery and all
+fallible policy validation precede its payload changes. The synchronous CPU copy needs no retained
+RAM lease: the owned registered slot supplies the subsequent DMA independently.
+
+`WeightCacheTier::ValidateClear()` is a non-mutating full preflight (held entries and revision
+overflow), unlike `CanClear()`'s held-entry predicate. Session Clear validates both tiers before
+mutating either, then clears policy/payloads without allocation, preserving counters/high-water.
+This narrow additive interface is needed for all-or-nothing two-tier clearing; formats and existing
+single-tier policy behavior are unchanged. Tests inject held entries and exhausted revisions in
+either tier. Metadata remains excluded from whole-process accounting as specified above.
 
 Report both SSD physical / SSD logical and SSD physical / committed logical ratios, with explicit
 denominators. Zero-denominator ratios are unavailable, not NaN/infinity or an invented success.

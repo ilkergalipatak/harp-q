@@ -140,23 +140,28 @@ Eksik/bozuk isteğe bağlı residual, son tamamlanmış stage'e döner. Varsayı
 metadata, doğrulama kopyaları ve giriş/çıkış vektörleri bu sınıra dahil değildir.
 [V2 API ve format](docs/FORMAT_V2.md), [4090 ölçümleri](docs/HOST_BASELINE.md).
 
-V2 parçalarını çağrılar arasında GPU'da tutmak için opt-in `HARPQ::cached_chunk_session` hedefini
+V2 parçalarını çağrılar arasında GPU ve RAM'de tutmak için opt-in `HARPQ::cached_chunk_session` hedefini
 linkleyin. CUDA cihazı ve çağıran thread oturum boyunca aynı kalmalıdır:
 
 ```cpp
 #include "harpq/cached_chunk_session.hpp"
 
-harpq::native_runtime::WeightCacheConfig config{256 * 1024, 2 * 1024 * 1024, 0};
+// Paket kapasitesi, GPU bütçesi, normal RAM bütçesi (bayt).
+harpq::native_runtime::WeightCacheConfig config{256 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024};
 harpq::native_runtime::CachedChunkSession session("artifacts/query-v2.harpq", config);
 auto result = session.Run("layers.0.attention.query", x, 2);
 // result.computation: çıktı/prefix/stop; result.counters: bu çağrı; session.Stats(): birikimli.
 ```
 
-Bütçeye sığan sıcak prefix, ağırlıkları SSD'den okumadan ve H2D yapmadan hesaplanır. Bütçe
-yetmezse precision düşürmeden streaming yapılır. Varsayılan retention bütçeleri sıfırdır;
-nonzero RAM bütçesiyle `Run` henüz kapalıdır (K7). Hatalı yürütme sonrası poisoned oturum yeniden
-kullanılamaz. Bu özellik gerçek LLM veya latency hızlanması iddiası değildir.
-[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [K6 / RTX 4090 kanıtları](docs/HANDOFF.md).
+GPU bütçesine sığan sıcak prefix, ağırlıkları SSD'den okumadan ve H2D yapmadan hesaplanır.
+`config.ram_cache_bytes` ile normal RAM önbelleği de açılabilir: RAM hit'inde SSD okunmaz,
+ancak mantıksal paket baytları tek pinned tampon üzerinden GPU'ya kopyalanır. Kaynak sırası
+GPU → RAM → SSD'dir; katmanların bütçeleri ve prefix bağımlılıkları bağımsızdır. Bütçe
+yetmezse precision düşürmeden streaming yapılır. Varsayılan retention bütçeleri sıfırdır.
+RAM'in tamamı pin edilmez; dahili RAM CRC/codec bozulması fatal hatadır.
+Hatalı yürütme sonrası poisoned oturum yeniden kullanılamaz.
+Bu özellik gerçek LLM veya latency hızlanması iddiası değildir.
+[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [K7 / RTX 4090 kanıtları](docs/HANDOFF.md).
 
 Yukarıdaki CMake yapılandırmasına `-DCMAKE_BUILD_TYPE=Release` ekleyip yeniden derledikten sonra,
 CUDA/io_uring **ON** ile eşleştirilmiş 64/256/1024 KiB karşılaştırması:

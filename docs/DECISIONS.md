@@ -551,7 +551,14 @@ connects zero-retention Run to real v2 files and the unchanged GEMV kernel, with
 immutable-file checks, per-call/cumulative accounting and fatal-error poisoning. K6 (`b5b3aee`,
 implementation `2b79022`) adds GPU-only retention through the unchanged native policy and pooled
 transfer owners. RTX 4090 proves warm zero-SSD/H2D, pressure fallback and all-prefix parity.
-RAM retention remains explicitly gated for K7; no cache latency or completed two-tier-cache claim.
+The subsequent explicit K7 request approves checkpoint C. K7 (`dad32e1`) adds ordinary-RAM slots
+and GPU → RAM → SSD lookup. RAM admission is independent and precedes GPU admission; RAM hits
+recheck CRC/codec, copy logical bytes into the one registered slot and use the K3 bridge. Internal
+RAM corruption is fatal even for residuals; optional disk failure retains whole-stage rollback.
+No GPU eviction demotes bytes with D2H and the RAM cache is not registered/pinned. A narrow native
+`ValidateClear()` addition checks both tiers, including revision overflow, before either changes;
+checking only held entries could otherwise leave a partially cleared healthy session.
+K8 integrated adversarial proof and K9 matched measurements remain pending. No cache latency claim.
 K4 bookkeeping reports the session object and entry arrays, excluding reader and pool/ring control
 allocations, allocator/CUDA overhead and caller vectors. Host page alignment is checked before
 allocation so registration cannot silently round the staging slot beyond its capacity.
