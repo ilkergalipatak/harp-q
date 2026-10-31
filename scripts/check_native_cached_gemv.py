@@ -173,6 +173,26 @@ def main():
                 for op, response in zip(operations, responses):
                     check_success(op, response, matrices, reader, totals)
 
+        path = root / "ram-fitting"
+        matrices, samples = fixture(path)
+        name, sample = next(iter(samples.items()))
+        operations = [demand(name, sample, prefix, no_new_packet=True) for prefix in (4, 1, 2, 3, 4)]
+        with ChunkedContainerReader(path) as reader:
+            records = [r for r in reader.records if r.metadata["matrix_id"] == name]
+            responses = invoke(path, operations, ram_budget=len(records) * 8192)
+            for i, (op, response) in enumerate(zip(operations, responses)):
+                assert "error" not in response and not response["poisoned"], response
+                packets = [r for r in records if r.stage < op["prefix"]]
+                logical = sum(r.length for r in packets)
+                assert response["call"]["h2d"] == response["actual_weight_h2d"] == logical
+                assert response["call"]["ram_hits"] == (len(packets) if i else 0)
+                assert response["call"]["ram_copy"] == (logical if i else 0)
+                assert response["call"]["ssd_attempts"] == (0 if i else len(packets))
+                if i:
+                    assert response["call"]["physical"] == response["call"]["logical"] == 0
+                np.testing.assert_allclose(response["result"]["output"], progressive_matmul(
+                    op["input"], matrices[name], prefix=op["prefix"], bias=op["bias"]), atol=2e-4, rtol=2e-4)
+
         path = root / "gpu-fitting"
         matrices, samples = fixture(path)
         name, sample = next(iter(samples.items()))
@@ -354,7 +374,7 @@ def main():
                     assert "error" in response and not response["poisoned"] and response["total"] == totals
                 else:
                     check_success(op, response, matrices, reader, totals)
-        for config in (dict(capacity=4096), dict(ram_budget=8192), dict(gpu_budget=8192, ram_budget=8192)):
+        for config in (dict(capacity=4096),):
             response = invoke(path, [good], **config)[0]
             assert "error" in response and not response["poisoned"] and response["total"] == empty_counts()
 

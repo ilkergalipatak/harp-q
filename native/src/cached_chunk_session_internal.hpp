@@ -28,7 +28,7 @@ struct CachedChunkSession::Impl {
   ChunkedContainerReader reader;
   WeightCacheCounters counters;
   WeightCacheMemory memory;
-  std::unique_ptr<WeightCacheTier> gpu_policy;
+  std::unique_ptr<WeightCacheTier> gpu_policy, ram_policy;
   // Reverse destruction: transfers before pools, pools before registered ring,
   // reader last. No in-flight source escapes the later synchronous Run call.
   std::unique_ptr<CudaPacketRing> ring;

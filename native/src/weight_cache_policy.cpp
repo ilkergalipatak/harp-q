@@ -186,9 +186,12 @@ void WeightCacheTier::Release(const CacheKey& key) {
 bool WeightCacheTier::CanClear() const noexcept {
   return std::none_of(slots_.begin(), slots_.end(), [](const auto& s) { return s && s->held; });
 }
-void WeightCacheTier::Clear() {
+void WeightCacheTier::ValidateClear() const {
   if (!CanClear()) { throw std::invalid_argument("cannot clear held cache"); }
   CheckAdd(revision_);
+}
+void WeightCacheTier::Clear() {
+  ValidateClear();
   for (auto& slot : slots_) { slot.reset(); }
   ++revision_;
 }

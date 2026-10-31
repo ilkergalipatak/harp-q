@@ -47,6 +47,7 @@ WeightCacheConfig CachedChunkSession::Impl::Preflight(WeightCacheConfig config) 
   Add(sizeof(Impl), Add(Bytes(config.gpu_cache_bytes / cap, sizeof(GpuEntry)),
                         Bytes(config.ram_cache_bytes / cap, sizeof(RamEntry))));
   Bytes(config.gpu_cache_bytes / cap, sizeof(std::optional<CachePolicyEntry>));
+  Bytes(config.ram_cache_bytes / cap, sizeof(std::optional<CachePolicyEntry>));
   return config;
 }
 CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig requested,
@@ -61,6 +62,7 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
     retention_pool = std::make_unique<CudaPacketDevicePool>(config.gpu_cache_bytes / cap, cap);
   }
   if (config.ram_cache_bytes) {
+    ram_policy = std::make_unique<WeightCacheTier>(config.ram_cache_bytes, cap);
     if (fail_ram_allocation) { fail_ram_allocation = false; throw std::bad_alloc(); }
     ram_payload.reset(new std::uint8_t[static_cast<std::size_t>(config.ram_cache_bytes)]);
   }
@@ -109,8 +111,11 @@ WeightCacheStats CachedChunkSession::Stats() const {
 void CachedChunkSession::ClearWeights() {
   impl_->CheckAccess();
   CallGuard call(impl_->busy);
-  // Policy checks are fallible but do not touch payloads; clear is atomic to callers.
+  // Validate both tiers before either mutation; no concurrent policy access is allowed.
+  if (impl_->gpu_policy) { impl_->gpu_policy->ValidateClear(); }
+  if (impl_->ram_policy) { impl_->ram_policy->ValidateClear(); }
   if (impl_->gpu_policy) { impl_->gpu_policy->Clear(); }
+  if (impl_->ram_policy) { impl_->ram_policy->Clear(); }
   for (auto& entry : impl_->gpu_entries) { entry = Impl::GpuEntry{}; }
   for (auto& entry : impl_->ram_entries) { entry = Impl::RamEntry{}; }
 }
@@ -118,9 +123,6 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                                             std::size_t target, const std::vector<float>& bias) {
   impl_->CheckAccess();
   auto& state = *impl_;
-  if (state.config.ram_cache_bytes) {
-    throw std::logic_error("RAM retention execution is unavailable until K7");
-  }
   const auto& matrix = state.reader.matrix(id);
   const auto rows = matrix.geometry.original_rows, columns = matrix.geometry.original_columns;
   const auto finite = [](const auto& values) {
@@ -154,6 +156,10 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
     call.gpu.*field += amount;
     state.counters.gpu.*field += amount;
   };
+  const auto record_ram = [&](std::uint64_t CachePolicyCounters::* field, std::uint64_t amount) {
+    call.ram.*field += amount;
+    state.counters.ram.*field += amount;
+  };
   const auto discard_stage = [&] {
     record(&WeightCacheCounters::discarded_chunks, call.computed_chunks - stage_before.computed_chunks);
     record(&WeightCacheCounters::discarded_logical_bytes, call.ssd_logical_bytes - stage_before.ssd_logical_bytes);
@@ -179,21 +185,25 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
       }
     };
     for (auto field : {&WeightCacheCounters::requests, &WeightCacheCounters::ssd_attempts, &WeightCacheCounters::gpu_hits,
+                       &WeightCacheCounters::ram_hits,
                        &WeightCacheCounters::computed_chunks, &WeightCacheCounters::discarded_chunks}) {
       headroom(state.counters.*field, packets);
     }
     for (auto field : {&WeightCacheCounters::ssd_logical_bytes, &WeightCacheCounters::weight_h2d_bytes,
-                       &WeightCacheCounters::gpu_hit_logical_bytes,
+                       &WeightCacheCounters::gpu_hit_logical_bytes, &WeightCacheCounters::ram_hit_logical_bytes,
+                       &WeightCacheCounters::ram_staging_copy_bytes,
                        &WeightCacheCounters::committed_logical_bytes, &WeightCacheCounters::discarded_logical_bytes,
                        &WeightCacheCounters::discarded_h2d_bytes}) { headroom(state.counters.*field, logical); }
     headroom(state.counters.ssd_physical_bytes, physical);
     headroom(state.counters.discarded_physical_bytes, physical);
-    if (state.gpu_policy) {
+    for (const auto* tier : {state.gpu_policy ? &state.counters.gpu : nullptr,
+                             state.ram_policy ? &state.counters.ram : nullptr}) {
+      if (!tier) { continue; }
       if (packets > std::numeric_limits<std::uint64_t>::max() / 4) { throw std::overflow_error("policy work overflow"); }
       for (auto field : {&CachePolicyCounters::admissions, &CachePolicyCounters::dependency_bypasses,
-                         &CachePolicyCounters::capacity_bypasses}) { headroom(state.counters.gpu.*field, packets); }
-      headroom(state.counters.gpu.evictions, packets * 4);
-      headroom(state.counters.gpu.cascade_victims, packets * 3);
+                         &CachePolicyCounters::capacity_bypasses}) { headroom(tier->*field, packets); }
+      headroom(tier->evictions, packets * 4);
+      headroom(tier->cascade_victims, packets * 3);
     }
     std::vector<std::uint8_t> touched(state.reader.packs().size(), 0);
     state.memory.host_metadata_peak_bytes = std::max(state.memory.host_metadata_peak_bytes, touched.capacity());
@@ -229,7 +239,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
       detail::Check(cudaMemcpy(candidate, committed, rows * sizeof(float), cudaMemcpyDeviceToDevice));
       for (const auto& chunk : matrix.chunks) {
         const auto& descriptor = *chunk.stages[stage];
-        const CacheKey key{state.gpu_policy ? id : "", chunk.index, stage};
+        const CacheKey key{state.gpu_policy || state.ram_policy ? id : "", chunk.index, stage};
         const bool hit = state.gpu_policy && state.gpu_policy->Contains(key);
         std::optional<CacheAdmission> plan;
         std::optional<CudaPacketTransfer> transfer;
@@ -250,67 +260,125 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
           transfer.emplace(std::move(*entry.transfer));
           entry.transfer.reset();
         } else {
-          record(&WeightCacheCounters::ssd_attempts, 1);
-          CudaDirectPackFile source(*state.ring, state.reader.DirectPackPath(descriptor.pack_index),
-                                   state.reader.packs()[descriptor.pack_index].size);
-          if (!source.direct_capability().supported) { throw ContainerDirectUnavailable("session requires direct IO"); }
-          const auto submitted = source.Submit(descriptor.request);
-          if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
+          const bool ram_hit = state.ram_policy && state.ram_policy->Contains(key);
+          std::optional<CudaReadySlotLease> ram_ready;
           CudaDirectPacketLoadResult loaded;
-          try { loaded = source.Wait(); }
-          catch (const RequiredPacketLoadError& error) {
-            record(&WeightCacheCounters::ssd_physical_bytes, error.failure().bytes_completed);
-            record(&WeightCacheCounters::ssd_logical_bytes,
-                   std::min(error.failure().bytes_completed, descriptor.request.logical_bytes));
-            throw;
-          }
-          record(&WeightCacheCounters::ssd_physical_bytes, loaded.stats.file_bytes_returned);
-          record(&WeightCacheCounters::ssd_logical_bytes,
-                 std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes));
-          state.reader.CheckPackUnchanged(descriptor.pack_index);
-          if (loaded.status == DirectPacketLoadStatus::kOptionalUnavailable && stage > 0) {
-            r.stop = ContainerGemvStop::kInvalidResidual; break;
-          }
-          if (loaded.status != DirectPacketLoadStatus::kReady || !loaded.ready ||
-              loaded.operation_id != submitted.operation_id || !loaded.stats.used_ring_slot_buffer ||
-              loaded.stats.file_bytes_returned != descriptor.request.physical_bytes) {
-            throw ContainerError("unexpected session read completion");
-          }
-          try {
-            const auto host = loaded.ready->view();
-            const std::vector<std::uint8_t> payload(host.data, host.data + host.logical_bytes);
+          if (ram_hit) {
+            record(&WeightCacheCounters::ram_hits, 1);
+            record(&WeightCacheCounters::ram_hit_logical_bytes, descriptor.request.logical_bytes);
+            state.reader.CheckPackUnchanged(descriptor.pack_index);
+            const auto ram_plan = state.ram_policy->Plan(key);
+            const auto slot = *ram_plan.slot();
+            const auto& entry = state.ram_entries.at(slot);
+            if (entry.chunk != &chunk || entry.stage != &descriptor) { throw ContainerError("RAM policy/payload mismatch"); }
+            const auto* bytes = state.ram_payload.get() + slot * state.config.packet_capacity_bytes;
+            if (Crc32c(bytes, descriptor.request.logical_bytes) != descriptor.request.expected_crc32c) {
+              throw ContainerError("cached RAM CRC mismatch");
+            }
+            // Validate before publishing: internal corruption is fatal, never optional SSD fallback.
+            const std::vector<std::uint8_t> payload(bytes, bytes + descriptor.request.logical_bytes);
             state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, payload.capacity());
             const auto decoded = DecodeStagePayload(payload, stage, chunk.scale_shape);
             r.host_validation_peak_bytes = std::max(r.host_validation_peak_bytes,
                 payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
             state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
-            if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
-            if (state.gpu_policy) {
-              plan = state.gpu_policy->Plan(key);
-              std::size_t victim_number = 0;
-              for (const auto& victim : plan->evicted()) {
-                const auto slot = *state.gpu_policy->Plan(victim).slot();
-                if (state.before_eviction_for_test) {
-                  state.before_eviction_for_test(*state.gpu_entries.at(slot).transfer);
-                }
-                state.gpu_entries.at(slot) = Impl::GpuEntry{};  // Join consumer before reuse.
-                record_gpu(&CachePolicyCounters::evictions, 1);
-                if (victim_number++) { record_gpu(&CachePolicyCounters::cascade_victims, 1); }
-              }
-              if (!plan->slot()) {
-                state.gpu_policy->Commit(*plan, state.counters.requests, descriptor.request.logical_bytes);
-                record_gpu(std::string(plan->reason()) == "dependency" ? &CachePolicyCounters::dependency_bypasses
-                                                                      : &CachePolicyCounters::capacity_bypasses, 1);
-              }
+            if (decoded.packed_codes.size() != chunk.code_bytes) { throw ContainerError("cached RAM geometry mismatch"); }
+            auto filling = state.ring->TryAcquireFilling();
+            if (!filling) { throw ContainerError("RAM staging slot unavailable"); }
+            std::copy(payload.begin(), payload.end(), filling->bytes().data);
+            record(&WeightCacheCounters::ram_staging_copy_bytes, payload.size());
+            ram_ready.emplace(std::move(*filling).Publish({descriptor.request.packet_id, payload.size(),
+                descriptor.request.physical_bytes, descriptor.request.expected_crc32c}));
+            state.ram_policy->Commit(ram_plan, state.counters.requests, descriptor.request.logical_bytes);
+          } else {
+            record(&WeightCacheCounters::ssd_attempts, 1);
+            CudaDirectPackFile source(*state.ring, state.reader.DirectPackPath(descriptor.pack_index),
+                                     state.reader.packs()[descriptor.pack_index].size);
+            if (!source.direct_capability().supported) { throw ContainerDirectUnavailable("session requires direct IO"); }
+            const auto submitted = source.Submit(descriptor.request);
+            if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
+            try { loaded = source.Wait(); }
+            catch (const RequiredPacketLoadError& error) {
+              record(&WeightCacheCounters::ssd_physical_bytes, error.failure().bytes_completed);
+              record(&WeightCacheCounters::ssd_logical_bytes,
+                     std::min(error.failure().bytes_completed, descriptor.request.logical_bytes));
+              throw;
             }
-            auto& pool = plan && plan->slot() ? *state.retention_pool : *state.streaming_pool;
-            transfer = std::move(*loaded.ready).TryEnqueueH2d(pool);
-            if (!transfer) { throw ContainerError("unexpected session backpressure"); }
-            record(&WeightCacheCounters::weight_h2d_bytes, transfer->size_bytes());
-          } catch (const StageCodecError&) {
-            if (stage == 0) { throw; }
-            r.stop = ContainerGemvStop::kInvalidResidual; break;
+            record(&WeightCacheCounters::ssd_physical_bytes, loaded.stats.file_bytes_returned);
+            record(&WeightCacheCounters::ssd_logical_bytes,
+                   std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes));
+            state.reader.CheckPackUnchanged(descriptor.pack_index);
+            if (loaded.status == DirectPacketLoadStatus::kOptionalUnavailable && stage > 0) {
+              r.stop = ContainerGemvStop::kInvalidResidual; break;
+            }
+            if (loaded.status != DirectPacketLoadStatus::kReady || !loaded.ready ||
+                loaded.operation_id != submitted.operation_id || !loaded.stats.used_ring_slot_buffer ||
+                loaded.stats.file_bytes_returned != descriptor.request.physical_bytes) {
+              throw ContainerError("unexpected session read completion");
+            }
+            try {
+              const auto host = loaded.ready->view();
+              const std::vector<std::uint8_t> payload(host.data, host.data + host.logical_bytes);
+              state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, payload.capacity());
+              const auto decoded = DecodeStagePayload(payload, stage, chunk.scale_shape);
+              r.host_validation_peak_bytes = std::max(r.host_validation_peak_bytes,
+                  payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
+              state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
+              if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
+              if (state.ram_policy) {
+                const auto ram_plan = state.ram_policy->Plan(key);
+                // RAM admission precedes GPU admission and cannot depend on GPU residency.
+                std::vector<std::size_t> victim_slots;
+                victim_slots.reserve(ram_plan.evicted().size());
+                for (const auto& victim : ram_plan.evicted()) {
+                  victim_slots.push_back(*state.ram_policy->Plan(victim).slot());
+                }
+                state.ram_policy->Commit(ram_plan, state.counters.requests, descriptor.request.logical_bytes);
+                for (const auto slot : victim_slots) { state.ram_entries.at(slot) = Impl::RamEntry{}; }
+                record_ram(&CachePolicyCounters::evictions, ram_plan.evicted().size());
+                if (!ram_plan.evicted().empty()) { record_ram(&CachePolicyCounters::cascade_victims, ram_plan.evicted().size() - 1); }
+                if (ram_plan.slot()) {
+                  const auto slot = *ram_plan.slot();
+                  std::copy(payload.begin(), payload.end(), state.ram_payload.get() + slot * state.config.packet_capacity_bytes);
+                  state.ram_entries.at(slot) = Impl::RamEntry{&chunk, &descriptor};
+                  record_ram(&CachePolicyCounters::admissions, 1);
+                  const auto occupied = std::count_if(state.ram_entries.begin(), state.ram_entries.end(),
+                                                      [](const auto& e) { return e.stage != nullptr; });
+                  state.memory.ram_high_water_bytes = std::max(state.memory.ram_high_water_bytes,
+                      static_cast<std::uint64_t>(occupied) * state.config.packet_capacity_bytes);
+                } else {
+                  record_ram(std::string(ram_plan.reason()) == "dependency" ? &CachePolicyCounters::dependency_bypasses
+                                                                           : &CachePolicyCounters::capacity_bypasses, 1);
+                }
+              }
+            } catch (const StageCodecError&) {
+              if (stage == 0) { throw; }
+              r.stop = ContainerGemvStop::kInvalidResidual; break;
+            }
           }
+          if (state.gpu_policy) {
+            plan = state.gpu_policy->Plan(key);
+            std::size_t victim_number = 0;
+            for (const auto& victim : plan->evicted()) {
+              const auto slot = *state.gpu_policy->Plan(victim).slot();
+              if (state.before_eviction_for_test) {
+                state.before_eviction_for_test(*state.gpu_entries.at(slot).transfer);
+              }
+              state.gpu_entries.at(slot) = Impl::GpuEntry{};  // Join consumer before reuse.
+              record_gpu(&CachePolicyCounters::evictions, 1);
+              if (victim_number++) { record_gpu(&CachePolicyCounters::cascade_victims, 1); }
+            }
+            if (!plan->slot()) {
+              state.gpu_policy->Commit(*plan, state.counters.requests, descriptor.request.logical_bytes);
+              record_gpu(std::string(plan->reason()) == "dependency" ? &CachePolicyCounters::dependency_bypasses
+                                                                    : &CachePolicyCounters::capacity_bypasses, 1);
+            }
+          }
+          auto& pool = plan && plan->slot() ? *state.retention_pool : *state.streaming_pool;
+          transfer = ram_hit ? CudaPacketTransfer::TryEnqueueFromRam(std::move(*ram_ready), pool)
+                             : std::move(*loaded.ready).TryEnqueueH2d(pool);
+          if (!transfer) { throw ContainerError("unexpected session backpressure"); }
+          record(&WeightCacheCounters::weight_h2d_bytes, transfer->size_bytes());
         }
         const auto* bytes = static_cast<const std::uint8_t*>(transfer->device_data());
         const auto& g = chunk.geometry;

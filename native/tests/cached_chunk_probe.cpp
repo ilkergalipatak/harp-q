@@ -399,14 +399,14 @@ void Gemv(const std::string& path) {
         if (operation.value("control", true)) {
           const auto control = RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap);
           const auto actual = Computation(run.computation), expected = Computation(control);
-          if (!gpu_budget) { Require(actual == expected, "session/serial mismatch"); }
+          if (!gpu_budget && !ram_budget) { Require(actual == expected, "session/serial mismatch"); }
           else {
             for (const auto* key : {"output", "prefix", "stop", "applied", "computed", "discarded"}) {
               Require(actual.at(key) == expected.at(key), "cached/serial computation mismatch");
             }
           }
         }
-        Require(run.memory.gpu_occupied_bytes <= gpu_budget && run.memory.ram_occupied_bytes == 0,
+        Require(run.memory.gpu_occupied_bytes <= gpu_budget && run.memory.ram_occupied_bytes <= ram_budget,
                 "Run exceeded retention budget");
         response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
         response["gpu_call"] = PolicyCounters(run.counters.gpu);

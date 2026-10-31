@@ -50,10 +50,12 @@ class CachedChunkSession final {
   CachedChunkSession& operator=(const CachedChunkSession&) = delete;
   CachedChunkSession(CachedChunkSession&&) = delete;
   CachedChunkSession& operator=(CachedChunkSession&&) = delete;
-  // Synchronous zero-retention or GPU-only retention. Nonzero RAM budgets throw
-  // logic_error until K7. Invalid arguments/cap leave the session usable;
+  // Synchronous GPU -> ordinary RAM -> SSD lookup; either retention budget may be zero.
+  // Invalid arguments/cap leave the session usable;
   // execution failures poison it. Optional I/O/CRC/codec failures roll back a
   // whole stage. Present packs are identity-checked before use and before return.
+  // Internal RAM CRC/codec failures are fatal; RAM hits copy logical bytes through
+  // the single registered staging slot. GPU eviction never demotes to RAM.
   [[nodiscard]] CachedChunkGemvResult Run(const std::string& matrix_id,
       const std::vector<float>& input, std::size_t prefix, const std::vector<float>& bias = {});
   // Drains owned consumers, empties entries; preserves storage, counters/high-water.

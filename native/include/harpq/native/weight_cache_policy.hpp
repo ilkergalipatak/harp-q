@@ -79,6 +79,8 @@ class WeightCacheTier final {
   void Hold(const CacheKey& key);
   void Release(const CacheKey& key);
   bool CanClear() const noexcept;
+  // Full, non-mutating clear preflight for atomic multi-tier clears (owner-thread only).
+  void ValidateClear() const;
   void Clear();
   CachePolicySnapshot Snapshot() const;
 
