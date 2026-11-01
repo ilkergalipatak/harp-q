@@ -58,6 +58,8 @@ endif()
 
 if(NOT (HARPQ_HAS_CUDA AND HARPQ_HAS_IO_URING))
   add_library(harpq_cached_chunk_session STATIC src/cached_chunk_session.cpp)
+  target_compile_definitions(harpq_cached_chunk_session PRIVATE
+    HARPQ_ENABLE_BORROWED_VALIDATION=$<BOOL:${HARPQ_ENABLE_BORROWED_VALIDATION}>)
   add_library(HARPQ::cached_chunk_session ALIAS harpq_cached_chunk_session)
   target_link_libraries(harpq_cached_chunk_session PUBLIC HARPQ::native)
   if(BUILD_TESTING)
