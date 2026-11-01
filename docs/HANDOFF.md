@@ -11,15 +11,21 @@ and allocation tests (the counter also detects owning-decoder allocations). Linu
 11 passes/12 explained skips. V1 red evidence is a missing-symbol failure before implementation.
 Mac CMake remains unavailable; direct sanitizer builds are not CTest or NVIDIA performance evidence.
 Logs: Mac `build/validation-check/`, Linux `build/baseline-*.log`, `build/v1-final.log`.
-Next: V2a private build gate, then V2b cached integration. No speedup is claimed. Primary checkout,
+V2a/V2b pass: default-OFF build option and the two cached call sites are connected. Both explicit
+CUDA-ON variants pass 23/23 CTests with no skips (candidate 107.43 s, control 107.13 s). The new
+scratch assertion failed before integration (`build/v2b-red.log`) and passes afterwards. Mac stub
+compilation succeeds with both flags. Missing-last-scale and accepted-trailing-byte mutants fail;
+restored source is identical to V1 and freshly compiled Mac ASan/UBSan passes. Mutation binaries
+are separate files, never the evidence executable. Next: V3 variant provenance/integration proof.
+No speedup is claimed. Primary checkout,
 historical evidence, unrelated AGENTS.md and concept-only congress document remain untouched.
 
 Engineering resumed after the separate congress concept document (`a4996fd`). The user approved
 `SPEC_BORROWED_VALIDATION.md` with "Onaylıyorum devam et": remove validation-only temporary storage
 in cached RAM-hit/SSD-miss paths while preserving every check and owner. The V0–V8 implementation
 sequence and task list are now approved in `tasks/plan.md` and `tasks/todo.md`.
-The runtime switch remains planned/default OFF; cached integration and matched measurements are
-pending. Earlier test counts below describe historical diagnostic source, not new performance.
+The runtime switch is implemented/default OFF; matched measurements are pending. Earlier test
+counts below describe historical diagnostic source, not new performance.
 
 Cache diagnostics D0–D5 are complete after "uygula": collector `ffdeb2f`, runtime markers/fault
 proof `259f9fe`, measured runner/source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`.

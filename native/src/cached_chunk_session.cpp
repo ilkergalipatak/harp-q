@@ -1,6 +1,13 @@
 #include "harpq/cached_chunk_session.hpp"
+#include "cached_validation_internal.hpp"
+namespace harpq::native_runtime::detail {
+bool BorrowedValidationEnabled() noexcept {
+  return HARPQ_ENABLE_BORROWED_VALIDATION != 0;
+}
+}
 #ifdef HARPQ_CACHED_CUDA
 #include "cached_chunk_session_internal.hpp"
+#include "stage_validation_internal.hpp"
 #include "serial_gemv_internal.hpp"
 #include "cache_diagnostics_internal.hpp"
 #include <algorithm>
@@ -287,6 +294,12 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
               throw ContainerError("cached RAM CRC mismatch");
             }
             // Validate before publishing: internal corruption is fatal, never optional SSD fallback.
+#if HARPQ_ENABLE_BORROWED_VALIDATION
+            const auto decoded = detail::ValidateStagePayload(bytes, descriptor.request.logical_bytes, stage, chunk.scale_shape);
+            if (decoded.code_bytes != chunk.code_bytes) { throw ContainerError("cached RAM geometry mismatch"); }
+            const auto* copy_begin = bytes;
+            const auto copy_size = descriptor.request.logical_bytes;
+#else
             const std::vector<std::uint8_t> payload(bytes, bytes + descriptor.request.logical_bytes);
             state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, payload.capacity());
             const auto decoded = DecodeStagePayload(payload, stage, chunk.scale_shape);
@@ -294,12 +307,15 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                 payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
             state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
             if (decoded.packed_codes.size() != chunk.code_bytes) { throw ContainerError("cached RAM geometry mismatch"); }
+            const auto* copy_begin = payload.data();
+            const auto copy_size = payload.size();
+#endif
             HARPQ_DIAG_SET(packet_phase, RamCopy);
             auto filling = state.ring->TryAcquireFilling();
             if (!filling) { throw ContainerError("RAM staging slot unavailable"); }
-            std::copy(payload.begin(), payload.end(), filling->bytes().data);
-            record(&WeightCacheCounters::ram_staging_copy_bytes, payload.size());
-            ram_ready.emplace(std::move(*filling).Publish({descriptor.request.packet_id, payload.size(),
+            std::copy_n(copy_begin, copy_size, filling->bytes().data);
+            record(&WeightCacheCounters::ram_staging_copy_bytes, copy_size);
+            ram_ready.emplace(std::move(*filling).Publish({descriptor.request.packet_id, copy_size,
                 descriptor.request.physical_bytes, descriptor.request.expected_crc32c}));
             HARPQ_DIAG_SET(packet_phase, Policy);
             state.ram_policy->Commit(ram_plan, state.counters.requests, descriptor.request.logical_bytes);
@@ -334,6 +350,12 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
             }
             try {
               const auto host = loaded.ready->view();
+#if HARPQ_ENABLE_BORROWED_VALIDATION
+              const auto decoded = detail::ValidateStagePayload(host.data, host.logical_bytes, stage, chunk.scale_shape);
+              if (decoded.code_bytes != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
+              const auto* copy_begin = host.data;
+              const auto copy_size = host.logical_bytes;
+#else
               const std::vector<std::uint8_t> payload(host.data, host.data + host.logical_bytes);
               state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, payload.capacity());
               const auto decoded = DecodeStagePayload(payload, stage, chunk.scale_shape);
@@ -341,6 +363,9 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                   payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
               state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
               if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
+              const auto* copy_begin = payload.data();
+              const auto copy_size = payload.size();
+#endif
               if (state.ram_policy) {
                 HARPQ_DIAG_SET(packet_phase, Policy);
                 const auto ram_plan = state.ram_policy->Plan(key);
@@ -357,7 +382,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                 if (ram_plan.slot()) {
                   const auto slot = *ram_plan.slot();
                   HARPQ_DIAG_SET(packet_phase, RamCopy);
-                  std::copy(payload.begin(), payload.end(), state.ram_payload.get() + slot * state.config.packet_capacity_bytes);
+                  std::copy_n(copy_begin, copy_size, state.ram_payload.get() + slot * state.config.packet_capacity_bytes);
                   state.ram_entries.at(slot) = Impl::RamEntry{&chunk, &descriptor};
                   HARPQ_DIAG_SET(packet_phase, Policy);
                   record_ram(&CachePolicyCounters::admissions, 1);

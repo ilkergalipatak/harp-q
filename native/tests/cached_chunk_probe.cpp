@@ -1,4 +1,5 @@
 #include "harpq/cached_chunk_session.hpp"
+#include "../src/cached_validation_internal.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -548,6 +549,11 @@ void Gemv(const std::string& path) {
     Require(state.streaming_pool->in_use() == 0 && state.ring->TryAcquireFilling().has_value(),
             "Run leaked an active streaming lease");
     const auto stats = session.Stats();
+    if (detail::BorrowedValidationEnabled()) {
+      Require(stats.memory.host_validation_peak_bytes == 0, "borrowed validation allocated scratch");
+    } else if (stats.counters.computed_chunks) {
+      Require(stats.memory.host_validation_peak_bytes > 0, "owning validation scratch lost");
+    }
     Require(FileCount() == session_fds, "Run/Clear leaked file descriptors");
     Require(stats.memory.device_vector_bytes == observed_vector_high_water, "observed/reported vector high-water mismatch");
     response["total"] = Counters(stats.counters);

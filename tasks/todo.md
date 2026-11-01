@@ -4,7 +4,7 @@
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
 The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
-V0/V1 and checkpoint A pass; next V2a. Task file counts exclude a short task-state/HANDOFF update when
+V0–V2b pass; next V3. Task file counts exclude a short task-state/HANDOFF update when
 needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
 
 - [x] V0 — Isolated baseline (small; depends: plan/task approval).
@@ -23,13 +23,13 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   new `native/tests/borrowed_validation_test.cpp`, `native/CMakeLists.txt`.
 - [x] Checkpoint A — V1 proof recorded; owning decoder unchanged, private result holds no pointers.
 
-- [ ] V2a — Private build gate (medium; depends: checkpoint A).
+- [x] V2a — Private build gate (medium; depends: checkpoint A).
   Acceptance: explicit private default-OFF switch configures both native/CUDA targets consistently;
   default/OFF/ON configurations compile without changing runtime behavior yet.
   Verify: default/OFF/ON CMake configuration and focused CPU/CUDA builds; inspect target compile
   definitions, no public definition leakage. No candidate performance claim at this wiring step.
   Files (3): `CMakeLists.txt`, `native/CMakeLists.txt`, `native/cuda/CMakeLists.txt`.
-- [ ] V2b — Cached call-site integration (medium; depends: V2a).
+- [x] V2b — Cached call-site integration (medium; depends: V2a).
   Acceptance: the private switch selects both cached sources without changing controls;
   live owner supplies required copies with all checks/joins preserved; truthful scratch/copy counts.
   Verify: add failing deterministic scratch/variant assertions to the native probe before wiring;
