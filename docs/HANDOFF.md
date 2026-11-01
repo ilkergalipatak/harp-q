@@ -1,9 +1,14 @@
 # HARP-Q handoff
 
+The user approved the V0–V8 implementation sequence with "Uygula". V0 is starting in the new
+isolated `/home/ilkergalipatak/harpq-validation.SzSrdR/repo`; SSH to the known Ubuntu host succeeded
+and reports RTX 4090 / driver 580.178.04. Baseline/profile and tests are pending. The primary
+checkout and previous measured directories remain untouched. Next is V1 after the V0 gates.
+
 Engineering resumed after the separate congress concept document (`a4996fd`). The user approved
 `SPEC_BORROWED_VALIDATION.md` with "Onaylıyorum devam et": remove validation-only temporary storage
 in cached RAM-hit/SSD-miss paths while preserving every check and owner. The V0–V8 implementation
-sequence and task list are now in `tasks/plan.md` and `tasks/todo.md`, awaiting plan/task review.
+sequence and task list are now approved in `tasks/plan.md` and `tasks/todo.md`.
 Next after approval: isolated Linux baseline/profile, private validator equivalence/allocation proof,
 cached integration, strict variant-aware evidence and a matched retain/reject experiment. The new
 switch remains planned/default OFF. No runtime edits, new tests/benchmarks, SSH work or GPU claims

@@ -3,8 +3,8 @@
 ## Current: bounded borrowed-payload validation experiment
 
 Scope `docs/SPEC_BORROWED_VALIDATION.md` is approved by "Onaylıyorum devam et".
-This implementation sequence and the V0–V8 task list await review; no runtime change or new
-measurement is part of this planning turn. Previous completed plans are preserved below.
+This implementation sequence and the V0–V8 task list are approved by "Uygula". Implementation
+is starting with V0; task state is in `tasks/todo.md`. Previous completed plans are preserved below.
 
 ### Dependency order
 

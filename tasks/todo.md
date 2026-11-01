@@ -1,10 +1,10 @@
 # HARP-Q tasks
 
-## Current: bounded borrowed validation (scope approved; plan/tasks awaiting review)
+## Current: bounded borrowed validation (scope and plan/tasks approved)
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
-The user's "Onaylıyorum devam et" approves scope, not a claim that implementation has started.
-All V tasks below are pending. Task file counts exclude a short task-state/HANDOFF update when
+The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
+V0 is starting. Task file counts exclude a short task-state/HANDOFF update when
 needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
 
 - [ ] V0 — Isolated baseline (small; depends: plan/task approval).
@@ -118,7 +118,7 @@ Execution order and task list approved by the subsequent "devam et". K0–K10 ar
 checkpoints A/B/C/D are approved; the explicit RTX 4090 K9 comparison request approved D.
 Checkpoint E delivery is accepted by the subsequent "devam et". The diagnostic scope was then
 approved by "uygula" and is completed below the current borrowed-validation tasks above. That
-optimization scope is now approved; its implementation plan is pending. Model work is not implied.
+optimization scope and implementation plan are now approved. Model work is not implied.
 Full gates are in the spec. Select:
 
 ```sh

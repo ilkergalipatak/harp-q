@@ -2,7 +2,7 @@
 
 Status: **scope approved** by "Onaylıyorum devam et". Engineering resumes after the separate
 ICMUSTED concept document. The implementation sequence and task list in `tasks/plan.md` and
-`tasks/todo.md` await review; no runtime implementation or new measurement has started.
+`tasks/todo.md` are approved by "Uygula"; execution is tracked there.
 Measured baseline: `1f9ccf1`, diagnostic evidence/recovery `fa4cd3b`; concept-document commit
 `a4996fd` changes no runtime source. Related: D-033/D-034, SPEC_WEIGHT_CACHE,
 SPEC_CACHE_DIAGNOSTICS and HOST_BASELINE.
@@ -233,6 +233,5 @@ single-build oracle runner, but sequential single-build sweeps are not the paire
   policy or synchronization, add prefetch/overlap, publish results without evidence, push/merge main,
   edit the unrelated AGENTS.md change or rewrite the congress concept document.
 
-Scope and retain/reject gate are approved. Open decision: approve or revise the implementation
-sequence/tasks now recorded in `tasks/plan.md` and `tasks/todo.md`. No runtime edit is part of
-this planning turn; the private build switch and paired runner are still proposed interfaces.
+Scope, retain/reject gate and implementation sequence/tasks are approved. Execution is tracked
+in `tasks/todo.md`; the private build switch and paired runner remain proposed until implemented.
