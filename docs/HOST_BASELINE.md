@@ -1,6 +1,6 @@
 # Native Ubuntu host baseline
 
-Latest matched weight-cache measurements: 2026-11-01 Europe/Istanbul, on NVIDIA driver
+Latest cache host-latency diagnostics and matched weight-cache measurements: 2026-11-01 Europe/Istanbul, on NVIDIA driver
 `580.178.04`. V2 chunk-capacity and fixed-pool SSD-to-GPU comparisons are dated 2026-10-30. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
@@ -39,6 +39,98 @@ Xorg, GNOME, Firefox, and Nautilus. Performance runs must record or eliminate th
 The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsung SSD 980 PRO
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
+
+## Cache host-latency diagnostics: paired OFF/ON — 2026-11-01
+
+Clean measured source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`, private collector `ffdeb2f`,
+runtime markers/fault proof `259f9fe`. Workspace: `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/repo`.
+This is diagnostic instrumentation, not a runtime optimization. Default OFF compiles the hooks out;
+the OFF benchmark has no `diagnostics::` symbols. Public session API, kernels, synchronization,
+integrity checks, budgets and file format are unchanged. Diagnostic storage accounting is a
+conservative 648-byte allowance (collector/binding/root plus 16 scope frames), not process memory.
+
+Same native Ubuntu 24.04.4 / kernel 6.11.0-28, Ryzen 9 7950X, RTX 4090 24564 MiB, driver
+580.178.04, CUDA 12.0.140, G++ 12.4 and ext4 Samsung 980 PRO 2 TB on `/dev/nvme0n1p4`.
+Both builds: Release, explicit CUDA/io_uring ON, G++ 12 CUDA host compiler, SM89; diagnostic flag
+explicitly OFF versus ON. K9's coordinate-v1 A/B weights/inputs, group 32, 128x128 tiles, 256 KiB
+cap, batch one, no model/context/KV. Tail/medium/wide shapes, prefixes 1/4, repeat/alternate/cleared,
+all seven modes; five fresh-process trials, two warm-ups and three measured calls. OFF/ON order
+alternates per trial and mode order rotates. Each call has independent numerical/source/policy/
+memory checks; profiled phase counts are also tied to those independently checked packet counts.
+
+Wide `257x32769`, prefix 4, repeated A. Execution ms are medians of five trial medians with full
+trial-median ranges. Paired effect is `100 * (median(ON_trial/OFF_trial) - 1)`, not the ratio of
+the two displayed medians; negative effects are not an optimization claim.
+
+| Mode | OFF ms [range] | ON ms [range] | Paired effect |
+| --- | --- | --- | ---: |
+| Serial | 18.626 [18.527–18.810] | 18.785 [18.711–18.919] | +0.66% |
+| Zero retention | 18.488 [18.341–18.594] | 18.648 [18.492–18.684] | +0.65% |
+| GPU 1 MiB | 18.484 [18.390–18.703] | 18.773 [18.689–18.839] | +1.40% |
+| GPU 32 MiB | 1.489 [1.477–1.581] | 1.490 [1.485–1.493] | -0.09% |
+| RAM 1 MiB | 18.635 [18.592–18.725] | 18.874 [18.794–18.994] | +1.43% |
+| RAM 32 MiB | 9.036 [9.019–9.070] | 9.213 [9.092–9.309] | +2.11% |
+| GPU 1 + RAM 32 MiB | 9.113 [9.004–9.198] | 9.325 [9.137–9.856] | +3.56% |
+
+Dominant ON host regions in that same repeat, ms medians:
+
+| Mode | SSD submit/wait | Host validation | Compute/wait/finite |
+| --- | ---: | ---: | ---: |
+| Serial | 8.345 | 5.576 | 2.258 |
+| Zero retention | 8.448 | 5.481 | 2.279 |
+| GPU 32 MiB | 0 | 0 | 1.344 |
+| RAM 32 MiB | 0 | 6.588 | 2.043 |
+| GPU 1 + RAM 32 MiB | 0 | 6.668 | 2.046 |
+
+The RAM32 validation region is approximately 72% of its ON median call, versus 0.253 ms RAM
+copy/preparation and 0.158 ms transfer enqueue. This does **not** mean DMA takes 0.158 ms:
+enqueue is host-side only; compute/wait/finite also includes outstanding H2D, joins, D2H and finite
+checks. SSD submit/wait includes dispatch and CRC, not pure NVMe service. RAM CRC is in host
+validation, while SSD CRC is inside submit/wait; the two validation columns cannot isolate CRC
+cost by subtraction. Payload copying/codec checks are not further decomposed in this experiment.
+
+Zero-retention source setup is another 1.383 ms; other/unattributed is 0.518 ms (including source
+destruction). Serial workspace/finalization are 0.168/0.132 ms versus zero's 0.034/0.013 ms.
+GPU32's 1.344 ms compute/wait/finite is approximately 90% of its ON call, not pure kernel time.
+Per-phase medians need not sum to the call median; every raw sample sums exactly to its root
+interval including other, and is contained in the external timer within 1000 ns quantization.
+
+Pressure remains visible: wide A/B OFF GPU32/RAM32/mixed are 12.172/15.793/15.663 ms;
+ON are 12.370/15.790/15.926 ms. Their respective ON validation medians are 3.454/5.962/5.995 ms.
+Cleared RAM32 is OFF 18.875 versus ON 19.121 ms, with 8.493 ms submit/wait and 5.520 ms validation.
+Traffic/retention behavior agrees with the K9 oracle; no precision reduction or eliminated checks.
+Wide repeat construction medians still span approximately 112.5–115.2 ms across OFF/ON modes;
+constructor/SHA, CUDA initialization, Clear and destruction remain separate from Run attribution.
+
+Three of 126 shape/prefix/trace/mode groups exceed the predefined 1.05 paired-median warning:
+tail/p1/repeat GPU1 **1.302 [0.845–1.437]**, RAM1 **1.314 [0.816–1.387]**, RAM32
+**1.397 [1.021–1.484]**. These are labelled intrusive; do not treat their shares as accurate
+uninstrumented attribution. Clocks/background activity are uncontrolled, so not all paired change
+can be assigned causally to timer instructions. Even non-intrusive groups retain trial variation:
+wide mixed repeat paired effects range from -0.66% to +8.15%, despite its +3.56% median.
+
+1260/1260 full trials / 6300 calls pass: 630 trials and 3150 calls per build. Final clean-source
+smoke: 84 trials / 168 calls total. Both CUDA builds pass 22/22 CTests, zero skips; CPU-OFF has
+10 passes/12 explicit skips; Mac/Linux 152 Python tests plus smoke/golden checks pass. Collector
+Mac ASan/UBSan and Linux UBSan pass. Four diagnostic mutants fail and are restored. Active
+observations are checked on real optional/fatal paths, not only the synthetic timing cases.
+The device memcheck launcher limitation remains open; host diagnostics are not a race detector.
+
+All 126 source hashes match; source-list SHA-256:
+`f03e703927f25c19142ced802b093fe2d1c810af7edf2404b4dbc3cbb1c03f01`.
+OFF/ON binary hashes:
+`becfd86ae6ad22119a1ccbea9386d2a1bfc874fe0ea505b21766b40e3394c377` /
+`e13e7e4d39d400fb72676f3875c524ecd5af76e794a6e6f40963f0844477dfe7`.
+All 1277 full-sweep artifact hashes validate on Mac, as do 31 transferred log hashes. Raw evidence:
+Linux `build/cache-evidence/diag-sweep`; Mac `build/diag-check/linux/cache-evidence/diag-sweep`.
+Summary SHA-256: `4a859a7c39ef29dd76c0eee00606006241fd7fba4c519d5e4ef4790a73fa214f`;
+artifact-manifest SHA-256: `eea1d5ab6156e67a7596e32d6bd872eff3cb7449f44556d0aebcefa619c639d4`.
+
+GPU snapshots: 226 MiB desktop use, utilization 8→3%, 52→44 C, P2 throughout, SM 2745→2565 MHz,
+memory 10251 MHz, PCIe Gen4 x16. No host settings changed. The diagnostic selects a candidate
+for later work: CRC/codec-preserving reduction of validation copies/allocations, measured against
+the same controls. It does not establish which suboperation accounts for the 6.588 ms or authorize
+that optimization. All LLM quality/TTFT, overlap, optimized-W4/fio/H2D acceptance gates stay open.
 
 ## K9 matched serial / zero-retention / GPU / RAM cache — 2026-11-01
 

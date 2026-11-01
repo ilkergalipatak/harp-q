@@ -2,7 +2,9 @@
 
 Status: **approved for implementation** by the user's explicit "uygula". Implementation sequence
 and verification tasks are recorded in `tasks/plan.md` and `tasks/todo.md`; this authorization is
-for diagnostics, not runtime optimization. Results remain pending until actually verified.
+for diagnostics, not runtime optimization. D0–D5 are complete: measured source `1f9ccf1`,
+1260 total OFF/ON trials / 6300 checked calls, 22/22 CTests in each CUDA build and 152 Python tests.
+Results, intrusive cases and limits are in HOST_BASELINE; recovery is in HANDOFF.
 Baseline: measured source `25d5f11`, evidence/recovery `ea8721e`; D-033 remains unchanged.
 
 ## Objective and evidence
@@ -31,7 +33,7 @@ No speedup is promised or required; optimizing the identified component is a sep
 
 - Preserve `CachedChunkSession::Run`, serial execution, file formats, default budgets, packet cap,
   all integrity checks, stage ordering/rollback, ownership, poisoning and numerical tolerances.
-- Add diagnostic instrumentation only, compiled out by default. The proposed build option is
+- Add diagnostic instrumentation only, compiled out by default. The build option is
   `HARPQ_ENABLE_CACHE_DIAGNOSTICS=OFF`; use a separate explicit-ON build for observation.
 - Use private, bounded C++ instrumentation around the actual existing paths, not a duplicate
   benchmark implementation. No Python calls, per-packet printing or filesystem writes in Run.
@@ -105,7 +107,8 @@ The next-step recommendation must name the measured region and its limits, not a
 
 ## Commands and project structure
 
-These commands describe the proposed interface; the option/runner do not exist at this checkpoint.
+These commands describe the implemented interface. Select the existing locked Python interpreter
+for CTest with `-DPython3_EXECUTABLE=/home/ilkergalipatak/projects/harp-q/.venv/bin/python`.
 Use an isolated Linux checkout; profile hardware and pass the CPU phase gate before CUDA changes.
 The existing locked Python environment remains `/home/ilkergalipatak/projects/harp-q/.venv/bin/python`.
 
@@ -129,8 +132,7 @@ make test smoke golden-check PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/b
 ```
 
 For full measurement, choose a new output directory and omit `--smoke`. Scratch must exist on
-the target filesystem. Full plan/file allocation will be defined only after this scope is approved.
-Expected locations: private native diagnostic helper/tests, existing serial/cache C++ paths,
+the target filesystem. Implemented locations: private native diagnostic helper/tests, existing serial/cache C++ paths,
 `native/benchmarks/`, `scripts/profile_weight_cache.py`, Python validator tests under `tests/`,
 and the existing benchmark protocol/host baseline/handoff documents. No public session API change.
 

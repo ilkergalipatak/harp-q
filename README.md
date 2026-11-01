@@ -180,6 +180,18 @@ Eşleştirilmiş cache karşılaştırması (Release, CUDA/io_uring ON, G++ 12, 
 `--smoke` yalnız ön doğrulama içindir; çıktı klasörü yeni olmalıdır. Gerçek model/token gecikmesi,
 kalite, overlap ve üretim W4/fio/H2D kabul kriterleri bu sentetik ölçümle tamamlanmış sayılmaz.
 
+Varsayılan kapalı host gecikme ayrıştırıcısı da RTX 4090'da doğrulandı. Aynı büyük matrisin sıcak
+RAM32 çağrısında ölçümlü 9,213 ms'nin 6,588 ms'si CRC/codec/doğrulama kopyalarını kapsayan
+host doğrulama bölgesindedir. Bu, saf H2D veya kernel süresi değildir. Eşleştirilmiş OFF/ON
+tarama 1260 deneme / 6300 çağrı içerir; 126 koşul grubundan üçünde ölçüm etkisi %5 sınırını aşar.
+[Kapsam ve derleme komutları](docs/SPEC_CACHE_DIAGNOSTICS.md), [bölgeler ve sınırlar](docs/HOST_BASELINE.md).
+
+```sh
+.venv/bin/python scripts/profile_weight_cache.py --reference-build build/cache-diag-off \
+  --diagnostic-build build/cache-diag-on --scratch /path/on/target/nvme \
+  --output benchmarks/results/cache-diagnostics
+```
+
 Yukarıdaki CMake yapılandırmasına `-DCMAKE_BUILD_TYPE=Release` ekleyip yeniden derledikten sonra,
 CUDA/io_uring **ON** ile eşleştirilmiş 64/256/1024 KiB karşılaştırması:
 

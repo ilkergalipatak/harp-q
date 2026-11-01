@@ -13,19 +13,25 @@
 - [x] D3: reuse K9 oracle in paired OFF/ON runner; strict timing/source/schema/overhead validation.
   Verify Python tests, accounting/invalid-total mutants, 42 smoke trials per build on RTX 4090.
   Files: new runner/tests and benchmark protocol. Checkpoint: smoke passes before D4.
-- [ ] D4: 630 full trials / 3150 calls per build, matching fixtures and order rotation.
+- [x] D4: 630 full trials / 3150 calls per build, matching fixtures and order rotation.
   Verify all numerical/traffic/memory/phase assertions, overhead ranges and artifact hashes.
-- [ ] D5: record findings/unknowns, tests and exact cross-host recovery; choose optimization separately.
+- [x] D5: record findings/unknowns, tests and exact cross-host recovery; choose optimization separately.
   Verify scoped diff, clean Linux source, source/artifact hashes and complete recovery bundle.
   Files: HANDOFF, HOST_BASELINE, spec/README and this plan/task status as needed.
+
+Completed source `1f9ccf1`: 152 Python tests on Mac/Linux, diagnostic OFF/ON each 22/22 CUDA
+CTests; CPU-OFF 10 passes/12 explained skips. Final smoke 84 trials / 168 calls, full 1260 / 6300.
+Collector sanitizers and four rejected mutants pass. All 126 source and 1277 full artifact hashes
+match. Host validation is the leading wide warm-RAM region; three tail workload groups have
+intrusive >5% paired-median effects. No optimization or improved model throughput is claimed.
 
 ## Completed: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
 Execution order and task list approved by the subsequent "devam et". K0–K10 are complete;
 checkpoints A/B/C/D are approved; the explicit RTX 4090 K9 comparison request approved D.
-Checkpoint E delivery is accepted by the subsequent "devam et". The proposed diagnostic scope
-in `docs/SPEC_CACHE_DIAGNOSTICS.md` awaits approval; no subsequent optimization/model work is authorized.
+Checkpoint E delivery is accepted by the subsequent "devam et". The diagnostic scope was then
+approved by "uygula" and is completed above; no subsequent optimization/model work is authorized.
 Full gates are in the spec. Select:
 
 ```sh
@@ -264,10 +270,9 @@ status synchronized (seven documentation files, no contract or architecture chan
 
 - [x] K9–K10 evidence/recovery complete; results and limits prepared for user review.
 - [x] User accepts checkpoint E delivery by continuing after the reported results and limitations.
-- [ ] Choose the next scope separately; prefetch/overlap/scheduler/model work is not implicit.
+- [x] Choose the next scope separately: bounded host diagnostics approved by "uygula".
 
-Proposed next scope: `docs/SPEC_CACHE_DIAGNOSTICS.md`, awaiting user approval. No implementation
-tasks have been added and the existing completed plan has not been replaced.
+Diagnostic delivery is recorded above; prefetch/overlap/scheduler/model work remains separate.
 
 ## Completed: v2 chunk execution (plan/task list approved)
 

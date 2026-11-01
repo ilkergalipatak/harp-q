@@ -21,6 +21,13 @@ combined host intervals, especially compute+H2D wait); changed lifetime (scoped 
 No CPU/MPS performance extrapolation, tool repair, model download, push or main merge.
 Task state is in `tasks/todo.md`; previous plans below are preserved.
 
+D0–D5 complete: `ffdeb2f` collector, `259f9fe` runtime proof, `1f9ccf1` matched runner. 152 Python
+tests on both hosts; explicit CUDA-ON with diagnostics OFF/ON each passes 22/22 CTests; CPU-OFF 10 passes/
+12 explained skips. Full paired sweep 1260 trials / 6300 calls, final smoke 84 / 168; all validated.
+Here "diagnostic OFF" still has CUDA explicitly ON. Four mutants are rejected/restored, including
+a stale-mutant-object detection after an mtime-preserving source transfer. Findings/limits and
+complete recovery are in HOST_BASELINE/HANDOFF. Any optimization is a separate scope.
+
 ## Completed: bounded persistent weight cache
 
 Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam uygula"); D-033.
@@ -35,8 +42,8 @@ verified (`0e03e8b`): 20 CUDA CTests, 282 cache cases / 2454 calls, 140 Python t
 Checkpoint D is approved by the explicit RTX 4090 K9 comparison request. K9 is complete
 (`25d5f11`): 1260 full trials / 6300 calls and 42 smoke trials pass; 147 Python tests and 20 CUDA
 CTests pass. K10 records results and verified cross-host recovery. The subsequent "devam et"
-accepts checkpoint E delivery. `docs/SPEC_CACHE_DIAGNOSTICS.md` proposes the next bounded scope;
-approval is pending. No new implementation plan/tasks or optimization/model scope is approved yet.
+accepts checkpoint E delivery. The subsequently approved diagnostic scope is completed above;
+no optimization/model scope is implied by that delivery.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 

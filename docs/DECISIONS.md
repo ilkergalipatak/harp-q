@@ -603,6 +603,24 @@ and budget proofs; cross-tier-only dependencies improve residency but complicate
 base pinning requires a minimum model-sized budget. Prefetch, overlap, resizing and learned/quality-
 aware admission require later contracts. No format/default CLI change or trained-model download.
 
+## D-034 — Private default-OFF host latency attribution
+
+Status: approved by "uygula"; collector `ffdeb2f`, runtime markers/proof `259f9fe`, paired runner
+`1f9ccf1`. K9 total timings do not identify a safe optimization. Add bounded private host-clock
+scopes around existing Run control flow; compile them out by default and preserve all owners,
+synchronization, CRC/codec/finite checks, formats and the public session API. Report exclusive
+intervals with an explicit other category, fixed aggregate storage and exception-safe closure.
+Existing transfer service observations can include late completion/consumer time, so they are
+not reused as pure DMA duration. CUDA-event profiling and overlap are separate future scopes.
+
+The diagnostic must pay its own measurement cost visibly: paired same-source OFF/ON trials,
+independent output/traffic/memory checks, phase/source counts and a >5% median intrusion warning.
+Do not claim speedup from a negative noisy observer effect. Fake-clock, mutation and active-runtime
+failure tests guard attribution; source restoration after a mutant also requires an actual rebuild,
+because transferred mtimes can leave a stale object despite correct source hashes. Full measured
+results and the three intrusive small-workload cases are in HOST_BASELINE. This adds evidence,
+not an optimization, a generic profiler framework or a replacement for device instrumentation.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

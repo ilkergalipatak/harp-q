@@ -1,16 +1,54 @@
 # HARP-Q handoff
 
-Cache diagnostics are approved for implementation by "uygula". See SPEC_CACHE_DIAGNOSTICS and
-the new D0–D5 plan/tasks. Work is sequential; default-OFF instrumentation and paired OFF/ON
-comparison only. No runtime optimization is authorized. D0 baseline used the existing isolated
-cache workspace; D1–D3 now run in `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/repo`.
-Mac/Linux: 152 Python tests; explicit CUDA-ON OFF/ON builds each pass 22/22 CTests. CPU-OFF:
-10 passes/12 explained skips. Smoke passes 84 paired trials / 168 calls. Full sweep is pending.
-Four deliberate mutants are rejected (double counting, missing unwind, inconsistent totals,
-missing runtime root). One restoration retained an older mtime than its mutant object; the new
-active-observation gate caught the stale binary. Extraction-time mtimes and a confirmed rebuild
-restored the passing gate; failed logs are preserved, not passing evidence. Source hashes alone
-do not prove mutant removal from an executable. The primary checkout and K9 evidence are untouched.
+Cache diagnostics D0–D5 are complete after "uygula": collector `ffdeb2f`, runtime markers/fault
+proof `259f9fe`, measured runner/source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`.
+Workspace: `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/repo`. Mac/Linux: 152 Python tests;
+explicit CUDA-ON with diagnostics OFF/ON each passes 22/22 CTests. CPU-OFF: 10 passes/12 explained
+skips. Final clean-source smoke: 84 trials / 168 calls; full sweep: 1260 trials / 6300 calls.
+All outputs, traffic, policy, memory and phase/source counts pass; all 126 source hashes match.
+
+Wide prefix-4 warm RAM32: OFF 9.036 ms, ON 9.213 ms; ON host-validation region 6.588 ms.
+Zero-retention ON: 8.448 ms SSD submit/wait and 5.481 ms host validation. These are combined
+host intervals, not pure NVMe, DMA or kernel service. Three of 126 workload groups exceed the
+predeclared 5% paired-median warning and are labelled intrusive. Full ranges and limits are in
+HOST_BASELINE. No runtime optimization, overlap, tool repair, model download or publishing occurred.
+The primary checkout, unrelated AGENTS.md edit and K9 workspace/evidence are untouched.
+
+Diagnostics remain compiled out by default; the public API, kernel, synchronization and integrity
+checks are unchanged. The bounded collector reports a conservative 648-byte storage allowance.
+Mac Clang ASan/UBSan and Linux UBSan cover the collector; no new full-runtime sanitizer or device
+memcheck success is claimed. Mac CMake is absent, so Mac native validation is the explicit direct
+compiler test, not CTest. The historical device-instrumentation launcher limit remains unresolved.
+
+Four deliberate mutants are rejected/restored: double counting, missing unwind, inconsistent
+totals, missing runtime root. A restoration initially carried an mtime older than its mutant
+object: correct source hashes but stale executable. The active-observation gate caught it
+(`available=0`, `closed=0`). Extraction-time mtimes (`tar -m`) and a build log confirming the
+affected object recompilation restored the passing gate. Failed `diag-final-on.log` and
+`diag-investigate.log` are retained; the passing final ON evidence is `diag-restored-on.log`.
+Never treat source equality alone as proof of mutant removal from an executable.
+
+Measured full sweep starts from a clean `1f9ccf1`; earlier overlays are retained under ignored
+`build/diag-transferred-sources/` and reconciled before that run. Full artifact directory:
+Linux `build/cache-evidence/diag-sweep`, Mac `build/diag-check/linux/cache-evidence/diag-sweep`.
+All 1277 artifact hashes and 31 transferred log hashes verify on Mac. Final smoke evidence is
+`diag-smoke-final`; an earlier passing `diag-smoke` is separate. Synthetic pack fixtures alone
+were created/removed by their owning temporary-directory runner; no original packs were changed.
+
+| Diagnostic evidence | SHA-256 |
+| --- | --- |
+| 126-file `source-final.sha256` | `f03e703927f25c19142ced802b093fe2d1c810af7edf2404b4dbc3cbb1c03f01` |
+| Source-only `diag-source.bundle` | `001491ad961b07b5e56d26b58b16ee1257b05f8b60ceb46d2195d474c1e405c4` |
+| OFF benchmark | `becfd86ae6ad22119a1ccbea9386d2a1bfc874fe0ea505b21766b40e3394c377` |
+| ON benchmark | `e13e7e4d39d400fb72676f3875c524ecd5af76e794a6e6f40963f0844477dfe7` |
+| Full `summary.json` | `4a859a7c39ef29dd76c0eee00606006241fd7fba4c519d5e4ef4790a73fa214f` |
+| Full `sha256.json` | `eea1d5ab6156e67a7596e32d6bd872eff3cb7449f44556d0aebcefa619c639d4` |
+| `diag-final-off.log` | `61b584f90006996a9aef32d8983c04257030d363668aa19dc42b76fef1189906` |
+| `diag-restored-on.log` | `967127890fe720104e10a8a7f0ca66af767627813744712c1c47640c4f3d1ffe` |
+| `diag-final-cpu.log` | `0b8e8d579cb379afda02991d17b734bf5656fdaf658223ff6a6aaa5dc186c5e1` |
+| `diag-final-python.log` | `404ad08de29752bbd084c89c2182c6f610dac0a572af0d512370d1126f916251` |
+| Mac `mac-final.log` | `5614c0cc4e566b83a438a229a927732358223ed7e012312893cb9821585774cc` |
+| `diag-logs.sha256` | `1cf83fdaa185c2b9c2a88c2c13cd819ed58ab874b1e699cb30e9e3211caa40a8` |
 
 K9 matched measurements and K10 evidence/recovery are complete after explicit user approval of
 checkpoint D and the RTX 4090 comparison. Tested source: `25d5f11`, independent oracle `ae5d13b`.
@@ -1705,11 +1743,12 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-K0–K10 are complete and checkpoint E delivery is accepted by the user's continuation. Review
-`SPEC_CACHE_DIAGNOSTICS.md` with the user before preparing its implementation plan/tasks. It proposes
-host-region attribution, not an optimization or pure GPU/SSD service measurement. Do not implement
-the proposal until its scope and subsequent plan are approved. No prefetch, overlap, scheduler
-integration, automatic budget sizing or model work is implied. Keep serial, zero-retention, GPU-only and
+K0–K10 and diagnostics D0–D5 are complete. Present measured attribution and its intrusive cases
+for review. Proposed next experiment: reduce transient payload copies/allocations in the host
+validation region while retaining every CRC/codec/finite check; measure it against these controls.
+This is a candidate, not an approved optimization or proof that allocations dominate that region.
+Define/approve the scope before implementation. No prefetch, overlap, scheduler integration,
+automatic budget sizing or model work is implied. Keep serial, zero-retention, GPU-only and
 RAM-only controls and ownership semantics. Python remains the offline oracle, not the hot path.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
@@ -1729,7 +1768,17 @@ Mistral/Mixtral integration yet; a separately approved adapter and model-quality
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete K9–K10/checkpoint-E recovery bundle (source plus docs):
+retrieve this unpublished work. Complete diagnostic D0–D5 recovery bundle (source plus docs):
+`/home/ilkergalipatak/harpq-cache-diag.b0Idpr/cache-diagnostics-checkpoint.bundle`
+(Mac: `build/diag-check/cache-diagnostics-checkpoint.bundle`). Verify `git bundle verify` and
+the adjacent `.bundle.sha256` sidecar on both hosts; use its `codex/crc32c-acceleration` ref.
+Exact delivery HEAD is given by `git bundle list-heads`, avoiding a self-referential document hash.
+Clean recovery clone: `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/recovery-repo`.
+It and the measured `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/repo` are clean at the same
+delivery HEAD with all 126 selected source checksums matching. Builds/raw evidence stay in the
+measured workspace and ignored Mac copies, not Git/bundles. No push/main merge occurred.
+
+Historical complete K9–K10/checkpoint-E recovery bundle:
 `/home/ilkergalipatak/harpq-cache-measurement.EgRkt1/cache-measurement-checkpoint.bundle`
 (Mac: `build/cache-check/cache-measurement-checkpoint.bundle`). Verify with `git bundle verify`,
 compare its same-directory `.bundle.sha256` sidecar on both hosts and use its
@@ -1792,7 +1841,7 @@ The historical complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
 establish transfer integrity. It does not include the later cache spec/plan/policy work; use the
-K9–K10 bundle above for current work. A clean historical baseline recovery clone is
+diagnostic D0–D5 bundle above for current work. A clean historical baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.
