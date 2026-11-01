@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+V4/V5 and checkpoint C pass. Runner source `9d384fd` passes 157 Python tests on Mac and Linux;
+CPU-OFF has 11 passes/12 explained skips. RTX smoke verifies 252 trials / 504 calls, all three
+shapes and both extreme prefixes. No speedup decision follows from smoke. The clean measured
+checkout is `/home/ilkergalipatak/harpq-validation.SzSrdR/measurement`;
+the initial `repo` with baseline/V1–V3 logs remains intact. Bundle SHA-256:
+`0cea368c2459d059f897d1db48c579fc6a9968f39be17c73dece37eb30d68e6f`.
+Both variants were rebuilt there. Raw smoke evidence and hashes are under its
+`build/cache-evidence/validation-smoke`, mirrored at Mac `build/validation-check/measurement/`.
+Next V6: skipped-RAM-CRC mutant in the older `repo`, prove restoration rebuild, then both full
+CUDA suites and host sanitizer in `measurement`. Full performance sweep is still pending.
+
 The user approved the V0–V8 implementation sequence with "Uygula". V0/V1 and checkpoint A pass
 in isolated `/home/ilkergalipatak/harpq-validation.SzSrdR/repo`. Baseline `fcc68a3`: 152 Python tests
 on each host, Linux CPU-OFF 10 passes/12 explained skips, CUDA-ON 22/22 passes (107.77 s).

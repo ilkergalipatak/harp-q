@@ -4,7 +4,7 @@
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
 The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
-V0–V3 and checkpoint B pass; next V4. Task file counts exclude a short task-state/HANDOFF update when
+V0–V5 and checkpoint C pass; V6 running. Task file counts exclude a short task-state/HANDOFF update when
 needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
 
 - [x] V0 — Isolated baseline (small; depends: plan/task approval).
@@ -47,20 +47,20 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   `scripts/check_native_cached_gemv.py`, `native/cuda/CMakeLists.txt`.
 - [x] Checkpoint B — Both-variant integration proof recorded; no GPU/serial/public API changes.
 
-- [ ] V4 — Strict variant-aware benchmark oracle (small; depends: checkpoint B).
+- [x] V4 — Strict variant-aware benchmark oracle (small; depends: checkpoint B).
   Acceptance: explicit expected variant rejects mismatched runtime reports; borrowed cached scratch
   is zero and serial/control remains positive bounded; legacy K9/diagnostic callers stay strict.
   Verify: red/green `test_weight_cache_benchmark.py` unit discovery, existing diagnostic tests;
   wrong label, missing field, illegal zero/nonzero scratch and high-water-history tests fail correctly.
   Files (2): `scripts/benchmark_weight_cache.py`, `tests/test_weight_cache_benchmark.py`.
-- [ ] V5 — Paired runner (medium; depends: V4).
+- [x] V5 — Paired runner (medium; depends: V4).
   Acceptance: identical fixtures/build settings except validation switch, exact complete trial pairing;
   independent outputs/counters for every call; provenance and predetermined gate in the summary.
   Verify: new `test_validation_benchmark.py` red/green tests for pairing/order/build/schema/ratio
   errors; plan's smoke command passes on RTX 4090 (252 trials / 504 calls across both variants).
   Files (3): new `scripts/benchmark_validation.py`, new `tests/test_validation_benchmark.py`,
   `docs/BENCHMARK_PROTOCOL.md`. Reuse K9 helpers; do not modify diagnostic OFF/ON semantics.
-- [ ] Checkpoint C — Smoke, independent oracle, actual variant and evidence-integrity gates pass.
+- [x] Checkpoint C — Smoke, independent oracle, actual variant and evidence-integrity gates pass.
 
 - [ ] V6 — Restored full correctness gate (small; depends: checkpoint C).
   Acceptance: Mac/Linux CPU and both explicit CUDA-ON suites pass with honest skip reporting;
