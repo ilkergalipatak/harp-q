@@ -4,7 +4,7 @@
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
 The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
-V0–V5 and checkpoint C pass; V6 running. Task file counts exclude a short task-state/HANDOFF update when
+V0–V6 pass; V7 full sweep is starting. Task file counts exclude a short task-state/HANDOFF update when
 needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
 
 - [x] V0 — Isolated baseline (small; depends: plan/task approval).
@@ -62,7 +62,7 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   `docs/BENCHMARK_PROTOCOL.md`. Reuse K9 helpers; do not modify diagnostic OFF/ON semantics.
 - [x] Checkpoint C — Smoke, independent oracle, actual variant and evidence-integrity gates pass.
 
-- [ ] V6 — Restored full correctness gate (small; depends: checkpoint C).
+- [x] V6 — Restored full correctness gate (small; depends: checkpoint C).
   Acceptance: Mac/Linux CPU and both explicit CUDA-ON suites pass with honest skip reporting;
   required mutants fail; restored binaries demonstrably contain restored code.
   Verify: spec's full commands, host sanitizers and missing-final-scale/accepted-bad-length/

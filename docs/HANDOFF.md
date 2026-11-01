@@ -8,8 +8,12 @@ the initial `repo` with baseline/V1–V3 logs remains intact. Bundle SHA-256:
 `0cea368c2459d059f897d1db48c579fc6a9968f39be17c73dece37eb30d68e6f`.
 Both variants were rebuilt there. Raw smoke evidence and hashes are under its
 `build/cache-evidence/validation-smoke`, mirrored at Mac `build/validation-check/measurement/`.
-Next V6: skipped-RAM-CRC mutant in the older `repo`, prove restoration rebuild, then both full
-CUDA suites and host sanitizer in `measurement`. Full performance sweep is still pending.
+V6 passes: skipped-RAM-CRC mutant fails the poisoning assertion, then extraction-time restoration
+recompiles `cached_chunk_session.cpp.o` and the cache test passes (73.95 s). Clean measured source
+passes 23/23 CTests in each explicit CUDA-ON variant (107.14/107.47 s), no skips; Linux GCC12
+ASan/UBSan passes the exhaustive validator test. Mac sanitizer and the other two rejected mutants
+are recorded below. Host sanitizer success is not device memcheck coverage. V7 full sweep is next
+in the clean `measurement` checkout, output `build/cache-evidence/validation-sweep`.
 
 The user approved the V0–V8 implementation sequence with "Uygula". V0/V1 and checkpoint A pass
 in isolated `/home/ilkergalipatak/harpq-validation.SzSrdR/repo`. Baseline `fcc68a3`: 152 Python tests
