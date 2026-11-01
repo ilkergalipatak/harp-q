@@ -1,5 +1,7 @@
 # HARP-Q handoff
 
+## Latest completed slice: borrowed validation V0–V8
+
 Final experiment decision: **reject**, after the allowed confirmation also misses the regression
 gate. Confirmation primary: control 9.346279 ms, candidate 8.508859 ms, median paired speedup
 1.098417; all five primary pairs improve. Other paired median ratios exceed 1.05:
@@ -7,16 +9,53 @@ gate. Confirmation primary: control 9.346279 ms, candidate 8.508859 ms, median p
 down to a pass. No third block or threshold adjustment. All 5040 full/confirmation trials and
 25200 calls pass functional checks; this is a performance acceptance failure, not numerical failure.
 
-The candidate validator, private headers/test and cached runtime switch are now removed from
-the Mac working tree. Codec/cache runtime and native CMake files match pre-experiment `070fa08`;
+The candidate validator, private headers/test and cached runtime switch are removed in `1f4c725`.
+Codec/cache runtime and native CMake files match pre-experiment `070fa08`;
 explicitly requesting the rejected option now fails configuration. Owning variant provenance,
 strict benchmark oracle and paired research runner remain. The experiment is recoverable at
 `9d384fd` and in `measurement.bundle`; the measured Linux checkout/evidence are unchanged.
 Source-binding hardening `8597261` was developed on Mac while Linux remained frozen at `9d384fd`;
-recorded CMake source roots pass the new guard. Mac now passes 158 Python tests and restored-codec
-ASan/UBSan. Next: commit rollback, validate a separate clean Linux delivery clone (CPU/CUDA,
-rejected-option check and owning smoke), record complete evidence/recovery. Do not claim delivery
-gates have passed until those runs complete. No additional experiment is authorized.
+recorded CMake source roots pass the new guard.
+
+Final clean delivery source `1f4c72535465e7423b04ee53bf83d15d51af61ec` was tested separately at
+`/home/ilkergalipatak/harpq-validation.SzSrdR/delivery`. Mac and Linux each pass 158 Python tests,
+smoke and golden checks. Restored Mac codec passes direct Clang ASan/UBSan; Mac CMake is absent,
+so no Mac CTest result is claimed. Linux CPU-OFF/io_uring-ON passes 10 tests with 12 explicit
+CUDA-only skips (5.15 s); CUDA-ON/io_uring-ON passes **22/22 with no skips** (107.27 s), GCC/G++12,
+SM89, Release, diagnostics OFF. The removed experimental validator accounts for the change from
+23 candidate CTests to 22 delivery CTests. An explicit borrowed-ON configure exits 1 with the
+intentional rejection message. Owning-path smoke passes **42 trials / 84 calls**; all 67 artifact
+hashes verify on Mac. This final smoke is correctness evidence, not a third performance block.
+
+Logs/CMake caches/CTest details: delivery `build/final-{python,cpu,cuda,smoke}.log`,
+`build/rejected-on.log`, `build/validation-{cpu,control}/`, and
+`build/cache-evidence/final-owning-smoke`. Mac mirror: `build/validation-check/delivery/`.
+Cross-host final evidence archive SHA-256:
+`b4b2fd237066cb908467970a85fc0cbd176ef29bbbfc9acda7cc80d3070c0f38`;
+final smoke summary: `6e43ce62e1514a74d5875f14092f24a6a08e527ebf05347d0a63ef545ae1a627`.
+Raw results, full settings, rejection ratios and observer-I/O limitation are in HOST_BASELINE.
+The primary Linux checkout, unrelated AGENTS.md user edit and concept-only congress document
+remain untouched. No additional experiment, default activation, push or merge is authorized.
+
+Re-run delivery correctness using the existing locked environment:
+
+```sh
+make test smoke golden-check PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
+cmake -S . -B build/validation-cpu -DHARPQ_ENABLE_CUDA=OFF -DHARPQ_ENABLE_IO_URING=ON \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_BUILD_TYPE=Release \
+  -DPython3_EXECUTABLE=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
+cmake --build build/validation-cpu -j 8
+ctest --test-dir build/validation-cpu --output-on-failure
+cmake -S . -B build/validation-control -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=ON \
+  -DHARPQ_ENABLE_CACHE_DIAGNOSTICS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
+  -DCMAKE_CUDA_ARCHITECTURES=89 \
+  -DPython3_EXECUTABLE=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
+cmake --build build/validation-control -j 8
+ctest --test-dir build/validation-control --output-on-failure
+```
+
+## Historical experiment progress (superseded by the final decision above)
 
 V7 first full block completes all 2520 trials / 12600 calls on measured source `9d384fd` with
 all numerical/traffic/policy/memory checks. Primary warm RAM32 median: control 9.336540 ms,
@@ -26,7 +65,7 @@ candidate/control 1.101981, range 0.963356–1.414801). This warm GPU-hit condit
 SSD/H2D traffic; timing ambiguity is not proof that the regression is harmless. Use the single
 preauthorized identical full confirmation block, with no code/threshold/fixture changes and no
 excluded conditions, at `build/cache-evidence/validation-confirmation`. Preserve the first block
-at `validation-sweep`; no final retain/reject decision yet. The optional experiment remains OFF.
+at `validation-sweep`. The final rejection and rollback are recorded above.
 Known measurement limitation: a read-only archive/copy of first-block evidence occurred during
 the early confirmation block (transfer command 5.18 s, observed progress about 350/2520 afterwards).
 Do not hide this observer I/O or exclude affected trials; no further evidence transfers while
@@ -44,7 +83,7 @@ V6 passes: skipped-RAM-CRC mutant fails the poisoning assertion, then extraction
 recompiles `cached_chunk_session.cpp.o` and the cache test passes (73.95 s). Clean measured source
 passes 23/23 CTests in each explicit CUDA-ON variant (107.14/107.47 s), no skips; Linux GCC12
 ASan/UBSan passes the exhaustive validator test. Mac sanitizer and the other two rejected mutants
-are recorded below. Host sanitizer success is not device memcheck coverage. V7 full sweep is next
+are recorded below. Host sanitizer success is not device memcheck coverage. V7 subsequently ran
 in the clean `measurement` checkout, output `build/cache-evidence/validation-sweep`.
 
 The user approved the V0–V8 implementation sequence with "Uygula". V0/V1 and checkpoint A pass
@@ -63,20 +102,20 @@ CUDA-ON variants pass 23/23 CTests with no skips (candidate 107.43 s, control 10
 scratch assertion failed before integration (`build/v2b-red.log`) and passes afterwards. Mac stub
 compilation succeeds with both flags. Missing-last-scale and accepted-trailing-byte mutants fail;
 restored source is identical to V1 and freshly compiled Mac ASan/UBSan passes. Mutation binaries
-are separate files, never the evidence executable. Next: V3 variant provenance/integration proof.
+are separate files, never the evidence executable. V3 followed with provenance/integration proof.
 V3/checkpoint B pass: runtime-owned variant reporting is now in probes/benchmark, including the
 unchanged serial validation path. Both variants pass cache lifetime/GEMV CTests (76.94/77.10 s),
 and Mac still passes 152 Python tests. Missing-provenance and wrong-variant checks fail as expected;
-logs `build/v3-{red,wrong-variant,candidate,control}.log`. Next V4: strict benchmark oracle.
-No speedup is claimed. Primary checkout,
+logs `build/v3-{red,wrong-variant,candidate,control}.log`. V4 then added the strict benchmark oracle.
+No speedup was claimed at this stage. Primary checkout,
 historical evidence, unrelated AGENTS.md and concept-only congress document remain untouched.
 
 Engineering resumed after the separate congress concept document (`a4996fd`). The user approved
 `SPEC_BORROWED_VALIDATION.md` with "Onaylıyorum devam et": remove validation-only temporary storage
 in cached RAM-hit/SSD-miss paths while preserving every check and owner. The V0–V8 implementation
 sequence and task list are now approved in `tasks/plan.md` and `tasks/todo.md`.
-The runtime switch is implemented/default OFF; matched measurements are pending. Earlier test
-counts below describe historical diagnostic source, not new performance.
+The runtime switch was implemented/default OFF, measured, then removed after rejection. Earlier
+test counts below describe historical diagnostic source, not the delivery runtime.
 
 Cache diagnostics D0–D5 are complete after "uygula": collector `ffdeb2f`, runtime markers/fault
 proof `259f9fe`, measured runner/source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`.
@@ -1821,11 +1860,11 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-K0–K10 and diagnostics D0–D5 are complete. Review `SPEC_BORROWED_VALIDATION.md` with the user.
-It proposes removing validation-only temporary storage in cached RAM-hit/SSD-miss paths while
-retaining every CRC/codec/finite check and the allocating control. The candidate and its measured
-retain/reject rule need scope approval before an implementation plan/tasks. It is not proof that
-allocations dominate the host-validation region. No prefetch, overlap, scheduler integration,
+K0–K10, diagnostics D0–D5 and borrowed-validation V0–V8 are complete. The approved experiment
+improved the primary endpoint but failed the no-regression gate in both blocks; the candidate is
+rejected/reverted, not awaiting activation. Preserve both blocks and the allocating runtime.
+Any further optimization needs a separately agreed scope and measurement protocol; there is no
+automatic third block or threshold relaxation. No prefetch, overlap, scheduler integration,
 automatic budget sizing or model work is implied. Keep serial, zero-retention, GPU-only and
 RAM-only controls and ownership semantics. Python remains the offline oracle, not the hot path.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
@@ -1846,7 +1885,20 @@ Mistral/Mixtral integration yet; a separately approved adapter and model-quality
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete diagnostic D0–D5 recovery bundle (source plus docs):
+retrieve this unpublished work. Latest complete V0–V8 recovery bundle (source plus docs):
+`/home/ilkergalipatak/harpq-validation.SzSrdR/validation-checkpoint.bundle`
+(Mac: `build/validation-check/validation-checkpoint.bundle`). Verify `git bundle verify` and
+the adjacent `.bundle.sha256` sidecar on both hosts; use its `codex/crc32c-acceleration` ref.
+Exact delivery HEAD comes from `git bundle list-heads`, avoiding a self-referential hash here.
+Clean recovery clone: `/home/ilkergalipatak/harpq-validation.SzSrdR/recovery-repo`.
+The final tested `delivery` clone stays at runtime source `1f4c725`; recovery adds only this
+documentation closeout. Measured `measurement` remains at `9d384fd`, initial `repo` preserves
+baseline/mutation logs. Full experimental source is also in `measurement.bundle` (SHA-256
+`0cea368c2459d059f897d1db48c579fc6a9968f39be17c73dece37eb30d68e6f`).
+Raw evidence is not bundled: use the measured/delivery directories or their ignored Mac mirrors
+under `build/validation-check/`. No model weights or secrets are included.
+
+Historical complete diagnostic D0–D5 recovery bundle (source plus docs):
 `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/cache-diagnostics-checkpoint.bundle`
 (Mac: `build/diag-check/cache-diagnostics-checkpoint.bundle`). Verify `git bundle verify` and
 the adjacent `.bundle.sha256` sidecar on both hosts; use its `codex/crc32c-acceleration` ref.

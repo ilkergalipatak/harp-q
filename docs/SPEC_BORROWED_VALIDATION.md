@@ -1,8 +1,10 @@
 # Spec: bounded borrowed-payload validation experiment
 
-Status: **scope approved** by "Onaylıyorum devam et". Engineering resumes after the separate
-ICMUSTED concept document. The implementation sequence and task list in `tasks/plan.md` and
-`tasks/todo.md` are approved by "Uygula"; execution is tracked there.
+Status: **experiment completed; candidate rejected and reverted**. Scope was approved by
+"Onaylıyorum devam et", implementation by "Uygula". Both full blocks pass functional checks and
+the primary speedup gate, but fail the unchanged no-regression gate; see HOST_BASELINE/HANDOFF.
+The protocol below is the historical experiment at `9d384fd`, not an enabled feature in current
+HEAD. Current CMake rejects an ON request. Delivery/recovery completion is tracked in `tasks/todo.md`.
 Measured baseline: `1f9ccf1`, diagnostic evidence/recovery `fa4cd3b`; concept-document commit
 `a4996fd` changes no runtime source. Related: D-033/D-034, SPEC_WEIGHT_CACHE,
 SPEC_CACHE_DIAGNOSTICS and HOST_BASELINE.
@@ -190,8 +192,9 @@ Current Mac reference command (already available):
 make test smoke golden-check PYTHON=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
 ```
 
-The following build interface is **proposed and not implemented yet**. Run in a new isolated
-Linux checkout after approval, using the existing Python environment:
+The following build interface was implemented/tested at **historical source `9d384fd`**, then
+removed on rejection. For reproduction use that source in an isolated Linux checkout, not current
+HEAD, and the existing Python environment:
 
 ```sh
 make test smoke golden-check PYTHON=/home/ilkergalipatak/projects/harp-q/.venv/bin/python
@@ -219,8 +222,8 @@ ctest --test-dir build/validation-control --output-on-failure
 ctest --test-dir build/validation-candidate --output-on-failure
 ```
 
-The proposed variant-aware paired runner and its command are defined in `tasks/plan.md`, pending
-implementation approval. Existing `scripts/benchmark_weight_cache.py --help` documents the
+The variant-aware paired runner and its command are defined in `tasks/plan.md`. Existing
+`scripts/benchmark_weight_cache.py --help` documents the
 single-build oracle runner, but sequential single-build sweeps are not the paired acceptance gate.
 
 ## Boundaries and approval
@@ -233,5 +236,6 @@ single-build oracle runner, but sequential single-build sweeps are not the paire
   policy or synchronization, add prefetch/overlap, publish results without evidence, push/merge main,
   edit the unrelated AGENTS.md change or rewrite the congress concept document.
 
-Scope, retain/reject gate and implementation sequence/tasks are approved. Execution is tracked
-in `tasks/todo.md`; the private build switch and paired runner remain proposed until implemented.
+Scope, retain/reject gate and implementation sequence/tasks were approved and executed. The
+candidate is rejected, not awaiting activation approval. Further runtime optimization requires
+new scope; the prior evidence and paired research runner are preserved.

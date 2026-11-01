@@ -6,6 +6,93 @@ sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attribu
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
 ignored artifacts on the measured host.
 
+## Borrowed validation experiment — rejected
+
+Measured source `9d384fd647e0d3c744c8dacf15e27839e965e675`, isolated workspace
+`/home/ilkergalipatak/harpq-validation.SzSrdR/measurement`. The candidate removed validation-only
+payload/code/FP32-scale materialization in cached RAM-hit/SSD-miss paths; checks, owners, required
+copies and kernels stayed. Both compiled variants passed 23/23 explicit CUDA-ON CTests with no
+skips; 157 Python tests passed on both hosts. Mac Clang and Linux GCC12 ASan/UBSan checked host
+validation. All 65,536 half patterns, allocation assertions and three deliberately broken checks
+were covered. This is not a device-memcheck result.
+
+Hardware/settings: native Ubuntu, kernel 6.11.0-28, Ryzen 9 7950X (32 threads), RTX 4090
+(24,564 MiB), driver 580.178.04, CUDA 12.0.140, G++ 12.4, Release, SM89; ext4 on
+`/dev/nvme0n1p4` (Samsung 980 PRO 2 TB). Diagnostics OFF; CUDA/io_uring explicitly ON. Synthetic
+coordinate-v1 A/B matrices `129x7`, `257x4097`, `257x32769`, 128x128 tiles, group size 32,
+prefixes 1–4; GEMV batch 1, no token context/model. Seven modes, repeat/alternate/cleared traces,
+256 KiB slots, unchanged GPU/RAM budgets 0/1/32 MiB. Each block uses five fresh-process trials
+per condition/variant, two warm-ups and three measured calls. Trial order alternates variants and
+rotates modes. Construction/SHA, Clear, destruction and process time are separate from Run.
+
+Each of the first and sole confirmation blocks verifies **2520 trials / 12600 calls** against
+independent output, traffic, policy and memory expectations, including warm-ups. Source hashes,
+binary hashes, plans and fixtures match exactly between blocks. The earlier three-shape smoke
+verifies 252 trials / 504 calls; it is not the performance acceptance gate.
+
+Primary endpoint: wide prefix-4 repeated A, RAM32. Times are medians of five trial medians;
+the speedup is the median of paired control/candidate ratios (not the ratio of displayed medians).
+
+| Block | Owning Run ms | Borrowed Run ms | Paired speedup | All 5 primary pairs faster | Overall gate |
+| --- | ---: | ---: | ---: | --- | --- |
+| First | 9.336540 | 8.493588 | 1.100919 | yes | reject |
+| Confirmation | 9.346279 | 8.508859 | 1.098417 | yes | reject |
+
+The primary improvement passes, but other conditions exceed the predeclared maximum paired
+median candidate/control ratio of 1.05:
+
+| Block / condition | Median ratio | Pair range |
+| --- | ---: | --- |
+| First: tail/p1/alternate/gpu1 | 1.101981 | 0.963356–1.414801 |
+| Confirmation: tail/p1/repeat/gpu1 | 1.068267 | 0.753959–1.228114 |
+| Confirmation: wide/p4/repeat/gpu32 | 1.05008266 | 1.019462–1.074770 |
+
+The last value is **above** the limit; rounding to 1.05 must not turn it into a pass. The first
+block's failing group does not fail the confirmation median, but that does not excuse the other
+failures. No conditions were excluded, thresholds changed or third block run. This is a conservative
+engineering rejection, not statistical proof that each observed regression is caused by the codec.
+
+The primary scratch high-water changes from 574,484 bytes to zero; both variants still reserve
+33,554,432 ordinary-RAM bytes, 262,144 pinned bytes and 262,144 streaming-device bytes. Each has
+18,874,368 occupied RAM-cache bytes in this case; the three measured calls still copy/upload
+47,374,560 logical bytes. No whole-process memory saving, allocation-free entire Run, zero-copy
+H2D, full-model speedup, quality/Pareto or W4-throughput acceptance follows from this result.
+
+Limitations: clocks were not locked, the GPU also drives the desktop, five pairs are not a
+significance test, and before/after process snapshots do not exclude transient background work.
+No other CUDA compute process was listed in those snapshots. A read-only archive/transfer of
+first-block evidence ran during the early confirmation block (command 5.18 s; observed progress
+about 350/2520 afterward). Its effect is not quantified; it is retained as observer I/O, not hidden
+or used to drop trials. No further evidence transfers ran during timing. Both blocks remain
+available regardless of the final rejection.
+
+Verdict/ledger: remove the candidate from the delivery runtime (`1f4c725`), keep the allocating
+path, preserve the comparison tooling and evidence. The codec/cache implementation and native
+CMake return byte-for-byte to pre-experiment `070fa08`; provenance and strict owning-scratch tests
+remain. Requesting the rejected option now fails CMake explicitly. Candidate source remains
+recoverable at `9d384fd` and in `measurement.bundle`; reproducing ON/OFF requires that historical
+checkout, not current HEAD. `8597261` subsequently anchors build provenance to the reporting
+checkout; both measured CMake files were independently verified against that guard. It changes
+only preflight validation, not measured code or thresholds.
+
+Evidence directories: `build/cache-evidence/validation-{smoke,sweep,confirmation}` in the measured
+workspace; Mac mirrors are under `build/validation-check/measurement/`. The first and confirmation
+blocks each have 2538 verified artifact hashes (smoke 270); all 131 measured source hashes matched
+Mac/Linux before the later wrapper-only hardening. Raw artifacts are ignored, not committed.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Measured source hash manifest | `d43713977c7e82b9378e1e20c75a2a3e43c2f32f97ad784a3fcc43bd84c58a5b` |
+| Owning executable | `c9174162096258262be296dbd7dc03f4e5145823cef4f79f7412fd560009cfe2` |
+| Borrowed executable | `b61a5e45b64d1330159143ca64fe31cc34fb1f384f082e32359253d168b9ac99` |
+| First summary | `320d2caaa09085997dd7f1c39165bb9cadea111ec832641e64f9265d5e07c4f5` |
+| First artifact hash manifest | `c65724652eb883cf380aa0f77a1453bcd09fb6789c1a248d1b3ab529cb636c91` |
+| Confirmation summary | `7128112009bd6854e3c9a5d2e3d2bbe7dfe95d36cf9772848074a63dcfe3c582` |
+| Confirmation artifact hash manifest | `6851c25f977784680bfc1d3ea44bc57a417736e7a7e07fd29d2ac85355e97c79` |
+
+Post-rollback delivery verification/recovery is recorded in HANDOFF. The congress concept document
+is intentionally unchanged; this ledger reports engineering evidence, not claims for that proposal.
+
 The historical August performance measurements were rebuilt from clean source commit
 `2a6c481a077fd11e46fc5e68a6da10b78389a9d5`. The newer packet-ring and `pread -> H2D`
 correctness evidence was rebuilt separately from clean source commit

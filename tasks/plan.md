@@ -1,10 +1,13 @@
 # HARP-Q implementation plans
 
-## Current: bounded borrowed-payload validation experiment
+## Completed: bounded borrowed-payload validation experiment
 
 Scope `docs/SPEC_BORROWED_VALIDATION.md` is approved by "Onaylıyorum devam et".
-This implementation sequence and the V0–V8 task list are approved by "Uygula". Implementation
-is starting with V0; task state is in `tasks/todo.md`. Previous completed plans are preserved below.
+This implementation sequence and the V0–V8 task list were approved by "Uygula" and executed.
+The primary endpoint improved, but both full blocks failed the no-regression gate; the candidate
+was rejected/reverted in `1f4c725`. Final delivery passes 158 Python tests on each host and 22/22
+CUDA CTests, plus owning smoke. Evidence/recovery is in HOST_BASELINE/HANDOFF; task state is in
+`tasks/todo.md`. The sequence below describes the historical experiment, not pending runtime work.
 
 ### Dependency order
 
@@ -54,7 +57,8 @@ if still unavailable, report that and use direct Clang ASan/UBSan for the portab
 not a fictional Mac CTest pass. Record current host/profile before CUDA implementation; preserve
 the primary Linux checkout and previous measured directories in a fresh isolated checkout.
 
-New target/runner names below are planned interfaces, **not available commands yet**:
+The following commands reproduce the experiment at **historical source `9d384fd`**. Current HEAD
+retains the research runner but rejects the removed candidate's ON configuration:
 
 ```sh
 ctest --test-dir build/validation-cpu -R '^native.borrowed_validation$' --output-on-failure

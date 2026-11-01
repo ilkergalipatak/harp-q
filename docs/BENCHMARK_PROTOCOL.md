@@ -386,6 +386,12 @@ before evidence runs. Source equality alone does not prove the executable exclud
 
 ## Borrowed validation comparison (V5–V7)
 
+Historical experiment at `9d384fd`: both blocks failed the no-regression gate, so the delivery
+runtime reverted the candidate. Use that historical source to reproduce ON/OFF; current HEAD
+rejects ON explicitly. The paired runner and strict owning-path metadata remain for research.
+Defer evidence archiving/transfers until timing finishes; the recorded early-confirmation transfer
+is disclosed in HOST_BASELINE, with no trial exclusions or unapproved third block.
+
 `scripts/benchmark_validation.py` compares the private default-OFF allocating control with
 `HARPQ_ENABLE_BORROWED_VALIDATION=ON`. Both builds require explicit CUDA/io_uring ON, Release,
 GCC/G++ 12, SM89 and diagnostics OFF. CMake settings must match except the private flag and actual

@@ -1,11 +1,13 @@
 # HARP-Q tasks
 
-## Current: bounded borrowed validation (scope and plan/tasks approved)
+## Completed: bounded borrowed validation (scope and plan/tasks approved)
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
 The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
-V0–V6 pass; V7 full sweep is starting. Task file counts exclude a short task-state/HANDOFF update when
-needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
+V0–V8 complete; candidate rejected/reverted, final delivery checks pass. Task file counts exclude
+a short task-state/HANDOFF update when needed for cross-machine continuity. Read-only gates do
+not authorize unrelated fixes. Historical experimental files below remain recoverable in Git;
+their removal on rejection is intentional, not incomplete implementation.
 
 - [x] V0 — Isolated baseline (small; depends: plan/task approval).
   Acceptance: verified source bundle/new Linux checkout; passive hardware profile and Linux CPU
@@ -70,15 +72,15 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   before rerunning the full passing gate. Host sanitizers do not imply device memcheck coverage.
   Files: test files from V1/V3 only if a missing assertion is exposed (separate tested increment);
   temporary mutations/logs stay isolated and are not committed as production changes.
-- [ ] V7 — Matched measurement/decision (small, evidence-only; depends: V6).
+- [x] V7 — Matched measurement/decision (small, evidence-only; depends: V6).
   Acceptance: full 2520 trials / 12600 calls validate; fixed primary/no-regression gates assessed;
   retain opt-in only on success, otherwise reject/revert and record the failed experiment.
   Verify: full runner command in plan, source/binary/artifact hashes and all paired groups; one
   identical confirmation block only if ambiguous. Do not tune thresholds or drop slow cases.
   Files: no planned runtime edits; candidate rollback, if needed, is a separate scoped change
   with regression checks, never a broad reset. Raw artifacts remain ignored.
-- [ ] Checkpoint D — Retain/reject decision, raw ranges/limits and complete restored gate recorded.
-- [ ] V8 — Evidence/recovery handoff (medium; depends: checkpoint D).
+- [x] Checkpoint D — Retain/reject decision, raw ranges/limits and complete restored gate recorded.
+- [x] V8 — Evidence/recovery handoff (medium; depends: checkpoint D).
   Acceptance: exact commit/hardware/settings and retained/rejected result documented; verified
   cross-host source/evidence recovery; no default activation or model-level claim.
   Verify: scoped diff/checks, hash manifests and clean isolated Linux source, bundle verification;
