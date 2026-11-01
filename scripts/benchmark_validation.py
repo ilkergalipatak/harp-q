@@ -25,7 +25,7 @@ def paired_plan(smoke):
             for variant in (("borrowed", "owning") if case[4] % 2 else ("owning", "borrowed"))]
 
 
-def check_build_pair(control, candidate, control_path, candidate_path):
+def check_build_pair(control, candidate, control_path, candidate_path, source_path):
     normalized = []
     for text, enabled, path in ((control, "OFF", control_path), (candidate, "ON", candidate_path)):
         baseline.check_evidence_build(text)
@@ -35,6 +35,8 @@ def check_build_pair(control, candidate, control_path, candidate_path):
                 settings.get("HARPQ_ENABLE_CACHE_DIAGNOSTICS") != "OFF" or
                 Path(settings.get("CMAKE_CXX_COMPILER", "")).name != "g++-12"):
             raise ValueError("wrong validation/diagnostic/compiler build flag")
+        if settings.get("CMAKE_HOME_DIRECTORY") != str(source_path):
+            raise ValueError("build does not belong to the reported source checkout")
         def relocate(value):
             return ";".join("<BUILD>" + part[len(str(path)):] if part == str(path) or
                             part.startswith(str(path) + "/") else part for part in value.split(";"))
@@ -92,7 +94,7 @@ def main():
         parser.error("requires Linux repository-root cwd and existing target-filesystem scratch")
     builds = dict(owning=args.control_build.resolve(), borrowed=args.candidate_build.resolve())
     caches = {v: (p / "CMakeCache.txt").read_text() for v, p in builds.items()}
-    check_build_pair(caches["owning"], caches["borrowed"], builds["owning"], builds["borrowed"])
+    check_build_pair(caches["owning"], caches["borrowed"], builds["owning"], builds["borrowed"], repo)
     binaries = {v: p / "native/cuda/harpq_weight_cache_benchmark" for v, p in builds.items()}
     if not all(p.is_file() for p in binaries.values()): parser.error("missing native benchmark")
     args.output.mkdir(parents=True, exist_ok=False)

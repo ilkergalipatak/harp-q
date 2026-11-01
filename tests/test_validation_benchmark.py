@@ -25,17 +25,25 @@ class ValidationBenchmarkTests(unittest.TestCase):
         return ("HARPQ_ENABLE_CUDA:STRING=ON\nHARPQ_ENABLE_IO_URING:STRING=ON\nCMAKE_BUILD_TYPE:STRING=Release\n"
                 "CMAKE_CUDA_ARCHITECTURES:STRING=89\nCMAKE_CUDA_HOST_COMPILER:STRING=/usr/bin/g++-12\n"
                 "CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/g++-12\nHARPQ_ENABLE_CACHE_DIAGNOSTICS:BOOL=OFF\n"
-                "HARPQ_ENABLE_BORROWED_VALIDATION:BOOL=" + borrowed + "\nCMAKE_CACHEFILE_DIR:INTERNAL=" + path + "\n")
+                "HARPQ_ENABLE_BORROWED_VALIDATION:BOOL=" + borrowed + "\nCMAKE_CACHEFILE_DIR:INTERNAL=" + path + "\n"
+                "CMAKE_HOME_DIRECTORY:INTERNAL=/repo\n")
 
     def test_build_pair_requires_same_settings_except_private_flag_and_build_path(self):
         check = self.m["check_build_pair"]
         off, on = self.cache("/a", "OFF"), self.cache("/b", "ON")
-        check(off, on, Path("/a"), Path("/b"))
+        check(off, on, Path("/a"), Path("/b"), Path("/repo"))
         for bad in (on.replace("=ON", "=AUTO"), on.replace("=89", "=86"),
                     on.replace("DIAGNOSTICS:BOOL=OFF", "DIAGNOSTICS:BOOL=ON"),
                     on.replace("VALIDATION:BOOL=ON", "VALIDATION:BOOL=OFF"),
                     on + "CMAKE_CXX_FLAGS:STRING=-ffast-math\n", on.replace("g++-12", "g++-13")):
-            with self.subTest(bad=bad), self.assertRaises(ValueError): check(off, bad, Path("/a"), Path("/b"))
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check(off, bad, Path("/a"), Path("/b"), Path("/repo"))
+
+    def test_matching_builds_from_another_checkout_cannot_claim_current_source_hashes(self):
+        off, on = (self.cache(path, flag).replace("=/repo", "=/elsewhere")
+                   for path, flag in (("/a", "OFF"), ("/b", "ON")))
+        with self.assertRaises(ValueError):
+            self.m["check_build_pair"](off, on, Path("/a"), Path("/b"), Path("/repo"))
 
     def rows(self, gain=1.1):
         plan = [(case, 4, "repeat", mode, r, v) for case, mode in (("wide", "ram32"), ("tail", "serial"))
