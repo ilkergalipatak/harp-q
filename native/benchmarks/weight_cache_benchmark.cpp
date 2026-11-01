@@ -1,5 +1,6 @@
 #include "harpq/cached_chunk_session.hpp"
 #include "../src/cache_diagnostics_internal.hpp"
+#include "../src/cached_validation_internal.hpp"
 #include <nlohmann/json.hpp>
 #include <cuda_runtime_api.h>
 #include <array>
@@ -121,7 +122,10 @@ int main(int argc, char** argv) {
     if (mode == "serial") { reader = std::make_unique<ChunkedContainerReader>(argv[1], limits); }
     else { session = std::make_unique<CachedChunkSession>(argv[1], WeightCacheConfig{cap, gpu, ram}, limits); }
     const auto construct_ms = Elapsed(construct_start);
+    const char* cached_validation = detail::BorrowedValidationEnabled() ? "borrowed" : "owning";
     Json report{{"schema_version", 1}, {"status", "ok"}, {"acceptance_evidence", false},
+      {"cached_validation", cached_validation},
+      {"validation_path", mode == "serial" ? "owning" : cached_validation},
       {"diagnostics_enabled", static_cast<bool>(HARPQ_ENABLE_CACHE_DIAGNOSTICS)},
       {"mode", mode}, {"trace", trace}, {"prefix", prefix}, {"shape", shape}, {"cap", cap},
       {"gpu_budget", gpu}, {"ram_budget", ram}, {"warmup", warmup}, {"iterations", iterations},

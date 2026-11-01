@@ -601,6 +601,7 @@ void Gemv(const std::string& path) {
         {"gpu_reserved", stats.memory.gpu_reserved_bytes}, {"gpu_occupied", stats.memory.gpu_occupied_bytes},
         {"gpu_peak", stats.memory.gpu_high_water_bytes}, {"ram_reserved", stats.memory.ram_reserved_bytes},
         {"ram_occupied", stats.memory.ram_occupied_bytes}, {"ram_peak", stats.memory.ram_high_water_bytes}};
+    response["cached_validation"] = detail::BorrowedValidationEnabled() ? "borrowed" : "owning";
     responses.push_back(std::move(response));
   }
   std::cout << responses.dump() << '\n';

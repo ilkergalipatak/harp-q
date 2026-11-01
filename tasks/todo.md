@@ -4,7 +4,7 @@
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
 The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
-V0–V2b pass; next V3. Task file counts exclude a short task-state/HANDOFF update when
+V0–V3 and checkpoint B pass; next V4. Task file counts exclude a short task-state/HANDOFF update when
 needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
 
 - [x] V0 — Isolated baseline (small; depends: plan/task approval).
@@ -37,7 +37,7 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   default/explicit OFF uses owning decoder, ON cannot disable CRC or admit invalid geometry.
   Files (3): `native/src/cached_chunk_session.cpp`, `native/tests/cached_chunk_probe.cpp`,
   new `native/src/cached_validation_internal.hpp` (private runtime variant accessor).
-- [ ] V3 — Runtime provenance and integration proof (medium; depends: V2b).
+- [x] V3 — Runtime provenance and integration proof (medium; depends: V2b).
   Acceptance: probes/benchmark identify the actual linked cached variant; successful cached scratch
   matches that variant while serial remains allocating; rollback/poisoning/ownership tests pass.
   Verify: explicit CUDA-ON both-variant CTests, prefixes 1–4, warm/pressure/clear, late optional/base
@@ -45,7 +45,7 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   outside timing; require an explicit expected variant for the new checker assertions.
   Files (4): `native/benchmarks/weight_cache_benchmark.cpp`, `native/tests/cached_chunk_probe.cpp`,
   `scripts/check_native_cached_gemv.py`, `native/cuda/CMakeLists.txt`.
-- [ ] Checkpoint B — Both-variant integration proof recorded; no GPU/serial/public API changes.
+- [x] Checkpoint B — Both-variant integration proof recorded; no GPU/serial/public API changes.
 
 - [ ] V4 — Strict variant-aware benchmark oracle (small; depends: checkpoint B).
   Acceptance: explicit expected variant rejects mismatched runtime reports; borrowed cached scratch

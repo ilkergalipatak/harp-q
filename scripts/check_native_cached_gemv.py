@@ -161,6 +161,7 @@ def check_gpu(operations, responses, matrices, reader, budget, failure=None, cap
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, required=True)
+    parser.add_argument("--expected-validation", choices=("owning", "borrowed"), default="owning")
     args = parser.parse_args()
     cases = calls = 0
     with tempfile.TemporaryDirectory(prefix="harpq-cache-gemv-",
@@ -176,6 +177,9 @@ def main():
             responses = json.loads(process.stdout)
             assert len(responses) == len(operations)
             for response in responses:
+                assert response["cached_validation"] == args.expected_validation
+                if args.expected_validation == "borrowed":
+                    assert response["memory"]["validation"] == 0
                 assert response["memory"]["host"] == response["memory"]["streaming"] == config.get("capacity", 8192)
                 reports = [(response["total"], response["total_ratios"])]
                 if "call" in response:

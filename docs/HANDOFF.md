@@ -17,6 +17,10 @@ scratch assertion failed before integration (`build/v2b-red.log`) and passes aft
 compilation succeeds with both flags. Missing-last-scale and accepted-trailing-byte mutants fail;
 restored source is identical to V1 and freshly compiled Mac ASan/UBSan passes. Mutation binaries
 are separate files, never the evidence executable. Next: V3 variant provenance/integration proof.
+V3/checkpoint B pass: runtime-owned variant reporting is now in probes/benchmark, including the
+unchanged serial validation path. Both variants pass cache lifetime/GEMV CTests (76.94/77.10 s),
+and Mac still passes 152 Python tests. Missing-provenance and wrong-variant checks fail as expected;
+logs `build/v3-{red,wrong-variant,candidate,control}.log`. Next V4: strict benchmark oracle.
 No speedup is claimed. Primary checkout,
 historical evidence, unrelated AGENTS.md and concept-only congress document remain untouched.
 
