@@ -1,5 +1,11 @@
 # HARP-Q handoff
 
+K9 is in progress after explicit user approval of checkpoint D and the RTX 4090 matched cache
+comparison. Baseline is `9aadcab` on both hosts. Scope: checked synthetic measurement runner,
+fixed 256 KiB packets, <=64 MiB per tier, separate construction/SHA and synchronous call timing,
+exact numerical/traffic validation, smoke then five-trial sweep. No runtime/kernel/policy tuning,
+model downloads, toolchain repair or publishing is part of this step.
+
 K8 is complete after the user's "Devam et" following K7: source `0e03e8b` on both hosts.
 RTX 4090: 20/20 CUDA CTests, no skips; 282 cache cases / 2454 calls; focused host UBSan passes.
 Mac/Linux: 140 reference tests pass. Seven deliberate mutants were rejected and restored.

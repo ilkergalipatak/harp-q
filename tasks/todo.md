@@ -204,7 +204,7 @@ cross-host source/artifact hashes are in HANDOFF. No performance result is claim
 
 - [x] All approved functional, budget, failure and replay criteria pass; presented for review before performance work.
 - [x] Record exact source/environment and unresolved instrumentation limits in HANDOFF.
-- [ ] User approves checkpoint D before K9 starts.
+- [x] User approves checkpoint D before K9 starts (explicit RTX 4090 K9 comparison request).
 
 ### K9 — Matched cache measurement (medium, 5 files; depends: checkpoint D)
 

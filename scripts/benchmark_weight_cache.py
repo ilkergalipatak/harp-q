@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import hashlib
+import argparse
 import json
 import math
 import os
 import statistics
+import subprocess
+import tempfile
+import time
 from pathlib import Path
 import sys
 
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from benchmark_chunks import check_build, file_hash
 from harpq.chunk_container import ChunkedContainerReader, write_chunked_container
 from harpq.quantization import progressive_matmul, quantize_progressive
 from harpq.weight_cache import CacheKey, TierPolicy
@@ -202,3 +208,112 @@ def summarize_trials(rows, plan):
         item.update({k: first[k] for k in ("measured_counts", "physical_per_read_logical", "physical_per_committed_logical")})
         result[f"{case}/p{prefix}/{trace}/{mode}"] = item
     return result
+
+
+def check_evidence_build(text):
+    check_build(text)
+    settings = {line.split(":", 1)[0]: line.split("=", 1)[1] for line in text.splitlines()
+                if ":" in line and "=" in line and not line.startswith(("#", "//"))}
+    if settings.get("CMAKE_CUDA_ARCHITECTURES") != "89" or Path(settings.get("CMAKE_CUDA_HOST_COMPILER", "")).name != "g++-12":
+        raise ValueError("RTX 4090 evidence requires SM89 and g++-12 CUDA host compiler")
+
+
+def profile_command(repo, output):
+    return ["env", "PYTHONPATH=" + str(repo / "src"), sys.executable,
+            "-m", "harpq.cli", "profile-host", "--output", str(output)]
+
+
+def main():
+    from benchmark_transfers import record
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True, help="new evidence directory; never overwrite")
+    parser.add_argument("--smoke", action="store_true")
+    args = parser.parse_args()
+    repo = Path(__file__).resolve().parents[1]
+    binary = args.build.resolve() / "native/cuda/harpq_weight_cache_benchmark"
+    if sys.platform != "linux" or not args.scratch.is_dir() or Path.cwd().resolve() != repo or not binary.is_file():
+        parser.error("requires Linux, repository-root cwd, existing scratch and CUDA benchmark build")
+    cache = (args.build / "CMakeCache.txt").read_text()
+    check_evidence_build(cache)
+    args.output.mkdir(parents=True, exist_ok=False)
+    output = args.output.resolve()
+    def save(name, value):
+        (output / f"{name}.json").write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
+    snapshot = ["nvidia-smi", "--query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,"
+                "temperature.gpu,pstate,clocks.sm,clocks.mem,pcie.link.gen.current,pcie.link.width.current", "--format=csv"]
+    record(output, "gpu-before", snapshot, decode=False)
+    record(output, "source", ["git", "rev-parse", "HEAD"], decode=False)
+    record(output, "source-status", ["git", "status", "--porcelain"], decode=False)
+    files = record(output, "source-files", ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--",
+                   "native", "src", "scripts", "tests", "requirements", "CMakeLists.txt", "Makefile", "pyproject.toml"], decode=False).splitlines()
+    save("source-sha256", {p: file_hash(repo / p) for p in sorted(set(files))})
+    save("binary-sha256", {str(binary): file_hash(binary)})
+    (output / "CMakeCache.txt").write_text(cache)
+    record(output, "compiler", ["g++-12", "--version"], decode=False)
+    record(output, "cuda-toolkit", ["nvcc", "--version"], decode=False)
+    record(output, "filesystem", ["findmnt", "-T", str(args.scratch.resolve()), "-o", "SOURCE,FSTYPE,OPTIONS", "--json"])
+    record(output, "profile-command", profile_command(repo, output / "profile.json"), decode=False)
+    warmup, iterations = (1, 1) if args.smoke else (2, 3)
+    plan = trial_plan(args.smoke)
+    save("plan", dict(trials=plan, warmup=warmup, iterations=iterations, modes=MODES,
+                      scope=__doc__, entry_point="benchmark_weight_cache.py"))
+
+    def run(label, path, request, *, invalid=False):
+        command = [str(binary), str(path)]
+        start = time.monotonic()
+        result = subprocess.run(command, input=json.dumps(request)+"\n", text=True, capture_output=True, timeout=60)
+        wall_ms = (time.monotonic() - start)*1000
+        save(label, dict(command=command, request=request, returncode=result.returncode,
+                         stdout=result.stdout, stderr=result.stderr, process_wall_ms=wall_ms))
+        if invalid:
+            if result.returncode != 1 or "cache benchmark failed:" not in result.stderr:
+                raise ValueError("invalid native arguments were not rejected")
+            return None
+        result.check_returncode()
+        return json.loads(result.stdout), wall_ms
+
+    trials = []
+    with tempfile.TemporaryDirectory(prefix="harpq-cache-benchmark-", dir=args.scratch.resolve()) as temporary:
+        fixtures, oracles, headers, evidence = {}, {}, {}, {}
+        for name, shape in shapes_for(args.smoke).items():
+            print(f"Preparing {name} synthetic A/B fixture", file=sys.stderr, flush=True)
+            item = fixtures[name] = prepare_fixture(Path(temporary)/name, shape)
+            with ChunkedContainerReader(item["path"]) as reader:
+                for _, prefix, trace, mode, _ in (p for p in plan if p[0] == name and p[4] == 0):
+                    key = name, prefix, trace, mode
+                    oracles[key] = expected_sequence(reader, mode, prefix, trace, warmup+iterations)
+                    headers[key] = dict(schema_version=1, status="ok", acceptance_evidence=False, mode=mode,
+                        trace=trace, prefix=prefix, shape=list(shape), cap=CAP, gpu_budget=MODES[mode][0], ram_budget=MODES[mode][1],
+                        warmup=warmup, iterations=iterations, startup_hash_bytes=reader.manifest["index"]["size"]+
+                        sum(p["size"] for p in reader.manifest["packs"]), input_scheme="coordinate-v1")
+                evidence[name] = dict(weights_sha256=item["weights_sha256"], manifest=reader.manifest,
+                    outputs=item["outputs"], packet_lengths=[dict(matrix=r.metadata["matrix_id"], stage=r.stage,
+                        chunk=r.metadata["chunk_index"], logical=r.length) for r in reader.records])
+        save("fixtures", evidence)
+        if args.smoke:
+            valid = dict(mode="zero", trace="repeat", prefix=1, warmup=1, iterations=1)
+            for i, bad in enumerate((dict(mode="unknown"), dict(trace="unknown"), dict(prefix=0), dict(prefix=True),
+                    dict(prefix=-1), dict(prefix=5), dict(warmup=0), dict(iterations=999999), dict(iterations=1.5))):
+                run(f"invalid-{i}", fixtures["tail"]["path"], valid | bad, invalid=True)
+        for index, (name, prefix, trace, mode, repeat) in enumerate(plan):
+            item = fixtures[name]
+            request = dict(mode=mode, trace=trace, prefix=prefix, warmup=warmup, iterations=iterations)
+            data, wall_ms = run(f"trial-{index:04d}", item["path"], request)
+            result = validate_trial(data, headers[name, prefix, trace, mode], oracles[name, prefix, trace, mode], item["outputs"])
+            trials.append(dict(case=name, prefix=prefix, trace=trace, mode=mode, repeat=repeat,
+                               weights_sha256=item["weights_sha256"], process_wall_ms=wall_ms, **result))
+            if (index+1) % len(MODES) == 0:
+                print(f"Verified {index+1}/{len(plan)}: {name} p{prefix} {trace} trial {repeat+1}", file=sys.stderr, flush=True)
+    record(output, "gpu-after", snapshot, decode=False)
+    summary = dict(schema_version=1, status="ok", verified=True, acceptance_evidence=False, smoke=args.smoke,
+        scope=__doc__, warmup=warmup, iterations=iterations, repeats=1 if args.smoke else 5,
+        results=summarize_trials(trials, plan), trials=trials)
+    save("summary", summary)
+    save("sha256", {p.name: file_hash(p) for p in sorted(output.iterdir()) if p.is_file()})
+    print(json.dumps(dict(status="ok", trials=len(trials), summary=str(output/"summary.json"))))
+
+
+if __name__ == "__main__":
+    main()

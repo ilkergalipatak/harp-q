@@ -262,6 +262,76 @@ python scripts/benchmark_chunks.py --build build/chunk-cuda --scratch "$PWD/buil
   --output build/chunk-evidence/cap-sweep
 ```
 
+## K9 matched weight-cache measurement
+
+Questions: how much latency comes from per-call resource setup versus retained weights; which
+tier removes SSD/H2D traffic; and when do small budgets or clearing remove that benefit?
+`scripts/benchmark_weight_cache.py` compares the unchanged K8 serial v2 path, persistent zero
+retention and opt-in two-tier sessions. There is no runtime/policy/kernel tuning in this experiment.
+The native `harpq_weight_cache_benchmark CONTAINER` reads one bounded JSON request from stdin
+and emits schema-v1 JSON. This diagnostic interface is separate from the public session API.
+
+Fixed settings: device zero RTX 4090, explicit CUDA/io_uring ON, Release, G++ 12 CUDA host compiler,
+SM89, 256 KiB packet cap, group 32, four 2-bit stages, batch one, no LLM context/KV workload.
+The seven modes are serial; persistent zero; GPU-only 1/32 MiB; RAM-only 1/32 MiB; GPU 1 MiB +
+RAM 32 MiB. Each tier remains below the approved 64 MiB ceiling. Full serialized A/B fixtures
+also stay below 64 MiB; offline quantization/NumPy temporary memory is not that payload bound.
+
+Full shapes are `129x7`, `257x4097`, `257x32769`, each with two distinct deterministic matrices
+A/B and identical per-call inputs across modes. Inputs use coordinate-v1 with factors
+`[1, -0.75, 0.5, 1.25, -1]`; bias is present on even call indices. Prefixes 1–4 each run:
+
+- repeat: `A,A,A,A,A`;
+- alternate: `A,B,A,B,A` (two warm-ups visit both matrices);
+- cleared: `A,A,A,A,A`, explicitly emptying retained weights before every call, including warm-up.
+
+The first two calls are warm-ups, the next three measured. Over-budget cases are those same
+repeat/alternate traces under the 1 MiB modes (wide matrices exceed that budget even at prefix 1),
+not a different input trace that would confound the comparison. Larger budgets show fit and
+pressure as the working set grows. Five fresh-process trials per case rotate the seven-mode
+order by trial. Full coverage is 1260 trials / 6300 calls; smoke is the tail shape, prefixes 1/4,
+one warm-up/one measurement/one trial, 42 trials / 84 calls. Smoke establishes correctness only.
+
+Native steady-clock endpoints:
+
+- `cuda_init_ms`: context initialization, separate from construction/calls.
+- `construct_ms`: serial reader construction OR cache-session construction, including mandatory
+  index/present-pack SHA and, for sessions, fixed storage setup. It is not pure hashing time.
+  `startup_hash_bytes` is the independently verified index-plus-pack volume. Bounded manifest
+  inspection occurs before construction; there is no second pre-open/SHA pass in the native process.
+- `elapsed_ms`: the synchronous public Run call through completion/owned per-call cleanup.
+  JSON, NumPy verification, benchmark input construction and stats copies are outside this timer.
+  Serial still reserves the actual largest packet; sessions reserve the configured capacity.
+  Actual workspace/residency bytes are reported, so this baseline distinction remains visible.
+- `clear_ms`: explicit Clear latency, separate from Run; zero/not applicable for serial and other
+  traces. Cleared cases are not warm-cache results or cold-OS-cache measurements. Add Clear and Run
+  samples when evaluating an application that explicitly clears each time.
+- `teardown_ms`: session/reader destruction. Python also records full subprocess wall time,
+  including startup, all warm-up/measured calls, JSON and exit; it is not per-call latency.
+
+Every warm-up and measured output must satisfy the unchanged NumPy tolerance
+`2e-4 + 2e-4*abs(reference)`. Independent per-packet policy replay checks exact source/copy/read/
+commit/discard counters, both tiers' admissions/evictions, and reserved/occupied/high-water payloads.
+Construction/timing fields must be finite with valid sign; warm-ups cannot enter measured medians.
+Five trial medians are summarized with full min/max range; speedups are paired to the same trial's
+serial and zero-retention medians. Raw samples remain available; five trials do not establish tail
+latency percentiles. Zero-denominator read ratios are null, not fabricated zeros or bandwidth.
+
+The runner creates a new evidence directory, exclusively owns/disposes temporary synthetic packs,
+and preserves source/binary/fixture hashes, raw requests/results, CMake/toolchain, filesystem and
+before/after GPU state. It never drops OS caches, changes clocks, stops desktop workloads or
+repairs tools. Startup caching, SSD controller caching and desktop/clock variability are uncontrolled.
+Failures leave their raw evidence and never become passing skips. The known device memcheck
+launcher limitation is separate from these checked runtime measurements. These are synthetic
+batch-one operator results, not TTFT, tokens/s, model quality or closed optimized-W4/fio/H2D gates.
+
+```sh
+python scripts/benchmark_weight_cache.py --build build/cache-cuda --scratch "$PWD/build/cache-scratch" \
+  --output build/cache-evidence/k9-smoke --smoke
+python scripts/benchmark_weight_cache.py --build build/cache-cuda --scratch "$PWD/build/cache-scratch" \
+  --output build/cache-evidence/k9-sweep
+```
+
 ## End-to-end model protocol
 
 Start with Mistral-7B dense, then Mixtral-8x7B MoE. For each model use at least two constrained

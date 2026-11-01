@@ -107,6 +107,19 @@ class WeightCacheBenchmarkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m["summarize_trials"](bad, plan)
 
+    def test_measurements_require_explicit_cuda_io_release_and_sm89_build(self):
+        text = ("HARPQ_ENABLE_CUDA:STRING=ON\nHARPQ_ENABLE_IO_URING:STRING=ON\nCMAKE_BUILD_TYPE:STRING=Release\n"
+                "CMAKE_CUDA_ARCHITECTURES:STRING=89\nCMAKE_CUDA_HOST_COMPILER:STRING=g++-12\n")
+        self.m["check_evidence_build"](text)
+        for bad in ("", text.replace("=ON", "=AUTO"), text.replace("Release", "Debug"), text.replace("=89", "=86")):
+            with self.assertRaises(ValueError):
+                self.m["check_evidence_build"](bad)
+
+    def test_profile_subprocess_gets_explicit_source_import_path(self):
+        command = self.m["profile_command"](Path("/repo"), Path("/evidence/profile.json"))
+        self.assertEqual(command[:2], ["env", "PYTHONPATH=/repo/src"])
+        self.assertEqual(command[3:], ["-m", "harpq.cli", "profile-host", "--output", "/evidence/profile.json"])
+
 
 if __name__ == "__main__":
     unittest.main()
