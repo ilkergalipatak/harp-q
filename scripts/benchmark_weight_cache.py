@@ -136,9 +136,14 @@ def finite_time(value, *, zero=False):
     return value
 
 
-def validate_trial(data, header, expected, outputs):
+def validate_trial(data, header, expected, outputs, *, expected_validation="owning"):
     if not isinstance(data, dict):
         raise ValueError("missing report")
+    if expected_validation not in ("owning", "borrowed"):
+        raise ValueError("unknown expected validation variant")
+    require_equal(data.get("cached_validation"), expected_validation)
+    path = "owning" if header["mode"] == "serial" else expected_validation
+    require_equal(data.get("validation_path"), path)
     require_equal({k: data.get(k) for k in header}, header)
     for key in ("cuda_init_ms", "construct_ms", "teardown_ms"):
         finite_time(data.get(key))
@@ -152,6 +157,7 @@ def validate_trial(data, header, expected, outputs):
     if not isinstance(samples, list) or len(samples) != len(expected):
         raise ValueError("wrong warmup/measurement count")
     totals = dict.fromkeys(COUNT_KEYS, 0)
+    previous_peak = 0
     for sample, oracle in zip(samples, expected):
         if not isinstance(sample, dict):
             raise ValueError("invalid sample")
@@ -163,8 +169,11 @@ def validate_trial(data, header, expected, outputs):
         if header["trace"] != "cleared" or header["mode"] == "serial":
             require_equal(sample["clear_ms"], 0.0)
         peak = sample.get("validation_peak")
-        if type(peak) is not int or not 0 < peak <= 3 * CAP:
+        if type(peak) is not int or (peak != 0 if path == "borrowed" else not 0 < peak <= 3 * CAP):
             raise ValueError("invalid validation scratch bound")
+        if header["mode"] != "serial" and peak < previous_peak:
+            raise ValueError("validation scratch lost session high water")
+        previous_peak = peak
         actual = sample.get("output")
         output = outputs[oracle["matrix"]][header["prefix"]][oracle["step"]]
         if (not isinstance(actual, list) or len(actual) != len(output) or
@@ -183,7 +192,7 @@ def validate_trial(data, header, expected, outputs):
                 construct_ms=data["construct_ms"], cuda_init_ms=data["cuda_init_ms"], teardown_ms=data["teardown_ms"],
                 physical_per_read_logical=ratio(counts["logical"]),
                 physical_per_committed_logical=ratio(counts["applied"]), measured_counts=counts,
-                final_memory=samples[-1]["memory"])
+                final_memory=samples[-1]["memory"], validation_peak_bytes=previous_peak)
 
 
 def summarize_trials(rows, plan):

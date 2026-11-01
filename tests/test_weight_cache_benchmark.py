@@ -60,7 +60,8 @@ class WeightCacheBenchmarkTests(unittest.TestCase):
         header = dict(schema_version=1, status="ok", acceptance_evidence=False, mode="gpu32", prefix=4,
                       trace="repeat", shape=[2, 1], cap=262144, gpu_budget=32*1024**2, ram_budget=0,
                       warmup=2, iterations=3, startup_hash_bytes=65536, input_scheme="coordinate-v1")
-        data = dict(header, cuda_init_ms=10., construct_ms=1., teardown_ms=0.1,
+        data = dict(header, cached_validation="owning", validation_path="owning",
+                    cuda_init_ms=10., construct_ms=1., teardown_ms=0.1,
                     device=dict(name="NVIDIA GeForce RTX 4090", ordinal=0, major=8, minor=9,
                                 vram_bytes=24*1024**3, driver_api=13000, runtime=12000),
                     samples=[dict(copy.deepcopy(row), output=[1., 2.], elapsed_ms=float(i+1),
@@ -78,6 +79,38 @@ class WeightCacheBenchmarkTests(unittest.TestCase):
         self.assertEqual(result["construct_ms"], 1.)
         self.assertIsNone(result["physical_per_read_logical"])
         self.assertEqual(result["physical_per_committed_logical"], 0.)
+
+    def test_validation_variant_is_explicit_and_serial_stays_owning(self):
+        for mode in ("gpu32", "serial"):
+            data, header, expected, outputs = self.report()
+            data["mode"] = header["mode"] = mode
+            data["cached_validation"] = "borrowed"
+            data["validation_path"] = "owning" if mode == "serial" else "borrowed"
+            for sample in data["samples"]:
+                sample["validation_peak"] = 40 if mode == "serial" else 0
+            self.m["validate_trial"](data, header, expected, outputs, expected_validation="borrowed")
+            with self.assertRaises(ValueError):
+                self.m["validate_trial"](data, header, expected, outputs)
+            for field, value in (("cached_validation", None), ("cached_validation", True),
+                                 ("validation_path", "borrowed" if mode == "serial" else "owning")):
+                bad = copy.deepcopy(data); bad[field] = value
+                with self.subTest(mode=mode, field=field), self.assertRaises(ValueError):
+                    self.m["validate_trial"](bad, header, expected, outputs, expected_validation="borrowed")
+            data["samples"][-1]["validation_peak"] = 0 if mode == "serial" else 1
+            with self.assertRaises(ValueError):
+                self.m["validate_trial"](data, header, expected, outputs, expected_validation="borrowed")
+
+    def test_owning_scratch_cannot_be_zero_or_lose_session_high_water(self):
+        for peak in (0, True, 39):
+            data, header, expected, outputs = self.report()
+            data["samples"][-1]["validation_peak"] = peak
+            with self.subTest(peak=peak), self.assertRaises(ValueError):
+                self.m["validate_trial"](data, header, expected, outputs)
+        data, header, expected, outputs = self.report()
+        del data["cached_validation"]
+        with self.assertRaises(ValueError): self.m["validate_trial"](data, header, expected, outputs)
+        with self.assertRaises(ValueError):
+            self.m["validate_trial"](*self.report(), expected_validation="unknown")
 
     def test_rejects_false_or_incomplete_measurement_and_counter_mutants(self):
         for collection, key, value in ((None, "mode", "serial"), (None, "acceptance_evidence", True),
