@@ -1,6 +1,92 @@
 # HARP-Q tasks
 
-## Current: bounded cache latency diagnostics ("uygula" approved)
+## Current: bounded borrowed validation (scope approved; plan/tasks awaiting review)
+
+Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
+The user's "Onaylıyorum devam et" approves scope, not a claim that implementation has started.
+All V tasks below are pending. Task file counts exclude a short task-state/HANDOFF update when
+needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
+
+- [ ] V0 — Isolated baseline (small; depends: plan/task approval).
+  Acceptance: verified source bundle/new Linux checkout; passive hardware profile and Linux CPU
+  gate pass before CUDA edits; primary checkout and historical evidence remain untouched.
+  Verify: bundle/source SHA-256, `scripts/profile_host.py --output build/validation-profile.json`,
+  spec's `make test smoke golden-check` and CPU-OFF build/CTest; explicit CUDA-ON baseline.
+  Files: `docs/HANDOFF.md`; generated profile/build logs/bundles stay ignored.
+- [ ] V1 — Private allocation-free validator (medium; depends: V0).
+  Acceptance: same metadata/errors as unchanged owning decoder plus independent expected outcomes;
+  exhaustive FP16, length/count/overflow/unaligned/null tests pass; zero successful-call allocations.
+  Verify: red then green new `native.borrowed_validation` CTest, existing `native.stage_codec`,
+  Python goldens, direct Mac Clang ASan/UBSan and supported Linux host sanitizer gate. Fixture setup
+  is outside allocation counting; all 65,536 half encodings and every fixture truncation are covered.
+  Files (4): `native/src/stage_codec.cpp`, new `native/src/stage_validation_internal.hpp`,
+  new `native/tests/borrowed_validation_test.cpp`, `native/CMakeLists.txt`.
+- [ ] Checkpoint A — V1 proof recorded; owning decoder unchanged, private result holds no pointers.
+
+- [ ] V2a — Private build gate (medium; depends: checkpoint A).
+  Acceptance: explicit private default-OFF switch configures both native/CUDA targets consistently;
+  default/OFF/ON configurations compile without changing runtime behavior yet.
+  Verify: default/OFF/ON CMake configuration and focused CPU/CUDA builds; inspect target compile
+  definitions, no public definition leakage. No candidate performance claim at this wiring step.
+  Files (3): `CMakeLists.txt`, `native/CMakeLists.txt`, `native/cuda/CMakeLists.txt`.
+- [ ] V2b — Cached call-site integration (medium; depends: V2a).
+  Acceptance: the private switch selects both cached sources without changing controls;
+  live owner supplies required copies with all checks/joins preserved; truthful scratch/copy counts.
+  Verify: add failing deterministic scratch/variant assertions to the native probe before wiring;
+  both variants pass focused codec/cache CTests on Linux, scoped lifetime diff;
+  default/explicit OFF uses owning decoder, ON cannot disable CRC or admit invalid geometry.
+  Files (3): `native/src/cached_chunk_session.cpp`, `native/tests/cached_chunk_probe.cpp`,
+  new `native/src/cached_validation_internal.hpp` (private runtime variant accessor).
+- [ ] V3 — Runtime provenance and integration proof (medium; depends: V2b).
+  Acceptance: probes/benchmark identify the actual linked cached variant; successful cached scratch
+  matches that variant while serial remains allocating; rollback/poisoning/ownership tests pass.
+  Verify: explicit CUDA-ON both-variant CTests, prefixes 1–4, warm/pressure/clear, late optional/base
+  failures, RAM corruption, file identity, delayed seed and held-consumer cases. Expose provenance
+  outside timing; require an explicit expected variant for the new checker assertions.
+  Files (4): `native/benchmarks/weight_cache_benchmark.cpp`, `native/tests/cached_chunk_probe.cpp`,
+  `scripts/check_native_cached_gemv.py`, `native/cuda/CMakeLists.txt`.
+- [ ] Checkpoint B — Both-variant integration proof recorded; no GPU/serial/public API changes.
+
+- [ ] V4 — Strict variant-aware benchmark oracle (small; depends: checkpoint B).
+  Acceptance: explicit expected variant rejects mismatched runtime reports; borrowed cached scratch
+  is zero and serial/control remains positive bounded; legacy K9/diagnostic callers stay strict.
+  Verify: red/green `test_weight_cache_benchmark.py` unit discovery, existing diagnostic tests;
+  wrong label, missing field, illegal zero/nonzero scratch and high-water-history tests fail correctly.
+  Files (2): `scripts/benchmark_weight_cache.py`, `tests/test_weight_cache_benchmark.py`.
+- [ ] V5 — Paired runner (medium; depends: V4).
+  Acceptance: identical fixtures/build settings except validation switch, exact complete trial pairing;
+  independent outputs/counters for every call; provenance and predetermined gate in the summary.
+  Verify: new `test_validation_benchmark.py` red/green tests for pairing/order/build/schema/ratio
+  errors; plan's smoke command passes on RTX 4090 (252 trials / 504 calls across both variants).
+  Files (3): new `scripts/benchmark_validation.py`, new `tests/test_validation_benchmark.py`,
+  `docs/BENCHMARK_PROTOCOL.md`. Reuse K9 helpers; do not modify diagnostic OFF/ON semantics.
+- [ ] Checkpoint C — Smoke, independent oracle, actual variant and evidence-integrity gates pass.
+
+- [ ] V6 — Restored full correctness gate (small; depends: checkpoint C).
+  Acceptance: Mac/Linux CPU and both explicit CUDA-ON suites pass with honest skip reporting;
+  required mutants fail; restored binaries demonstrably contain restored code.
+  Verify: spec's full commands, host sanitizers and missing-final-scale/accepted-bad-length/
+  skipped-RAM-CRC mutants. Preserve failed logs; prove source hash and affected-object recompilation
+  before rerunning the full passing gate. Host sanitizers do not imply device memcheck coverage.
+  Files: test files from V1/V3 only if a missing assertion is exposed (separate tested increment);
+  temporary mutations/logs stay isolated and are not committed as production changes.
+- [ ] V7 — Matched measurement/decision (small, evidence-only; depends: V6).
+  Acceptance: full 2520 trials / 12600 calls validate; fixed primary/no-regression gates assessed;
+  retain opt-in only on success, otherwise reject/revert and record the failed experiment.
+  Verify: full runner command in plan, source/binary/artifact hashes and all paired groups; one
+  identical confirmation block only if ambiguous. Do not tune thresholds or drop slow cases.
+  Files: no planned runtime edits; candidate rollback, if needed, is a separate scoped change
+  with regression checks, never a broad reset. Raw artifacts remain ignored.
+- [ ] Checkpoint D — Retain/reject decision, raw ranges/limits and complete restored gate recorded.
+- [ ] V8 — Evidence/recovery handoff (medium; depends: checkpoint D).
+  Acceptance: exact commit/hardware/settings and retained/rejected result documented; verified
+  cross-host source/evidence recovery; no default activation or model-level claim.
+  Verify: scoped diff/checks, hash manifests and clean isolated Linux source, bundle verification;
+  task statuses match evidence. Preserve previous evidence and the unrelated user edit.
+  Files (5): `docs/HOST_BASELINE.md`, `docs/HANDOFF.md`, `docs/SPEC_BORROWED_VALIDATION.md`,
+  `tasks/plan.md`, `tasks/todo.md`.
+
+## Completed: bounded cache latency diagnostics ("uygula" approved)
 
 - [x] D0: verify isolated Linux source, passive hardware profile and CPU baseline before CUDA edits.
   Verify existing `make test smoke golden-check` and CPU-OFF CTest; preserve primary checkout.
@@ -31,7 +117,8 @@ Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CAC
 Execution order and task list approved by the subsequent "devam et". K0–K10 are complete;
 checkpoints A/B/C/D are approved; the explicit RTX 4090 K9 comparison request approved D.
 Checkpoint E delivery is accepted by the subsequent "devam et". The diagnostic scope was then
-approved by "uygula" and is completed above; no subsequent optimization/model work is authorized.
+approved by "uygula" and is completed below the current borrowed-validation tasks above. That
+optimization scope is now approved; its implementation plan is pending. Model work is not implied.
 Full gates are in the spec. Select:
 
 ```sh

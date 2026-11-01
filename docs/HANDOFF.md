@@ -1,9 +1,14 @@
 # HARP-Q handoff
 
-Engineering resumed after the separate congress concept document (`a4996fd`). The next bounded
-scope is proposed in `SPEC_BORROWED_VALIDATION.md`: remove validation-only temporary storage in
-cached RAM-hit/SSD-miss paths while preserving every check and owner. Scope approval is pending;
-no implementation plan/tasks, runtime edits, new benchmarks or GPU claims have been added.
+Engineering resumed after the separate congress concept document (`a4996fd`). The user approved
+`SPEC_BORROWED_VALIDATION.md` with "Onaylıyorum devam et": remove validation-only temporary storage
+in cached RAM-hit/SSD-miss paths while preserving every check and owner. The V0–V8 implementation
+sequence and task list are now in `tasks/plan.md` and `tasks/todo.md`, awaiting plan/task review.
+Next after approval: isolated Linux baseline/profile, private validator equivalence/allocation proof,
+cached integration, strict variant-aware evidence and a matched retain/reject experiment. The new
+switch remains planned/default OFF. No runtime edits, new tests/benchmarks, SSH work or GPU claims
+were made in this planning turn; earlier test counts below describe the completed diagnostic source.
+The unrelated AGENTS.md edit and concept-only congress document remain untouched.
 
 Cache diagnostics D0–D5 are complete after "uygula": collector `ffdeb2f`, runtime markers/fault
 proof `259f9fe`, measured runner/source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`.

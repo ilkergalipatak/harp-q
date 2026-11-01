@@ -1,7 +1,8 @@
 # Spec: bounded borrowed-payload validation experiment
 
-Status: **proposed; awaiting scope approval**. The user's continuation resumes engineering after
-the separate ICMUSTED concept document. This specification does not authorize implementation yet.
+Status: **scope approved** by "Onaylıyorum devam et". Engineering resumes after the separate
+ICMUSTED concept document. The implementation sequence and task list in `tasks/plan.md` and
+`tasks/todo.md` await review; no runtime implementation or new measurement has started.
 Measured baseline: `1f9ccf1`, diagnostic evidence/recovery `fa4cd3b`; concept-document commit
 `a4996fd` changes no runtime source. Related: D-033/D-034, SPEC_WEIGHT_CACHE,
 SPEC_CACHE_DIAGNOSTICS and HOST_BASELINE.
@@ -218,8 +219,8 @@ ctest --test-dir build/validation-control --output-on-failure
 ctest --test-dir build/validation-candidate --output-on-failure
 ```
 
-The variant-aware paired runner and its exact command will be defined in the implementation
-plan after scope approval. Existing `scripts/benchmark_weight_cache.py --help` documents the
+The proposed variant-aware paired runner and its command are defined in `tasks/plan.md`, pending
+implementation approval. Existing `scripts/benchmark_weight_cache.py --help` documents the
 single-build oracle runner, but sequential single-build sweeps are not the paired acceptance gate.
 
 ## Boundaries and approval
@@ -232,5 +233,6 @@ single-build oracle runner, but sequential single-build sweeps are not the paire
   policy or synchronization, add prefetch/overlap, publish results without evidence, push/merge main,
   edit the unrelated AGENTS.md change or rewrite the congress concept document.
 
-Open decision: approve this bounded experiment and its retain/reject gate, or revise the scope.
-After approval, prepare the implementation plan and tasks; no runtime edit is part of this spec turn.
+Scope and retain/reject gate are approved. Open decision: approve or revise the implementation
+sequence/tasks now recorded in `tasks/plan.md` and `tasks/todo.md`. No runtime edit is part of
+this planning turn; the private build switch and paired runner are still proposed interfaces.

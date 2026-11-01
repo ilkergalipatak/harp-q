@@ -1,6 +1,109 @@
 # HARP-Q implementation plans
 
-## Current: bounded cache latency diagnostics
+## Current: bounded borrowed-payload validation experiment
+
+Scope `docs/SPEC_BORROWED_VALIDATION.md` is approved by "Onaylıyorum devam et".
+This implementation sequence and the V0–V8 task list await review; no runtime change or new
+measurement is part of this planning turn. Previous completed plans are preserved below.
+
+### Dependency order
+
+`V0 isolated baseline → V1 private validator/proof → checkpoint A → V2a build gate → V2b cached integration
+→ V3 runtime provenance/fault proof → checkpoint B → V4 strict oracle adaptation
+→ V5 paired runner/smoke → checkpoint C → V6 restored full functional gates
+→ V7 paired measurements/retain-or-reject → checkpoint D → V8 evidence/handoff`.
+
+Work is sequential: the parser, cached callers and evidence schema share contracts. No agents,
+concurrent edits or unrelated optimization. Task state lives only in `tasks/todo.md`. After plan
+approval, each behavior change starts with failing deterministic tests, passes its focused gate,
+then receives a scoped local commit. Checkpoints require recorded evidence before advancing;
+they do not authorize scope expansion. Report progress and stop for failed/unavailable gates or
+new authority, rather than repeatedly asking approval for the same bounded work.
+
+### Implementation choices
+
+- Keep the public owning `DecodeStagePayload` body/signature unchanged as the control. Add a
+  private metadata-only validator in `stage_codec.cpp` with a declaration under `native/src/`.
+  Reuse existing scalar endian/overflow/half conversion helpers where appropriate, but test
+  independently expected outcomes as well as differential equivalence. No SIMD/bit shortcuts.
+- The returned value contains validated counts/offsets, never a borrowed pointer. Check every
+  scale, preserve error order/messages and negative zero, and reject null nonempty input before
+  dereference. The success path uses no dynamic allocation; failure exception allocation is allowed.
+- Add private `HARPQ_ENABLE_BORROWED_VALIDATION=OFF`. ON switches only cached RAM-hit/SSD-miss
+  validation; serial v2, v1 and GPU hits are unchanged. Keep CRC before RAM codec validation,
+  code geometry before publication/admission, optional stage rollback and fatal poisoning.
+  Copy to pinned/RAM storage directly from the existing live owner; do not move owners or joins.
+- Report the variant through a private out-of-line accessor compiled with the cached runtime,
+  not merely a benchmark compile macro. Both the CPU stub and CUDA build must link consistently.
+  Benchmark artifacts distinguish the compiled cached variant from the serial path, which always
+  uses the allocating decoder. Public headers/ABI and existing data formats do not change.
+- Keep scratch accounting exact: successful borrowed cached validation has no dynamic validation
+  scratch; allocating cached/serial paths retain their positive bounded high-water expectation.
+  GPU hits retain session high-water history. Required staging reservations/copy counters remain.
+  Use an explicit expected variant in validation; never replace the old positive bound with a
+  blanket nonnegative check. Legacy K9/diagnostic defaults remain allocating and reject a mismatch.
+- Build a separate paired runner using K9 fixtures, independent output/policy oracle and diagnostic
+  evidence conventions. Do not relabel diagnostic OFF/ON results as validation evidence. Require
+  exact trial pairing, variant provenance, build flags and hashes before calculating any ratio.
+
+### Verification and commands
+
+Full Mac/Linux CPU and explicit CUDA/io_uring-ON configure/build/CTest commands are in the spec.
+Use the existing locked interpreters, GCC/G++ 12 and architecture 89. Mac CMake is currently absent:
+if still unavailable, report that and use direct Clang ASan/UBSan for the portable validator,
+not a fictional Mac CTest pass. Record current host/profile before CUDA implementation; preserve
+the primary Linux checkout and previous measured directories in a fresh isolated checkout.
+
+New target/runner names below are planned interfaces, **not available commands yet**:
+
+```sh
+ctest --test-dir build/validation-cpu -R '^native.borrowed_validation$' --output-on-failure
+PYTHONPATH=src /home/ilkergalipatak/projects/harp-q/.venv/bin/python \
+  -m unittest discover -s tests -p 'test_validation_benchmark.py' -v
+PYTHONPATH=src /home/ilkergalipatak/projects/harp-q/.venv/bin/python \
+  scripts/benchmark_validation.py --control-build build/validation-control \
+  --candidate-build build/validation-candidate --scratch "$PWD/build/cache-scratch" \
+  --output build/cache-evidence/validation-smoke --smoke
+```
+
+The full run uses the same command without `--smoke`, with a fresh output directory
+`build/cache-evidence/validation-sweep`. Smoke covers three shapes, prefixes 1 and 4, seven modes,
+all three traces, one fresh-process trial and one warm-up/one measured call per condition/variant:
+126 trials / 252 calls per variant. Full coverage is all four prefixes, five paired trials and
+two warm-ups/three measured calls: 1260 trials / 6300 calls per variant. Reject existing output
+directories rather than overwriting evidence. Keep all generated fixtures/logs/results ignored.
+
+Checkpoint A: decoder equivalence, exhaustive FP16 outcomes, allocation proof and host bounds
+tests pass before cached integration. B: both variants preserve owners, rollback/poisoning, source
+and memory counters on RTX 4090. C: variant-aware runner rejects bad/missing/mispaired data and
+smoke passes. D: restored full tests and paired evidence pass, with an explicit retain/reject result.
+
+### Measurement decision and risks
+
+Diagnostics OFF for timing. Alternate variant order per trial; rotate modes; check every output,
+including warm-up calls. Initialization/SHA, Clear, destruction and subprocess time remain separate.
+The primary endpoint and thresholds are fixed in the approved spec: wide `257x32769`, prefix 4,
+repeat A, RAM32; paired median control/candidate >=1.05 and faster in all five trial medians;
+no other condition's paired median candidate/control >1.05. No selective exclusions/reruns.
+One identical full confirmation block is allowed for ambiguous timing; retain both blocks and
+require the same gates. Failure/unproven benefit means reject/revert this candidate, recording why.
+Even a retained candidate remains opt-in; default activation requires separate approval.
+
+| Risk | Required mitigation |
+| --- | --- |
+| Two decoders share the same bug | Independent half-bit classification, malformed expected errors, Python goldens |
+| A late bad scale/length bypasses validation | Exhaustive/truncation cases, odd alignment, missing-check mutants |
+| Original byte owner expires before copying | Scoped call-site diff plus existing held-lease/consumer/failure tests |
+| Zero scratch weakens legacy evidence checks | Explicit variant plus serial exception; wrong-variant/zero-peak tests |
+| Runtime and benchmark disagree about build mode | Out-of-line runtime provenance, CMake gate and binary/source hashes |
+| Restored source leaves mutant executable | Extraction-time mtimes/forced rebuild and affected-object build log |
+| Allocation removal is not the actual bottleneck | Fixed total-Run endpoint; reject neutral/worse result without retuning |
+
+No new dependencies, public API, kernel, format, scheduler, cache budget, overlap, model download,
+driver/tool repair, push or main merge. Preserve the unrelated AGENTS.md edit and concept-only
+congress document. No outstanding design choice beyond approval of this implementation sequence.
+
+## Completed: bounded cache latency diagnostics
 
 `docs/SPEC_CACHE_DIAGNOSTICS.md` is approved for implementation by "uygula". Execute sequentially:
 D0 baseline/profile → D1 bounded fake-clock collector → D2 private serial/cache instrumentation
