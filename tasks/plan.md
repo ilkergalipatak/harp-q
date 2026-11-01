@@ -1,6 +1,27 @@
 # HARP-Q implementation plans
 
-## Current: bounded persistent weight cache
+## Current: bounded cache latency diagnostics
+
+`docs/SPEC_CACHE_DIAGNOSTICS.md` is approved for implementation by "uygula". Execute sequentially:
+D0 baseline/profile → D1 bounded fake-clock collector → D2 private serial/cache instrumentation
+→ D3 checked OFF/ON runner → D4 paired Linux measurements → D5 evidence/recovery.
+Each code increment starts with failing tests, passes focused checks, then is committed. Internal
+checkpoints D1/D3 require verified gates before advancing; the user has requested implementation
+of this diagnostic scope, not repeated approval of the same work. No agents or concurrent edits.
+
+Use a private compile-time-OFF header, fixed counters and RAII scopes. Preserve object lifetimes;
+change phase labels rather than moving payload ownership into new scopes. A per-call root outlives
+all existing local owners and closes on exceptions. The benchmark attaches a bounded collector;
+normal runtime builds compile out hooks. Reuse K9 fixtures/oracle and public Run calls. JSON is
+formatted after timing. Raw data remains ignored. Default budget, kernels and synchronization stay.
+
+Risks: nested double accounting (fake clock); exception leaks (RAII/unwind tests); missing hits
+(exact source counts); overhead (paired OFF/ON, warn above 5%); attribution ambiguity (honest
+combined host intervals, especially compute+H2D wait); changed lifetime (scoped diff and GPU gates).
+No CPU/MPS performance extrapolation, tool repair, model download, push or main merge.
+Task state is in `tasks/todo.md`; previous plans below are preserved.
+
+## Completed: bounded persistent weight cache
 
 Specification: `docs/SPEC_WEIGHT_CACHE.md`, scope approved by the user ("tamam uygula"); D-033.
 Status: **implementation sequence and task list approved by the user ("devam et")**.

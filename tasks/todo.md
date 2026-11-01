@@ -1,6 +1,25 @@
 # HARP-Q tasks
 
-## Current: bounded persistent weight cache (plan/task list approved)
+## Current: bounded cache latency diagnostics ("uygula" approved)
+
+- [x] D0: verify isolated Linux source, passive hardware profile and CPU baseline before CUDA edits.
+  Verify existing `make test smoke golden-check` and CPU-OFF CTest; preserve primary checkout.
+- [x] D1: private bounded collector, fake-clock tests, nested/unwind/missing/invalid cases and OFF gate.
+  Verify direct Clang ASan/UBSan on Mac and native CTests; at most 16 phases / 16 KiB state.
+  Files: private header, native test, root/native CMake. Checkpoint: collector tests pass before D2.
+- [ ] D2: instrument existing serial/cache Run; add benchmark JSON without timing its formatting.
+  Verify full explicit CUDA-ON OFF/ON gates, no numerical/counter/lifetime regressions.
+  Files: two runtime sources, benchmark, CUDA CMake; no public API/kernel/ordering change.
+- [ ] D3: reuse K9 oracle in paired OFF/ON runner; strict timing/source/schema/overhead validation.
+  Verify Python tests, accounting/invalid-total mutants, 42 smoke trials per build on RTX 4090.
+  Files: new runner/tests and benchmark protocol. Checkpoint: smoke passes before D4.
+- [ ] D4: 630 full trials / 3150 calls per build, matching fixtures and order rotation.
+  Verify all numerical/traffic/memory/phase assertions, overhead ranges and artifact hashes.
+- [ ] D5: record findings/unknowns, tests and exact cross-host recovery; choose optimization separately.
+  Verify scoped diff, clean Linux source, source/artifact hashes and complete recovery bundle.
+  Files: HANDOFF, HOST_BASELINE, spec/README and this plan/task status as needed.
+
+## Completed: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
 Execution order and task list approved by the subsequent "devam et". K0–K10 are complete;

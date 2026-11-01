@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+Cache diagnostics are approved for implementation by "uygula". See SPEC_CACHE_DIAGNOSTICS and
+the new D0–D5 plan/tasks. Work is sequential; default-OFF instrumentation and paired OFF/ON
+comparison only. No runtime optimization is authorized. Linux baseline uses the existing isolated
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`; new builds/evidence use `diag-*` names.
+The primary checkout and K9 evidence remain untouched. Results below remain historical until
+the diagnostic proof and measurement report is added.
+
 K9 matched measurements and K10 evidence/recovery are complete after explicit user approval of
 checkpoint D and the RTX 4090 comparison. Tested source: `25d5f11`, independent oracle `ae5d13b`.
 RTX 4090: 1260 full trials / 6300 calls and 42 smoke trials / 84 calls pass; CUDA-ON 20/20 CTests,

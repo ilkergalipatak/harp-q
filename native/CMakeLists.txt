@@ -4,6 +4,19 @@ add_library(harpq_native STATIC
 )
 add_library(HARPQ::native ALIAS harpq_native)
 
+add_library(harpq_cache_diagnostics INTERFACE)
+target_compile_definitions(harpq_cache_diagnostics INTERFACE
+  HARPQ_ENABLE_CACHE_DIAGNOSTICS=$<BOOL:${HARPQ_ENABLE_CACHE_DIAGNOSTICS}>)
+if(BUILD_TESTING)
+  foreach(diag_enabled IN ITEMS 0 1)
+    add_executable(harpq_cache_diagnostics_${diag_enabled}_test tests/cache_diagnostics_test.cpp)
+    target_compile_features(harpq_cache_diagnostics_${diag_enabled}_test PRIVATE cxx_std_17)
+    target_compile_definitions(harpq_cache_diagnostics_${diag_enabled}_test PRIVATE
+      HARPQ_ENABLE_CACHE_DIAGNOSTICS=${diag_enabled})
+    add_test(NAME native.cache_diagnostics_${diag_enabled} COMMAND harpq_cache_diagnostics_${diag_enabled}_test)
+  endforeach()
+endif()
+
 if(HARPQ_FORCE_PORTABLE_CRC32C)
   target_compile_definitions(harpq_native PRIVATE HARPQ_FORCE_PORTABLE_CRC32C=1)
 endif()

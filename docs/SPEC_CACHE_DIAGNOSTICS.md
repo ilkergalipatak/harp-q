@@ -1,8 +1,8 @@
 # Spec: bounded cache call-latency diagnostics
 
-Status: **proposed, awaiting scope approval**. The user's continuation after K9/K10 accepts
-checkpoint E delivery; it does not select a runtime optimization. No implementation or new GPU
-measurement is part of this specification-only change. Plan/tasks follow approval in a later turn.
+Status: **approved for implementation** by the user's explicit "uygula". Implementation sequence
+and verification tasks are recorded in `tasks/plan.md` and `tasks/todo.md`; this authorization is
+for diagnostics, not runtime optimization. Results remain pending until actually verified.
 Baseline: measured source `25d5f11`, evidence/recovery `ea8721e`; D-033 remains unchanged.
 
 ## Objective and evidence
@@ -156,5 +156,4 @@ Known limits remain: historical `perf` sampling permission restriction and devic
 failure. This host-clock diagnostic neither fixes those tools nor substitutes for CUDA race proof.
 Existing specifications and unfinished checkpoint entries remain intact until explicitly advanced.
 
-Open question for the user: approve this bounded diagnostic scope before optimization, or choose
-a different next capability? Prefetch, copy/compute overlap and real-model integration remain deferred.
+Scope approved. Prefetch, copy/compute overlap and real-model integration remain deferred.

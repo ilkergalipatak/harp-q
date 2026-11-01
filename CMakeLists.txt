@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(HARPQ VERSION 0.1.0 LANGUAGES CXX)
 
 option(HARPQ_FORCE_PORTABLE_CRC32C "Disable CRC32C ISA dispatch for differential testing" OFF)
+option(HARPQ_ENABLE_CACHE_DIAGNOSTICS "Private bounded host-clock cache diagnostics" OFF)
 
 set(HARPQ_ENABLE_CUDA "AUTO" CACHE STRING "Enable CUDA targets: AUTO, ON, or OFF")
 set_property(CACHE HARPQ_ENABLE_CUDA PROPERTY STRINGS AUTO ON OFF)
