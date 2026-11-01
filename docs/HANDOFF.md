@@ -1,5 +1,19 @@
 # HARP-Q handoff
 
+V7 first full block completes all 2520 trials / 12600 calls on measured source `9d384fd` with
+all numerical/traffic/policy/memory checks. Primary warm RAM32 median: control 9.336540 ms,
+candidate 8.493588 ms; median paired speedup 1.100919, all five pairs improve. The block decision
+is nevertheless `reject`: `tail/p1/alternate/gpu1` exceeds the 1.05 regression gate (median
+candidate/control 1.101981, range 0.963356–1.414801). This warm GPU-hit condition has no measured
+SSD/H2D traffic; timing ambiguity is not proof that the regression is harmless. Use the single
+preauthorized identical full confirmation block, with no code/threshold/fixture changes and no
+excluded conditions, at `build/cache-evidence/validation-confirmation`. Preserve the first block
+at `validation-sweep`; no final retain/reject decision yet. The optional experiment remains OFF.
+Known measurement limitation: a read-only archive/copy of first-block evidence occurred during
+the early confirmation block (transfer command 5.18 s, observed progress about 350/2520 afterwards).
+Do not hide this observer I/O or exclude affected trials; no further evidence transfers while
+confirmation runs. First-block 2538 artifact hashes verify on Mac.
+
 V4/V5 and checkpoint C pass. Runner source `9d384fd` passes 157 Python tests on Mac and Linux;
 CPU-OFF has 11 passes/12 explained skips. RTX smoke verifies 252 trials / 504 calls, all three
 shapes and both extreme prefixes. No speedup decision follows from smoke. The clean measured
