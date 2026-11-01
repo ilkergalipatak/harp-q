@@ -384,6 +384,36 @@ restoration can carry an mtime older than the mutant object. Use extraction-time
 or explicitly force the affected rebuild, verify the build log, and run the active-observation gate
 before evidence runs. Source equality alone does not prove the executable excludes a prior mutant.
 
+## Borrowed validation comparison (V5–V7)
+
+`scripts/benchmark_validation.py` compares the private default-OFF allocating control with
+`HARPQ_ENABLE_BORROWED_VALIDATION=ON`. Both builds require explicit CUDA/io_uring ON, Release,
+GCC/G++ 12, SM89 and diagnostics OFF. CMake settings must match except the private flag and actual
+build-directory paths. Runtime-owned `cached_validation` reports the linked variant;
+`validation_path` is always `owning` for serial v2. Missing/wrong variants fail validation.
+The benchmark oracle requires zero dynamic validation scratch only for the borrowed cached path;
+allocating cached/serial paths keep positive bounded scratch, and cached high-water cannot decrease.
+This does not remove staging storage/copies or promise an allocation-free entire Run.
+
+The runner requires clean committed source and a new output directory. It preserves source/binary
+hashes, both CMake caches, hardware/compiler/filesystem snapshots, fixture metadata and every raw
+trial. Source and binary hashes are checked again after timing. Run from the Linux repository root
+using the commands in `tasks/plan.md`; fixtures live only in an owned temporary scratch directory.
+
+Full: all three K9 shapes, prefixes 1–4, seven modes, three traces, five fresh-process trials,
+two warm-ups and three measured calls: 2520 trials / 12600 checked calls across both variants.
+Smoke: all three shapes, prefixes 1/4, all modes/traces, one trial and one warm-up/measurement:
+252 trials / 504 calls total. Variant order alternates by trial; mode order rotates. Independent
+NumPy/policy/traffic/memory checks include warm-ups. Construction/SHA, Clear, destruction and
+process wall time are separate from the total Run endpoint. Smoke cannot authorize retention.
+
+Primary: wide prefix-4 repeated A, RAM32. Retain opt-in only if median paired control/candidate
+is >=1.05, all five primary pairs improve and no other group's paired candidate/control median
+exceeds 1.05, plus all functional/allocation/ownership gates. The summary records `retain_opt_in`
+or `reject`; these are engineering decisions, not significance or whole-model throughput claims.
+If ambiguous, one identical full confirmation block is allowed, with both blocks preserved and
+the same gates required. No selective reruns or exclusions. Default activation is separate scope.
+
 ## End-to-end model protocol
 
 Start with Mistral-7B dense, then Mixtral-8x7B MoE. For each model use at least two constrained
