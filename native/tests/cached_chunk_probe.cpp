@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <type_traits>
 #ifdef HARPQ_CACHED_CUDA
+#include "diagnostic_call_check.hpp"
 #include "../src/cached_chunk_session_internal.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
@@ -492,7 +493,7 @@ void Gemv(const std::string& path) {
         device_allocations.peak = device_allocations.live;
         host_registrations.peak = host_registrations.live;
         const auto guards_before = eviction_guards;
-        const auto run = session.Run(id, input, prefix, bias);
+        const auto run = ObservedRun([&] { return session.Run(id, input, prefix, bias); });
         const auto actual_upload = weight_upload_bytes - upload_before;
         observe_run_peak();
         run_upload_start.reset();  // Exclude the independent serial control below.
@@ -502,7 +503,7 @@ void Gemv(const std::string& path) {
           Reject<std::exception>([&] { CudaPacketDevicePool extra(1, cap); }, "Run allocated a fresh packet destination");
         }
         if (operation.value("control", true)) {
-          const auto control = RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap);
+          const auto control = ObservedRun([&] { return RunChunkedContainerGemv(serial_reader, id, input, prefix, bias, cap); });
           const auto actual = Computation(run.computation), expected = Computation(control);
           if (!gpu_budget && !ram_budget) { Require(actual == expected, "session/serial mismatch"); }
           else {

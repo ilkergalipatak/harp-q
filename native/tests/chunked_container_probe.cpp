@@ -2,6 +2,7 @@
 #include "nlohmann/json.hpp"
 #include <iostream>
 #ifdef HARPQ_CHUNK_GPU
+#include "diagnostic_call_check.hpp"
 #include "harpq/chunked_container_gemv.hpp"
 #include "harpq/cuda_direct_packet_io.hpp"
 #include <cuda_runtime_api.h>
@@ -46,7 +47,7 @@ int main(int argc, char** argv) {
       const auto bias = sample["bias"].get<std::vector<float>>();
       const auto cap = result["manifest"]["metadata"].value("runtime_cap", std::size_t{256 * 1024});
       if (argc == 3 && std::string(argv[2]) == "--faults") {
-        const auto execute = [&] { return RunChunkedContainerGemv(reader, matrix.id, input, 4, bias, cap); };
+        const auto execute = [&] { return ObservedRun([&] { return RunChunkedContainerGemv(reader, matrix.id, input, 4, bias, cap); }); };
         const auto must_fail = [&] {
           bool failed = false;
           try { static_cast<void>(execute()); } catch (const std::exception&) { failed = true; }
@@ -94,7 +95,7 @@ int main(int argc, char** argv) {
       out["no_bias"] = RunChunkedContainerGemv(reader, matrix.id, input, 1, {}, cap).output;
       out["services"] = Json::array();
       for (std::size_t prefix = 1; prefix <= matrix.total_stage_count; ++prefix) {
-        const auto run = RunChunkedContainerGemv(reader, matrix.id, input, prefix, bias, cap);
+        const auto run = ObservedRun([&] { return RunChunkedContainerGemv(reader, matrix.id, input, prefix, bias, cap); });
         out["services"].push_back({{"output", run.output}, {"prefix", run.effective_prefix},
             {"reads", run.reads}, {"physical", run.physical_bytes}, {"logical", run.logical_bytes_read},
             {"h2d", run.h2d_bytes}, {"applied", run.applied_logical_bytes},

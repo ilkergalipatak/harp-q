@@ -1,5 +1,6 @@
 #include "harpq/chunked_container_gemv.hpp"
 #include "serial_gemv_internal.hpp"
+#include "cache_diagnostics_internal.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,6 +15,8 @@ bool Finite(const std::vector<float>& values) {
 ChunkedGemvResult RunChunkedContainerGemv(
     const ChunkedContainerReader& reader, const std::string& id, const std::vector<float>& input,
     std::size_t target, const std::vector<float>& bias, std::size_t cap) {
+  HARPQ_DIAG_CALL();
+  HARPQ_DIAG_SCOPE(call_phase, Workspace);
   const auto& matrix = reader.matrix(id);
   const auto rows = matrix.geometry.original_rows, columns = matrix.geometry.original_columns;
   if (target == 0 || target > matrix.total_stage_count || input.size() != columns ||
@@ -48,6 +51,7 @@ ChunkedGemvResult RunChunkedContainerGemv(
   if (result.host_packet_bytes > cap || result.device_packet_bytes > cap) {
     throw ContainerError("actual packet allocation exceeds cap");
   }
+  HARPQ_DIAG_SET(call_phase, Other);
   for (std::size_t stage = 0; stage < target; ++stage) {
     const bool available = std::all_of(matrix.chunks.begin(), matrix.chunks.end(), [&](const auto& chunk) {
       return chunk.stages[stage] && chunk.stages[stage]->available;
@@ -57,20 +61,26 @@ ChunkedGemvResult RunChunkedContainerGemv(
       result.stop = ContainerGemvStop::kUnavailableResidual;
       break;
     }
+    HARPQ_DIAG_SET(call_phase, Seed);
     detail::Check(cudaMemcpy(candidate, committed, rows * sizeof(float), cudaMemcpyDeviceToDevice));
     // D2D cudaMemcpy is host-asynchronous and the packet consumer is nonblocking.
     // Finish the seed and prior input/bias initialization before launching compute.
     detail::Check(cudaStreamSynchronize(nullptr));
+    HARPQ_DIAG_SET(call_phase, Other);
     const auto before_reads = result.logical_bytes_read, before_physical = result.physical_bytes;
     const auto before_h2d = result.h2d_bytes, before_computed = result.computed_chunks;
     std::size_t stage_applied = 0;
     for (const auto& chunk : matrix.chunks) {
+      HARPQ_DIAG_SCOPE(packet_phase, Policy);
       const auto& descriptor = *chunk.stages[stage];
+      HARPQ_DIAG_SET(packet_phase, SourceSetup);
       CudaDirectPackFile source(ring, reader.DirectPackPath(descriptor.pack_index), reader.packs()[descriptor.pack_index].size);
       if (!source.direct_capability().supported) { throw ContainerDirectUnavailable("v2 requires direct-I/O capability"); }
+      HARPQ_DIAG_SET(packet_phase, SsdWait);
       const auto submitted = source.Submit(descriptor.request);
       if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("chunk read not submitted"); }
       auto loaded = source.Wait();
+      HARPQ_DIAG_SET(packet_phase, Validate);
       ++result.reads;
       result.physical_bytes += loaded.stats.file_bytes_returned;
       result.logical_bytes_read += std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes);
@@ -91,9 +101,11 @@ ChunkedGemvResult RunChunkedContainerGemv(
         result.host_validation_peak_bytes = std::max(result.host_validation_peak_bytes,
             payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
         if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
+        HARPQ_DIAG_SET(packet_phase, Enqueue);
         auto transfer = std::move(*loaded.ready).TryEnqueueH2d(pool);
         if (!transfer) { throw ContainerError("unexpected serial chunk backpressure"); }
         result.h2d_bytes += transfer->size_bytes();
+        HARPQ_DIAG_SET(packet_phase, Compute);
         const auto* bytes = static_cast<const std::uint8_t*>(transfer->device_data());
         const auto& g = chunk.geometry;
         ProgressiveGemvDeviceView view{};
@@ -115,6 +127,7 @@ ChunkedGemvResult RunChunkedContainerGemv(
                          [](float value) { return std::isfinite(value); })) {
           throw std::runtime_error("nonfinite chunk arithmetic");
         }
+        HARPQ_DIAG_SET(packet_phase, Policy);
         transfer.reset();  // Completion proven before either packet/output scratch is reused.
       } catch (const StageCodecError&) {
         if (stage == 0) { throw; }
@@ -124,6 +137,7 @@ ChunkedGemvResult RunChunkedContainerGemv(
       if (pool.in_use() != 0) { throw ContainerError("chunk retained pooled device slot"); }
       ++result.computed_chunks;
       stage_applied += descriptor.request.logical_bytes;
+      HARPQ_DIAG_SET(packet_phase, Other);  // Includes existing source/payload destruction.
     }
     if (result.stop == ContainerGemvStop::kInvalidResidual) {
       result.discarded_chunks = result.computed_chunks - before_computed;
@@ -136,6 +150,7 @@ ChunkedGemvResult RunChunkedContainerGemv(
     ++result.effective_prefix;
     result.applied_logical_bytes += stage_applied;
   }
+  HARPQ_DIAG_SET(call_phase, Finalize);
   result.output.resize(rows);
   detail::Check(cudaMemcpy(result.output.data(), committed, rows * sizeof(float), cudaMemcpyDeviceToHost));
   return result;

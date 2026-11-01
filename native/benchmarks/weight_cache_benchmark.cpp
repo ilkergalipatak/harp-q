@@ -1,4 +1,5 @@
 #include "harpq/cached_chunk_session.hpp"
+#include "../src/cache_diagnostics_internal.hpp"
 #include <nlohmann/json.hpp>
 #include <cuda_runtime_api.h>
 #include <array>
@@ -44,6 +45,25 @@ Json Memory(const WeightCacheMemory& m) {
           {"ram_occupied", m.ram_occupied_bytes}, {"ram_peak", m.ram_high_water_bytes},
           {"host", m.registered_host_bytes}, {"streaming", m.streaming_device_bytes}, {"vectors", m.device_vector_bytes}};
 }
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+Json Diagnostic(const diagnostics::Collector& collector) {
+  const auto& value = collector.result();
+  if (!value.available || !value.valid || !value.closed || value.exception) {
+    throw std::runtime_error("missing or invalid Run diagnostics");
+  }
+  Json phases = Json::object();
+  std::uint64_t sum = 0;
+  for (std::size_t i = 0; i < value.phases.size(); ++i) {
+    phases[diagnostics::names[i]] = {{"ns", value.phases[i].ns}, {"count", value.phases[i].count}};
+    sum += value.phases[i].ns;
+  }
+  return {{"schema_version", 1}, {"clock", "steady-host-ns"}, {"available", value.available},
+    {"valid", value.valid}, {"closed", value.closed}, {"exception", value.exception},
+    {"storage_bytes", sizeof(diagnostics::Collector) + sizeof(diagnostics::Binding) +
+        sizeof(diagnostics::Call) + 16 * sizeof(diagnostics::Scope)},
+    {"total_ns", value.total_ns}, {"phase_sum_ns", sum}, {"unattributed_ns", value.phases[0].ns}, {"phases", phases}};
+}
+#endif
 }
 
 int main(int argc, char** argv) {
@@ -102,6 +122,7 @@ int main(int argc, char** argv) {
     else { session = std::make_unique<CachedChunkSession>(argv[1], WeightCacheConfig{cap, gpu, ram}, limits); }
     const auto construct_ms = Elapsed(construct_start);
     Json report{{"schema_version", 1}, {"status", "ok"}, {"acceptance_evidence", false},
+      {"diagnostics_enabled", static_cast<bool>(HARPQ_ENABLE_CACHE_DIAGNOSTICS)},
       {"mode", mode}, {"trace", trace}, {"prefix", prefix}, {"shape", shape}, {"cap", cap},
       {"gpu_budget", gpu}, {"ram_budget", ram}, {"warmup", warmup}, {"iterations", iterations},
       {"input_scheme", "coordinate-v1"}, {"startup_hash_bytes", hashed}, {"cuda_init_ms", init_ms},
@@ -123,6 +144,10 @@ int main(int argc, char** argv) {
       WeightCacheCounters counters;
       WeightCacheMemory memory;
       double elapsed = 0;
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+      diagnostics::Collector diagnostic;
+      diagnostics::Binding binding(diagnostic);
+#endif
       if (session) {
         const auto start = Clock::now();
         const auto result = session->Run(name, x, prefix, bias);
@@ -147,6 +172,11 @@ int main(int argc, char** argv) {
         {"counts", counts}, {"gpu_policy", Policy(counters.gpu)}, {"ram_policy", Policy(counters.ram)},
         {"memory", Memory(memory)}, {"validation_peak", memory.host_validation_peak_bytes},
         {"effective_prefix", computation.effective_prefix}, {"stop", static_cast<int>(computation.stop)}, {"output", computation.output}});
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+      report["samples"].back()["diagnostics"] = Diagnostic(diagnostic);
+#else
+      report["samples"].back()["diagnostics"] = nullptr;
+#endif
     }
     report["total"] = session ? Counts(session->Stats().counters) : total;
     const auto end = Clock::now(); session.reset(); reader.reset(); report["teardown_ms"] = Elapsed(end);

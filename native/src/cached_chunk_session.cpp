@@ -2,6 +2,7 @@
 #ifdef HARPQ_CACHED_CUDA
 #include "cached_chunk_session_internal.hpp"
 #include "serial_gemv_internal.hpp"
+#include "cache_diagnostics_internal.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -121,6 +122,8 @@ void CachedChunkSession::ClearWeights() {
 }
 CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::vector<float>& input,
                                             std::size_t target, const std::vector<float>& bias) {
+  HARPQ_DIAG_CALL();
+  HARPQ_DIAG_SCOPE(call_phase, Workspace);
   impl_->CheckAccess();
   auto& state = *impl_;
   const auto& matrix = state.reader.matrix(id);
@@ -225,6 +228,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
     r.device_packet_bytes = state.memory.streaming_device_bytes;
     r.device_vector_bytes = (columns + 2 * rows + 128) * sizeof(float);
     r.host_row_scratch_bytes = sizeof(finite_rows);
+    HARPQ_DIAG_SET(call_phase, Other);
     for (std::size_t stage = 0; stage < target; ++stage) {
       if (!std::all_of(matrix.chunks.begin(), matrix.chunks.end(), [&](const auto& chunk) {
             return chunk.stages[stage] && chunk.stages[stage]->available;
@@ -236,11 +240,14 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
       stage_before = call;
       stage_active = true;
       std::uint64_t stage_applied = 0;
+      HARPQ_DIAG_SET(call_phase, Seed);
       detail::Check(cudaMemcpy(candidate, committed, rows * sizeof(float), cudaMemcpyDeviceToDevice));
       // D2D cudaMemcpy returns before completion; nonblocking consumers do not
       // wait for this default-stream seed (or earlier input/bias initialization).
       detail::Check(cudaStreamSynchronize(nullptr));
+      HARPQ_DIAG_SET(call_phase, Other);
       for (const auto& chunk : matrix.chunks) {
+        HARPQ_DIAG_SCOPE(packet_phase, Policy);
         const auto& descriptor = *chunk.stages[stage];
         const CacheKey key{state.gpu_policy || state.ram_policy ? id : "", chunk.index, stage};
         const bool hit = state.gpu_policy && state.gpu_policy->Contains(key);
@@ -275,6 +282,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
             const auto& entry = state.ram_entries.at(slot);
             if (entry.chunk != &chunk || entry.stage != &descriptor) { throw ContainerError("RAM policy/payload mismatch"); }
             const auto* bytes = state.ram_payload.get() + slot * state.config.packet_capacity_bytes;
+            HARPQ_DIAG_SET(packet_phase, Validate);
             if (Crc32c(bytes, descriptor.request.logical_bytes) != descriptor.request.expected_crc32c) {
               throw ContainerError("cached RAM CRC mismatch");
             }
@@ -286,18 +294,22 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                 payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
             state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
             if (decoded.packed_codes.size() != chunk.code_bytes) { throw ContainerError("cached RAM geometry mismatch"); }
+            HARPQ_DIAG_SET(packet_phase, RamCopy);
             auto filling = state.ring->TryAcquireFilling();
             if (!filling) { throw ContainerError("RAM staging slot unavailable"); }
             std::copy(payload.begin(), payload.end(), filling->bytes().data);
             record(&WeightCacheCounters::ram_staging_copy_bytes, payload.size());
             ram_ready.emplace(std::move(*filling).Publish({descriptor.request.packet_id, payload.size(),
                 descriptor.request.physical_bytes, descriptor.request.expected_crc32c}));
+            HARPQ_DIAG_SET(packet_phase, Policy);
             state.ram_policy->Commit(ram_plan, state.counters.requests, descriptor.request.logical_bytes);
           } else {
             record(&WeightCacheCounters::ssd_attempts, 1);
+            HARPQ_DIAG_SET(packet_phase, SourceSetup);
             CudaDirectPackFile source(*state.ring, state.reader.DirectPackPath(descriptor.pack_index),
                                      state.reader.packs()[descriptor.pack_index].size);
             if (!source.direct_capability().supported) { throw ContainerDirectUnavailable("session requires direct IO"); }
+            HARPQ_DIAG_SET(packet_phase, SsdWait);
             const auto submitted = source.Submit(descriptor.request);
             if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
             try { loaded = source.Wait(); }
@@ -307,6 +319,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                      std::min(error.failure().bytes_completed, descriptor.request.logical_bytes));
               throw;
             }
+            HARPQ_DIAG_SET(packet_phase, Validate);
             record(&WeightCacheCounters::ssd_physical_bytes, loaded.stats.file_bytes_returned);
             record(&WeightCacheCounters::ssd_logical_bytes,
                    std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes));
@@ -329,6 +342,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
               state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
               if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
               if (state.ram_policy) {
+                HARPQ_DIAG_SET(packet_phase, Policy);
                 const auto ram_plan = state.ram_policy->Plan(key);
                 // RAM admission precedes GPU admission and cannot depend on GPU residency.
                 std::vector<std::size_t> victim_slots;
@@ -342,8 +356,10 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                 if (!ram_plan.evicted().empty()) { record_ram(&CachePolicyCounters::cascade_victims, ram_plan.evicted().size() - 1); }
                 if (ram_plan.slot()) {
                   const auto slot = *ram_plan.slot();
+                  HARPQ_DIAG_SET(packet_phase, RamCopy);
                   std::copy(payload.begin(), payload.end(), state.ram_payload.get() + slot * state.config.packet_capacity_bytes);
                   state.ram_entries.at(slot) = Impl::RamEntry{&chunk, &descriptor};
+                  HARPQ_DIAG_SET(packet_phase, Policy);
                   record_ram(&CachePolicyCounters::admissions, 1);
                   const auto occupied = std::count_if(state.ram_entries.begin(), state.ram_entries.end(),
                                                       [](const auto& e) { return e.stage != nullptr; });
@@ -358,7 +374,9 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
               if (stage == 0) { throw; }
               r.stop = ContainerGemvStop::kInvalidResidual; break;
             }
+            HARPQ_DIAG_SET(packet_phase, Other);  // Existing direct-source cleanup stays in place.
           }
+          HARPQ_DIAG_SET(packet_phase, Policy);
           if (state.gpu_policy) {
             plan = state.gpu_policy->Plan(key);
             std::size_t victim_number = 0;
@@ -378,11 +396,13 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
             }
           }
           auto& pool = plan && plan->slot() ? *state.retention_pool : *state.streaming_pool;
+          HARPQ_DIAG_SET(packet_phase, Enqueue);
           transfer = ram_hit ? CudaPacketTransfer::TryEnqueueFromRam(std::move(*ram_ready), pool)
                              : std::move(*loaded.ready).TryEnqueueH2d(pool);
           if (!transfer) { throw ContainerError("unexpected session backpressure"); }
           record(&WeightCacheCounters::weight_h2d_bytes, transfer->size_bytes());
         }
+        HARPQ_DIAG_SET(packet_phase, Compute);
         const auto* bytes = static_cast<const std::uint8_t*>(transfer->device_data());
         const auto& g = chunk.geometry;
         ProgressiveGemvDeviceView view{};
@@ -405,6 +425,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
                          [](float value) { return std::isfinite(value); })) {
           throw std::runtime_error("nonfinite session arithmetic");
         }
+        HARPQ_DIAG_SET(packet_phase, Policy);
         if (plan && plan->slot()) {
           if (transfer->Wait() != CompletionState::kComplete) { throw ContainerError("retained upload failed"); }
           if (!hit) {
@@ -424,6 +445,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
         if (state.streaming_pool->in_use()) { throw ContainerError("session streaming lease retained"); }
         record(&WeightCacheCounters::computed_chunks, 1);
         stage_applied += descriptor.request.logical_bytes;
+        HARPQ_DIAG_SET(packet_phase, Other);
       }
       if (r.stop == ContainerGemvStop::kInvalidResidual) { discard_stage(); break; }
       std::swap(committed, candidate);  // Sole whole-matrix stage commit.
@@ -431,6 +453,7 @@ CachedChunkGemvResult CachedChunkSession::Run(const std::string& id, const std::
       record(&WeightCacheCounters::committed_logical_bytes, stage_applied);
       stage_active = false;
     }
+    HARPQ_DIAG_SET(call_phase, Finalize);
     r.output.resize(rows);
     detail::Check(cudaMemcpy(r.output.data(), committed, rows * sizeof(float), cudaMemcpyDeviceToHost));
     if (state.before_return_for_test) { state.before_return_for_test(); }
