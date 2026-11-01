@@ -332,6 +332,58 @@ python scripts/benchmark_weight_cache.py --build build/cache-cuda --scratch "$PW
   --output build/cache-evidence/k9-sweep
 ```
 
+## Paired cache host-latency diagnostics
+
+`scripts/profile_weight_cache.py` compares the same source built with
+`HARPQ_ENABLE_CACHE_DIAGNOSTICS=OFF` and `ON`. Both must be explicit CUDA/io_uring ON, Release,
+G++ 12 host compiler, SM89. Instrumentation is compiled out by default; no public API, kernel,
+synchronization, capacity, integrity check or source-selection policy changes are permitted.
+Use the commands in `SPEC_CACHE_DIAGNOSTICS.md`, including separate build/output directories.
+
+Reuse the K9 A/B fixtures and all seven modes. Full profiling uses tail/medium/wide shapes,
+prefixes 1/4, repeat/alternate/cleared traces, five trials, two warm-ups and three measured calls.
+There are 630 trials / 3150 calls per build (1260 / 6300 total). OFF/ON order alternates by
+trial and mode order rotates as in K9. Smoke has 42 trials / 84 calls per build. Every call uses
+the independent K9 numerical, traffic, retention-policy and memory oracle before attribution.
+
+The additive `diagnostics_enabled` field identifies the binary. Per-sample `diagnostics` is null
+when compiled OFF, otherwise schema-v1 `steady-host-ns` data: available/valid/closed/exception,
+bounded storage bytes, total/phase-sum/unattributed nanoseconds and fixed phase counts/durations.
+The root starts at Run entry and ends after local-owner cleanup; benchmark JSON/stats copies
+remain outside both root and external Run timing. Rejected/exceptional runtime calls close the
+collector without throwing or masking the original error; successful benchmark samples require
+a valid, closed, nonexceptional observation. Each Run resets the bounded aggregate state.
+
+Phases are exclusive host intervals: workspace, stage seed, policy/ownership, source setup,
+SSD submit/wait, host validation, RAM copy/preparation, transfer enqueue, compute/wait/finite,
+finalization, and other. Scope resume does not increment entry counts. The sum including other
+must equal root time exactly; no parent/child double count. External timer containment allows
+only 1000 ns endpoint quantization tolerance. Raw differences are retained, never clamped.
+Warm GPU hits must have zero SSD, host-validation, RAM-copy and enqueue regions. Source-region
+counts are checked against the independent packet oracle, not just internally against timing sums.
+
+This is host attribution, not kernel or DMA profiling. SSD submit/wait includes CRC/dispatch
+performed within those calls. Host validation covers work outside that interval; RAM preparation
+includes acquisition/publication of the existing staging lease. Compute/wait/finite can include
+outstanding H2D, stream completion, D2H and CPU finite checks. Normal direct-source destruction
+is in other; workspace/output-owner destruction is in finalization. Exceptional unwinds may leave
+cleanup in the active region and are correctness tests, not successful throughput samples.
+No resource lifetime is moved to manufacture a more convenient boundary. Existing transfer
+`h2d_service_us` is not reused: a late host completion observation can include consumer execution.
+
+Summaries report medians/ranges of trial medians and paired ON/OFF overhead ratios. A paired
+median ratio >1.05 is labelled intrusive; phase shares then cannot be claimed as an accurate
+breakdown of uninstrumented execution. Per-phase medians need not add to the total median;
+exact containment is checked per sample. No p95/p99, speedup or causal claim follows from five
+trials. Hash/provenance/failed-run evidence and clock/background-work limits follow K9 above.
+An inconclusive result is retained explicitly. Optimization and GPU event timelines require a
+separate scope; this diagnostic does not resolve the existing device-memcheck limitation.
+
+Mutation recovery must rebuild the affected object, not just restore source hashes. A transferred
+restoration can carry an mtime older than the mutant object. Use extraction-time mtimes (`tar -m`)
+or explicitly force the affected rebuild, verify the build log, and run the active-observation gate
+before evidence runs. Source equality alone does not prove the executable excludes a prior mutant.
+
 ## End-to-end model protocol
 
 Start with Mistral-7B dense, then Mixtral-8x7B MoE. For each model use at least two constrained

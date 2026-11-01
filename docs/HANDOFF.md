@@ -2,10 +2,15 @@
 
 Cache diagnostics are approved for implementation by "uygula". See SPEC_CACHE_DIAGNOSTICS and
 the new D0–D5 plan/tasks. Work is sequential; default-OFF instrumentation and paired OFF/ON
-comparison only. No runtime optimization is authorized. Linux baseline uses the existing isolated
-`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`; new builds/evidence use `diag-*` names.
-The primary checkout and K9 evidence remain untouched. Results below remain historical until
-the diagnostic proof and measurement report is added.
+comparison only. No runtime optimization is authorized. D0 baseline used the existing isolated
+cache workspace; D1–D3 now run in `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/repo`.
+Mac/Linux: 152 Python tests; explicit CUDA-ON OFF/ON builds each pass 22/22 CTests. CPU-OFF:
+10 passes/12 explained skips. Smoke passes 84 paired trials / 168 calls. Full sweep is pending.
+Four deliberate mutants are rejected (double counting, missing unwind, inconsistent totals,
+missing runtime root). One restoration retained an older mtime than its mutant object; the new
+active-observation gate caught the stale binary. Extraction-time mtimes and a confirmed rebuild
+restored the passing gate; failed logs are preserved, not passing evidence. Source hashes alone
+do not prove mutant removal from an executable. The primary checkout and K9 evidence are untouched.
 
 K9 matched measurements and K10 evidence/recovery are complete after explicit user approval of
 checkpoint D and the RTX 4090 comparison. Tested source: `25d5f11`, independent oracle `ae5d13b`.
@@ -15,10 +20,9 @@ A medians: serial 18.489 ms, zero 18.452 ms, GPU32 1.477 ms, RAM32 9.050 ms; app
 113 ms construction/SHA is separate. Pressure and clearing reduce/remove benefit; some cache
 cases regress. See HOST_BASELINE for ranges/counters/limits and the K9 report/recovery below.
 No runtime/kernel/policy tuning, trained-model downloads, toolchain repair or publishing occurred.
-The user's subsequent "devam et" accepts checkpoint E delivery. The proposed next scope is
-`SPEC_CACHE_DIAGNOSTICS.md`: bounded, default-OFF host latency attribution with an OFF/ON observer-
-overhead comparison. Scope approval is pending; no diagnostic implementation or new GPU run yet.
-This documentation-only proposal is local; the K9 recovery bundle remains the `ea8721e` checkpoint.
+The user's subsequent "devam et" accepts checkpoint E delivery; "uygula" then approves
+`SPEC_CACHE_DIAGNOSTICS.md`. The diagnostic implementation/proof state is recorded above.
+The historical K9 recovery bundle remains the `ea8721e` checkpoint, not current diagnostic source.
 
 K8 is complete after the user's "Devam et" following K7: source `0e03e8b` on both hosts.
 RTX 4090: 20/20 CUDA CTests, no skips; 282 cache cases / 2454 calls; focused host UBSan passes.
