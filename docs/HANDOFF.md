@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+Engineering resumed after the separate congress concept document (`a4996fd`). The next bounded
+scope is proposed in `SPEC_BORROWED_VALIDATION.md`: remove validation-only temporary storage in
+cached RAM-hit/SSD-miss paths while preserving every check and owner. Scope approval is pending;
+no implementation plan/tasks, runtime edits, new benchmarks or GPU claims have been added.
+
 Cache diagnostics D0–D5 are complete after "uygula": collector `ffdeb2f`, runtime markers/fault
 proof `259f9fe`, measured runner/source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`.
 Workspace: `/home/ilkergalipatak/harpq-cache-diag.b0Idpr/repo`. Mac/Linux: 152 Python tests;
@@ -1743,11 +1748,11 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-K0–K10 and diagnostics D0–D5 are complete. Present measured attribution and its intrusive cases
-for review. Proposed next experiment: reduce transient payload copies/allocations in the host
-validation region while retaining every CRC/codec/finite check; measure it against these controls.
-This is a candidate, not an approved optimization or proof that allocations dominate that region.
-Define/approve the scope before implementation. No prefetch, overlap, scheduler integration,
+K0–K10 and diagnostics D0–D5 are complete. Review `SPEC_BORROWED_VALIDATION.md` with the user.
+It proposes removing validation-only temporary storage in cached RAM-hit/SSD-miss paths while
+retaining every CRC/codec/finite check and the allocating control. The candidate and its measured
+retain/reject rule need scope approval before an implementation plan/tasks. It is not proof that
+allocations dominate the host-validation region. No prefetch, overlap, scheduler integration,
 automatic budget sizing or model work is implied. Keep serial, zero-retention, GPU-only and
 RAM-only controls and ownership semantics. Python remains the offline oracle, not the hot path.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
