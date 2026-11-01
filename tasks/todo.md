@@ -5,7 +5,8 @@
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
 Execution order and task list approved by the subsequent "devam et". K0–K10 are complete;
 checkpoints A/B/C/D are approved; the explicit RTX 4090 K9 comparison request approved D.
-Checkpoint E evidence is ready for review, not authorization for subsequent optimization/model work.
+Checkpoint E delivery is accepted by the subsequent "devam et". The proposed diagnostic scope
+in `docs/SPEC_CACHE_DIAGNOSTICS.md` awaits approval; no subsequent optimization/model work is authorized.
 Full gates are in the spec. Select:
 
 ```sh
@@ -243,8 +244,11 @@ status synchronized (seven documentation files, no contract or architecture chan
 ### Checkpoint E — Delivery
 
 - [x] K9–K10 evidence/recovery complete; results and limits prepared for user review.
-- [ ] User reviews checkpoint E results and limitations.
+- [x] User accepts checkpoint E delivery by continuing after the reported results and limitations.
 - [ ] Choose the next scope separately; prefetch/overlap/scheduler/model work is not implicit.
+
+Proposed next scope: `docs/SPEC_CACHE_DIAGNOSTICS.md`, awaiting user approval. No implementation
+tasks have been added and the existing completed plan has not been replaced.
 
 ## Completed: v2 chunk execution (plan/task list approved)
 

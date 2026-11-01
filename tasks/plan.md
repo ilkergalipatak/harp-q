@@ -13,8 +13,9 @@ cross-host results are in HANDOFF. K8 proof and the v2 stage-initialization orde
 verified (`0e03e8b`): 20 CUDA CTests, 282 cache cases / 2454 calls, 140 Python tests, host sanitizers.
 Checkpoint D is approved by the explicit RTX 4090 K9 comparison request. K9 is complete
 (`25d5f11`): 1260 full trials / 6300 calls and 42 smoke trials pass; 147 Python tests and 20 CUDA
-CTests pass. K10 records results and verified cross-host recovery. Checkpoint E is ready for user
-review; subsequent optimization/model scope is not approved by this delivery.
+CTests pass. K10 records results and verified cross-host recovery. The subsequent "devam et"
+accepts checkpoint E delivery. `docs/SPEC_CACHE_DIAGNOSTICS.md` proposes the next bounded scope;
+approval is pending. No new implementation plan/tasks or optimization/model scope is approved yet.
 Earlier completed work remains below; all task state lives in
 `tasks/todo.md`, not a second checklist here.
 

@@ -8,7 +8,10 @@ A medians: serial 18.489 ms, zero 18.452 ms, GPU32 1.477 ms, RAM32 9.050 ms; app
 113 ms construction/SHA is separate. Pressure and clearing reduce/remove benefit; some cache
 cases regress. See HOST_BASELINE for ranges/counters/limits and the K9 report/recovery below.
 No runtime/kernel/policy tuning, trained-model downloads, toolchain repair or publishing occurred.
-Checkpoint E is ready for user review, not permission for the next optimization/model scope.
+The user's subsequent "devam et" accepts checkpoint E delivery. The proposed next scope is
+`SPEC_CACHE_DIAGNOSTICS.md`: bounded, default-OFF host latency attribution with an OFF/ON observer-
+overhead comparison. Scope approval is pending; no diagnostic implementation or new GPU run yet.
+This documentation-only proposal is local; the K9 recovery bundle remains the `ea8721e` checkpoint.
 
 K8 is complete after the user's "Devam et" following K7: source `0e03e8b` on both hosts.
 RTX 4090: 20/20 CUDA CTests, no skips; 282 cache cases / 2454 calls; focused host UBSan passes.
@@ -1691,10 +1694,11 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-K0–K10 are complete. Present checkpoint E's measured fit/pressure/no-reuse results, separate
-startup cost and instrumentation limits for review. Choose the next scope separately before
-changing the runtime: no prefetch, overlap, scheduler integration, automatic budget sizing or
-model work is implied by this measurement request. Keep serial, zero-retention, GPU-only and
+K0–K10 are complete and checkpoint E delivery is accepted by the user's continuation. Review
+`SPEC_CACHE_DIAGNOSTICS.md` with the user before preparing its implementation plan/tasks. It proposes
+host-region attribution, not an optimization or pure GPU/SSD service measurement. Do not implement
+the proposal until its scope and subsequent plan are approved. No prefetch, overlap, scheduler
+integration, automatic budget sizing or model work is implied. Keep serial, zero-retention, GPU-only and
 RAM-only controls and ownership semantics. Python remains the offline oracle, not the hot path.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
