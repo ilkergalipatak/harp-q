@@ -4,16 +4,16 @@
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
 The user's "Onaylıyorum devam et" approves scope; "Uygula" approves the implementation sequence.
-V0 is starting. Task file counts exclude a short task-state/HANDOFF update when
+V0/V1 and checkpoint A pass; next V2a. Task file counts exclude a short task-state/HANDOFF update when
 needed for cross-machine continuity. Read-only gates do not authorize unrelated fixes.
 
-- [ ] V0 — Isolated baseline (small; depends: plan/task approval).
+- [x] V0 — Isolated baseline (small; depends: plan/task approval).
   Acceptance: verified source bundle/new Linux checkout; passive hardware profile and Linux CPU
   gate pass before CUDA edits; primary checkout and historical evidence remain untouched.
   Verify: bundle/source SHA-256, `scripts/profile_host.py --output build/validation-profile.json`,
   spec's `make test smoke golden-check` and CPU-OFF build/CTest; explicit CUDA-ON baseline.
   Files: `docs/HANDOFF.md`; generated profile/build logs/bundles stay ignored.
-- [ ] V1 — Private allocation-free validator (medium; depends: V0).
+- [x] V1 — Private allocation-free validator (medium; depends: V0).
   Acceptance: same metadata/errors as unchanged owning decoder plus independent expected outcomes;
   exhaustive FP16, length/count/overflow/unaligned/null tests pass; zero successful-call allocations.
   Verify: red then green new `native.borrowed_validation` CTest, existing `native.stage_codec`,
@@ -21,7 +21,7 @@ needed for cross-machine continuity. Read-only gates do not authorize unrelated 
   is outside allocation counting; all 65,536 half encodings and every fixture truncation are covered.
   Files (4): `native/src/stage_codec.cpp`, new `native/src/stage_validation_internal.hpp`,
   new `native/tests/borrowed_validation_test.cpp`, `native/CMakeLists.txt`.
-- [ ] Checkpoint A — V1 proof recorded; owning decoder unchanged, private result holds no pointers.
+- [x] Checkpoint A — V1 proof recorded; owning decoder unchanged, private result holds no pointers.
 
 - [ ] V2a — Private build gate (medium; depends: checkpoint A).
   Acceptance: explicit private default-OFF switch configures both native/CUDA targets consistently;

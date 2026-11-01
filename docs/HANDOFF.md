@@ -1,19 +1,25 @@
 # HARP-Q handoff
 
-The user approved the V0–V8 implementation sequence with "Uygula". V0 is starting in the new
-isolated `/home/ilkergalipatak/harpq-validation.SzSrdR/repo`; SSH to the known Ubuntu host succeeded
-and reports RTX 4090 / driver 580.178.04. Baseline/profile and tests are pending. The primary
-checkout and previous measured directories remain untouched. Next is V1 after the V0 gates.
+The user approved the V0–V8 implementation sequence with "Uygula". V0/V1 and checkpoint A pass
+in isolated `/home/ilkergalipatak/harpq-validation.SzSrdR/repo`. Baseline `fcc68a3`: 152 Python tests
+on each host, Linux CPU-OFF 10 passes/12 explained skips, CUDA-ON 22/22 passes (107.77 s).
+Profile: RTX 4090, driver 580.178.04, CUDA 12.0.140, kernel 6.11.0-28, GCC/G++ 12. The verified
+start bundle SHA-256 is `11acbcba32cea06ecd0e183f2d05e362659e1d15ff8f8ca6cda6193b71acea21`.
+V1 adds only a private allocation-free validator; public owning decoder is unchanged. Mac Clang
+ASan/UBSan and Linux UBSan pass exhaustive 65,536 half patterns, golden/unaligned/truncation/error
+and allocation tests (the counter also detects owning-decoder allocations). Linux CPU now has
+11 passes/12 explained skips. V1 red evidence is a missing-symbol failure before implementation.
+Mac CMake remains unavailable; direct sanitizer builds are not CTest or NVIDIA performance evidence.
+Logs: Mac `build/validation-check/`, Linux `build/baseline-*.log`, `build/v1-final.log`.
+Next: V2a private build gate, then V2b cached integration. No speedup is claimed. Primary checkout,
+historical evidence, unrelated AGENTS.md and concept-only congress document remain untouched.
 
 Engineering resumed after the separate congress concept document (`a4996fd`). The user approved
 `SPEC_BORROWED_VALIDATION.md` with "Onaylıyorum devam et": remove validation-only temporary storage
 in cached RAM-hit/SSD-miss paths while preserving every check and owner. The V0–V8 implementation
 sequence and task list are now approved in `tasks/plan.md` and `tasks/todo.md`.
-Next after approval: isolated Linux baseline/profile, private validator equivalence/allocation proof,
-cached integration, strict variant-aware evidence and a matched retain/reject experiment. The new
-switch remains planned/default OFF. No runtime edits, new tests/benchmarks, SSH work or GPU claims
-were made in this planning turn; earlier test counts below describe the completed diagnostic source.
-The unrelated AGENTS.md edit and concept-only congress document remain untouched.
+The runtime switch remains planned/default OFF; cached integration and matched measurements are
+pending. Earlier test counts below describe historical diagnostic source, not new performance.
 
 Cache diagnostics D0–D5 are complete after "uygula": collector `ffdeb2f`, runtime markers/fault
 proof `259f9fe`, measured runner/source `1f9ccf139c1bbb0e1bd84305861201399889b6f0`.

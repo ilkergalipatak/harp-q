@@ -1,4 +1,5 @@
 #include "harpq/native/stage_codec.hpp"
+#include "stage_validation_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -241,6 +242,38 @@ DecodedStage DecodeStagePayload(
     decoded.scales.push_back(scale);
   }
   return decoded;
+}
+
+detail::StageValidation detail::ValidateStagePayload(
+    const std::uint8_t* payload, std::size_t size,
+    std::uint16_t expected_stage, const ScaleShape& scale_shape) {
+  if (size && !payload) { throw StageCodecError("null stage payload"); }
+  if (size < kPayloadHeaderBytes) { throw StageCodecError("stage payload is truncated"); }
+  if (!std::equal(kPayloadMagic.begin(), kPayloadMagic.end(), payload)) {
+    throw StageCodecError("stage payload magic is invalid");
+  }
+  const auto version = ReadLe16(payload + 8);
+  const auto stage_index = ReadLe16(payload + 10);
+  const auto code_bytes = static_cast<std::size_t>(ReadLe32(payload + 12));
+  const auto scale_count = static_cast<std::size_t>(ReadLe32(payload + 16));
+  if (version != kStageCodecVersion) {
+    throw StageCodecError("unsupported stage codec version " + std::to_string(version));
+  }
+  if (stage_index != expected_stage) {
+    throw StageCodecError("payload stage does not match expected stage");
+  }
+  const auto expected_scale_count = ScaleCount(scale_shape);
+  if (scale_count != expected_scale_count) { throw StageCodecError("scale count does not match metadata"); }
+  const auto scale_bytes = CheckedMultiply(expected_scale_count, 2, "scale bytes");
+  const auto scales_offset = CheckedAdd(kPayloadHeaderBytes, code_bytes, "payload length");
+  const auto expected_length = CheckedAdd(scales_offset, scale_bytes, "payload length");
+  if (size != expected_length) { throw StageCodecError("stage payload length does not match its header"); }
+  for (std::size_t index = 0; index < expected_scale_count; ++index) {
+    const float scale = HalfToFloat(ReadLe16(payload + scales_offset + index * 2));
+    if (!std::isfinite(scale)) { throw StageCodecError("stage scales must be finite"); }
+    if (scale < 0.0F) { throw StageCodecError("stage scales cannot be negative"); }
+  }
+  return {code_bytes, expected_scale_count, kPayloadHeaderBytes, scales_offset};
 }
 
 std::vector<float> DequantizeStage(
