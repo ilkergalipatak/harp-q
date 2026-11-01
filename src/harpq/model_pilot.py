@@ -87,6 +87,9 @@ def storage_bytes(path: Path, prefix: int) -> dict:
         selected = {r.pack_name for r in records}
         metadata = (path / 'manifest.json').stat().st_size + (path / 'index.bin').stat().st_size
         packs = reader.manifest['packs']
+        if any(not (path / p['name']).is_file() or (path / p['name']).stat().st_size != p['size']
+               for p in packs):
+            raise ValueError('pilot accounting requires the complete stored artifact')
         physical = sum(p['size'] for p in packs if p['name'] in selected)
         full = sum(p['size'] for p in packs) + metadata
         logical = sum(r.length for r in records)

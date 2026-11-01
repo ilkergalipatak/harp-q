@@ -7,7 +7,9 @@ Date: 2026-11-01. This is a small discovery/integration pilot, not publication e
 
 - Public Apache-2.0 `TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T`.
   Resolve its immutable commit before downloading; safetensors only, no remote code or login.
+  Frozen revision: `59f6f375b26bde864a6ca194a9a3044570490064`.
 - `Salesforce/wikitext`, `wikitext-2-raw-v1`, immutable revision and file SHA-256.
+  Frozen revision: `b08601e04326c79dfdd32d625aee71d232d685c3`.
   Test: concatenate text with two newlines, tokenize without special tokens, take the first
   eight non-overlapping 513-token windows. Score 512 next-token predictions per window:
   4096 total. Each window resets context. This is a subset/reset-context PPL, NOT full WikiText PPL.
@@ -70,3 +72,38 @@ Preserve all six conditions and failures. One fixed pass; no selective reruns to
 
 PyTorch is an optional model/evaluation harness, not a replacement for native C++/CUDA.
 The system toolkit and the wheel's bundled CUDA runtime are recorded separately.
+
+## Reproduction
+
+Use a new Linux directory with `venv`, `assets`, and a clean `repo` checkout. Install the
+resolved `requirements/pilot-linux.lock` with PyPI plus
+`--extra-index-url https://download.pytorch.org/whl/cu126`. Keep the original project venv intact.
+No torchvision, executable remote model code, pickle checkpoints or paid services are required.
+The lock is generated from the tested Python 3.12 Linux environment, not a Mac runtime lock.
+
+Download exactly the constants above with `huggingface_hub.snapshot_download`, `token=False`,
+`allow_patterns=['*.json', 'model.safetensors', 'tokenizer.model']`, `local_dir=assets/model`.
+Fetch test/validation `wikitext-2-raw-v1/*-00000-of-00001.parquet` via `hf_hub_download`
+with the dataset revision and `repo_type='dataset'`, `token=False`, `local_dir=assets/data`.
+The preparation inventory records each downloaded file's SHA-256 and exact input token hashes.
+
+From `repo`, with paths below relative to its isolated parent:
+
+```sh
+make test smoke golden-check PYTHON=../venv/bin/python
+PYTHONPATH=src ../venv/bin/python scripts/check_model_pilot.py
+PYTHONPATH=src ../venv/bin/python scripts/profile_host.py --output ../hardware.json
+PYTHONPATH=src ../venv/bin/python scripts/run_model_pilot.py prepare \
+  --assets ../assets --output ../prepared
+```
+
+Then run six NEW processes, in fixed order `fp16 p1 p2 p3 p4 rtn4`, substituting CONDITION:
+
+```sh
+PYTHONPATH=src ../venv/bin/python scripts/run_model_pilot.py measure \
+  --assets ../assets --prepared ../prepared --condition CONDITION --output ../result-CONDITION
+```
+
+Each output path must not already exist. Preserve interrupted/failed paths; do not overwrite or
+relabel them successful. The runner requires a clean checkout; the user's unrelated local edits
+stay on Mac and are not included in the source bundle. No kernel change occurs in this slice.

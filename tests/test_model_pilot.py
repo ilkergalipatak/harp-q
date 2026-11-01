@@ -61,6 +61,9 @@ class ModelPilotTests(unittest.TestCase):
             for prefix in [0, 5, True]:
                 with self.assertRaises(ValueError):
                     storage_bytes(path, prefix)
+            (path / 'refine-3.pack').unlink()
+            with self.assertRaises(ValueError):
+                storage_bytes(path, 4)
 
     def test_rtn_zero_padding_finite_and_grid(self):
         weights = np.array([[0., 0., 0.], [-7., 0., 7.]], dtype=np.float32)
