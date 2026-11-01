@@ -1,10 +1,14 @@
 # HARP-Q handoff
 
-K9 is in progress after explicit user approval of checkpoint D and the RTX 4090 matched cache
-comparison. Baseline is `9aadcab` on both hosts. Scope: checked synthetic measurement runner,
-fixed 256 KiB packets, <=64 MiB per tier, separate construction/SHA and synchronous call timing,
-exact numerical/traffic validation, smoke then five-trial sweep. No runtime/kernel/policy tuning,
-model downloads, toolchain repair or publishing is part of this step.
+K9 matched measurements and K10 evidence/recovery are complete after explicit user approval of
+checkpoint D and the RTX 4090 comparison. Tested source: `25d5f11`, independent oracle `ae5d13b`.
+RTX 4090: 1260 full trials / 6300 calls and 42 smoke trials / 84 calls pass; CUDA-ON 20/20 CTests,
+zero skips. Mac/Linux: 147 Python tests pass. All 121 source hashes match. Wide prefix-4 repeated
+A medians: serial 18.489 ms, zero 18.452 ms, GPU32 1.477 ms, RAM32 9.050 ms; approximately
+113 ms construction/SHA is separate. Pressure and clearing reduce/remove benefit; some cache
+cases regress. See HOST_BASELINE for ranges/counters/limits and the K9 report/recovery below.
+No runtime/kernel/policy tuning, trained-model downloads, toolchain repair or publishing occurred.
+Checkpoint E is ready for user review, not permission for the next optimization/model scope.
 
 K8 is complete after the user's "Devam et" following K7: source `0e03e8b` on both hosts.
 RTX 4090: 20/20 CUDA CTests, no skips; 282 cache cases / 2454 calls; focused host UBSan passes.
@@ -12,7 +16,7 @@ Mac/Linux: 140 reference tests pass. Seven deliberate mutants were rejected and 
 Final Release testing also found a real v2 stage-seed race: both cached and serial v2 execution
 now finish default-stream initialization before nonblocking compute. The delayed-seed regression
 fails against NumPy without this fix. All 118 source hashes match. Checkpoint D's functional
-evidence is ready for user review; that review has not yet approved K9 matched measurements.
+evidence was subsequently approved by the explicit K9 request recorded above.
 Device memcheck still cannot instrument the application. No performance claim, model download,
 package/driver repair, publishing or primary-checkout modification occurred. See the K8 report below.
 
@@ -21,7 +25,7 @@ implementation `dad32e1`, proof `651f05f`. Lookup is GPU → RAM → SSD with in
 budgets and one pinned staging slot. RTX 4090: 20/20 CUDA CTests, zero skips; 160 session cases /
 1578 calls; four rejected mutants restored. All 118 source hashes match. A fitting RAM-only warm
 prefix reads zero SSD bytes but still copies/uploads its logical weights. K8 subsequently extends
-that proof above; K9 measurements remain open. See the K7 evidence and current recovery bundle below.
+that proof above; K9 now adds matched measurements. See the K7 evidence and current recovery below.
 
 K6 is complete after explicit user approval: implementation `2b79022`, expanded proof `b5b3aee`.
 GPU-only retention reuses verified packets across calls; fitting warm calls have zero weight
@@ -106,7 +110,8 @@ verification passed in an isolated Linux clone; the main Ubuntu checkout is unch
 
 - Remote: `https://github.com/ilkergalipatak/harp-q.git`
 - Working branch: `codex/crc32c-acceleration` (local; no merge or push yet)
-- Latest validated cache source/proof: `0e03e8b670fedc26354ccabcab1c3a21474fd7ff` (K8).
+- Latest measured cache source/tooling: `25d5f11069087e7fc018f625d3365d8e21b1c298` (K9).
+- Latest validated runtime cache source/proof: `0e03e8b670fedc26354ccabcab1c3a21474fd7ff` (K8).
 - Prior validated two-tier source: `651f05f6a4d5bcf5e6c40e91bbc30f0c58f703eb` (K7).
 - Prior validated GPU-retention source: `b5b3aee5c82557b8b0c883f635b8fb6fbb4af75b` (K6).
 - Prior validated zero-retention source: `91298c52ad7b937ac143fced0fb9a6c34dd343f0` (K5).
@@ -1608,34 +1613,121 @@ or unrelated AGENTS.md edits were committed. Source-only bundle SHA-256:
 | `k8-device-instrumentation.jsonl` | `aa374728b5e015ba54275bdfa7eb6f58dc5c8d98f5c5ed67c997a17269d0ba1d` |
 | `k8-seed-red.log` | `117c28b0fcccdeea09ca05d8a7a861a9a9f0291a0f169bd83ce0403374207d2d` |
 
+## 2026-11-01 — K9 matched measurements / K10 recovery
+
+Explicit user request: compare serial, zero-cache and GPU/RAM-cache latencies on RTX 4090.
+Checkpoint D is approved. Source commits `ae5d13b` and `25d5f11` add an independent measurement
+oracle, bounded native JSON benchmark, checked Python runner, seven tests, CMake target and protocol.
+No production runtime/header/kernel/policy/dependency changes versus `9aadcab`.
+
+Isolated measured checkout: `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`.
+Full sweep ran from clean `25d5f11069087e7fc018f625d3365d8e21b1c298`; byte-verified source overlays
+used for earlier smoke/regression checks were reconciled before this sweep. Historical transferred
+source copies remain under ignored `build/k9-transferred-sources/`, not uncommitted runtime edits.
+121 build/native/Python/test/lock SHA-256 checks pass on both hosts. Manifest:
+`build/cache-check/k9-source.sha256` (Linux: `../k9-source.sha256`), hash
+`92ab55df712d3435645ef35b1848c5e04980286677714f4ea305e1d86d9c0015`.
+Source-only `k9-source.bundle` SHA-256:
+`5dc00138abcb0d031a0e7abcf742bdc9a3c9911b00d009b7493b849e68460eb3`.
+
+Fresh non-invasive Linux profile and CPU phase gate precede GPU work. Ubuntu 24.04.4,
+kernel 6.11.0-28, Ryzen 9 7950X, RTX 4090 24564 MiB, driver 580.178.04, CUDA 12.0.140,
+G++ 12.4, ext4 Samsung 980 PRO 2 TB. Release explicit CUDA/io_uring ON, G++ 12 host compiler,
+architecture 89. Primary Ubuntu checkout, desktop workload and GPU clocks remain untouched.
+
+Final verification after last code change:
+
+- Mac and Linux: 147 Python tests, smoke and both golden checks pass.
+- Linux CPU-OFF: eight passes/twelve explained CUDA-only skips; explicit CUDA-ON: 20/20 passes,
+  zero skips (including K8's 282 cache cases / 2454 calls). CPU-OFF is not a GPU availability claim.
+- K9 smoke: 42/42 trials, 84 checked calls. Full: 1260/1260 trials, 6300 checked calls, of which
+  2520 warm-up and 3780 measured. Three shapes, four prefixes, three traces, seven modes, five trials.
+- Numerical and exact accounting validator mutants each fail; original source restored before
+  final suites. No relaxed numerical tolerance or disabled checksum. No K9 sanitizer rerun;
+  K8 host sanitizer results remain historical and device instrumentation remains unresolved.
+- Mac CMake remains unavailable; no Mac native CTest or NVIDIA performance claim is inferred.
+
+The first smoke failed during host profiling, before native benchmark calls, because its subprocess
+lacked PYTHONPATH. A failing regression and explicit `env PYTHONPATH=<repo>/src` fix are included.
+Failed `build/cache-evidence/k9-smoke` is retained; passing smoke is `k9-smoke-v2`. All full
+measurements used the fixed committed runner. Unavailable tests/errors never become passing skips.
+
+Reproduce from the isolated repository after the spec's explicit Release CUDA configuration:
+
+```sh
+cmake --build build/cache-cuda --target harpq_weight_cache_benchmark -j2
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_weight_cache.py \
+  --build build/cache-cuda --scratch "$PWD/build/cache-scratch" \
+  --output build/cache-evidence/k9-new-smoke --smoke
+/home/ilkergalipatak/projects/harp-q/.venv/bin/python scripts/benchmark_weight_cache.py \
+  --build build/cache-cuda --scratch "$PWD/build/cache-scratch" \
+  --output build/cache-evidence/k9-new-sweep
+```
+
+Use existing target-filesystem scratch and new output directories; never overwrite evidence.
+Fixed C=256 KiB; nonzero tier budgets 1/32 MiB, mixed G1/R32; identical coordinate inputs/weights.
+NumPy checks every output; independent policy replay checks traffic, retention and actual bounds.
+Timings distinguish CUDA init, constructor/SHA, Run, Clear, destruction and subprocess wall time.
+Main result: fitting warm GPU cache removes weight SSD/H2D, fitting RAM cache removes SSD only.
+Wide A/B exceeds the 32 MiB tier, reducing reuse; 1 MiB-only modes get no hits there. No-reuse
+cache overhead can regress. Full ranges, byte counts, startup cost and uncontrolled-clock limits
+are recorded in HOST_BASELINE. This is neither full-model inference nor lazy SHA startup.
+
+Raw evidence remains ignored on Linux under `build/cache-evidence/k9-{sweep,smoke-v2,smoke}`;
+Mac copy: `build/cache-check/k9-linux/`. All 1276 full-sweep artifact hashes validate on Mac,
+as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic fixtures only.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Native benchmark executable | `63fa5f3679ba67ba2622ce0aaee8f470d9fef159852a37f4d794fe4f5145be5e` |
+| Full sweep `summary.json` | `835f78d6e6617bcda1b6b1d6b5f26da49ce94487ac465cb167f4ee3ef6612d5e` |
+| Full sweep `sha256.json` | `ce2f569d8b43ca75ab2e1aa8b2b271dfc0b0a9166eb2132cdaf9ed2e22236aad` |
+| `k9-profile.json` | `1faea5bc087ac801535afb24f70cd4e5058bf890115f555834ded3402496e0bf` |
+| `k9-final-cuda.log` | `ac78c2f725769753885f69a5ff41da9c277c6878479623fa7668980ecd134760` |
+| `k9-final-cpu.log` | `c8670e8c017a56b02dc461e405785a4f17189825408d29678f8258c914754a90` |
+| `k9-final-python.log` | `6e437546091ddf75bb33c1134cb0e11d0bf7c45a7f7c7ca5ae7caca3c0f12f40` |
+| Mac `k9-final-mac.log` | `7c937ff08df289ce04f927dd0f91a8468b3347203370a9d54dfc734ccfc36733` |
+| `k9-logs.sha256` | `9d531ccbc2ae7efd9710650a5bd1bd7321c03f95fb3ee36a62c214641898e0eb` |
+
 ## Exact next implementation action
 
-K0–K8 are complete. Present checkpoint D's functional evidence and the device-instrumentation
-limit for user review; do not begin K9 until that checkpoint is approved. Then implement the
-checked matched serial / persistent-zero / cached measurement runner per `tasks/todo.md`, using
-the repaired serial baseline, identical traces, fixed 256 KiB packets and <=64 MiB per-tier limits.
-Separate construction/SHA from call timings, validate numerical/byte counts and report regressions.
-Keep GPU-only and RAM-only controls and ownership semantics. Python remains the offline oracle;
-no CLI/scheduler change yet.
+K0–K10 are complete. Present checkpoint E's measured fit/pressure/no-reuse results, separate
+startup cost and instrumentation limits for review. Choose the next scope separately before
+changing the runtime: no prefetch, overlap, scheduler integration, automatic budget sizing or
+model work is implied by this measurement request. Keep serial, zero-retention, GPU-only and
+RAM-only controls and ownership semantics. Python remains the offline oracle, not the hot path.
 No trained-model download is authorized. Prefetch is absent, so speculative-traffic counters must
 be zero/disabled rather than mislabelling demand eviction as wasted prefetch.
 Keep 256 KiB as the default until representative workloads/memory budgets justify a policy change.
 Small-row padding and full-pack startup hashing remain explicit limitations, not solved by a cache.
 Use the recovered clean clone below and preserve D-028–D-032 and the allocating control path.
 
-After serial correctness, measure copy/compute overlap with an event timeline, not component sums.
+If overlap is later approved, measure it with an event timeline, not component sums.
 The small-packet SSD method-order effect remains open. CPU sampling is permission-blocked;
 CUDA memcheck launcher diagnosis is also outstanding. The pool's warm serial speedup is not TTFT.
 
 Production scheduler feedback must be calibrated for its actual service class and exact byte
 bucket. The 80% H2D, 75% fio, read-amplification and optimized-W4 gates remain open. Do not begin
-Mistral/Mixtral integration yet; matched cache measurements and a model-quality protocol are still needed.
+Mistral/Mixtral integration yet; a separately approved adapter and model-quality protocol are still needed.
 
 ## Recovery on either machine
 
 The newest commits are local on `codex/crc32c-acceleration`; nothing in this slice was pushed or
 merged into main, and the primary Ubuntu checkout was not modified. `git pull main` does not
-retrieve this unpublished work. Complete K8/checkpoint-D recovery bundle (source plus current docs):
+retrieve this unpublished work. Complete K9–K10/checkpoint-E recovery bundle (source plus docs):
+`/home/ilkergalipatak/harpq-cache-measurement.EgRkt1/cache-measurement-checkpoint.bundle`
+(Mac: `build/cache-check/cache-measurement-checkpoint.bundle`). Verify with `git bundle verify`,
+compare its same-directory `.bundle.sha256` sidecar on both hosts and use its
+`codex/crc32c-acceleration` ref. The source-only K9 bundle hash is in the report above; the complete
+bundle also includes the subsequent documentation commit. Its exact delivery HEAD is given by
+`git bundle list-heads` rather than a self-referential commit/hash embedded in this file.
+New clean recovery clone: `/home/ilkergalipatak/harpq-cache-measurement.EgRkt1/repo`.
+The measured workspace remains `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`, fast-forwarded
+to the same documentation HEAD without changing its tested build sources. Both clones are clean,
+and all 121 selected source checksums match. Raw evidence/builds are not in the bundle; use the
+measured workspace or ignored Mac copies above. No push, merge or primary-checkout change occurred.
+
+Historical complete K8/checkpoint-D recovery bundle:
 `/home/ilkergalipatak/harpq-weight-cache.xuJhuL/cache-functional-checkpoint.bundle`
 (Mac: `build/cache-check/cache-functional-checkpoint.bundle`). Verify it with `git bundle verify`,
 compare its same-directory `.bundle.sha256` sidecar on both hosts and use its
@@ -1685,7 +1777,7 @@ The historical complete C1–C9 baseline recovery bundle (through `409ad2a`) is
 `codex/crc32c-acceleration` branch into a new directory for recovery without the chat.
 It includes C1–C9 and the baseline handoff; `git bundle verify` and cross-host SHA-256 checks
 establish transfer integrity. It does not include the later cache spec/plan/policy work; use the
-K8 bundle above for current work. A clean historical baseline recovery clone is
+K9–K10 bundle above for current work. A clean historical baseline recovery clone is
 `/home/ilkergalipatak/harpq-chunk-gpu.RoLPqP/capacity-repo`.
 The `repo` and `validated-repo` test workspaces retain overlays/build evidence and historical Git
 HEADs; do not mistake those HEADs for tested source, reset them or copy macOS AppleDouble sidecars.

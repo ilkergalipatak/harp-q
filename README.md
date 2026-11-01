@@ -160,10 +160,25 @@ GPU → RAM → SSD'dir; katmanların bütçeleri ve prefix bağımlılıkları 
 yetmezse precision düşürmeden streaming yapılır. Varsayılan retention bütçeleri sıfırdır.
 RAM'in tamamı pin edilmez; dahili RAM CRC/codec bozulması fatal hatadır.
 Hatalı yürütme sonrası poisoned oturum yeniden kullanılamaz.
-Bu özellik gerçek LLM veya latency hızlanması iddiası değildir.
-[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [K8 / RTX 4090 doğruluk kanıtları](docs/HANDOFF.md).
+Bu özellik tek başına gerçek LLM hızlanması iddiası değildir.
+[Cache sözleşmesi](docs/SPEC_WEIGHT_CACHE.md), [RTX 4090 doğruluk ve kurtarma kayıtları](docs/HANDOFF.md).
 K8, hata/rollback ve kaynak ömrü testlerini genişletir; v2 stage başlangıç kopyasının ayrı
-hesap stream'inden önce tamamlanmasını güvenceye alır. Cache latency karşılaştırması henüz yapılmadı.
+hesap stream'inden önce tamamlanmasını güvenceye alır. K9'da 1260 deneme / 6300 çağrı doğrulandı.
+Sentetik `257x32769`, prefix 4 sıcak tekrarda medyanlar: seri **18,489 ms**, sıfır-cache
+**18,452 ms**, 32 MiB GPU cache **1,477 ms**, 32 MiB RAM cache **9,050 ms**.
+A/B değişimi kazancı azaltır; 1 MiB bütçelerde bu örnekte hit yoktur ve bazı cache koşulları
+sıfır-cache'ten yavaştır. Yaklaşık **113 ms** metadata/SHA/oturum başlangıcı bu çağrı sürelerine
+dahil değildir. [Aralıklar, sayaçlar ve sınırlar](docs/HOST_BASELINE.md).
+
+Eşleştirilmiş cache karşılaştırması (Release, CUDA/io_uring ON, G++ 12, SM89):
+
+```sh
+.venv/bin/python scripts/benchmark_weight_cache.py --build build/native-cuda \
+  --scratch /path/on/target/nvme --output benchmarks/results/cache-sweep
+```
+
+`--smoke` yalnız ön doğrulama içindir; çıktı klasörü yeni olmalıdır. Gerçek model/token gecikmesi,
+kalite, overlap ve üretim W4/fio/H2D kabul kriterleri bu sentetik ölçümle tamamlanmış sayılmaz.
 
 Yukarıdaki CMake yapılandırmasına `-DCMAKE_BUILD_TYPE=Release` ekleyip yeniden derledikten sonra,
 CUDA/io_uring **ON** ile eşleştirilmiş 64/256/1024 KiB karşılaştırması:

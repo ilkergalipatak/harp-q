@@ -3,9 +3,9 @@
 ## Current: bounded persistent weight cache (plan/task list approved)
 
 Scope approved by the user ("tamam uygula"); see D-033 and `docs/SPEC_WEIGHT_CACHE.md`.
-Execution order and task list approved by the subsequent "devam et". K0–K8 are complete;
-checkpoints A/B/C are approved; K8 followed the user's continuation after K7. Checkpoint D's
-functional evidence is ready for review; user approval and K9 measurements remain pending.
+Execution order and task list approved by the subsequent "devam et". K0–K10 are complete;
+checkpoints A/B/C/D are approved; the explicit RTX 4090 K9 comparison request approved D.
+Checkpoint E evidence is ready for review, not authorization for subsequent optimization/model work.
 Full gates are in the spec. Select:
 
 ```sh
@@ -208,20 +208,27 @@ cross-host source/artifact hashes are in HANDOFF. No performance result is claim
 
 ### K9 — Matched cache measurement (medium, 5 files; depends: checkpoint D)
 
-- [ ] Add a checked runner comparing serial, persistent-zero-retention and cache-enabled modes.
+- [x] Add a checked runner comparing serial, persistent-zero-retention and cache-enabled modes.
 - Acceptance: same synthetic weights/inputs and 256 KiB cap; repeated A, alternating A/B and
   over-budget traces at all prefixes; at least two nonzero budgets within 64 MiB per tier;
   creation/SHA and calls timed separately with exact counters and numerical validation.
 - Verify: fail/pass `PYTHONPATH=src "$HARPQ_PYTHON" -m unittest discover -s tests -p 'test_weight_cache_benchmark.py' -v`;
-  proposed `"$HARPQ_PYTHON" scripts/benchmark_weight_cache.py --build build/cache-cuda --scratch "$PWD/build/cache-scratch" --output build/cache-evidence/smoke --smoke`;
+  `"$HARPQ_PYTHON" scripts/benchmark_weight_cache.py --build build/cache-cuda --scratch "$PWD/build/cache-scratch" --output build/cache-evidence/smoke --smoke`;
   then a separate `sweep` output without `--smoke`. Five trials, two warm-up and three measured
   calls per case; explicitly cleared-cache cases are separate. Numerical/counter mutants fail.
 - Files: new `native/benchmarks/weight_cache_benchmark.cpp`, `scripts/benchmark_weight_cache.py`,
   `tests/test_weight_cache_benchmark.py`; `native/cuda/CMakeLists.txt`, `docs/BENCHMARK_PROTOCOL.md`.
 
+Completed `25d5f11` (independent oracle `ae5d13b`): 42 smoke trials / 84 calls and 1260 full
+trials / 6300 calls pass on RTX 4090, all outputs/counters/memory verified. 147 Python tests
+pass on both hosts; CUDA-ON 20/20, no skips; CPU-OFF eight passes/twelve explained skips.
+Numerical and accounting validator mutants fail. The first smoke exposed a profile-subprocess
+PYTHONPATH issue before native calls; a failing regression and fix precede all passing runs.
+Matched warm/pressure/clear results, construction costs and regressions are in HOST_BASELINE.
+
 ### K10 — Evidence and recovery handoff (medium, 5 documentation files; depends: K9)
 
-- [ ] Record verified source, measurements, limitations and a complete cross-host recovery bundle.
+- [x] Record verified source, measurements, limitations and a complete cross-host recovery bundle.
 - Acceptance: functional completion and measured speed are separate; cache state/budgets and
   regressions are visible; no claim of lazy SHA startup, LLM TTFT/quality or closed W4/fio/H2D gates;
   new clean recovery clone matches source and contains the full approved contract/implementation.
@@ -229,9 +236,14 @@ cross-host source/artifact hashes are in HANDOFF. No performance result is claim
   SHA-256 and `git bundle verify` on both hosts. No GitHub push/merge or user AGENTS.md changes.
 - Files: `docs/HANDOFF.md`, `docs/HOST_BASELINE.md`, `README.md`, `tasks/plan.md`, `tasks/todo.md`.
 
+Complete measurement-checkpoint bundle and clean recovery clone are recorded in HANDOFF; all
+121 selected source hashes match. SPEC_WEIGHT_CACHE and D-033 also have their stale K9-pending
+status synchronized (seven documentation files, no contract or architecture change).
+
 ### Checkpoint E — Delivery
 
-- [ ] K9–K10 evidence/recovery complete, results and limits reviewed with user.
+- [x] K9–K10 evidence/recovery complete; results and limits prepared for user review.
+- [ ] User reviews checkpoint E results and limitations.
 - [ ] Choose the next scope separately; prefetch/overlap/scheduler/model work is not implicit.
 
 ## Completed: v2 chunk execution (plan/task list approved)

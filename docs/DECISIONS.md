@@ -563,9 +563,13 @@ in both cached and serial v2 execution. D2D `cudaMemcpy` may return before the d
 finishes; nonblocking packet consumers do not implicitly wait for it. An explicit default-stream
 join after the seed establishes readiness of the candidate and prior input/bias initialization.
 The delayed-seed regression failed against NumPy before this fix without changing tolerances.
-This is a correctness repair, not overlap work or a new policy/API/kernel/format. K9 matched
-measurements remain pending; historical C8 timings precede this repair and are not current-path
-performance evidence. Checkpoint D evidence and instrumentation limits are recorded in HANDOFF.
+This is a correctness repair, not overlap work or a new policy/API/kernel/format. Historical C8
+timings precede this repair and are not current-path performance evidence. Following explicit
+checkpoint D approval, K9 (`25d5f11`) compares the repaired serial, zero-retention and cached paths
+without runtime tuning: 1260 trials / 6300 checked calls. Fitting GPU/RAM retention reduces warm
+latency, while pressure reduces the benefit and some no-reuse cases regress. Construction/SHA
+cost remains separate. HOST_BASELINE records ranges, traffic and limits; HANDOFF records recovery
+and the unresolved device-instrumentation limitation. No new architecture decision is implied.
 Sources: [CUDA 12.0 API synchronization](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/api-sync-behavior.html),
 [stream synchronization](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/stream-sync-behavior.html).
 

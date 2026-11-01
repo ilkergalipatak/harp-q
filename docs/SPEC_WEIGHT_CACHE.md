@@ -8,8 +8,10 @@ K6 GPU-only retention is verified (`b5b3aee`, implementation `2b79022`): warm re
 fallback and independent traffic/policy parity pass on RTX 4090. Checkpoint C is approved by the
 explicit K7 request. K7 implements bounded ordinary-RAM retention and promotion (`dad32e1`);
 verification details are in HANDOFF. K8 expands integrated adversarial proof and fixes v2 stage
-initialization ordering (`0e03e8b`); checkpoint D evidence/review status is recorded in HANDOFF.
-K9 matched measurements remain gated by that review. See `tasks/plan.md` and
+initialization ordering (`0e03e8b`). The explicit RTX 4090 K9 request approves checkpoint D.
+K9 (`25d5f11`) completes 1260 matched trials / 6300 checked calls; K10 evidence/recovery is in
+HANDOFF and measured fit/pressure/clear results are in HOST_BASELINE. Checkpoint E awaits review;
+these synthetic operator results do not close real-model performance gates. See `tasks/plan.md` and
 `tasks/todo.md` for execution status; interface sections below remain the full target contract.
 Baseline: C1–C9, functional source `b8f7639`, measurement tooling `f369244`, handoff `409ad2a`.
 Related: `SPEC_CHUNKED_CONTAINER.md`, `FORMAT_V2.md`, D-028–D-033, `HOST_BASELINE.md`.

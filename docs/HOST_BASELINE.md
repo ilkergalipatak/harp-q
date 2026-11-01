@@ -1,7 +1,7 @@
 # Native Ubuntu host baseline
 
-Latest v2 chunk-capacity measurements and historical fixed-pool SSD-to-GPU comparison: 2026-10-30
-Europe/Istanbul, on NVIDIA driver `580.178.04`. The earlier October
+Latest matched weight-cache measurements: 2026-11-01 Europe/Istanbul, on NVIDIA driver
+`580.178.04`. V2 chunk-capacity and fixed-pool SSD-to-GPU comparisons are dated 2026-10-30. The earlier October
 sweep used `580.173.02` (2026-10-29 UTC); historical measurements remain attributed separately below.
 This is a small reproducibility summary; raw passive, active, and microbenchmark outputs remain
 ignored artifacts on the measured host.
@@ -39,6 +39,101 @@ Xorg, GNOME, Firefox, and Nautilus. Performance runs must record or eliminate th
 The initial scratch path resolves to ext4 on `/dev/nvme0n1p4`, backed by a Samsung SSD 980 PRO
 2 TB. The mounted root filesystem exposes 1.5 TB, with approximately 1.3 TB free during the run.
 Other installed NVMe devices and unmounted partitions were not modified.
+
+## K9 matched serial / zero-retention / GPU / RAM cache — 2026-11-01
+
+Measured clean source `25d5f11069087e7fc018f625d3365d8e21b1c298` in
+`/home/ilkergalipatak/harpq-weight-cache.xuJhuL/repo`. This adds measurement/oracle tooling only;
+runtime, kernels, policy and dependencies are unchanged from K8 (`9aadcab` documentation baseline).
+All 121 selected build/native/Python/test/lock files match Mac/Linux. Source-list SHA-256:
+`92ab55df712d3435645ef35b1848c5e04980286677714f4ea305e1d86d9c0015`.
+Benchmark binary SHA-256: `63fa5f3679ba67ba2622ce0aaee8f470d9fef159852a37f4d794fe4f5145be5e`.
+
+Environment: native Ubuntu 24.04.4, kernel 6.11.0-28, Ryzen 9 7950X, RTX 4090 24564 MiB,
+driver 580.178.04, CUDA 12.0.140, G++ 12.4, ext4 `/dev/nvme0n1p4` / Samsung 980 PRO 2 TB.
+Release, explicit CUDA/io_uring ON, G++ 12 host compiler, architecture 89, CRC auto/SSE4.2.
+Synthetic two-matrix A/B containers, group 32, 128x128 tiles, 256 KiB packet cap, prefixes 1–4,
+batch one, no model/context/KV. Shapes: `129x7`, `257x4097`, `257x32769`. Deterministic
+coordinate-v1 weights/inputs; input factor and bias vary by call but are identical across modes.
+
+Seven modes: old serial per-call resources; persistent zero retention; GPU-only 1/32 MiB;
+ordinary-RAM-only 1/32 MiB; GPU 1 MiB + RAM 32 MiB. Five fresh-process trials rotate mode order.
+Each trial has two warm-ups and three measured synchronous Run calls. Traces are AAAAA, ABABA,
+and AAAAA with Clear before every call. Small-budget cases reuse these same traces. Every output,
+including warm-ups, is NumPy-checked at `2e-4 + 2e-4*abs(reference)`; independent per-packet policy
+replay checks exact traffic, admissions/evictions, cumulative counters and memory bounds.
+Full protocol and reproducible commands: `BENCHMARK_PROTOCOL.md`, K9 section.
+
+Wide `257x32769`, prefix 4 (nominal eight bits): execution medians of five trial medians, ms.
+The brackets show the full trial-median range, not a confidence interval. A/B and cleared columns
+are medians; their complete ranges and all prefixes are preserved in the raw summary.
+
+| Mode (retention budget) | Repeated A ms [range] | Alternating A/B ms | Cleared every call ms | Repeat construction ms |
+| --- | --- | ---: | ---: | ---: |
+| Serial | 18.489 [18.407–18.925] | 18.846 | 18.631 | 112.981 |
+| Persistent zero | 18.452 [18.298–18.504] | 18.522 | 18.452 | 113.087 |
+| GPU 1 MiB | 18.508 [18.402–18.587] | 18.535 | 18.542 | 112.882 |
+| GPU 32 MiB | 1.477 [1.427–1.520] | 12.158 | 18.500 | 114.316 |
+| RAM 1 MiB | 18.576 [18.547–18.804] | 18.836 | 18.619 | 112.786 |
+| RAM 32 MiB | 9.050 [8.997–9.227] | 15.667 | 18.957 | 113.011 |
+| GPU 1 + RAM 32 MiB | 9.039 [8.955–9.081] | 15.603 | 18.926 | 112.587 |
+
+For repeated A, paired speedup medians versus persistent zero are 12.511x (GPU 32), 2.038x
+(RAM 32), and 2.047x (mixed). Pair each trial before taking the median; these are not ratios of
+the displayed aggregate medians. Serial and persistent zero have overlapping ranges here.
+The mixed mode has **no GPU hits** on this wide repeat; its RAM-only-like result is not evidence
+that combining tiers necessarily improves speed. Neither 1 MiB-only mode gets hits on this case.
+
+Exact traffic over the three measured wide repeat calls (216 packet requests): serial/zero/GPU1/
+RAM1 read 47,628,288 physical SSD bytes, 47,374,560 logical bytes and upload 47,374,560 weight
+bytes. GPU32 has 216 GPU hits, zero SSD and zero weight-H2D. RAM32/mixed have 216 RAM hits,
+zero SSD, but still copy and upload 47,374,560 bytes. All modes commit 47,374,560 bytes with no
+discarded work. This is weight traffic, not zero activation/output transfer or zero GPU work.
+Repeat occupancy is 72 charged 256 KiB slots = 18 MiB per retaining tier, within its 32 MiB
+reservation. Mandatory staging is an additional 262,144 pinned host bytes and 262,144 streaming
+GPU bytes; device vectors are 133,644 bytes. Validation scratch, metadata, caller arrays and
+allocator/CUDA overhead are additional, not represented as cache payload.
+
+Alternating A/B needs 144 slots = 36 MiB, exceeding a 32 MiB tier. GPU32/RAM32/mixed get only
+90 hits of 216 requests and perform 126 SSD reads (28,532,736 physical bytes). GPU32 H2D is
+28,387,800 bytes; RAM32/mixed still upload all 47,374,560 bytes. GPU32 and RAM32 paired speedups
+versus zero fall to 1.523x and 1.181x. Peak tier occupancy reaches the full 32 MiB reservation.
+Cleared cases have no hits and no traffic savings; RAM32/mixed are slower than zero in these
+observed trial ranges. Across all shape/prefix/trace combinations, 16 cache-mode groups have
+their entire trial-median range above zero's range; this is descriptive, not a significance test.
+Clear is separately timed: wide GPU32 repeat-clear median 0.01753 ms, RAM32 0.00056 ms,
+mixed 0.00172 ms. Add individual Clear and Run samples for an application that clears each call.
+
+Smaller shapes, prefix 4 repeated A (ms medians; full ranges in raw results):
+
+| Shape | Serial | Persistent zero | GPU 32 MiB | RAM 32 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 129x7 | 1.185 | 0.962 | 0.129 | 0.173 |
+| 257x4097 | 3.157 | 2.951 | 0.247 | 1.262 |
+
+Construction includes mandatory index/present-pack SHA, metadata and session storage setup;
+it is not pure hashing or included in the Run medians. Wide startup scans 31,810,798 bytes for
+both matrices even when only A/prefix 1 is requested; its approximately 113 ms cost remains.
+Tail/medium startup scan volumes are 137,422 / 4,138,462 bytes. CUDA initialization, destruction
+and full subprocess wall time are separately recorded. No extra native reader pre-open occurs.
+
+All 1260 full trials / 6300 calls pass (2520 warm-up, 3780 measured); smoke passes 42 trials /
+84 calls. Mac/Linux: 147 Python tests, smoke and golden checks pass; Linux CUDA-ON 20/20 CTests,
+zero skips; CPU-OFF eight passes/twelve explained CUDA skips. K9 numerical/accounting validator
+mutants fail as required. No K9 sanitizer rerun is claimed; historical host sanitizer coverage
+and the unresolved device memcheck launcher limit remain separately documented in HANDOFF.
+
+Evidence: Linux `build/cache-evidence/k9-sweep`, Mac `build/cache-check/k9-linux/k9-sweep`.
+All 1276 files covered by `sha256.json` validate after transfer. Summary SHA-256:
+`835f78d6e6617bcda1b6b1d6b5f26da49ce94487ac465cb167f4ee3ef6612d5e`;
+artifact-manifest SHA-256: `ce2f569d8b43ca75ab2e1aa8b2b271dfc0b0a9166eb2132cdaf9ed2e22236aad`.
+Raw requests/results, fixture fingerprints, source hashes, build settings and profiles remain ignored.
+
+GPU before/after: 226 MiB desktop usage, utilization 9→3%, temperature 45→44 C, P8→P2,
+SM 210→2565 MHz, memory 405→10251 MHz, PCIe Gen1→Gen4 x16. No clocks/cache/background workloads
+were controlled; no driver/package changes occurred. These are synthetic operator warm-state
+comparisons, not cold-cache, tail-latency, LLM TTFT/tokens/s, model quality or compute/copy-overlap
+evidence. They do not close optimized-W4, fio, H2D or real-model read-amplification gates.
 
 ## V2 chunk capacity: serial real-file GEMV — 2026-10-30
 
