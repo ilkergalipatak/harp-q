@@ -1,5 +1,4 @@
 #include "harpq/cached_chunk_session.hpp"
-#include "../src/cached_validation_internal.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -549,9 +548,7 @@ void Gemv(const std::string& path) {
     Require(state.streaming_pool->in_use() == 0 && state.ring->TryAcquireFilling().has_value(),
             "Run leaked an active streaming lease");
     const auto stats = session.Stats();
-    if (detail::BorrowedValidationEnabled()) {
-      Require(stats.memory.host_validation_peak_bytes == 0, "borrowed validation allocated scratch");
-    } else if (stats.counters.computed_chunks) {
+    if (stats.counters.computed_chunks) {
       Require(stats.memory.host_validation_peak_bytes > 0, "owning validation scratch lost");
     }
     Require(FileCount() == session_fds, "Run/Clear leaked file descriptors");
@@ -601,7 +598,7 @@ void Gemv(const std::string& path) {
         {"gpu_reserved", stats.memory.gpu_reserved_bytes}, {"gpu_occupied", stats.memory.gpu_occupied_bytes},
         {"gpu_peak", stats.memory.gpu_high_water_bytes}, {"ram_reserved", stats.memory.ram_reserved_bytes},
         {"ram_occupied", stats.memory.ram_occupied_bytes}, {"ram_peak", stats.memory.ram_high_water_bytes}};
-    response["cached_validation"] = detail::BorrowedValidationEnabled() ? "borrowed" : "owning";
+    response["cached_validation"] = "owning";
     responses.push_back(std::move(response));
   }
   std::cout << responses.dump() << '\n';

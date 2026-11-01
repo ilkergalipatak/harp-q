@@ -58,8 +58,6 @@ endif()
 
 if(NOT (HARPQ_HAS_CUDA AND HARPQ_HAS_IO_URING))
   add_library(harpq_cached_chunk_session STATIC src/cached_chunk_session.cpp)
-  target_compile_definitions(harpq_cached_chunk_session PRIVATE
-    HARPQ_ENABLE_BORROWED_VALIDATION=$<BOOL:${HARPQ_ENABLE_BORROWED_VALIDATION}>)
   add_library(HARPQ::cached_chunk_session ALIAS harpq_cached_chunk_session)
   target_link_libraries(harpq_cached_chunk_session PUBLIC HARPQ::native)
   if(BUILD_TESTING)
@@ -162,9 +160,6 @@ if(BUILD_TESTING)
   target_include_directories(harpq_native_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   target_compile_features(harpq_native_tests PRIVATE cxx_std_17)
   add_test(NAME native.stage_codec COMMAND harpq_native_tests)
-  add_executable(harpq_borrowed_validation_test tests/borrowed_validation_test.cpp)
-  target_link_libraries(harpq_borrowed_validation_test PRIVATE HARPQ::native)
-  add_test(NAME native.borrowed_validation COMMAND harpq_borrowed_validation_test)
 
   if(UNIX)
     add_executable(harpq_packet_ring_test tests/packet_ring_test.cpp)

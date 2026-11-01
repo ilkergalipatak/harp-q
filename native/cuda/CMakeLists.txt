@@ -78,8 +78,6 @@ if(HARPQ_HAS_IO_URING)
   add_library(harpq_cached_chunk_session STATIC ../src/cached_chunk_session.cpp)
   add_library(HARPQ::cached_chunk_session ALIAS harpq_cached_chunk_session)
   target_compile_definitions(harpq_cached_chunk_session PRIVATE HARPQ_CACHED_CUDA=1)
-  target_compile_definitions(harpq_cached_chunk_session PRIVATE
-    HARPQ_ENABLE_BORROWED_VALIDATION=$<BOOL:${HARPQ_ENABLE_BORROWED_VALIDATION}>)
   target_link_libraries(harpq_cached_chunk_session PUBLIC HARPQ::container HARPQ::cuda_direct_packet_io HARPQ::progressive_gemv)
   target_compile_options(harpq_cached_chunk_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
   set_target_properties(harpq_cached_chunk_session PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
@@ -132,8 +130,7 @@ if(HARPQ_HAS_IO_URING)
       ${PROJECT_SOURCE_DIR}/scripts/check_native_cached_lifetime.py --probe $<TARGET_FILE:harpq_cached_chunk_probe>)
     set_tests_properties(native.cached_chunk_lifetime PROPERTIES TIMEOUT 90)
     add_test(NAME native.cached_chunk_gemv COMMAND ${Python3_EXECUTABLE}
-      ${PROJECT_SOURCE_DIR}/scripts/check_native_cached_gemv.py --probe $<TARGET_FILE:harpq_cached_chunk_probe>
-      --expected-validation $<IF:$<BOOL:${HARPQ_ENABLE_BORROWED_VALIDATION}>,borrowed,owning>)
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_cached_gemv.py --probe $<TARGET_FILE:harpq_cached_chunk_probe>)
     set_tests_properties(native.cached_chunk_gemv PROPERTIES TIMEOUT 240)
     add_executable(harpq_chunked_container_gemv_probe ../tests/chunked_container_probe.cpp)
     target_link_libraries(harpq_chunked_container_gemv_probe PRIVATE harpq_cache_diagnostics)

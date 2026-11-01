@@ -1,5 +1,23 @@
 # HARP-Q handoff
 
+Final experiment decision: **reject**, after the allowed confirmation also misses the regression
+gate. Confirmation primary: control 9.346279 ms, candidate 8.508859 ms, median paired speedup
+1.098417; all five primary pairs improve. Other paired median ratios exceed 1.05:
+`tail/p1/repeat/gpu1` = 1.068267 and `wide/p4/repeat/gpu32` = 1.05008266. Do not round the latter
+down to a pass. No third block or threshold adjustment. All 5040 full/confirmation trials and
+25200 calls pass functional checks; this is a performance acceptance failure, not numerical failure.
+
+The candidate validator, private headers/test and cached runtime switch are now removed from
+the Mac working tree. Codec/cache runtime and native CMake files match pre-experiment `070fa08`;
+explicitly requesting the rejected option now fails configuration. Owning variant provenance,
+strict benchmark oracle and paired research runner remain. The experiment is recoverable at
+`9d384fd` and in `measurement.bundle`; the measured Linux checkout/evidence are unchanged.
+Source-binding hardening `8597261` was developed on Mac while Linux remained frozen at `9d384fd`;
+recorded CMake source roots pass the new guard. Mac now passes 158 Python tests and restored-codec
+ASan/UBSan. Next: commit rollback, validate a separate clean Linux delivery clone (CPU/CUDA,
+rejected-option check and owning smoke), record complete evidence/recovery. Do not claim delivery
+gates have passed until those runs complete. No additional experiment is authorized.
+
 V7 first full block completes all 2520 trials / 12600 calls on measured source `9d384fd` with
 all numerical/traffic/policy/memory checks. Primary warm RAM32 median: control 9.336540 ms,
 candidate 8.493588 ms; median paired speedup 1.100919, all five pairs improve. The block decision
