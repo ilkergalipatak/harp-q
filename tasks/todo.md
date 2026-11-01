@@ -1,16 +1,24 @@
 # HARP-Q tasks
 
-## Active: pretrained dense pilot (approved)
+## Completed: pretrained dense P0 quality-control pilot (approved)
 
 - [x] P0 — Update research priority and predeclare a bounded measurement contract.
-- [ ] P1 — Isolated Linux environment, immutable public assets and hardware provenance.
-- [ ] P2 — Test-first next-token metrics, v2 prefix accounting/roundtrip and RTN control.
-- [ ] P3 — Fresh-process FP16/reconstructed-prefix GPU runner; explicit backend labels.
-- [ ] P4 — Run FP16, prefixes 1–4 and RTN W4 on RTX 4090; retain every result/failure.
-- [ ] P5 — Verify evidence, record limitations, lock dependencies and update handoff.
+- [x] P1 — Isolated Linux environment, immutable public assets and hardware provenance.
+- [x] P2 — Test-first next-token metrics, v2 prefix accounting/roundtrip and RTN control.
+- [x] P3 — Fresh-process FP16/reconstructed-prefix GPU runner; explicit backend labels.
+- [x] P4 — Run FP16, prefixes 1–4 and RTN W4 on RTX 4090; retain every result/failure.
+- [x] P5 — Verify evidence, record limitations, lock dependencies and update handoff.
 
 Future gates, not completed by P0–P5: 7B/strong baseline; native model execution; constrained
 memory Pareto study; completion-aware scheduling; second-hardware replication and paper.
+
+P1–P3 evidence: source `8e97d2b`; Mac/Linux 164 tests, smoke and goldens; CUDA NLL oracle,
+KV/full-context token equality and serialized prefixes 1–4 pass. A reversed-prefix mutation is
+caught; restored Mac bytecode was explicitly recompiled after a same-size/same-second stale-pyc
+failure, and the unchanged restored source passes all tests. Six-condition measurement completed
+in the isolated Linux directory; no native kernel or production backend is changed. P2 quality
+triage fails, P4 passes; next priority is low-bit quality, not scheduler optimization.
+Full result and scope: `docs/REAL_MODEL_PILOT.md`. No native/offload Pareto evidence yet.
 
 ## Completed: bounded borrowed validation (scope and plan/tasks approved)
 

@@ -24,6 +24,10 @@ Date: 2026-11-01. This is a small discovery/integration pilot, not publication e
   Store all four stages once. Per-prefix deployed-byte accounting includes selected aligned
   packs plus FULL four-stage index/manifest metadata, plus unquantized parameter bytes.
   Also report total stored artifact bytes and code/scale payload bytes. Not nominal bits alone.
+  The result field `serialized_harpq_bytes` is specifically actual selected v2 pack/index/manifest
+  bytes PLUS unquantized tensor payload bytes. It excludes tokenizer/config and safetensors
+  envelope overhead for those remaining tensors; it is not an independently exported complete
+  deployable checkpoint size. The full original download remains on disk during this pilot.
 
 ## Execution and metrics
 

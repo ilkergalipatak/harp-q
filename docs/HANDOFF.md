@@ -8,8 +8,25 @@ See `SPEC_REAL_MODEL_PILOT.md`, `RESEARCH_PLAN.md` and active task entries. New 
 `/home/ilkergalipatak/harpq-model-pilot.XXprIs`. Primary checkout/venv and historical evidence remain
 untouched. Driver 580.178.04 is healthy; GPU has no compute process at preflight, 58 GiB RAM and
 1.3 TB disk free. Separate PyTorch CUDA wheel runtime is not the system nvcc 12.0 toolkit.
-Initial model is TinyLlama-1.1B; dense reconstructed measurements are quality-control diagnostics,
-not native compressed/offloaded performance. Installation is in progress; no model result yet.
+P0 completed on source `8e97d2b9c6c0b7c52b838f849699d0f4bc004749`: six conditions on
+TinyLlama-1.1B/4096 held-out next-token targets. FP16/P1/P2/P3/P4/RTN4 PPL:
+10.353681 / 1439700.047768 / 17.585211 / 11.484214 / 10.533099 / 11.501997.
+P2 exceeds the predeclared +20% triage threshold (+69.85%); P4 passes +5% (+1.73%).
+Decision: investigate low-bit representation quality before new scheduling. No novelty/Pareto claim.
+All execution is dense FP16 reconstruction: allocated generation peak 2.111868 GiB in every
+condition, warm synchronized-forward ITL medians 12.191–12.380 ms; NOT compressed/offload gains.
+Full accounting, scope and next gates: `REAL_MODEL_PILOT.md`. Mac/Linux 164 tests, smoke/goldens,
+and standalone CUDA model-oracle/KV/prefix gate pass. Six raw results verified; GPU process exited.
+No new native CTest claim. Primary Linux checkout and all previous evidence remain untouched.
+
+Evidence mirror: Mac `build/model-pilot-evidence/`, Linux root above. Final evidence archive SHA-256:
+`781034f9774790241d1b0ad951b8df867ea94ed9d52fab8c657ef65d9747f06e` on both hosts.
+Source bundle `build/model-pilot-runner.bundle` / Linux `model-pilot-runner.bundle` SHA-256:
+`db057c1bfd3d05d751e2cd81b365ebfd93c1def066309d0cc3a0e09ba2f4afb1`.
+`prepared/` contains 154 v2 matrix containers and the asset/token inventory; leave weights/packs
+there, outside Git. Reproduction commands: `SPEC_REAL_MODEL_PILOT.md`. No push/merge performed.
+Latest documentation/source recovery checkout: Linux root `recovery/`, cloned from
+`model-pilot-checkpoint.bundle`; the measured `repo/` stays frozen at `8e97d2b`.
 
 ## Latest completed slice: borrowed validation V0–V8
 

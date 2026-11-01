@@ -32,6 +32,11 @@ The first pilot is a pipeline/discovery test, not a paper-quality benchmark or a
 Do not tune on its test subset and later relabel it unseen evaluation. Preserve failed results.
 Keep the congress concept document separate and free of retrospective experimental claims.
 
+P0 is now complete: `REAL_MODEL_PILOT.md`. Prefix2 PPL rises 69.85% over FP16 and misses
+the predeclared 20% triage gate; prefix4 rises 1.73% and passes 5%. Prioritize low-bit error
+localization and calibrated multi-prefix/strong-W4 comparison before scheduling optimization
+or scaling the same uncompetitive reference blindly to 7B. No thresholds or test data changed.
+
 ## Research question
 
 Can a single post-training-quantized LLM checkpoint be represented as an always-executable base
@@ -66,6 +71,12 @@ Failure of any hypothesis is a valid research result. The implementation must re
 not redefine baselines after measurement.
 
 ## Current executable reference
+
+Runtime status at this plan update: C++/CUDA v2 packet consumption, persistent sessions,
+GPU/RAM retention and lifetime/fault correctness are implemented and tested on RTX 4090.
+K9 cache timings and the rejected borrowed-validation experiment are recorded in HOST_BASELINE.
+These synthetic/matrix measurements are not pretrained LLM quality or whole-model performance.
+The new P0 harness supplies that missing quality control without changing native execution.
 
 The Mac reference implementation is deliberately simple and auditable:
 

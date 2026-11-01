@@ -1,6 +1,11 @@
 # HARP-Q implementation plans
 
-## Active: real-model quality-first pilot
+## Completed: real-model P0 quality-control pilot
+
+Six conditions completed; see `docs/REAL_MODEL_PILOT.md`. P2 PPL is +69.85% versus FP16,
+exceeding the predeclared +20% triage gate; P4 is +1.73% and passes +5%. Preserve these results.
+The next gate is representation diagnosis/calibration, then 7B and native constrained-memory
+integration. The sequence below documents this completed P0 slice, not full-project completion.
 
 Approved by the user's request to update the plan and start the RTX 4090 pilot.
 Sequential scope: P0 contract → P1 isolated environment/assets → P2 tested metric/storage
@@ -24,6 +29,21 @@ New dependencies live outside the original venv and are fully pinned before meas
 Primary risk: quality may fail before systems work matters. Report that failure rather than
 changing the corpus, dropping a prefix or adding calibration mid-pilot. Timings on reconstructed
 weights are diagnostic controls only; compressed/offloaded Pareto claims remain blocked.
+
+### Next implementation gates after the pilot
+
+- The current `CachedChunkSession::Run` accepts host `std::vector<float>` activations; do not
+  wrap it layer-by-layer and call the resulting CPU/GPU round-trips an optimized model runtime.
+  Specify a device-tensor boundary with ownership, CUDA stream/event and rollback semantics
+  before a PyTorch C++/CUDA adapter. Preserve the current host API as a correctness oracle.
+- Decode GEMV and prefill GEMM need separate contracts and comparisons. First demonstrate
+  full-model logits/prefix parity; only then measure compressed execution and packet traffic.
+- Account for KV, device workspaces, base/residual cache and allocator/context headroom when
+  enforcing two VRAM budgets. Constrain/report ordinary and pinned RAM separately. A smaller
+  theoretical weight file or allocator reservation alone is not a constrained-memory experiment.
+- Freeze 7B assets, calibration/evaluation splits, strong baseline implementation/revision and
+  matched-byte comparisons before redesign. Second hardware should vary a meaningful bottleneck
+  (VRAM, PCIe or storage), not simply repeat on another identical unconstrained GPU.
 
 ## Completed: bounded borrowed-payload validation experiment
 

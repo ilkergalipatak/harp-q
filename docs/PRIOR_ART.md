@@ -22,7 +22,7 @@ submission.
 | [MoBiQuant](https://arxiv.org/abs/2602.20191) | Four recursive 2-bit residual stages, token-aware precision routing and kernels | The 2+2+2+2 representation itself is directly anticipated | A measured completion/physical-I/O mechanism beyond representation and routing |
 | [D²MoE](https://arxiv.org/abs/2504.15299) | Base plus binary residuals, bit routing and bitwidth-aware I/O/compute scheduling for SSD offload | Direct threat to broad representation-plus-offload co-design claims | Compare exact scheduling objective, completion semantics and matched workloads |
 | [AnyBCQ](https://arxiv.org/abs/2510.10467) | Nested binary bases and multi-bit execution | Progressive representation and kernel overlap | Quality/bytes and measured cross-tier execution, not merely selectable bitwidth |
-| [DPA-MoE](https://arxiv.org/abs/2610.21378) | Prefix-stable shared-scale chunks, residual lookup/gate utility and multiple-choice allocation | Direct policy/allocator threat; October 2026 preprint | Its reported speed setup keeps encoded chunks on GPU; establish any cross-tier distinction experimentally, not by omission |
+| [DPA-MoE](https://arxiv.org/abs/2610.21378) | Prefix-stable shared-scale chunks, residual lookup/gate utility and multiple-choice allocation | Direct policy/allocator threat; October 2026 arXiv version reports acceptance to Findings of EMNLP 2026 | Its reported speed setup keeps encoded chunks on GPU; establish any cross-tier distinction experimentally, not by omission |
 
 The working research hypothesis is now **completion-aware selection under measured physical
 transfer costs and deadlines**, because a matrix residual stage yields no committed output until
