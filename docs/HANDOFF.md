@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+## Active: real-model pilot
+
+User now authorizes plan update and a bounded pretrained-model pilot on RTX 4090. This supersedes
+the completed experiment's no-new-model authorization boundary, not its rejection decision.
+See `SPEC_REAL_MODEL_PILOT.md`, `RESEARCH_PLAN.md` and active task entries. New isolated Linux root:
+`/home/ilkergalipatak/harpq-model-pilot.XXprIs`. Primary checkout/venv and historical evidence remain
+untouched. Driver 580.178.04 is healthy; GPU has no compute process at preflight, 58 GiB RAM and
+1.3 TB disk free. Separate PyTorch CUDA wheel runtime is not the system nvcc 12.0 toolkit.
+Initial model is TinyLlama-1.1B; dense reconstructed measurements are quality-control diagnostics,
+not native compressed/offloaded performance. Installation is in progress; no model result yet.
+
 ## Latest completed slice: borrowed validation V0–V8
 
 Final experiment decision: **reject**, after the allowed confirmation also misses the regression

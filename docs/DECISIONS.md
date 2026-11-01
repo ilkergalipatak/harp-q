@@ -621,6 +621,19 @@ because transferred mtimes can leave a stale object despite correct source hashe
 results and the three intrusive small-workload cases are in HOST_BASELINE. This adds evidence,
 not an optimization, a generic profiler framework or a replacement for device instrumentation.
 
+## D-035 — Quality-first pretrained pilot before new scheduling
+
+Status: accepted by the user's real-model pilot request, 2026-11-01.
+
+Retain the tested C++/CUDA runtime and first test whether its unchanged NumPy representation
+preserves useful pretrained-model quality. Start with TinyLlama-1.1B and reconstructed FP16
+PyTorch execution as an independent quality control; this is not a production backend decision.
+Keep actual encoded bytes separate from dense runtime VRAM/latency. Strong calibrated baselines,
+7B evaluation and native pack-consuming inference remain necessary before any Pareto claim.
+Whole-stage completion-aware scheduling is a later research hypothesis, not a novelty assertion.
+This avoids spending on complex scheduling before establishing the representation's quality.
+No dependency/format/runtime default changes; isolated optional research dependencies only.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

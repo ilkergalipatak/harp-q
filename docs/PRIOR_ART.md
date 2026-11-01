@@ -1,6 +1,6 @@
 # Prior art and claim matrix
 
-Survey snapshot: 2026-08-04. This is an engineering literature screen, not a patent freedom-to-
+Survey snapshot: 2026-11-01. This is an engineering literature screen, not a patent freedom-to-
 operate opinion. A publication claim still requires a fresh scholarly and patent search before
 submission.
 
@@ -19,6 +19,15 @@ submission.
 | [LLM in a Flash](https://arxiv.org/abs/2312.11514) | On-demand flash weights, windowing, and large contiguous reads | SSD demand loading and flash-aware transfer granularity | Progressive precision representation and NVIDIA tier/cache scheduler |
 | [M2Cache](https://arxiv.org/abs/2410.14740) | Mixed precision plus HBM/DRAM/SSD caches at neuron/layer granularity | Direct overlap: three tiers, importance, dynamic precision, SSD full model | Ordered residual prefix contract, dependency-safe fallback, physical-byte/deadline optimization |
 | [HOBBIT](https://arxiv.org/abs/2411.01433) | Token/layer/sequence mixed-precision MoE expert load, prefetch, and cache | Direct overlap for Mixtral expert offload and adaptive precision | Router-aware residual prefixes and unified dense/MoE format/runtime evidence |
+| [MoBiQuant](https://arxiv.org/abs/2602.20191) | Four recursive 2-bit residual stages, token-aware precision routing and kernels | The 2+2+2+2 representation itself is directly anticipated | A measured completion/physical-I/O mechanism beyond representation and routing |
+| [D²MoE](https://arxiv.org/abs/2504.15299) | Base plus binary residuals, bit routing and bitwidth-aware I/O/compute scheduling for SSD offload | Direct threat to broad representation-plus-offload co-design claims | Compare exact scheduling objective, completion semantics and matched workloads |
+| [AnyBCQ](https://arxiv.org/abs/2510.10467) | Nested binary bases and multi-bit execution | Progressive representation and kernel overlap | Quality/bytes and measured cross-tier execution, not merely selectable bitwidth |
+| [DPA-MoE](https://arxiv.org/abs/2610.21378) | Prefix-stable shared-scale chunks, residual lookup/gate utility and multiple-choice allocation | Direct policy/allocator threat; October 2026 preprint | Its reported speed setup keeps encoded chunks on GPU; establish any cross-tier distinction experimentally, not by omission |
+
+The working research hypothesis is now **completion-aware selection under measured physical
+transfer costs and deadlines**, because a matrix residual stage yields no committed output until
+all its chunks finish. This is not yet a novelty claim: compare D²MoE scheduling and DPA-MoE
+allocation explicitly. First establish pretrained-model quality/bytes (RESEARCH_PLAN P0/P1).
 
 The matrix shows that none of the following phrases are defensible as broad novelty claims:
 

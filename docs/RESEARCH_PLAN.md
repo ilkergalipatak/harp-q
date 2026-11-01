@@ -1,6 +1,36 @@
 # HARP-Q research plan
 
-Last updated: 2026-08-09
+Last updated: 2026-11-01
+
+## Current priority: quality-first, evidence-gated research
+
+The user has approved starting a real-model RTX 4090 pilot. Keep the validated runtime;
+do not restart the project or add MoE/prefetch before checking the representation itself.
+The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
+publisher identity is not an index or quartile. There is no submission deadline. Additional
+hardware is available for later external validation, not required for this initial pilot.
+
+1. **P0 quality control:** pretrained TinyLlama-1.1B, FP16 and fixed prefixes 1–4,
+   plus a simple static RTN W4 control. Measure held-out NLL/perplexity and actual v2
+   storage bytes. GPU inference initially reconstructs dense FP16 weights: its VRAM and
+   latency are explicitly NOT evidence of compressed execution, SSD offload or speedup.
+   See `SPEC_REAL_MODEL_PILOT.md` for the frozen small discovery protocol.
+2. **P1 representation gate:** repeat on a dense 7B model, larger held-out evaluation,
+   and a strong calibrated W4/progressive baseline at matched physical bytes. If low-bit
+   quality is poor, investigate multi-prefix calibration/compensation before scheduling.
+3. **P2 native integration:** consume the same verified packs without full reconstruction;
+   preserve quality parity and account for weights, KV, workspace, metadata and caches.
+4. **P3 research mechanism:** test completion-aware residual selection: the existing
+   matrix-stage commit contract means an incomplete stage spends bytes without improving
+   the output. Compare a completion/deadline/physical-cost objective against fixed prefix,
+   memory-only, gain/byte and oracle policies. This is a hypothesis, not established novelty.
+5. **P4 publication evidence:** two genuinely constrained budgets, cold/warm and pressure
+   workloads, latency tails, ablations, uncertainty, a second GPU/storage configuration,
+   and reproducible artifacts. MoE is optional later evidence, not an automatic requirement.
+
+The first pilot is a pipeline/discovery test, not a paper-quality benchmark or a Q1 promise.
+Do not tune on its test subset and later relabel it unseen evaluation. Preserve failed results.
+Keep the congress concept document separate and free of retrospective experimental claims.
 
 ## Research question
 
@@ -133,7 +163,11 @@ contract.
 - publish configs, checksums, small summaries, and scripts without weights or secrets;
 - write the paper around supported claims only.
 
-## Six-month sequence
+## Historical six-month sequence (superseded)
+
+The calendar below records the original roadmap, not a current deadline or implementation
+status. The evidence gates above now determine the order; WP descriptions remain long-term
+scope, not assertions that all components are implemented.
 
 | Period | Deliverable |
 |---|---|

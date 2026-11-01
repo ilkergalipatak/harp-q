@@ -1,5 +1,30 @@
 # HARP-Q implementation plans
 
+## Active: real-model quality-first pilot
+
+Approved by the user's request to update the plan and start the RTX 4090 pilot.
+Sequential scope: P0 contract → P1 isolated environment/assets → P2 tested metric/storage
+helpers → P3 dense reconstruction runner → P4 actual GPU measurements → P5 evidence/handoff.
+Detailed protocol: `docs/SPEC_REAL_MODEL_PILOT.md`; task state: `tasks/todo.md`.
+This starts with TinyLlama-1.1B as an integration/quality pilot, then 7B and native compressed
+execution require their own validated implementation slices. No new CUDA/kernel/cache policy,
+format change, MoE, driver changes, paid compute, push or merge in this slice. Existing source
+and historical measurements are retained. User AGENTS.md changes and the concept-only congress
+document are excluded. The prior experiment's no-model-download limit applied to that completed
+experiment; the new request authorizes bounded public model/data downloads in an isolated folder.
+
+Use the existing NumPy quantizer unchanged, serialize one matrix at a time with v2, verify and
+reassemble each prefix, then copy its decoded FP16 weights into the same pretrained architecture.
+Do not build a speculative generic model-serving framework. Fresh processes isolate each
+condition's GPU allocator. Tests cover next-token alignment, token-weighted NLL, finite failures,
+prefix byte accounting including padding/metadata, serialization roundtrip and an RTN control.
+Run all CPU tests on both machines before real GPU evidence; no native runtime is modified.
+New dependencies live outside the original venv and are fully pinned before measurements.
+
+Primary risk: quality may fail before systems work matters. Report that failure rather than
+changing the corpus, dropping a prefix or adding calibration mid-pilot. Timings on reconstructed
+weights are diagnostic controls only; compressed/offloaded Pareto claims remain blocked.
+
 ## Completed: bounded borrowed-payload validation experiment
 
 Scope `docs/SPEC_BORROWED_VALIDATION.md` is approved by "Onaylıyorum devam et".

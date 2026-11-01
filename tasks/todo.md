@@ -1,5 +1,17 @@
 # HARP-Q tasks
 
+## Active: pretrained dense pilot (approved)
+
+- [x] P0 — Update research priority and predeclare a bounded measurement contract.
+- [ ] P1 — Isolated Linux environment, immutable public assets and hardware provenance.
+- [ ] P2 — Test-first next-token metrics, v2 prefix accounting/roundtrip and RTN control.
+- [ ] P3 — Fresh-process FP16/reconstructed-prefix GPU runner; explicit backend labels.
+- [ ] P4 — Run FP16, prefixes 1–4 and RTN W4 on RTX 4090; retain every result/failure.
+- [ ] P5 — Verify evidence, record limitations, lock dependencies and update handoff.
+
+Future gates, not completed by P0–P5: 7B/strong baseline; native model execution; constrained
+memory Pareto study; completion-aware scheduling; second-hardware replication and paper.
+
 ## Completed: bounded borrowed validation (scope and plan/tasks approved)
 
 Specification: `docs/SPEC_BORROWED_VALIDATION.md`; sequence/decisions: `tasks/plan.md`.
