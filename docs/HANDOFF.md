@@ -1,40 +1,55 @@
 # HARP-Q handoff
 
-## Active: B1 calibrated W4 baseline
+## Completed: B1 calibrated W4 baseline (2026-11-03)
 
-All three preparation chains and the full-file/all-prefix freeze have completed successfully.
-The20-condition sequential evaluation is active in the isolated Linux root
-`/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`. Check `evaluation-CONDITION.log`,
-`result-CONDITION/result.json` and actual processes before launching anything; do not duplicate
-the chain. Partial results are not a completed pilot. All candidates were frozen before the
-first held-out score; settings, candidates and stopping rules remain unchanged after scoring.
+All three preparations, full artifact freeze,20 fresh-process RTX4090 evaluations and independent
+audits complete successfully in `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`. No active GPU
+compute process remains. The experiment is valid, but the frozen quality triage decision is
+**FAIL** (12/24 subchecks pass). HARP-Q p2 is9.52–9.86% / 11.51–11.87% higher PPL than paired
+GPTQ4 on validation/test, and5.16–5.28% / 6.43–6.62% above grid RTN4. Symmetric-RTN and p4/FP16
+checks pass; p4 is within1.17% of FP16, while p1 remains unusable. Every seed/prefix is retained.
+All candidates were frozen before the first held-out score; no settings or stopping rules changed.
 
 Frozen `artifact-set.json` SHA-256:
 `ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034`.
 Source snapshots: protocol `repo/` aba5e6d; preparation `preparation/`7c38a54;
 baseline `baseline/`eb45414; proof `verified/`250883a; freeze `freeze/`b8d43ca;
 all model measurements `evaluation/`04ed989; final independent checker
-`analysis-audit/`e353cbe. The queued chain's earlier checker `analysis/`18440de is retained;
-run the newer checker as `summary-audit-linux.json` after completion, without overwriting it.
-The newer checker also binds model/dataset identities to the hashed protocol file.
+`analysis-audit/`e353cbe. Initial `summary-linux.json` and newer `summary-audit-linux.json` are
+byte-identical. The newer checker also binds model/dataset identities to the hashed protocol.
+Original payloads were rehashed on Linux. Mac independently reproduces every numerical value,
+provenance field and raw-result hash, with only its explicit payload-verification flag false.
 
 Mac/Linux201 CPU tests, smoke/goldens pass. CUDA synthetic gates validate all20 dispatches,
 all prefix weights, unchanged shared parameters and exact32,768-target NLL accounting.
 All154 projections in each preparation observe65,536 calibration tokens; HARP-Q/GPTQ pairs
 share token IDs/order, and unquantized GPTQ TRAIN replay is exact. All prefix physical/logical
 pack budgets match P0. Native q/down proofs cover24 checks (three seeds × two matrices × four
-prefixes); these are correctness checks, not new native CTest/throughput evidence.
+prefixes), max absolute error9.5367431640625e-7; these are correctness checks, not new native
+CTest/throughput evidence. Dense generation allocated peak is2.111868GiB in every condition;
+ITL medians12.202–12.472ms are diagnostic, not compressed-execution speedups.
 
 Driver580.178.04 and the existing locked venv are reused. P0/C1 assets and upstream GPTQ
 `2d65066eeb06a5c9ff5184d8cebdf33662c67faf` remain unchanged. No new model, dependency,
 fitter/default/native/format or congress-document changes. No push/merge. The original
 `build/w4-start-evidence.7faQHw/` archive is historical, not the completed-results archive.
 
-Next: finish all20 conditions, independently verify original payloads and raw window/timing
-arithmetic, mirror small results (including nested `protocol/protocol.json`), record the actual
-all-seed gate outcome and recovery checkpoint. No compressed-VRAM, offload, speedup or MoE
-claim follows from dense FP16 replay. Details: `W4_BASELINE_PILOT.md` and
-`SPEC_W4_BASELINE_PILOT.md`; MoE scope remains explanatory in `MOE_FEASIBILITY.md`.
+Final small evidence mirror: Mac `build/w4-final-evidence.btIha1/`; Linux `evidence-complete/`
+under the B1 root. All104 manifest-listed files verify on both hosts. The archive contains
+raw results, inventories, source/license provenance and logs, not weights/packs/full activations.
+`w4-final-evidence.tar.gz` (Mac `build/`) SHA-256:
+`f54160753fffb961300983835d02b2879cb5911a9608b5295ac80602c2a69c34`.
+Linux summary SHA-256: `757610157caf800f02bab18dd843de5ab65fcf7cd6d8091fd21728e05c0a44dd`.
+GNU tar ignores Mac provenance extended headers; all content hashes still pass.
+Final source recovery uses `w4-complete-checkpoint.bundle` / `recovery-complete/`, separate
+from the unchanged measured checkouts. Verify the bundle/HEAD before using it on another host.
+
+Next proposed scope, not yet authorized: a bounded representation-quality follow-on addressing
+base/p2 objectives and/or second-order compensation, with train-only diagnosis and a newly
+frozen evaluation protocol. Larger calibration alone did not close the observed gap. Do not
+promote this candidate, tune on B1 and call it unseen again, or launch7B/MoE/native model work
+under this completed scope. Full20-condition table, byte/timing accounting and reproduction:
+`W4_BASELINE_PILOT.md`. MoE remains explanatory in `MOE_FEASIBILITY.md`.
 
 ## Latest completed slice: C1 calibration (2026-11-03)
 

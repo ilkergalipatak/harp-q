@@ -1,6 +1,8 @@
 # B1 — Calibrated W4 baseline and broader quality evidence
 
-Date: 2026-11-03. Status: **APPROVED — implementation/evidence in progress.**
+Date: 2026-11-03. Status: **COMPLETED — valid evidence, frozen quality triage FAILS.**
+All20 conditions and independent audits are complete; results: `W4_BASELINE_PILOT.md`.
+The approved experiment contract below is preserved; thresholds were not changed after scoring.
 The user explicitly approved this scope and requested starting GPTQ/RTN comparisons on RTX4090.
 C1 is complete; this is a new experiment contract, not permission to tune its observed subset.
 No new GPU quality result is claimed by approval alone. The additional MoE question requests

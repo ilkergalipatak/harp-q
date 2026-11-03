@@ -1,6 +1,13 @@
 # HARP-Q implementation plans
 
-## Active: B1 approved calibrated W4 comparison
+## Completed: B1 approved calibrated W4 comparison
+
+Outcome: all20 conditions and independent Linux/Mac checks complete; the predeclared quality
+gate fails (12/24 checks pass). P2 remains9.52–11.87% worse than paired GPTQ4 across both
+splits/all seeds, while p4 stays within1.17% of FP16. Evidence: `docs/W4_BASELINE_PILOT.md`.
+The sequence below records the completed implementation, not an active GPU job. No automatic
+quantizer redesign, default promotion,7B/MoE download or native-model integration follows.
+Propose the representation-quality follow-on separately with a new held-out protocol.
 
 User approved `docs/SPEC_W4_BASELINE_PILOT.md` and explicitly requested starting RTX4090 work.
 Execute this narrow sequence under that authority; no additional scope/plan approval pause.

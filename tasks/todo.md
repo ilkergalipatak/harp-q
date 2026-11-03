@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Active: B1 calibrated W4 comparison (approved to start)
+## Completed: B1 calibrated W4 comparison
 
 - [x] B0 — New Linux experiment root, pinned upstream source, passive hardware and CPU gate.
   Verify clean source/revisions, file hashes, CUDA availability and locked `pip check`.
@@ -12,12 +12,12 @@
 - [x] B3 — Train moments, unchanged C1 v2 fitting, official GPTQ and grid artifacts.
   Files: preparation runner + focused gates (<=3); all154 projections, three fixed seeds,
   immutable source/data hashes, identical HARP-Q physical/logical sizes; no evaluation yet.
-- [ ] B4 — Fresh-process20-condition evaluation with fixed32,768-target splits.
+- [x] B4 — Fresh-process20-condition evaluation with fixed32,768-target splits.
   Files: evaluation runner + GPU gate (<=2); NLL oracle, backend labels, no missing prefix.
-- [ ] B5 — Independent summary and deliberately failing pairing/gate tests.
+- [x] B5 — Independent summary and deliberately failing pairing/gate tests.
   Files: summary module/script + tests (<=3); both splits/all seeds, source/data identity,
   finite NLL reconstruction and declared5% gate without favorable-seed selection.
-- [ ] B6 — Full proof, measured decision, small evidence archive and recovery handoff.
+- [x] B6 — Full proof, measured decision, small evidence archive and recovery handoff.
   Files: report, HANDOFF, research plan, task state; keep every failure and old evidence.
 
 Contract: `docs/SPEC_W4_BASELINE_PILOT.md`. No native/default/format/dependency changes.
@@ -26,10 +26,12 @@ B0–B2: Linux root `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`; pinned upst
 Mac/Linux201 CPU tests + smoke/goldens pass; CUDA adapter/teacher, dense-artifact and evaluation
 gates pass. B3 complete: all three HARP-Q/GPTQ pairs and grid control verified; all154 projections
 share65,536 calibration tokens per pair, all physical/logical prefix budgets and24 native checks
-pass. The artifact set was frozen before any held-out scoring. B4 is running all20 conditions
-from one source in fresh processes; no selection/tuning after scores. B5 code/rejection tests
-are complete (including gate/pairing mutations and common-but-wrong model identity), but actual
-all-condition aggregation and B6 recovery remain pending. HANDOFF records source/artifact hashes.
+pass. The artifact set was frozen before any held-out scoring. All20 conditions complete from
+one source in fresh processes; no selection/tuning after scores. Both independent summaries
+agree and all104 small-evidence file hashes verify across hosts. The quality gate FAILS:
+12/24 subchecks pass; p2 is9.52–9.86% / 11.51–11.87% worse than same-seed GPTQ4. P4 stays
+within1.17% of FP16; p1 remains unusable. Preserve every result and keep the candidate opt-in.
+No native/VRAM/SSD speedup or matched-byte Pareto claim. Recovery and hashes are in HANDOFF.
 Progress and precise remaining work: `docs/W4_BASELINE_PILOT.md`.
 
 ## Completed: C1 low-bit calibration (approved)

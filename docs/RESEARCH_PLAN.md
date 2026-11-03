@@ -4,7 +4,7 @@ Last updated: 2026-11-03
 
 ## Current priority: quality-first, evidence-gated research
 
-The approved real-model RTX 4090 pilot and C1 calibration follow-on are complete. Keep the validated runtime;
+The approved real-model RTX 4090 pilot, C1 calibration and B1 baseline comparison are complete. Keep the validated runtime;
 do not restart the project or add MoE/prefetch before checking the representation itself.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
@@ -45,11 +45,17 @@ evaluation and strong calibrated W4 comparison, then revisit compensation/base q
 7B scaling or scheduler work. C1's two observed small subsets cannot be called unseen again.
 No GPU-memory or speed gain follows from its dense-reconstruction evaluation.
 
-B1 is approved and preparation has started: `SPEC_W4_BASELINE_PILOT.md` freezes three matched
-65,536-token calibration samples, original pinned GPTQ, two RTN controls, all progressive
-prefixes and broader unseen positions. Progress/commands are in `W4_BASELINE_PILOT.md`; there
-are no new held-out B1 results yet. Do not replace this gate with an easier model or select the
-best calibration seed. MoE feasibility and its expert-calibration/routing/prior-art risks are in
+B1 is complete: `W4_BASELINE_PILOT.md`. Three matched65,536-token calibration samples, original
+pinned GPTQ, two RTN controls and all progressive prefixes were evaluated on32,768 targets per
+split. The frozen quality gate FAILS: HARP-Q p2 has9.52–9.86% / 11.51–11.87% higher PPL than
+same-seed GPTQ4 on validation/test and also misses the grid-RTN tolerance. P4 stays within1.17%
+of FP16; p1 is unusable. Larger calibration improves p2 only marginally over the C1 anchor.
+The experiment is valid, all20 conditions are retained, and Linux/Mac arithmetic agrees.
+This strengthens the priority of a separately specified base/p2 representation-quality study,
+not automatic7B scaling or new scheduling. Second-order compensation and useful-prefix
+objectives are hypotheses, not a proven explanation or an authorized sweep. Freeze fresh
+evaluation before a follow-on; B1 positions are now seen. No compressed memory/speed/Pareto
+claim follows from dense FP16 replay. MoE calibration/routing/prior-art risks remain in
 `MOE_FEASIBILITY.md`; no new MoE download or implementation is authorized by that discussion.
 
 ## Research question
