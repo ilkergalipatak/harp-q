@@ -9,7 +9,7 @@
 - [x] B2 — Narrow GPTQ/grid adapter and proof on actual CUDA before full fitting.
   Files: adapter + CUDA gate script (2); direct upstream parity, full-block forward equality,
   input/grid errors, unexpected exception propagation, cleanup and coverage tests.
-- [ ] B3 — Train moments, unchanged C1 v2 fitting, official GPTQ and grid artifacts.
+- [x] B3 — Train moments, unchanged C1 v2 fitting, official GPTQ and grid artifacts.
   Files: preparation runner + focused gates (<=3); all154 projections, three fixed seeds,
   immutable source/data hashes, identical HARP-Q physical/logical sizes; no evaluation yet.
 - [ ] B4 — Fresh-process20-condition evaluation with fixed32,768-target splits.
@@ -23,12 +23,13 @@
 Contract: `docs/SPEC_W4_BASELINE_PILOT.md`. No native/default/format/dependency changes.
 
 B0–B2: Linux root `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`; pinned upstream math unchanged.
-Mac/Linux186 CPU tests + smoke/goldens pass; CUDA adapter/teacher and dense-artifact gates pass.
-B3 active: seed20261103 collection/HARP-Q/GPTQ and grid RTN complete. All154 projections share
-65,536 calibration tokens; same prefix budgets and8 native checks pass (max error5.3644e-7).
-Seeds20261104/20261105 are running/queued sequentially. All20 held-out results
-remain unmeasured. B5's independent arithmetic/pairing helper and rejection tests are implemented,
-including a caught all→any gate mutation, but the actual result aggregation is not complete.
+Mac/Linux201 CPU tests + smoke/goldens pass; CUDA adapter/teacher, dense-artifact and evaluation
+gates pass. B3 complete: all three HARP-Q/GPTQ pairs and grid control verified; all154 projections
+share65,536 calibration tokens per pair, all physical/logical prefix budgets and24 native checks
+pass. The artifact set was frozen before any held-out scoring. B4 is running all20 conditions
+from one source in fresh processes; no selection/tuning after scores. B5 code/rejection tests
+are complete (including gate/pairing mutations and common-but-wrong model identity), but actual
+all-condition aggregation and B6 recovery remain pending. HANDOFF records source/artifact hashes.
 Progress and precise remaining work: `docs/W4_BASELINE_PILOT.md`.
 
 ## Completed: C1 low-bit calibration (approved)

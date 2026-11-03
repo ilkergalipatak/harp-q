@@ -2,54 +2,39 @@
 
 ## Active: B1 calibrated W4 baseline
 
-Continuation: all three preparation chains completed successfully and GPU is idle. B3's final
-full-file/all-prefix verification is running from `freeze/` source b8d43ca, log
-`freeze-artifacts.log`, output `artifact-set.json` only on complete success (process304750 at
-last inspection). Do not duplicate it or score held-out text before its completion. New
-`evaluation/` source04ed989 passes synthetic CUDA all20-dispatch/32,768-target NLL checks;
-`analysis/` source18440de adds independent raw-window/timing/storage/file-evidence verification.
-No held-out B1 results yet. Exact command surfaces: `freeze_w4_artifacts.py`, `evaluate_w4.py`,
-`summarize_w4.py`. Evaluation must use one frozen artifact-set SHA and one source revision for
-all20 fresh processes. Earlier start-checkpoint details below are historical, not active jobs.
+All three preparation chains and the full-file/all-prefix freeze have completed successfully.
+The20-condition sequential evaluation is active in the isolated Linux root
+`/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`. Check `evaluation-CONDITION.log`,
+`result-CONDITION/result.json` and actual processes before launching anything; do not duplicate
+the chain. Partial results are not a completed pilot. All candidates were frozen before the
+first held-out score; settings, candidates and stopping rules remain unchanged after scoring.
 
-`SPEC_W4_BASELINE_PILOT.md` is explicitly APPROVED and implementation has started. New Linux
-root `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`; existing P0/C1 assets and venv reused read-only.
-Driver580.178.04 healthy; upstream `gptq/` is pinned at
-`2d65066eeb06a5c9ff5184d8cebdf33662c67faf`, original math files/license hashed and unchanged.
-Modern Llama adapter uses actual captured mask/RoPE kwargs and a dedicated capture exception.
-CUDA toy replay/core/grid/cleanup checks and bounded-teacher/dense-checkpoint proofs pass.
-Mac/Linux186 CPU tests + smoke/goldens pass; no new native CTest or NVIDIA performance claim.
+Frozen `artifact-set.json` SHA-256:
+`ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034`.
+Source snapshots: protocol `repo/` aba5e6d; preparation `preparation/`7c38a54;
+baseline `baseline/`eb45414; proof `verified/`250883a; freeze `freeze/`b8d43ca;
+all model measurements `evaluation/`04ed989; final independent checker
+`analysis-audit/`e353cbe. The queued chain's earlier checker `analysis/`18440de is retained;
+run the newer checker as `summary-audit-linux.json` after completion, without overwriting it.
+The newer checker also binds model/dataset identities to the hashed protocol file.
 
-Frozen protocol/token selections are complete. Seed20261103 teacher collection, HARP-Q v2,
-grid RTN and GPTQ preparation are complete:154 projections ×65,536 observed tokens, max256
-teacher diagnostic rows per projection. HARP-Q/GPTQ calibration token hashes match; real-model
-unquantized TRAIN replay has zero error; all GPTQ dense tensor file hashes pass. HARP-Q physical
-and logical bytes match P0 at every matrix/prefix. Native q/down all8 prefix checks pass with
-max absolute error5.364418029785156e-07; no throughput/held-out quality claim.
+Mac/Linux201 CPU tests, smoke/goldens pass. CUDA synthetic gates validate all20 dispatches,
+all prefix weights, unchanged shared parameters and exact32,768-target NLL accounting.
+All154 projections in each preparation observe65,536 calibration tokens; HARP-Q/GPTQ pairs
+share token IDs/order, and unquantized GPTQ TRAIN replay is exact. All prefix physical/logical
+pack budgets match P0. Native q/down proofs cover24 checks (three seeds × two matrices × four
+prefixes); these are correctness checks, not new native CTest/throughput evidence.
 
-A sequential chain is now preparing seeds20261104 then20261105: collection → HARP-Q fit →
-native oracle → GPTQ. Check `collection-SEED.log`, `harpq-SEED.log`, `native-SEED.log`,
-`gptq4-SEED.log` and actual processes before continuing; do not duplicate jobs. Partial directories
-are retained; missing inventory means incomplete, not a successful or resumable candidate.
+Driver580.178.04 and the existing locked venv are reused. P0/C1 assets and upstream GPTQ
+`2d65066eeb06a5c9ff5184d8cebdf33662c67faf` remain unchanged. No new model, dependency,
+fitter/default/native/format or congress-document changes. No push/merge. The original
+`build/w4-start-evidence.7faQHw/` archive is historical, not the completed-results archive.
 
-Source snapshots: `repo/` aba5e6d, `preparation/`7c38a54, `baseline/`eb45414, `verified/`250883a.
-First-seed jobs have exited successfully. The remaining chain stops on any failed command;
-no parameter search, model download or held-out scoring is scheduled. No held-out B1 model
-scoring has run; all20 quality conditions remain pending. Small Mac start-checkpoint mirror:
-`build/w4-start-evidence.7faQHw/`; this is not a completed B1 results archive.
-Archive `build/w4-start-evidence.tar.gz` SHA-256:
-`264508448ff11dd163a2518e199b519c96ba45039fa2de3ccafbb13ec107bb23`.
-Last observed job: seed20261104 HARP-Q preparation PID303193; verify the command, not just PID.
-Remaining fixed-seed chain is owned by the ongoing SSH execution session; inspect its status
-and logs after reconnection instead of assuming it survives a network/app/host interruption.
-
-Next: complete/verify all candidate artifacts and their same-token/physical-byte provenance;
-then implement/test the B1 evaluator and freeze the artifact set before any held-out scoring.
-Independent all-seed pairing/arithmetic/gate helper is already tested (`harpq.w4_evidence`),
-but no actual B1 summary exists. Do not relabel the old4096-target C1 runner as32,768-target B1.
-Commands, hashes, current status and limitations: `W4_BASELINE_PILOT.md`. MoE feasibility and
-prior-art boundaries: `MOE_FEASIBILITY.md`; no new model download/implementation authorized.
-Keep user AGENTS.md edits, old evidence, fitter/defaults/native code and congress prose untouched.
+Next: finish all20 conditions, independently verify original payloads and raw window/timing
+arithmetic, mirror small results (including nested `protocol/protocol.json`), record the actual
+all-seed gate outcome and recovery checkpoint. No compressed-VRAM, offload, speedup or MoE
+claim follows from dense FP16 replay. Details: `W4_BASELINE_PILOT.md` and
+`SPEC_W4_BASELINE_PILOT.md`; MoE scope remains explanatory in `MOE_FEASIBILITY.md`.
 
 ## Latest completed slice: C1 calibration (2026-11-03)
 

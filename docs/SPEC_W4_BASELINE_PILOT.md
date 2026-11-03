@@ -146,8 +146,8 @@ Keep NumPy-only imports usable without torch on Mac. Existing style/example:
 candidate = quantize_calibrated(weights, input_second_moment=train_stats['m2'])
 ```
 
-Existing executable verification commands (preparation commands/status: `W4_BASELINE_PILOT.md`;
-the broader20-condition evaluation runner is still pending):
+Existing executable verification commands (preparation/evaluation commands and measured status:
+`W4_BASELINE_PILOT.md`; the frozen contract below is unchanged by implementation):
 
 ```sh
 # Original Mac, repository root
