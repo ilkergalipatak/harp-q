@@ -54,6 +54,9 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
   - Files: new `src/harpq/representation_protocol.py`, `tests/test_representation_protocol.py`.
 
 - [ ] **C2.4 — Prepare/freeze the complete experiment.** Depends: C2.3. Scope: medium, <=4 files.
+  - In progress: preparation CLI and six small orchestration tests implemented. Mac223 tests,
+    smoke/goldens pass; complete tiny21-matrix publication and last-payload corruption tested.
+    Real Linux preparation/complete artifact freeze remains pending.
   - Acceptance: verify/reuse seed20261103 moments and21 original weights with exact A05
     parity against stored B1 packs; all84 candidate pairs and63 reference matrices are
     frozen before probe access; one-matrix fitting and exclusive outputs preserve old data.

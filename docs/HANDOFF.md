@@ -29,7 +29,13 @@ identity/provenance/dtype/geometry checks, escape rejection and explicit v2 inco
 Mac/Linux213 tests/smoke/goldens pass at8433f83 (`build/c2-checkpoint-a-{mac,linux}.log`);
 Linux clean checkout `checkpoint-a/`. C2.3 fixed protocol/selection is implemented with four
 additional tests; Mac217 full tests/smoke/goldens pass (`build/c2-protocol-full.log`).
-Next C2.4 prepares all21 matrices/four conditions and freezes real protocol/candidate files.
+C2.4 `scripts/prepare_representation.py` is implemented: verified existing B1 moments,
+same-tokenization protocol, exact stored A05 parity, all84 pairs/63 W4 references and
+completion publication only after every payload is re-read. Mac223 tests/smoke/goldens
+pass (`build/c2-preparation-full.log`), including a complete tiny21-matrix freeze and
+last-payload corruption test. Next transfer a clean committed `preparation/` checkout,
+run Linux CPU gates, then execute the planned preparation command with output `prepared/`
+under the new C2 root. This is CPU offline fitting on Linux, not a GPU throughput run.
 No real-matrix C2 fitting or probe collection has run. Production/native/default sources unchanged.
 No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
