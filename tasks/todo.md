@@ -39,10 +39,13 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
 
 ### Checkpoint A — semantic safety
 
-- [ ] Focused and full CPU/smoke/golden gates pass; production sources/defaults/goldens
+- [x] Focused and full CPU/smoke/golden gates pass; production sources/defaults/goldens
   unchanged. Review exact A05 parity and type isolation before real preparation.
+  Evidence: Mac/Linux213 tests at8433f83, `build/c2-checkpoint-a-linux.log` and corresponding Mac log.
 
-- [ ] **C2.3 — Frozen protocol.** Depends: checkpoint A. Scope: small, two files.
+- [x] **C2.3 — Frozen protocol.** Depends: checkpoint A. Scope: small, two files.
+  - Evidence: four deterministic protocol tests; Mac217 full tests/smoke/goldens pass.
+    Real token file publication belongs to C2.4, not this pure selection implementation.
   - Acceptance: exact21 projections/four conditions/two prefixes; 64 sorted nonoverlapping
     train blocks exclude the three B1 sets and C1 blocks0–3; exact256 global rows and all
     protocol/source/token identities are mandatory, with insufficient data rejected.

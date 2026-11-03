@@ -26,8 +26,10 @@ padded/rank-deficient groups and stored-objective traces. Mac209 tests/smoke/gol
 module after same-size rapid mutation/restore: Python timestamp bytecode caching was observed.
 C2.2 diagnostic-only NPZ/JSON roundtrip is implemented with external metadata hashes,
 identity/provenance/dtype/geometry checks, escape rejection and explicit v2 incompatibility.
-Mac213 tests/smoke/goldens pass (`build/c2-checkpoint-a-mac.log`). Next transfer this committed
-checkpoint to a new clean Linux checkout, run the same gates, then implement C2.3 protocol.
+Mac/Linux213 tests/smoke/goldens pass at8433f83 (`build/c2-checkpoint-a-{mac,linux}.log`);
+Linux clean checkout `checkpoint-a/`. C2.3 fixed protocol/selection is implemented with four
+additional tests; Mac217 full tests/smoke/goldens pass (`build/c2-protocol-full.log`).
+Next C2.4 prepares all21 matrices/four conditions and freezes real protocol/candidate files.
 No real-matrix C2 fitting or probe collection has run. Production/native/default sources unchanged.
 No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
