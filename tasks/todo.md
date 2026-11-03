@@ -1,5 +1,124 @@
 # HARP-Q tasks
 
+## Device projection — plan/tasks awaiting joint approval
+
+Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
+All DP tasks below are unstarted. Execute sequentially after approval. Each behavior change
+gets a failing deterministic test first; each accepted increment gets focused tests, source
+review and an atomic commit. Bookkeeping in this file/HANDOFF accompanies the code slices.
+Checkpoint failures stop progression; new scope requires approval, passing checkpoints do not.
+
+- [ ] **DP0 — Isolated baseline.** Depends: plan/task approval. Scope: small, evidence only.
+  - Acceptance: fresh Linux root/clean source snapshot with recorded hashes; actual GPU,
+    filesystem/toolchain and existing venv verified; CPU and old native CUDA gates pass with
+    no required GPU/direct-I/O skip. Existing measured snapshots remain untouched.
+  - Verify: full profile/CPU/CMake/CTest commands in the spec on the appropriate hosts;
+    retain baseline old-probe fixtures/results for the DP1 differential comparison.
+  - Files: `docs/HANDOFF.md`; logs/bundles/build outputs outside Git. No environment changes.
+
+- [ ] **DP1 — Shared weight execution without behavior change.** Depends: DP0. Scope: medium.
+  - Acceptance: one stage/cache/reader loop serves a private projection-I/O boundary; old
+    host results, counters, stop reasons and failure/lifetime semantics remain identical;
+    CPU-only consumers still compile without CUDA headers.
+  - Verify: before/after baseline-probe differential plus `ctest --test-dir
+    build/device-projection-cuda --output-on-failure -R 'native.cached_chunk'`; full Mac
+    CPU native regression. No device API behavior is claimed at this extraction checkpoint.
+  - Files: `native/src/cached_chunk_session.cpp`, `cached_chunk_session_internal.hpp`, new
+    `cached_chunk_execution.cpp`, new `session_projection_io.hpp` (all under `native/src/`),
+    `native/cuda/CMakeLists.txt`.
+
+- [ ] **DP2 — GPU-only finite validation.** Depends: DP1. Scope: medium.
+  - Acceptance: input/bias share one reset/reduction flag; chunk checks reuse it without
+    stale status; finite/NaN/Inf, zeros, tails and successive calls match independent oracles.
+    Only one uint32 status payload may leave GPU per check.
+  - Verify: new `native.device_finite` CTest on RTX4090; explicit CPU unsupported registration.
+  - Files: new `native/src/device_finite.hpp`, `device_finite.cu`, new
+    `native/tests/device_finite_test.cu`, `native/cuda/CMakeLists.txt`, `native/CMakeLists.txt`.
+
+- [ ] **Checkpoint A (DP0–DP2):** baseline provenance retained, old host regression unchanged,
+  finite helper proven on CUDA; review/report evidence before integrating device execution.
+
+- [ ] **DP3 — Borrowed device-view validation.** Depends: checkpoint A. Scope: medium.
+  - Acceptance: approved result/view types and narrow preflight validate count/prefix,
+    overflow/alignment/alias, device-memory ownership and capture restrictions with valid
+    allocations. Rejection does not touch output/cache; no claim to detect dangling storage.
+  - Verify: new `native.device_projection.boundary` on RTX4090 (host/managed/mapped memory,
+    wrong sizes, alias and owner/access cases); CPU header portability check remains green.
+    The declared execution entry point is not usable until DP4; do not provide a fake stub.
+  - Files: new `native/include/harpq/device_projection.hpp`, new
+    `native/src/device_projection_validation.hpp` / `.cpp`, new
+    `native/tests/device_projection_probe.cpp`, `native/cuda/CMakeLists.txt`.
+
+- [ ] **DP4 — Complete zero-cache device execution.** Depends: DP3. Scope: medium.
+  - Acceptance: implement the approved synchronous operator via the shared executor; explicit
+    producer/seed/consumer order, GPU finite checks, whole-stage commit and final D2D publish;
+    all four prefixes, bias/no-bias, zeros/random/tails and changing matrices/inputs match
+    NumPy at2e-4 and old host `Run` bit-for-bit, with ready output and unchanged input/bias.
+  - Verify: new `native.device_projection` CTest using the new Python oracle driver;
+    existing cached-chunk regression and full build remain green. Cache retention is zero
+    for this first complete path; broader cache/failure acceptance follows in DP5.
+  - Files: new `native/src/device_projection.cpp`, `native/include/harpq/cached_chunk_session.hpp`,
+    `native/tests/device_projection_probe.cpp`, new `scripts/check_native_device_projection.py`,
+    `native/cuda/CMakeLists.txt`.
+
+- [ ] **Checkpoint B (DP3–DP4):** small complete GPU-input/GPU-output path works; no activation
+  array in the result, no new weight loader, no changed host API. Report proof and remaining gates.
+
+- [ ] **DP5 — Cache and failure equivalence.** Depends: checkpoint B. Scope: medium.
+  - Acceptance: all four G/R budgets exercise cold/warm/pressure/clear and host/device
+    interleaving with real eviction/bypass; prefix/stop/cache/discard decisions equal the
+    host path; invalid input keeps session usable while hard failures poison and optional
+    residual corruption rolls back the entire stage without partial publication.
+  - Verify: extend `native.device_projection` with NaN/Inf, nonfinite output, base/optional
+    corruption, pack-identity change, internal-cache corruption and controlled allocation/copy
+    injection; old cached-chunk CTests pass. No intentional illegal device accesses.
+  - Files: `native/tests/device_projection_probe.cpp`, `scripts/check_native_device_projection.py`,
+    `native/src/device_projection.cpp`, `cached_chunk_execution.cpp`,
+    `cached_chunk_session_internal.hpp` (last two under `native/src/`, fixes/hooks only as needed).
+
+- [ ] **DP6 — Independent transfer and lifetime proof.** Depends: DP5. Scope: medium.
+  - Acceptance: two compatible projections share GPU output/input storage; operator-scoped
+    copy ledger proves activation H2D=D2H=0 and status≤4*(1+computed_chunks); allocation ledger
+    proves workspace/G/R/C bounds. Fixture input upload/final readback remain outside that scope.
+  - Acceptance: delayed nonblocking producers/seeds/publication prove ordering/readiness;
+    borrowed buffers remain unchanged, no pending consumer is freed/reused, clear/destruction
+    and injected failures leave no leaks. Row-D2H and missing-wait mutants are both detected.
+  - Verify: `native.device_projection` and old lifetime CTests; mutate only disposable source
+    snapshots, restore/rebuild/retest. Missing required CUDA/direct I/O is FAIL, not fallback.
+  - Files: new `native/tests/device_projection_ledger.hpp` / `.cpp`,
+    `native/tests/device_projection_probe.cpp`, `scripts/check_native_device_projection.py`,
+    `native/cuda/CMakeLists.txt`.
+
+- [ ] **Checkpoint C (DP5–DP6):** all synthetic cache/error gates and independent traffic,
+  allocation/lifetime/mutation proofs pass before real frozen packets are used.
+
+- [ ] **DP7 — Frozen real-matrix checks.** Depends: checkpoint C. Scope: medium.
+  - Acceptance: pinned B1 catalog and payload identities verified; seed20261103 q_proj and
+    down_proj first teacher row, four prefixes, zero/mixed cache give exactly16 complete
+    native/NumPy parity checks, with traffic/memory evidence; no refit or model forward.
+  - Acceptance: evidence validator rejects missing/duplicate cases, altered hashes, relaxed
+    tolerances, wrong CUDA configuration and absent traffic proof; actual binary/source,
+    fixture, driver/toolkit/filesystem and cache budgets accompany results.
+  - Verify: new `test_device_projection_evidence.py` on Mac/Linux; planned real-check CLI
+    in `tasks/plan.md` on RTX4090. Small metadata can be audited on Mac without claiming
+    to verify payloads that remain Linux-only. Output directory must be newly created.
+  - Files: new `scripts/check_device_projection_real.py`,
+    `src/harpq/device_projection_evidence.py`, `tests/test_device_projection_evidence.py`.
+
+- [ ] **DP8 — Evidence closure and handoff.** Depends: DP7. Scope: medium, documentation.
+  - Acceptance: actual results/limits, source and artifact hashes, exact reproduction commands
+    and recovery paths recorded; small evidence copied/hash-checked; no weights or large
+    output committed. Module 1 completion is not full-model/performance/quality success.
+  - Verify: full Mac/Linux CPU tests/smoke/both goldens and appropriate native CTests on final
+    source; required Linux skips fail the gate; review diff, evidence completeness and clean
+    measured snapshots. Preserve unrelated user changes. No push/merge.
+  - Files: new `docs/DEVICE_PROJECTION.md`, `docs/HANDOFF.md`,
+    `docs/SPEC_DEVICE_PROJECTION.md`, `tasks/plan.md`, `tasks/todo.md`.
+
+- [ ] **Checkpoint D (DP7–DP8):** all seven spec acceptance gates mapped to passing evidence;
+  hand off first-module result. `streamed-tinyllama` specification remains the next separate
+  step; do not silently add its PyTorch adapter/full-model workload to these tasks.
+
 ## C2: representation diagnostic (complete; frozen quality gate FAIL)
 
 Contract: `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`; implementation choices, CLI and limits:

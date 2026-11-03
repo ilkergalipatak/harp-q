@@ -7,13 +7,18 @@ inspection confirms `CachedChunkSession::Run` still takes/returns host vectors a
 per-chunk finite-check rows to the host. No device-tensor/model adapter has been implemented.
 The next “Tamam devam et” APPROVES the module boundary/build order in root
 `CAPABILITY_MAP_STREAMED_MODEL.md`: `device-projection` → `streamed-tinyllama`.
-The first module's proposed contract is now `docs/SPEC_DEVICE_PROJECTION.md`: borrowed
+The first module's APPROVED contract is `docs/SPEC_DEVICE_PROJECTION.md`: borrowed
 contiguous FP32 device vectors, caller-stream ordering, synchronous ready-on-return output,
 GPU finite checks with scalar status only, unchanged v2 stage/cache semantics and explicit
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
-SPEC APPROVAL IS PENDING under spec-driven-development; do not start implementation planning
-or code yet, and do not request module-map approval again. The second module's spec is not
-written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
+The user's “onaylıyorum” approves that contract. The implementation plan and task list
+DP0–DP8 are now proposed together in `tasks/plan.md` and `tasks/todo.md`; PLAN/TASK APPROVAL
+IS PENDING under spec-driven-development/planning-and-task-breakdown. Do not implement yet
+or request map/spec approval again. After plan approval, begin DP0: isolated Linux baseline,
+profile, CPU gates and existing native regression, followed by the shared executor/device
+operator and independent traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
+not a full-model forward. No DP task or new CUDA test has run. The second module's spec is
+not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
 CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.

@@ -4,7 +4,7 @@ Tarih: 2026-11-03. Durum: **MODÜL SINIRLARI VE SIRA ONAYLI.**
 Kullanıcının sonraki “Tamam devam et” yanıtı iki modüllü kapsam haritasını onayladı.
 Kullanıcı gerçek model bağlantısının uygulanmasını ve RTX4090'da denenmesini istedi.
 Bu belge hedefi değiştirmez; iki bağımsız doğrulanabilir yeteneğin sınırını kaydeder.
-Henüz yeni arayüz, model adaptörü veya GPU testi uygulanmış değildir.
+Güncel uygulama ve test durumu `docs/HANDOFF.md` ve `tasks/todo.md` içinde izlenir.
 
 | Sabit modül kimliği | Sorumluluk | Bağımlılık |
 |---|---|---|
@@ -13,8 +13,10 @@ Henüz yeni arayüz, model adaptörü veya GPU testi uygulanmış değildir.
 
 Uygulama sırası: **device-projection → streamed-tinyllama**.
 Test/ölçüm araçları bu modüllerin doğrulamasıdır; ayrı ürün veya genel serving katmanı değildir.
-İlk modülün önerilen sözleşmesi `docs/SPEC_DEVICE_PROJECTION.md` içinde, sözleşme onayı
-bekliyor. İkinci modülün `docs/SPEC_STREAMED_TINYLLAMA.md` sözleşmesi henüz yazılmadı;
+İlk modülün `docs/SPEC_DEVICE_PROJECTION.md` sözleşmesi kullanıcının “onaylıyorum” yanıtıyla
+onaylandı. `tasks/plan.md` ve `tasks/todo.md` içindeki DP0–DP8 uygulama planı/görevleri
+birlikte onaya sunuluyor; uygulama başlamadı. İkinci modülün
+`docs/SPEC_STREAMED_TINYLLAMA.md` sözleşmesi henüz yazılmadı;
 ilk modülün sınırı doğrulandıktan sonra hazırlanacak. Bu harita modül sözleşmelerinin
 veya uygulama görevlerinin yerine geçmez. Modül sınırı onayı, yazılmamış kodun doğrulaması değildir.
 

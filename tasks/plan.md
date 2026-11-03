@@ -1,5 +1,126 @@
 # HARP-Q implementation plans
 
+## Device projection: approved contract, proposed implementation plan
+
+2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
+`docs/SPEC_DEVICE_PROJECTION.md`. **This plan and DP0–DP8 in `tasks/todo.md` await joint
+approval; implementation has not started.** Earlier completed plans remain below.
+
+### Outcome and scope
+
+Add synchronous `RunDeviceProjection` to the existing v2 cached streaming runtime. Borrow
+FP32 device input/bias/output, keep activations on GPU, return metadata only. Weights still
+arrive through SSD → registered RAM → GPU under explicit cache budgets. Preserve host `Run`,
+the four progressive prefixes, whole-stage rollback, integrity and cache decisions.
+This is the native operator needed by `streamed-tinyllama`, not that model adapter itself.
+
+No new quantizer, format, library, libtorch binding, environment upgrade, model download,
+full-model/PPL run, performance target or push/merge is included. C2's negative result and
+B1's quality limitations remain unchanged. Active KV is never sent to SSD.
+
+### Implementation order and decisions
+
+`DP0 baseline → DP1 shared execution → DP2 GPU finite checks → checkpoint A →
+DP3 device-view boundary → DP4 zero-cache device execution → checkpoint B →
+DP5 cache/failure parity → DP6 traffic/lifetime proof → checkpoint C →
+DP7 frozen real matrices → DP8 evidence/handoff → checkpoint D`.
+
+Work is sequential; no agents or concurrent GPU jobs. Each task is a tested, separately
+reviewable increment. Once this plan/task list is approved, checkpoints are evidence gates
+and progress reports, not repeated requests for the same scope approval. Stop for a failed
+correctness gate or a required scope/environment change; never weaken the approved contract.
+
+- **One weight executor:** extract the current stage/cache/I/O loop behind a private, narrow
+  projection-I/O boundary. The host implementation keeps its current transfers, accumulation
+  order and error semantics. Device execution supplies initialization, finite-check and
+  publication operations; it does not copy the cache/reader/policy implementation. Pure
+  extraction is a separate commit from device behavior. Avoid a general backend framework.
+- **CUDA-only public boundary:** reuse `ProgressiveGemvIoDeviceView`. Keep the public session
+  header CUDA-independent; a narrow private access helper reaches the existing session state.
+  Validate shape, prefix, arithmetic, alignment, overlap, memory type and device before cache
+  mutation. Truthful allocation length/dtype/lifetime remains the caller's obligation.
+- **Explicit execution ordering:** record producer/seed dependencies before consumer waits;
+  perform GPU finite checks, complete each stage transaction, verify touched pack identities,
+  then publish D2D and wait before return. Do not hide races with `cudaDeviceSynchronize`.
+  Preserve fail-stop teardown for unrecoverable CUDA errors; failed outputs are unusable.
+- **Bounded status/workspace:** combine input/bias validation into one GPU status check and
+  reuse a four-byte flag for computed chunks. No host activation array or second device input
+  copy. Workspace ceiling is `(2 * rows + 128) * sizeof(float) + sizeof(uint32_t)`; borrowed
+  input/bias/output, weight slots, metadata and allocator overhead are reported separately.
+- **Independent proof:** test-side CUDA wrappers observe pointer ranges, transfer directions,
+  bytes, allocation and consumer lifetimes. Self-reported zero counters alone cannot pass.
+  Deliberately remove a wait or add a row D2H in disposable test builds; both must be caught,
+  restored and followed by a passing run. No corrupt pointer/context-crash testing.
+
+### Acceptance coverage and stopping point
+
+The approved spec is normative; these task assignments do not replace its acceptance gates.
+DP4 proves all prefixes against NumPy (`atol=rtol=2e-4`) and bit-exact old native output.
+DP5 adds `(G,R)=(0,0),(2C,0),(0,2C),(2C,2C)`, cold/warm/pressure/clear and host/device
+interleaving, with working sets that force eviction/dependency bypass. It retains optional
+fallback versus hard-failure/poison distinctions. DP6 proves a two-projection GPU chain,
+zero activation H2D/D2H inside each operator, scalar-only status, readiness and memory bounds.
+
+DP7 reuses frozen B1 seed20261103 q_proj/down_proj packs and the first stored teacher row:
+two matrices × four prefixes × zero/mixed cache = **16 required checks**. Verify B1 catalog
+SHA-256 `ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034` and referenced
+payloads before running. No refit, teacher collection or model forward. Dense decoding is
+an oracle outside the measured operator only. Missing/duplicate results fail closed.
+
+DP8 reports actual native correctness, traffic and workspace evidence with its limits.
+Completion does not establish full-model quality, TTFT, token throughput, overlap or total
+process VRAM savings. The next module still needs its own contract; no automatic expansion.
+
+### Environment, reproducibility and commands
+
+DP0 creates a fresh Linux root using
+`mktemp -d /home/ilkergalipatak/harpq-device-projection.XXXXXX`. Transfer clean, hashed source
+bundles into separate snapshots there; do not edit measured C2/B1 directories. Record each
+snapshot commit, binary/fixture/CMake hashes and actual hardware/driver/toolkit/filesystem.
+Use the existing pilot venv. Native module 1 does not depend on PyTorch; nvcc12.0 and the
+torch cu126 wheel must not be conflated or silently upgraded. Binding compatibility is later.
+
+Run the complete Mac/Linux baseline/build commands in `docs/SPEC_DEVICE_PROJECTION.md`.
+Linux CPU/profile gates precede new CUDA implementation. Configure evidence with CUDA and
+io_uring explicitly ON, architecture89 and G++12; Mac native checks use CUDA/io_uring OFF.
+In Linux evidence, inspect CTest results as well as exit code: a skipped required GPU or
+direct-I/O test is failure, even if CTest itself succeeds. A multi-GPU-only subtest may skip
+with its explicit one-device reason. Mac reports unsupported CUDA tests explicitly.
+
+The following names/commands are **planned additions**, not currently working tools:
+
+```sh
+# DP2; DP3; DP4–DP6 respectively, after their targets exist
+ctest --test-dir build/device-projection-cuda --output-on-failure -R '^native.device_finite$'
+ctest --test-dir build/device-projection-cuda --output-on-failure -R '^native.device_projection.boundary$'
+ctest --test-dir build/device-projection-cuda --output-on-failure -R '^native.device_projection$'
+# DP7: NumPy-only validation of complete, attributable evidence
+PYTHONPATH=src /home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python -m unittest discover -s tests -p 'test_device_projection_evidence.py' -v
+```
+
+The new `scripts/check_native_device_projection.py --probe PATH` drives synthetic fixtures;
+`scripts/check_device_projection_real.py --artifacts CATALOG --artifact-sha256 HASH
+--probe PATH --cmake-cache PATH --output NEW_DIRECTORY` drives DP7. Resolve catalog paths
+from existing HANDOFF/B1 evidence and record absolute reproduction commands when run; never
+guess artifact locations or overwrite outputs. Raw arrays/packs stay Linux-side outside Git;
+only small logs/JSON summaries and hashes may be copied for independent Mac review.
+
+### Risks and controls
+
+- Shared-loop extraction could alter existing host failure/counter behavior: freeze baseline
+  fixtures and compare before/after results, then run old CTest before accepting DP1.
+- Implicit allocator/default-stream synchronization could conceal races: use nonblocking
+  streams, delayed producers/seeds/publication, lifetime ledger and wait-removal mutation.
+- Cache or status counters could understate transfers: independently classify actual copies
+  inside operator entry/exit; fixture uploads/readbacks are separately disclosed.
+- New CUDA/driver/I/O incompatibility could block proof: retain logs and stop the affected
+  gate; no CPU substitution, dependency installation or automatic system repair.
+
+No contract choice remains open. The only pending decision is joint plan/task approval.
+Task acceptance, verification and likely files are in `tasks/todo.md`; if a slice grows beyond
+roughly five implementation files or changes scope, split it before coding. Preserve the
+user's unrelated AGENTS.md changes and the concept-only congress document.
+
 ## C2: bounded representation diagnostic — completed, quality gate FAIL
 
 The user's “Tamam devam et” approves the scope in

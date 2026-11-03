@@ -1,9 +1,10 @@
 # Spec: GPU'da kalan projeksiyon giriş/çıkışı
 
 Modül: **`device-projection`**, onaylı `CAPABILITY_MAP_STREAMED_MODEL.md` içindeki ilk modül.
-Tarih: 2026-11-03. Durum: **SÖZLEŞME ÖNERİSİ — onay bekliyor; uygulama yok.**
-İki modülün sınırı ve sırası onaylandı. Bu belgenin onayı sonraki plan/görev aşamasını açar;
-hazırlanmamış plan veya henüz yapılmamış CUDA testi onaylanmış/geçmiş sayılmaz.
+Tarih: 2026-11-03. Durum: **SÖZLEŞME ONAYLI — uygulama yok.**
+Kullanıcının “onaylıyorum” yanıtı bu sözleşmeyi onayladı. DP0–DP8 uygulama planı ve görevleri
+`tasks/plan.md` ile `tasks/todo.md` içinde birlikte onaya sunuluyor. Sözleşme onayı,
+henüz yapılmamış CUDA testinin geçtiği veya tam-model entegrasyonunun tamamlandığı anlamına gelmez.
 
 ## Amaç, varsayımlar ve tüketici
 
@@ -32,14 +33,14 @@ Yeni yol kendi cache policy/reader kopyasını oluşturmaz. İçte gerekli ortak
 dar biçimde paylaşılabilir; davranış değiştirmeyen ayrıştırma ile yeni davranış ayrı incelenir.
 CUDA başlıkları CPU-only tüketicilere zorunlu kılınmaz: GPU arayüzü ayrı CUDA-only header'dadır.
 
-## Önerilen C++ sözleşmesi
+## Onaylı C++ sözleşmesi
 
 Var olan `ProgressiveGemvIoDeviceView` yeniden kullanılır: `input/input_count`,
 `bias/bias_count`, `output/output_count`. Bunlar non-owning, contiguous float aralıklarıdır.
 Yeni bir tensor framework'ü, genel C ABI veya libtorch bağımlılığı eklenmez.
 
 ```cpp
-// Önerilen arayüz; henüz kaynakta mevcut değil.
+// Onaylı hedef arayüz; henüz kaynakta mevcut değil.
 [[nodiscard]] DeviceProjectionResult RunDeviceProjection(
     CachedChunkSession& session, const std::string& matrix_id,
     const ProgressiveGemvIoDeviceView& io, std::size_t prefix,
@@ -163,7 +164,7 @@ nvcc12.0.140, G++12.4.0, CMake3.28.3, sürücü580.178.04 vardı. İlk native mo
 bağlanmaz; PyTorch2.7.1+cu126 ABI uyumunun doğrulandığını iddia etmez. İkinci modül bunu ayrıca
 sınar; compiler/toolkit/driver kurulumu veya yükseltmesi otomatik çözüm değildir.
 
-- `native/include/harpq/device_projection.hpp`: önerilen CUDA-only public sınır.
+- `native/include/harpq/device_projection.hpp`: onaylı CUDA-only public sınır; henüz uygulanmadı.
 - `native/src/`: mevcut session orchestration'ı ve dar device finite/ordering yardımcıları.
 - `native/tests/`, `scripts/check_native_*.py`: native ledger, oracle ve yaşam süresi testleri.
 - `tests/`: gerekiyorsa NumPy-only fixture/kanıt doğrulaması; torch zorunlu bağımlılığı yok.
@@ -249,7 +250,7 @@ ctest --test-dir build/device-projection-cuda --output-on-failure
 - Asla: aktivasyonu gizlice CPU'ya indir, full dense ağırlıkla fallback yap, tanısal S-grid'i
   v2'ye geçir, KV'yi SSD'ye yaz, eski deneyleri overwrite et, büyük artifact/secret commit et.
 
-Açık onay: **senkron, çağrı başına bir FP32 GPU vektörü ve yalnız metadata döndüren bu
-native sınır** ilk modül için kabul ediliyor mu? Asenkron dönüş ve FP16-native genişletme
-gerekmiyorsa başka kullanıcı bilgisi eksik değil. Onay sonrası plan/görevler hazırlanır;
-ikinci modülün tensor bağlayıcısı ve gerçek model yürütmesi ayrı sözleşmede tanımlanır.
+Onaylanan sınır: **senkron, çağrı başına bir FP32 GPU vektörü ve yalnız metadata döndüren
+native operatör**. Açık sözleşme sorusu kalmadı. Sonraki kapı DP0–DP8 plan/görev onayıdır;
+aynı modül haritası veya sözleşme için tekrar onay istenmez. İkinci modülün tensor bağlayıcısı
+ve gerçek model yürütmesi ayrı sözleşmede tanımlanır.
