@@ -634,6 +634,29 @@ Whole-stage completion-aware scheduling is a later research hypothesis, not a no
 This avoids spending on complex scheduling before establishing the representation's quality.
 No dependency/format/runtime default changes; isolated optional research dependencies only.
 
+## D-036 — Opt-in, same-format joint prefix calibration
+
+Status: user-approved calibration follow-on, 2026-11-03; experimental, not a default change.
+
+P0 low-bit loss is first investigated without changing the format or native kernel. Fit the
+first two residual code arrays and stored FP16 scales together, with a small base-prefix term
+and a protected prefix2 objective. Keep an unweighted ablation and a diagonal teacher-input
+energy candidate so their effects can be distinguished. Refit the remaining two stages with
+the old fitter. This preserves tile/group geometry, positive scales and progressive dependencies;
+no new inference-side calibration state is introduced.
+
+Freeze the coefficient, iterations, initializations, train-only statistics, two evaluation
+subsets and success thresholds before measurement. Local distortion improvement is not a PPL
+guarantee, and finite base execution is not evidence that 2-bit quality is useful. The diagonal
+proxy is not full Hessian/GPTQ compensation. Wider representation changes and default promotion
+require a later explicit decision, even if this pilot passes. All experimental candidates and
+unfavorable prefix/baseline results remain recoverable. Protocol: `SPEC_CALIBRATION_PILOT.md`;
+diagnosis and measured decision: `CALIBRATION_PILOT.md`.
+
+Outcome: the frozen C1 gate passes on RTX4090 (p2 PPL reductions 33.47% / 34.10%, p4 within 5%
+of FP16, same physical/logical bytes). Retain experimentally only: RTN4 is still better and
+p1 is not useful. No default promotion, native performance or novelty claim is authorized.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

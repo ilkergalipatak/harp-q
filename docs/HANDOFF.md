@@ -1,6 +1,6 @@
 # HARP-Q handoff
 
-## Active: C1 calibration follow-on (2026-11-03)
+## Latest completed slice: C1 calibration (2026-11-03)
 
 User approved analyzing 4-bit loss, improving calibration and retesting on RTX 4090.
 Contract: `SPEC_CALIBRATION_PILOT.md`; new Linux root
@@ -9,16 +9,37 @@ overwrite P0 prepared packs or results. Driver580.178.04 healthy, no compute pro
 1.2 TB disk free, `pip check` passes. Train-only calibration; validation and fresh test windows
 8–15 are evaluation only. Native and default reference behavior remain unchanged.
 
-Train collection and 154 legacy diagnostics complete. Opt-in joint fitter source `22376c1`
-is preparing `joint/`, then `diagonal/` sequentially; do not edit the running `repo/` or start
-another writer to those paths. Evaluation `58689f2` is isolated in `evaluation/`; category-only
-validation results exist, main eight-condition evaluation is pending both inventories.
-Mac/Linux 174 CPU tests, smoke/goldens pass on `33f5621`; CUDA NLL/KV, collection and calibrated
-installation gates pass. Profiler's initial command omitted PYTHONPATH; corrected command passes,
-failed log preserved. Native payload checker is in `proof/` (`d63c175`), independent result gate
-in `analysis/` (`33f5621`). Interim diagnosis and reproducible commands: `CALIBRATION_PILOT.md`.
+All preparation and eight GPU conditions complete. Legacy p2 / diagonal p2 PPL:
+validation **13.535662 / 9.004859**; fresh test **24.643027 / 16.239854**. PPL decreases
+33.4731% / 34.0996%, with identical physical/logical packet budgets. Diagonal p4 is +1.3305% /
++0.7021% over FP16; all predeclared C1 gates pass. Retain as opt-in, NOT as default: RTN4 is
+still better (8.714992 / 15.648746); diagonal p1 has unusable PPL (55451.6 / 58614.8).
+Main model execution is dense FP16 reconstruction; no compressed VRAM/throughput/Pareto claim.
 
-## Active: real-model pilot
+Source/checkouts remain frozen: collection `3a99a7f`; fitter `22376c1` in `repo/`; evaluation
+`58689f2` in `evaluation/`; native checker `d63c175` in `proof/`; result checker `33f5621` in
+`analysis/`. `legacy/`, `joint/`, `diagonal/`, `collection/` and all results must not be overwritten.
+Final documentation/source recovery is delivered separately as `calibration-checkpoint.bundle`
+and `recovery/`. P0 and the primary Linux checkout/venv remain unchanged.
+
+Mac/Linux 174 CPU tests, smoke/goldens pass; CUDA NLL/KV, collection and calibrated installation
+gates pass. Existing explicit CUDA-ON/GCC12/SM89 native binary passes 16 calibrated all-prefix
+checks (2 real matrices × 2 candidates × 4 prefixes), max absolute error 2.146e-6. No new full
+native CTest claim. Profiler's first command omitted PYTHONPATH; corrected command passes and
+failed log is preserved. Independent NLL/PPL, pairing/hash/byte and timing checks pass; no GPU
+process remains. Full results, settings, limitations and commands: `CALIBRATION_PILOT.md`.
+
+Small evidence archive `calibration-evidence.tar.gz`, mirrored on Mac at
+`build/calibration-evidence/`, SHA-256:
+`fb3474d09740f4816fd57b2d0d04dff0691a373c7178f4f86bd571feedd637de` (both hosts).
+The independent summaries are byte-identical. Model weights/packs/full activations stay outside
+Git and the small archive. No push/merge, dependency upgrade or congress-document update.
+
+Next research gate: freeze broader separate calibration/evaluation and a strong calibrated W4
+baseline; investigate residual RTN gap and unusable 2-bit base before native full-model/scaling.
+These observed evaluation subsets are no longer unseen data for subsequent design choices.
+
+## Completed: real-model P0 pilot
 
 User now authorizes plan update and a bounded pretrained-model pilot on RTX 4090. This supersedes
 the completed experiment's no-new-model authorization boundary, not its rejection decision.

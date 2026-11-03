@@ -1,10 +1,10 @@
 # HARP-Q research plan
 
-Last updated: 2026-11-01
+Last updated: 2026-11-03
 
 ## Current priority: quality-first, evidence-gated research
 
-The user has approved starting a real-model RTX 4090 pilot. Keep the validated runtime;
+The approved real-model RTX 4090 pilot and C1 calibration follow-on are complete. Keep the validated runtime;
 do not restart the project or add MoE/prefetch before checking the representation itself.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
@@ -36,6 +36,14 @@ P0 is now complete: `REAL_MODEL_PILOT.md`. Prefix2 PPL rises 69.85% over FP16 an
 the predeclared 20% triage gate; prefix4 rises 1.73% and passes 5%. Prioritize low-bit error
 localization and calibrated multi-prefix/strong-W4 comparison before scheduling optimization
 or scaling the same uncompetitive reference blindly to 7B. No thresholds or test data changed.
+
+C1 calibration is now complete: `CALIBRATION_PILOT.md`. Same-format joint/diagonal fitting
+reduces p2 PPL by 33.47% / 34.10% against legacy on validation/fresh test, passing the frozen
+gate without extra physical packet bytes. It remains 3.33% / 3.78% worse than simple RTN4;
+2-bit base quality remains unusable. Keep the candidate opt-in. Next freeze a broader separate
+evaluation and strong calibrated W4 comparison, then revisit compensation/base quality before
+7B scaling or scheduler work. C1's two observed small subsets cannot be called unseen again.
+No GPU-memory or speed gain follows from its dense-reconstruction evaluation.
 
 ## Research question
 
@@ -99,6 +107,11 @@ This is a correctness baseline, not the final quantizer. In particular, the curr
 activation/Hessian-aware distortion but does not yet optimize codes with a GPTQ-style second-order
 solver. That algorithmic upgrade is part of the research, and no claim should imply it already
 exists.
+
+The opt-in `harpq.calibration` module now jointly fits the first two stage codes/scales and
+optionally weights the objective with train-only diagonal input energy. The default fitter,
+format and native runtime are unchanged. It does not implement full-Hessian compensation or
+establish the final multi-prefix algorithm; C1's measured base/RTN limitations remain open.
 
 ## Work packages
 

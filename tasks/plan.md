@@ -1,6 +1,6 @@
 # HARP-Q implementation plans
 
-## Active: C1 low-bit diagnosis and calibration
+## Completed: C1 low-bit diagnosis and calibration
 
 User approved continuing with cause analysis, calibration improvement and RTX 4090 retest.
 Contract: `docs/SPEC_CALIBRATION_PILOT.md`. Sequential slices: isolated preflight and training
@@ -9,6 +9,12 @@ comparisons → review/evidence/handoff. Preserve all completed plans and histor
 No default, native API, scheduler, format, dependency or congress-document changes.
 The user's implementation request supplies approval to execute this bounded follow-on; report
 failed gates, do not add repeated approval pauses for the same work. No agents are needed.
+
+Outcome: C1 passes its frozen improvement/high-prefix/equal-packet gates. Retain opt-in because
+RTN4 still has better quality and p1 is not useful. See `docs/CALIBRATION_PILOT.md` for all eight
+conditions, the unweighted ablation, limitations and evidence. No new calibration sweep/default
+promotion is implied. Next protocol needs broader separate evaluation and strong calibrated W4
+before native full-model/constrained-memory evidence. The C1 evaluation subsets are now seen.
 
 ## Completed: real-model P0 quality-control pilot
 
