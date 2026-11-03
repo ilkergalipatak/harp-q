@@ -657,6 +657,23 @@ Outcome: the frozen C1 gate passes on RTX4090 (p2 PPL reductions 33.47% / 34.10%
 of FP16, same physical/logical bytes). Retain experimentally only: RTN4 is still better and
 p1 is not useful. No default promotion, native performance or novelty claim is authorized.
 
+## D-037 — Matched calibration with original GPTQ and a separate grid control
+
+Status: accepted by explicit user approval, 2026-11-03; B1 preparation in progress.
+
+Keep the C1 fitter and measure its remaining quality gap before introducing another quantizer.
+Use unchanged original GPTQ core/quantizer at a pinned commit, with a narrow tested wrapper for
+the installed Transformers model API. Preserve its FP32 affine grid and FP16 output weights;
+rounding its scales to HARP-Q's FP16 format would change the baseline. A grid-matched RTN control
+separates grid effects from the combined GPTQ compensation/ordering effect, without claiming a
+complete causal ablation. Retain the older symmetric FP16-scale RTN as a separate condition.
+
+Three identical-budget train samples are shared across methods, not three independent test
+corpora. Freeze all candidate artifacts before held-out scoring. Dense replay artifacts are
+permitted for quality only; their file size is not physical W4 storage. HARP-Q uses real v2 packs.
+No dependency, format, native implementation or runtime default changes are required. The MoE
+question is answered as future research feasibility; it does not replace this dense experiment.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

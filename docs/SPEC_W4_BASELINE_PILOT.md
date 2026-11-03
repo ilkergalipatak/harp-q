@@ -80,7 +80,9 @@ Source-grounded details:
 Do not run upstream download/evaluation/setup scripts. The adapter may handle current attention
 masks, rotary position embeddings and model loading, but cannot alter quantization math.
 Use a dedicated capture exception, not a broad `except ValueError` that masks model errors;
-restore hooks/modules/cache settings in `finally`. Compatibility is **not yet runtime-verified**.
+restore hooks/modules/cache settings in `finally`. Tiny-Llama CUDA compatibility gates now pass:
+exact unquantized block/logit replay, upstream-core agreement, grid checks and exception cleanup.
+Each full GPTQ preparation also requires exact unquantized TRAIN-window replay before fitting.
 
 ## Conditions and endpoints
 
@@ -144,7 +146,8 @@ Keep NumPy-only imports usable without torch on Mac. Existing style/example:
 candidate = quantize_calibrated(weights, input_second_moment=train_stats['m2'])
 ```
 
-Existing executable verification commands (new runner CLI is not implemented yet):
+Existing executable verification commands (preparation commands/status: `W4_BASELINE_PILOT.md`;
+the broader20-condition evaluation runner is still pending):
 
 ```sh
 # Original Mac, repository root

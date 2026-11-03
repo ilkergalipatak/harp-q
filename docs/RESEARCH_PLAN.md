@@ -45,6 +45,13 @@ evaluation and strong calibrated W4 comparison, then revisit compensation/base q
 7B scaling or scheduler work. C1's two observed small subsets cannot be called unseen again.
 No GPU-memory or speed gain follows from its dense-reconstruction evaluation.
 
+B1 is approved and preparation has started: `SPEC_W4_BASELINE_PILOT.md` freezes three matched
+65,536-token calibration samples, original pinned GPTQ, two RTN controls, all progressive
+prefixes and broader unseen positions. Progress/commands are in `W4_BASELINE_PILOT.md`; there
+are no new held-out B1 results yet. Do not replace this gate with an easier model or select the
+best calibration seed. MoE feasibility and its expert-calibration/routing/prior-art risks are in
+`MOE_FEASIBILITY.md`; no new MoE download or implementation is authorized by that discussion.
+
 ## Research question
 
 Can a single post-training-quantized LLM checkpoint be represented as an always-executable base

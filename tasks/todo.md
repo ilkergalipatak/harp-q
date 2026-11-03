@@ -2,11 +2,11 @@
 
 ## Active: B1 calibrated W4 comparison (approved to start)
 
-- [ ] B0 — New Linux experiment root, pinned upstream source, passive hardware and CPU gate.
+- [x] B0 — New Linux experiment root, pinned upstream source, passive hardware and CPU gate.
   Verify clean source/revisions, file hashes, CUDA availability and locked `pip check`.
-- [ ] B1 — Deterministic train/evaluation selection and immutable token manifest.
+- [x] B1 — Deterministic train/evaluation selection and immutable token manifest.
   Files: protocol module, its unit tests, collection script (<=3); red/green selection/seed/hash tests.
-- [ ] B2 — Narrow GPTQ/grid adapter and proof on actual CUDA before full fitting.
+- [x] B2 — Narrow GPTQ/grid adapter and proof on actual CUDA before full fitting.
   Files: adapter + CUDA gate script (2); direct upstream parity, full-block forward equality,
   input/grid errors, unexpected exception propagation, cleanup and coverage tests.
 - [ ] B3 — Train moments, unchanged C1 v2 fitting, official GPTQ and grid artifacts.
@@ -21,6 +21,15 @@
   Files: report, HANDOFF, research plan, task state; keep every failure and old evidence.
 
 Contract: `docs/SPEC_W4_BASELINE_PILOT.md`. No native/default/format/dependency changes.
+
+B0–B2: Linux root `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`; pinned upstream math unchanged.
+Mac/Linux186 CPU tests + smoke/goldens pass; CUDA adapter/teacher and dense-artifact gates pass.
+B3 active: seed20261103 collection/HARP-Q/GPTQ and grid RTN complete. All154 projections share
+65,536 calibration tokens; same prefix budgets and8 native checks pass (max error5.3644e-7).
+Seeds20261104/20261105 are running/queued sequentially. All20 held-out results
+remain unmeasured. B5's independent arithmetic/pairing helper and rejection tests are implemented,
+including a caught all→any gate mutation, but the actual result aggregation is not complete.
+Progress and precise remaining work: `docs/W4_BASELINE_PILOT.md`.
 
 ## Completed: C1 low-bit calibration (approved)
 

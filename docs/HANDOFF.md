@@ -2,16 +2,44 @@
 
 ## Active: B1 calibrated W4 baseline
 
-The user asked to continue after C1. Read-only feasibility checks confirm driver580.178.04,
-an idle RTX4090, healthy locked venv and recovery source `4ff7ccf`. Mac174 tests/smoke/goldens
-pass. Original GPTQ source HEAD is pinned to `2d65066eeb06a5c9ff5184d8cebdf33662c67faf`;
-its numerical core and historical Llama wrapper were inspected, not installed/executed.
+`SPEC_W4_BASELINE_PILOT.md` is explicitly APPROVED and implementation has started. New Linux
+root `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`; existing P0/C1 assets and venv reused read-only.
+Driver580.178.04 healthy; upstream `gptq/` is pinned at
+`2d65066eeb06a5c9ff5184d8cebdf33662c67faf`, original math files/license hashed and unchanged.
+Modern Llama adapter uses actual captured mask/RoPE kwargs and a dedicated capture exception.
+CUDA toy replay/core/grid/cleanup checks and bounded-teacher/dense-checkpoint proofs pass.
+Mac/Linux186 CPU tests + smoke/goldens pass; no new native CTest or NVIDIA performance claim.
 
-`SPEC_W4_BASELINE_PILOT.md` is explicitly APPROVED with a request to start GPU comparisons. It defines broader unseen
-positions, three matched calibration samples, an upstream-grid RTN control, a GPTQ reference
-and all HARP-Q prefixes. Implementation slices are now in tasks/plan and tasks/todo. No new
-model score follows from approval alone. Do not overwrite C1 records. The user's MoE question
-is feasibility analysis; the dense protocol, no-new-model and no-dependency-change limits remain.
+Frozen protocol/token selections are complete. Seed20261103 teacher collection, HARP-Q v2,
+grid RTN and GPTQ preparation are complete:154 projections ×65,536 observed tokens, max256
+teacher diagnostic rows per projection. HARP-Q/GPTQ calibration token hashes match; real-model
+unquantized TRAIN replay has zero error; all GPTQ dense tensor file hashes pass. HARP-Q physical
+and logical bytes match P0 at every matrix/prefix. Native q/down all8 prefix checks pass with
+max absolute error5.364418029785156e-07; no throughput/held-out quality claim.
+
+A sequential chain is now preparing seeds20261104 then20261105: collection → HARP-Q fit →
+native oracle → GPTQ. Check `collection-SEED.log`, `harpq-SEED.log`, `native-SEED.log`,
+`gptq4-SEED.log` and actual processes before continuing; do not duplicate jobs. Partial directories
+are retained; missing inventory means incomplete, not a successful or resumable candidate.
+
+Source snapshots: `repo/` aba5e6d, `preparation/`7c38a54, `baseline/`eb45414, `verified/`250883a.
+First-seed jobs have exited successfully. The remaining chain stops on any failed command;
+no parameter search, model download or held-out scoring is scheduled. No held-out B1 model
+scoring has run; all20 quality conditions remain pending. Small Mac start-checkpoint mirror:
+`build/w4-start-evidence.7faQHw/`; this is not a completed B1 results archive.
+Archive `build/w4-start-evidence.tar.gz` SHA-256:
+`264508448ff11dd163a2518e199b519c96ba45039fa2de3ccafbb13ec107bb23`.
+Last observed job: seed20261104 HARP-Q preparation PID303193; verify the command, not just PID.
+Remaining fixed-seed chain is owned by the ongoing SSH execution session; inspect its status
+and logs after reconnection instead of assuming it survives a network/app/host interruption.
+
+Next: complete/verify all candidate artifacts and their same-token/physical-byte provenance;
+then implement/test the B1 evaluator and freeze the artifact set before any held-out scoring.
+Independent all-seed pairing/arithmetic/gate helper is already tested (`harpq.w4_evidence`),
+but no actual B1 summary exists. Do not relabel the old4096-target C1 runner as32,768-target B1.
+Commands, hashes, current status and limitations: `W4_BASELINE_PILOT.md`. MoE feasibility and
+prior-art boundaries: `MOE_FEASIBILITY.md`; no new model download/implementation authorized.
+Keep user AGENTS.md edits, old evidence, fitter/defaults/native code and congress prose untouched.
 
 ## Latest completed slice: C1 calibration (2026-11-03)
 
