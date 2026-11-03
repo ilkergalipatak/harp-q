@@ -1,6 +1,6 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: scope/plan approved; numeric implementation active
+## C2 representation diagnosis: preparation complete; CUDA teacher collection next
 
 The user's latest “Tamam devam et” approves the bounded C2 diagnostic scope. Existing B1 TRAIN
 diagnostics were reanalysed without a new GPU/model run; report and reproduction command:
@@ -33,15 +33,45 @@ C2.4 `scripts/prepare_representation.py` is implemented: verified existing B1 mo
 same-tokenization protocol, exact stored A05 parity, all84 pairs/63 W4 references and
 completion publication only after every payload is re-read. Mac223 tests/smoke/goldens
 pass (`build/c2-preparation-full.log`), including a complete tiny21-matrix freeze and
-last-payload corruption test. Next transfer a clean committed `preparation/` checkout,
-run Linux CPU gates, then execute the planned preparation command with output `prepared/`
-under the new C2 root. This is CPU offline fitting on Linux, not a GPU throughput run.
-No real-matrix C2 fitting or probe collection has run. Production/native/default sources unchanged.
-No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
+last-payload corruption test. Linux223 tests/smoke/goldens also pass at clean source
+`c16c512bc1919effb2ce1959acd97ddbf33d369d` in `preparation/`.
+The real offline fit is COMPLETE:21/21 A05 code/scale/p1/p2 bit-parity checks pass against
+the frozen B1 packs; all84 numerical pairs and63 local W4 references are in `prepared/`.
+All191 frozen files and original model files were rehashed after completion. No active
+compute process remains. This was CPU offline fitting on Linux, not a GPU throughput run.
+No C2 probe collection/scoring has run; production/native/default sources remain unchanged.
+Next: implement C2.5 selected CUDA teacher proof/collection, then C2.6–C2.8 metrics,
+independent summary and report. These tasks are already approved; do not ask scope approval
+again or mutate this completed preparation. Use a fresh source checkout for the next stage.
+Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
 and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.
 Planning-only verification: Mac201 tests, smoke and both golden checks pass again in
 `build/c2-plan-baseline.log`. This is not a new Linux/CUDA validation run.
+
+Frozen C2 identities:
+
+- Prepared catalog SHA-256: `4c4becf4721830116fcef353f790be51f698bd931d4ae094d58ec12f4e0de299`.
+- Protocol SHA-256: `f47bbc4af8127f826e812f209676297cfc83a524918574054cb65d69607f6c27`.
+- Clean preparation bundle: Mac `build/c2-preparation.bundle`, Linux `preparation.bundle`;
+  SHA-256 `313e7884e217091e02b616319e7f57893ed3b0828e78f3e1ac3788157e20f3c9`.
+- Small evidence archive: `c2-prepared-evidence.tar.gz` under the Linux root / Mac `build/`;
+  SHA-256 `d4df2cec044b6c46e7baf52f87700fa49a83d9810cbf8f8e2b990c3803996d60`.
+ 91 JSON/log files only, no weights/NPZ/packs/activations. Mac mirror
+ `build/c2-prepared-evidence.rw9iNS/` verifies85 frozen metadata hashes and the fixed probe
+ selection independently; large payloads are verified on Linux only.
+- Post-preparation audit: `build/c2-prepared-audit.log`; measured-source test/run logs are
+  in the archive (`preparation-linux-tests.log`, `prepare.log`).
+
+Actual successful preparation command, from the clean Linux `preparation/` checkout
+(do not rerun against the existing output; exclusive creation intentionally rejects it):
+
+```sh
+PYTHONPATH=src /home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python scripts/prepare_representation.py \
+  --artifacts /home/ilkergalipatak/harpq-w4-baseline.jd5fYi/artifact-set.json \
+  --artifact-sha256 ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034 \
+  --output /home/ilkergalipatak/harpq-representation.rJgnfF/prepared
+```
 
 The main objective remains on-demand SSD→bounded RAM→bounded GPU model execution. C2 uses
 a dense teacher only for local quality diagnosis; it does not deliver real-model streaming.

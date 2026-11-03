@@ -3,7 +3,7 @@
 ## C2: representation diagnostic (scope and plan/tasks approved; implementation active)
 
 Contract: `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`; implementation choices, CLI and limits:
-`tasks/plan.md`. C2.0–C2.8 are new tasks, not completed code or GPU results. Sequential only.
+`tasks/plan.md`. C2.0–C2.4 and checkpoints A/B are complete; C2.5–C2.8 remain. Sequential only.
 Each behavior change starts with failing deterministic tests. Use the full Mac/Linux
 `make test smoke golden-check PYTHON=...` commands from the plan at checkpoints.
 
@@ -53,10 +53,10 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
     Mutation tests cover exclusions, seed, counts, duplicate/missing projection and token hash.
   - Files: new `src/harpq/representation_protocol.py`, `tests/test_representation_protocol.py`.
 
-- [ ] **C2.4 — Prepare/freeze the complete experiment.** Depends: C2.3. Scope: medium, <=4 files.
-  - In progress: preparation CLI and six small orchestration tests implemented. Mac223 tests,
-    smoke/goldens pass; complete tiny21-matrix publication and last-payload corruption tested.
-    Real Linux preparation/complete artifact freeze remains pending.
+- [x] **C2.4 — Prepare/freeze the complete experiment.** Depends: C2.3. Scope: medium, <=4 files.
+  - Evidence: Mac/Linux223 tests, smoke/goldens pass; all21 real A05 code/scale/prefix checks
+    pass. All84 pairs and63 W4 references frozen at source c16c512 in Linux `prepared/`.
+    All191 payload/metadata hashes reverified on Linux;85 metadata hashes/selection checked on Mac.
   - Acceptance: verify/reuse seed20261103 moments and21 original weights with exact A05
     parity against stored B1 packs; all84 candidate pairs and63 reference matrices are
     frozen before probe access; one-matrix fitting and exclusive outputs preserve old data.
@@ -68,8 +68,10 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
 
 ### Checkpoint B — freeze barrier
 
-- [ ] Record clean source SHA, all21 real A05 parity checks, complete candidate/reference
+- [x] Record clean source SHA, all21 real A05 parity checks, complete candidate/reference
   hashes and frozen protocol. No probe collection/scoring has run. A mismatch blocks progress.
+  Frozen catalog `4c4becf4721830116fcef353f790be51f698bd931d4ae094d58ec12f4e0de299`;
+  evidence/recovery details in HANDOFF. This is offline preparation, not a quality win.
 
 - [ ] **C2.5 — Selected CUDA teacher collection.** Depends: checkpoint B. Scope: small, two files.
   - Acceptance: tiny CUDA proof covers selected hook/row order, cleanup on failure and

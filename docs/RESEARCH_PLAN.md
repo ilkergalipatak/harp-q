@@ -63,7 +63,10 @@ train analysis `REPRESENTATION_DIAGNOSIS.md`. Before a full-Hessian implementati
 held-out model run, compare grid asymmetry and the p1/p2 objective on21 fixed matrices with
 four fixed numerical conditions. Balanced levels are not v2-compatible and remain diagnostic
 only. The execution plan/tasks C2.0–C2.8 in `tasks/plan.md` / `tasks/todo.md` are now approved;
-implementation starts with preflight. No new quality result or runtime-format change is claimed. C2 ends with all four conditions,
+preflight through C2.4 preparation is complete: all21 real A05 parity checks pass and84
+candidate pairs/63 local W4 references are frozen. Mac/Linux223 CPU tests/smoke/goldens pass.
+CUDA probe collection and local quality scoring remain pending; no new quality result or
+runtime-format change is claimed. C2 ends with all four conditions,
 not an automatic follow-on sweep. On-demand SSD→RAM→GPU execution remains the main objective;
 the dense teacher is only a quality control. After this bounded diagnosis, explicitly return
 to the device-tensor/native real-model streaming boundary and its quality constraints.

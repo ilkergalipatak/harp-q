@@ -8,6 +8,11 @@ implementation plan and tasks C2.0–C2.8 together. Implementation starts with i
 no repeated approval pause is required for these tasks. No C2 quality result exists yet.
 All earlier completed plans below remain historical. Task state lives in `tasks/todo.md`.
 
+Current checkpoint: C2.0–C2.4 complete, including all21 real A05 parity checks and complete
+84-pair/63-reference preparation at c16c512. Mac/Linux223 tests/smoke/goldens pass.
+Next is C2.5 CUDA teacher proof/collection; it is not implemented or run yet. No new approval
+is required for the remaining already-approved C2 tasks. Frozen identities are in HANDOFF.
+
 ### Purpose and stopping point
 
 The project still targets **on-demand SSD → bounded RAM → bounded GPU execution**, not a
@@ -132,7 +137,8 @@ make test smoke golden-check PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprI
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
 ```
 
-Planned CLI contract — **these scripts do not exist yet and are not runnable today**:
+CLI contract: **only `prepare_representation.py` is implemented and validated so far**.
+The collection, evaluation, proof and summary commands below remain planned, not runnable yet:
 
 ```sh
 # After implementation/approval, in the clean Linux source checkout.

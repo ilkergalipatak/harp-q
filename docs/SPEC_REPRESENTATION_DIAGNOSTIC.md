@@ -167,7 +167,8 @@ PYTHONPATH=src /home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python scr
   --verify-payloads --output /home/ilkergalipatak/harpq-w4-baseline.jd5fYi/summary-c2-preflight.json
 ```
 
-C2 komut yüzeyi `tasks/plan.md` içinde önerilmiştir; bu runner'lar henüz uygulanmamıştır.
+C2 komut yüzeyi `tasks/plan.md` içindedir. Hazırlama aracı uygulanıp Linux'ta doğrulandı;
+CUDA teacher/probe toplama, değerlendirme ve özet araçları henüz uygulanmamıştır.
 Yeni Linux çıktı kökü `mktemp -d` ile açılır; orijinal B1/P0/C1 kanıtına yazılmaz.
 
 ## Doğrulama ve tamamlanma
