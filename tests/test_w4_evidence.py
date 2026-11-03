@@ -4,7 +4,7 @@ import unittest
 
 from harpq.model_pilot import quality_summary
 from harpq.w4_protocol import SEEDS, conditions
-from harpq.w4_evidence import summarize
+from harpq.w4_evidence import summarize, validate_runtime_measurements
 
 
 def results():
@@ -29,6 +29,45 @@ def results():
 
 
 class W4EvidenceTests(unittest.TestCase):
+    def runtime_record(self):
+        def trial(ttft, itl):
+            return dict(ttft_ms=ttft, itl_ms=[itl]*31, output_token_ids=list(range(32)),
+                        total_forward_argmax_ms=ttft+31*itl)
+        return dict(latency=dict(warmup=trial(19.,9.), trials=[trial(20.,10.),trial(21.,11.),trial(22.,12.)],
+            ttft_median_ms=21., itl_median_ms=11., itl_p95_ms=12.,
+            cuda_peak=dict(allocated_bytes=1000,reserved_bytes=2000)),
+            quality_cuda_peak=dict(allocated_bytes=3000,reserved_bytes=4000),
+            process_rss_high_water_bytes=8000,
+            latency_settings=dict(prompt_tokens=128, output_tokens=32, warmup_requests=1,
+                measured_requests=3, eos_termination=False,
+                timing_scope='synchronized_forward_argmax_excludes_loading_and_validation'))
+
+    def test_diagnostic_timing_recomputed(self):
+        validate_runtime_measurements(self.runtime_record())
+
+    def test_timing_tamper_counts_or_nondeterminism_rejected(self):
+        for field in ('ttft_median_ms', 'itl_median_ms', 'itl_p95_ms'):
+            record = self.runtime_record()
+            record['latency'][field] += 1
+            with self.assertRaises(ValueError):
+                validate_runtime_measurements(record)
+        for key,value in [('itl_ms',[1.]*30), ('ttft_ms',float('nan')),
+                          ('output_token_ids',[0]*32), ('total_forward_argmax_ms',0.)]:
+            record = self.runtime_record()
+            record['latency']['trials'][0][key] = value
+            with self.assertRaises(ValueError):
+                validate_runtime_measurements(record)
+
+    def test_invalid_memory_or_timing_protocol_rejected(self):
+        record = self.runtime_record()
+        record['quality_cuda_peak']['reserved_bytes'] = 1
+        with self.assertRaises(ValueError):
+            validate_runtime_measurements(record)
+        record = self.runtime_record()
+        record['latency_settings']['prompt_tokens'] = 64
+        with self.assertRaises(ValueError):
+            validate_runtime_measurements(record)
+
     def test_gate_all_seeds_and_paired_nll(self):
         result = summarize(results())
         self.assertTrue(result['triage_pass'])

@@ -1,11 +1,44 @@
 """Independent B1 arithmetic/pairing checks. No torch, fitting, seed selection or tuning."""
 import math
+import numpy as np
 
 from .model_pilot import quality_summary
 from .w4_protocol import SEEDS, conditions
 
 SETTINGS = dict(seed=20261101, batch=1, dtype='float16', attention='eager', tf32=False,
                 targets_per_split=32768, windows_per_split=64, threads=8)
+
+
+def validate_runtime_measurements(record):
+    """Check diagnostic dense-replay timings; never interpret them as compressed speedups."""
+    expected = dict(prompt_tokens=128, output_tokens=32, warmup_requests=1,
+        measured_requests=3, eos_termination=False,
+        timing_scope='synchronized_forward_argmax_excludes_loading_and_validation')
+    if record['latency_settings'] != expected:
+        raise ValueError('wrong diagnostic timing protocol')
+    latency = record['latency']
+    if len(latency['trials']) != 3:
+        raise ValueError('three measured requests required')
+    warmup = latency['warmup']
+    for trial in [warmup, *latency['trials']]:
+        if (len(trial['itl_ms']) != 31 or len(trial['output_token_ids']) != 32
+                or trial['output_token_ids'] != warmup['output_token_ids']
+                or any(not math.isfinite(v) or v <= 0 for v in [trial['ttft_ms'], *trial['itl_ms']])
+                or not math.isclose(trial['total_forward_argmax_ms'],
+                    math.fsum([trial['ttft_ms'], *trial['itl_ms']]), rel_tol=1e-12, abs_tol=1e-12)):
+            raise ValueError('invalid/inconsistent diagnostic generation trial')
+    itl = [v for t in latency['trials'] for v in t['itl_ms']]
+    recomputed = dict(ttft_median_ms=float(np.median([t['ttft_ms'] for t in latency['trials']])),
+                      itl_median_ms=float(np.median(itl)), itl_p95_ms=float(np.percentile(itl,95)))
+    if any(not math.isclose(latency[k],v,rel_tol=1e-12,abs_tol=1e-12) for k,v in recomputed.items()):
+        raise ValueError('reported latency disagrees with measured trials')
+    for peak in (record['quality_cuda_peak'], latency['cuda_peak']):
+        if any(type(peak[k]) is not int or peak[k] <= 0 for k in ('allocated_bytes','reserved_bytes')):
+            raise ValueError('invalid CUDA peak counters')
+        if peak['reserved_bytes'] < peak['allocated_bytes']:
+            raise ValueError('CUDA reserved peak below allocated peak')
+    if type(record['process_rss_high_water_bytes']) is not int or record['process_rss_high_water_bytes'] <= 0:
+        raise ValueError('invalid process RSS peak')
 
 
 def summarize(records):
