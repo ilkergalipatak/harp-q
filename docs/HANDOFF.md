@@ -1,6 +1,6 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: scope/plan approved; preflight starting
+## C2 representation diagnosis: scope/plan approved; numeric implementation active
 
 The user's latest “Tamam devam et” approves the bounded C2 diagnostic scope. Existing B1 TRAIN
 diagnostics were reanalysed without a new GPU/model run; report and reproduction command:
@@ -15,7 +15,12 @@ The balanced grid is diagnostic-only and must NOT be serialized as v2 or sent to
 The technical plan and tasks C2.0–C2.8 in `tasks/plan.md` / `tasks/todo.md` were approved
 together by the subsequent “Tamam devam et”. Initial SSH checks reach192.168.0.36:
 RTX4090, driver580.178.04, no active compute process,1.2TB free and locked `pip check` passes.
-Next create an isolated source/output root and verify old hashes plus Linux CPU gates.
+New root `/home/ilkergalipatak/harpq-representation.rJgnfF`; clean `preflight/` at b5954d7.
+Linux201 CPU tests/smoke/both goldens pass, B1 full payload verification passes, original
+model/train/token hashes match. CUDA torch2.7.1+cu126 reports12.6, filesystem ext4.
+Evidence: root `cpu-preflight.log`, `b1-preflight-summary.json`; Mac `build/c2-preflight-check.log`.
+The initial numerical assignment/scale solver and four tests are added, with an independent
+16-pair oracle and weighted least-squares oracle; whole-pair fitting/parity is next.
 No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
 and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.

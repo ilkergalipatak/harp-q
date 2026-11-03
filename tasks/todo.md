@@ -7,14 +7,17 @@ Contract: `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`; implementation choices, CLI 
 Each behavior change starts with failing deterministic tests. Use the full Mac/Linux
 `make test smoke golden-check PYTHON=...` commands from the plan at checkpoints.
 
-- [ ] **C2.0 — Isolated preflight.** Depends: none. Scope: small, evidence + HANDOFF.
+- [x] **C2.0 — Isolated preflight.** Depends: none. Scope: small, evidence + HANDOFF.
   - Acceptance: clean source snapshot, locked environment and healthy CUDA device identified;
     reused B1/P0/C1 assets and frozen catalog hash verify; old experiments remain read-only.
   - Verify: Linux CPU/smoke/golden gates, `pip check`, passive hardware/disk/process inventory.
     No repair, download or competing GPU workload is authorized by a failed check.
   - Files: `docs/HANDOFF.md`; ignored external preflight/source/hash logs.
+  - Evidence: clean source b5954d7 in `/home/ilkergalipatak/harpq-representation.rJgnfF/preflight`;
+    Linux201 tests/smoke/goldens, locked pip/CUDA checks and B1 payload verification pass.
 
 - [ ] **C2.1 — Numeric diagnostic pair.** Depends: C2.0. Scope: small, two files.
+  - In progress: four independent assignment/scale tests pass; pair fitting/parity pending.
   - Acceptance: A05 codes/scales/FP32 prefix values exactly match the existing fitter;
     both grids/lambdas follow exhaustive-pair and stored-scale acceptance oracles;
     sign-only/zero/rank-deficient/padded/overflow/tie cases are deterministic and safe.
