@@ -9,6 +9,15 @@ overwrite P0 prepared packs or results. Driver580.178.04 healthy, no compute pro
 1.2 TB disk free, `pip check` passes. Train-only calibration; validation and fresh test windows
 8–15 are evaluation only. Native and default reference behavior remain unchanged.
 
+Train collection and 154 legacy diagnostics complete. Opt-in joint fitter source `22376c1`
+is preparing `joint/`, then `diagonal/` sequentially; do not edit the running `repo/` or start
+another writer to those paths. Evaluation `58689f2` is isolated in `evaluation/`; category-only
+validation results exist, main eight-condition evaluation is pending both inventories.
+Mac/Linux 174 CPU tests, smoke/goldens pass on `33f5621`; CUDA NLL/KV, collection and calibrated
+installation gates pass. Profiler's initial command omitted PYTHONPATH; corrected command passes,
+failed log preserved. Native payload checker is in `proof/` (`d63c175`), independent result gate
+in `analysis/` (`33f5621`). Interim diagnosis and reproducible commands: `CALIBRATION_PILOT.md`.
+
 ## Active: real-model pilot
 
 User now authorizes plan update and a bounded pretrained-model pilot on RTX 4090. This supersedes
