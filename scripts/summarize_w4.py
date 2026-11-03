@@ -22,6 +22,12 @@ def main():
     if sha256_file(a.artifacts) != a.artifact_sha256:
         raise ValueError('artifact set hash mismatch')
     catalog = json.loads(a.artifacts.read_text())
+    protocol_path = a.artifacts.parent/'protocol'/'protocol.json'
+    if sha256_file(protocol_path) != catalog['protocol_sha256']:
+        raise ValueError('frozen protocol file hash mismatch')
+    protocol = json.loads(protocol_path.read_text())
+    if protocol['tokens_sha256'] != catalog['tokens_sha256']:
+        raise ValueError('frozen protocol token identity mismatch')
     validate_plan(catalog['plan'])
     expected_artifacts = {v['artifact'] for v in artifact_plan().values() if v['artifact']}
     if catalog['schema'] != 'harpq-w4-artifact-set-v1' or set(catalog['artifacts']) != expected_artifacts:
@@ -36,6 +42,8 @@ def main():
                 or record['artifact_set_sha256'] != a.artifact_sha256
                 or record['protocol_sha256'] != catalog['protocol_sha256']
                 or record['tokens_sha256'] != catalog['tokens_sha256']
+                or record['model_revision'] != protocol['model_revision']
+                or record['dataset_revision'] != protocol['dataset_revision']
                 or record['model_parameter_bytes'] != catalog['model_parameter_bytes']
                 or record['baseline_physical_w4_bytes'] is not None):
             raise ValueError('result identity/provenance mismatch')
