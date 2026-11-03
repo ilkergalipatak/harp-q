@@ -2,6 +2,16 @@
 
 ## Active: B1 calibrated W4 baseline
 
+Continuation: all three preparation chains completed successfully and GPU is idle. B3's final
+full-file/all-prefix verification is running from `freeze/` source b8d43ca, log
+`freeze-artifacts.log`, output `artifact-set.json` only on complete success (process304750 at
+last inspection). Do not duplicate it or score held-out text before its completion. New
+`evaluation/` source04ed989 passes synthetic CUDA all20-dispatch/32,768-target NLL checks;
+`analysis/` source18440de adds independent raw-window/timing/storage/file-evidence verification.
+No held-out B1 results yet. Exact command surfaces: `freeze_w4_artifacts.py`, `evaluate_w4.py`,
+`summarize_w4.py`. Evaluation must use one frozen artifact-set SHA and one source revision for
+all20 fresh processes. Earlier start-checkpoint details below are historical, not active jobs.
+
 `SPEC_W4_BASELINE_PILOT.md` is explicitly APPROVED and implementation has started. New Linux
 root `/home/ilkergalipatak/harpq-w4-baseline.jd5fYi`; existing P0/C1 assets and venv reused read-only.
 Driver580.178.04 healthy; upstream `gptq/` is pinned at
