@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 from prepare_representation import prepare_matrix, require_complete, freeze_prepared, write_json
+from evaluate_representation import evaluate_matrix
 from harpq.calibration import quantize_calibrated
 from harpq.representation_diagnostic import fit_pair
 from harpq.representation_artifacts import read_pair, read_prepared
@@ -41,6 +42,15 @@ class RepresentationPreparationTests(unittest.TestCase):
                 for name in ('rtn4','grid_rtn4','gptq4'):
                     self.assertEqual(data[name].dtype,np.float16)
             self.assertFalse((Path(tmp)/'catalog.json').exists())
+            rows,traces = evaluate_matrix(Path(tmp),entry,np.ones((256,129),np.float32))
+            self.assertEqual(len(rows),11)
+            self.assertEqual(len(traces),4)
+            self.assertEqual({r['condition'] for r in rows},
+                             {'A05','A10','S05','S10','rtn4','grid_rtn4','gptq4'})
+            self.assertEqual([r['decode_dtype'] for r in rows],['float32']*8+['float16']*3)
+            for invalid in (np.ones((255,129),np.float32),np.ones((256,129),np.float64)):
+                with self.assertRaises(ValueError):
+                    evaluate_matrix(Path(tmp),entry,invalid)
 
     def test_control_mismatch_aborts_before_publishing_completion(self):
         w,moment,controls,original = self.fixture()

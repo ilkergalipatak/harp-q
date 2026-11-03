@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: selected CUDA collector implemented; real collection next
+## C2 representation diagnosis: CUDA collection complete; local scoring next
+
+C2.5 real collection completed at clean source `a56fb73d008c38550babf8add7b0515122b267a9`
+in `collection/`: Linux223 CPU tests/smoke/goldens and three CUDA proof tests pass. RTX4090
+teacher visited all64 windows/32768 tokens, retaining256 rows for each of21 projections.
+`probe/collection.json` SHA-256: `f13fb5295946694f053f3bb63f5ec60997ccbe661a04169d581a3c0732a23764`.
+Prepared191 files and model hashes reverified before/after. Logs: `collection-linux-tests.log`,
+`collection-cuda-tests.log`, `collect-probe.log`. Collection bundle SHA-256:
+`2e888d139a5f869f4027f6ae3a153ee57afd78f294a65ac2092eb09f88cf1d0e`.
+C2.6 local scoring implementation now has small independent metric/code-count oracles and
+a tiny11-row orchestration proof. It requires an external `--probe-sha256` in addition to
+the prepared hash. Next run the clean-source Linux CPU gate and fixed231-row scoring;
+no full-model evaluation, extra fit, new seed or native performance run.
 
 C2.5 implementation in progress: the pinned prepared reader rejects incomplete or changed
 payloads; focused tests pass and an inverted verification guard is detected by the tests.

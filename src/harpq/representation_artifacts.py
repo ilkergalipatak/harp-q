@@ -127,3 +127,30 @@ def read_prepared(path, expected_sha256, *, verify_payloads=True):
         verify_files(catalog['snapshot'])
     verify_sha256_file(path,expected_sha256)
     return catalog,protocol
+
+
+def read_probe(path, expected_sha256, prepared_hash, protocol_hash, protocol, *, verify_payloads=True):
+    """Bind a complete teacher collection to the fixed experiment; optionally rehash NPZs."""
+    path = Path(path)
+    verify_sha256_file(path,expected_sha256)
+    record = json.loads(path.read_text())
+    if (record.get('schema') != 'harpq-representation-probe-v1' or
+            record.get('prepared_sha256') != prepared_hash or
+            record.get('protocol_sha256') != protocol_hash or
+            record.get('probe_token_sha256') != protocol['probe_token_sha256'] or
+            record.get('sample_rows') != protocol['sample_rows'] or
+            record.get('teacher') != protocol['teacher'] or
+            record.get('backend') != 'torch_dense_fp16_teacher' or
+            not re.fullmatch('[0-9a-f]{40}',record.get('source_commit','')) or
+            [e['name'] for e in record['entries']] != matrix_names()):
+        raise ValueError('probe identity/coverage mismatch')
+    files = {}
+    for i,entry in enumerate(record['entries']):
+        if (entry['file'] != f'input-{i:03d}.npz' or entry['observed_tokens'] != 32768 or
+                entry['sampled_tokens'] != 256 or not re.fullmatch('[0-9a-f]{64}',entry['sha256'])):
+            raise ValueError('invalid probe payload binding')
+        files[entry['file']] = entry['sha256']
+    if verify_payloads:
+        verify_files(dict(root=str(path.parent.resolve()),files=files))
+    verify_sha256_file(path,expected_sha256)
+    return record
