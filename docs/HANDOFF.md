@@ -24,7 +24,11 @@ weighted least-squares oracles, exact A05 codes/scales/decoded-prefix parity, si
 padded/rank-deficient groups and stored-objective traces. Mac209 tests/smoke/goldens pass
 (`build/c2-pair-full.log`); assignment and acceptance mutations are detected. Recompile the
 module after same-size rapid mutation/restore: Python timestamp bytecode caching was observed.
-C2.2 artifact isolation is next; no real-matrix C2 fitting or probe collection has run.
+C2.2 diagnostic-only NPZ/JSON roundtrip is implemented with external metadata hashes,
+identity/provenance/dtype/geometry checks, escape rejection and explicit v2 incompatibility.
+Mac213 tests/smoke/goldens pass (`build/c2-checkpoint-a-mac.log`). Next transfer this committed
+checkpoint to a new clean Linux checkout, run the same gates, then implement C2.3 protocol.
+No real-matrix C2 fitting or probe collection has run. Production/native/default sources unchanged.
 No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
 and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.

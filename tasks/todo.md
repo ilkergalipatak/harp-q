@@ -27,7 +27,9 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
     Include unequal moments, allzero moments and independent scale-objective checks.
   - Files: new `src/harpq/representation_diagnostic.py`, `tests/test_representation_diagnostic.py`.
 
-- [ ] **C2.2 — Diagnostic artifact boundary.** Depends: C2.1. Scope: small, two files.
+- [x] **C2.2 — Diagnostic artifact boundary.** Depends: C2.1. Scope: small, two files.
+  - Evidence: all four grids/conditions round-trip, explicit v2 rejection and identity/
+    corruption/path/dtype mutations pass; Mac213 tests/smoke/goldens pass. Linux checkpoint pending.
   - Acceptance: schema/grid/lambda/geometry/hash metadata and arrays round-trip exactly;
     invalid IDs/dtypes/scales/paths/corruption fail closed; diagnostic pairs cannot be
     passed as production matrices or opened by v2/native readers.
