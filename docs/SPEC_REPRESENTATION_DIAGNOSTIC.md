@@ -1,6 +1,7 @@
 # C2 — Kod seviyeleri ve prefix hedefi için kontrollü tanı pilotu
 
-Tarih: 2026-11-03. Durum: **KAPSAM VE UYGULAMA PLANI ONAYLI — uygulama sürüyor.**
+Tarih: 2026-11-03. Durum: **DONDURULMUŞ SÖZLEŞME — uygulama tamamlandı.**
+Sonuçlar `REPRESENTATION_DIAGNOSTIC.md` içindedir; aşağıdaki eşik ve kapsam değiştirilmedi.
 Kullanıcının “Tamam devam et” yanıtı bu sınırlı tanı kapsamını onaylar. Teknik sıra ve
 görevler `tasks/plan.md` / `tasks/todo.md` C2 bölümlerindedir; sonraki “Tamam devam et”
 yanıtıyla birlikte onaylanmıştır. Aynı kapsam için yeniden onay beklenmez.
@@ -167,8 +168,8 @@ PYTHONPATH=src /home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python scr
   --verify-payloads --output /home/ilkergalipatak/harpq-w4-baseline.jd5fYi/summary-c2-preflight.json
 ```
 
-C2 komut yüzeyi `tasks/plan.md` içindedir. Hazırlama aracı uygulanıp Linux'ta doğrulandı;
-CUDA teacher/probe toplama, değerlendirme ve özet araçları henüz uygulanmamıştır.
+C2 komut yüzeyi `tasks/plan.md` içindedir. Hazırlama, CUDA teacher/probe toplama,
+değerlendirme ve bağımsız özet araçları uygulanıp Linux'ta doğrulandı; kayıtlı komutlar rapordadır.
 Yeni Linux çıktı kökü `mktemp -d` ile açılır; orijinal B1/P0/C1 kanıtına yazılmaz.
 
 ## Doğrulama ve tamamlanma

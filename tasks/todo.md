@@ -1,9 +1,10 @@
 # HARP-Q tasks
 
-## C2: representation diagnostic (scope and plan/tasks approved; implementation active)
+## C2: representation diagnostic (complete; frozen quality gate FAIL)
 
 Contract: `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`; implementation choices, CLI and limits:
-`tasks/plan.md`. C2.0–C2.4 and checkpoints A/B are complete; C2.5–C2.8 remain. Sequential only.
+`tasks/plan.md`. C2.0–C2.8 and checkpoints A/B/C are complete. No further sweep is authorized.
+Actual results: `docs/REPRESENTATION_DIAGNOSTIC.md`; all candidates fail the fixed quality gate.
 Each behavior change starts with failing deterministic tests. Use the full Mac/Linux
 `make test smoke golden-check PYTHON=...` commands from the plan at checkpoints.
 
@@ -29,7 +30,7 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
 
 - [x] **C2.2 — Diagnostic artifact boundary.** Depends: C2.1. Scope: small, two files.
   - Evidence: all four grids/conditions round-trip, explicit v2 rejection and identity/
-    corruption/path/dtype mutations pass; Mac213 tests/smoke/goldens pass. Linux checkpoint pending.
+    corruption/path/dtype mutations pass; Mac213 tests/smoke/goldens pass. Linux checkpoint A below also passed.
   - Acceptance: schema/grid/lambda/geometry/hash metadata and arrays round-trip exactly;
     invalid IDs/dtypes/scales/paths/corruption fail closed; diagnostic pairs cannot be
     passed as production matrices or opened by v2/native readers.
@@ -73,7 +74,10 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
   Frozen catalog `4c4becf4721830116fcef353f790be51f698bd931d4ae094d58ec12f4e0de299`;
   evidence/recovery details in HANDOFF. This is offline preparation, not a quality win.
 
-- [ ] **C2.5 — Selected CUDA teacher collection.** Depends: checkpoint B. Scope: small, two files.
+- [x] **C2.5 — Selected CUDA teacher collection.** Depends: checkpoint B. Scope: small, two files.
+  - Evidence: clean a56fb73, Linux223 CPU tests/smoke/goldens and three RTX4090 CUDA tests;
+    all32768 teacher tokens/256 rows per21 projections collected. Catalog/payload/model hashes
+    verify; collection hash f13fb529…a23764 (full hash in HANDOFF).
   - Acceptance: tiny CUDA proof covers selected hook/row order, cleanup on failure and
     unchanged teacher weights; real collection sees32768 tokens and keeps256 rows for
     each of21 projections; no CPU/MPS fallback or full activation history is retained.
@@ -81,7 +85,10 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
     on RTX4090. Record actual environment, sample IDs and collection/payload hashes.
   - Files: new `scripts/collect_representation_probe.py`, `scripts/check_representation_cuda.py`.
 
-- [ ] **C2.6 — Paired local metrics.** Depends: C2.5. Scope: medium, three files.
+- [x] **C2.6 — Paired local metrics.** Depends: C2.5. Scope: medium, three files.
+  - Evidence: clean66cc506, Mac/Linux228 CPU tests/smoke/goldens, all231 rows and84 fit traces.
+    NumPy FP64 local CPU evaluation; no fit/PPL/native performance run. Results hash
+    dc2fd90b…9f85dc; pinned probe reader additionally checks all21 input payloads.
   - Acceptance: exactly168 candidate rows plus63 W4-reference rows share the same256 inputs;
     full/diagonal, signed-weight and realized-code statistics have independent small oracles;
     zero-energy/zero-scale undefined quantities are explicit, with no refit or row omission.
@@ -90,7 +97,10 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
   - Files: new `src/harpq/representation_metrics.py`, `tests/test_representation_metrics.py`,
     `scripts/evaluate_representation.py`.
 
-- [ ] **C2.7 — Independent decision.** Depends: C2.6. Scope: medium, three files.
+- [x] **C2.7 — Independent decision.** Depends: C2.6. Scope: medium, three files.
+  - Evidence: clean87f7d3d, five decision tests, no-harm mutation caught and restored;
+    tiny full21-matrix/231-row chain passes. Linux payload and Mac metadata summaries match
+    except the verification-mode label; all three candidates FAIL, all matrices retained.
   - Acceptance: raw energies reproduce every ratio and G1/G2; complete coverage/provenance,
     undefined denominators and any per-matrix ratio>1.05 enforce the frozen gate; all four
     conditions survive in the summary regardless of success, with no favorable subset.
@@ -102,11 +112,16 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
 
 ### Checkpoint C — valid result, including failure
 
-- [ ] All new/existing CPU gates pass on both hosts; tiny CUDA collection proof and real
+- [x] All new/existing CPU gates pass on both hosts; tiny CUDA collection proof and real
   counts pass; independent arithmetic agrees. Report the frozen gate as observed, not as
   a target that permits more fitting. No new native throughput/CTest success is implied.
+  Evidence: Mac/Linux233 CPU tests/smoke/goldens, three CUDA proof tests, both audited summaries.
 
-- [ ] **C2.8 — Evidence and return to streaming goal.** Depends: checkpoint C. Scope: medium, five files.
+- [x] **C2.8 — Evidence and return to streaming goal.** Depends: checkpoint C. Scope: medium, five files.
+  - Evidence: report preserves every candidate/W4 matrix ratio; archive SHA a1804c5f…f6402e6
+    matches across hosts. Mac summary also copied/hash-checked on Linux. Next boundary is
+    device-resident tensor/ownership/stream events and bounded native model integration;
+    low-bit quality is not solved, S-grid is not promoted, no automatic extra experiment.
   - Acceptance: small hash-verified evidence archive/reproduction commands and every result
     retained without weights/packs/activations in Git; report limits and next native
     device-tensor integration boundary explicitly; no automatic sweep/format/default change.

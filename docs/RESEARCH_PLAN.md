@@ -4,8 +4,9 @@ Last updated: 2026-11-03
 
 ## Current priority: quality-first, evidence-gated research
 
-The approved real-model RTX 4090 pilot, C1 calibration and B1 baseline comparison are complete. Keep the validated runtime;
-do not restart the project or add MoE/prefetch before checking the representation itself.
+The approved real-model RTX 4090 pilot, C1 calibration, B1 baseline comparison and bounded
+C2 representation diagnostic are complete. Keep the validated runtime; return to the
+device-tensor/native streaming integration boundary without promoting a failed quality candidate.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
 hardware is available for later external validation, not required for this initial pilot.
@@ -58,18 +59,21 @@ evaluation before a follow-on; B1 positions are now seen. No compressed memory/s
 claim follows from dense FP16 replay. MoE calibration/routing/prior-art risks remain in
 `MOE_FEASIBILITY.md`; no new MoE download or implementation is authorized by that discussion.
 
-Approved next diagnostic scope: `SPEC_REPRESENTATION_DIAGNOSTIC.md`, grounded in the read-only
-train analysis `REPRESENTATION_DIAGNOSIS.md`. Before a full-Hessian implementation or another
-held-out model run, compare grid asymmetry and the p1/p2 objective on21 fixed matrices with
-four fixed numerical conditions. Balanced levels are not v2-compatible and remain diagnostic
-only. The execution plan/tasks C2.0–C2.8 in `tasks/plan.md` / `tasks/todo.md` are now approved;
-preflight through C2.4 preparation is complete: all21 real A05 parity checks pass and84
-candidate pairs/63 local W4 references are frozen. Mac/Linux223 CPU tests/smoke/goldens pass.
-CUDA probe collection and local quality scoring remain pending; no new quality result or
-runtime-format change is claimed. C2 ends with all four conditions,
-not an automatic follow-on sweep. On-demand SSD→RAM→GPU execution remains the main objective;
-the dense teacher is only a quality control. After this bounded diagnosis, explicitly return
-to the device-tensor/native real-model streaming boundary and its quality constraints.
+C2 is complete: `REPRESENTATION_DIAGNOSTIC.md`; frozen scope
+`SPEC_REPRESENTATION_DIAGNOSTIC.md`, historical motivation `REPRESENTATION_DIAGNOSIS.md`.
+All21 A05 parity checks pass;84 candidate pairs/63 W4 references were frozen before the
+RTX4090 teacher probe. Exactly256 rows/projection score all231 local observations. NumPy
+FP64 CPU metrics and independent Mac/Linux arithmetic agree;233 tests/smoke/goldens pass
+on both hosts and three CUDA hook tests pass. The local gate FAILS for all three candidates:
+A10 improves p1 but worsens p2; S05 improves mean p2 but fails p1/no-harm; S10 G1/G2 are
+.619749/.933420 but its worst p1/p2 ratios are2.563668/3.282486. These are local MSE ratios,
+not PPL, inference speed, useful2-bit quality or matched-byte Pareto evidence.
+Balanced levels reduce signed asymmetry in this sample but remain v2-incompatible and
+diagnostic-only. No format/default change or probe-driven refit followed. C2 stops here.
+The next separate systems slice is the device-resident activation/ownership/stream-event
+boundary and real-model native bounded streaming, retaining v2 and quality-parity checks.
+Do not let another open-ended quantizer sweep replace the SSD→RAM→GPU objective, or claim
+low-bit quality is solved. No new7B/MoE/full-Hessian/PPL experiment is implicitly authorized.
 
 ## Research question
 

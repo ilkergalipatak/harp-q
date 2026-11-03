@@ -1,117 +1,90 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: all231 local rows complete; independent decision next
+## Completed: C2 representation diagnostic (2026-11-03)
 
-C2.6 completed from clean source `66cc50689f2e71c0fb6b7e647c44c759be5a4052` in `evaluation/`:
-Mac/Linux228 CPU tests/smoke/goldens pass; all168 candidate +63 W4-reference rows retained.
-NumPy2.3.5 FP64 CPU local metrics, `OPENBLAS_NUM_THREADS=8`; NOT a CUDA throughput/PPL run.
-Results SHA-256: `dc2fd90b9f21f5a6572ec3abcadd3e9786773cb569eccb419d6d8649889f85dc`.
-Evaluation bundle SHA-256: `a4cca2e8ecb82dfdc99814a8d85b6d7d4497b68605097fd1500fee600c32ecad`.
-No probe-driven refit or changed selection. New independent summary recomputes ratios from
-raw energies, verifies complete pairing and blocks undefined denominators. Its five unit
-tests include one bad matrix, missing/duplicate rows, hash mismatch and valid zero numerator;
-removing the per-matrix no-harm gate makes the test fail. Next transfer a clean summary
-source, verify payloads on Linux, mirror only small evidence and check metadata/arithmetic
-independently on Mac. No candidate pass/fail is claimed until that audit completes.
+C2.0–C2.8 are COMPLETE. Full report and reproduction commands:
+`REPRESENTATION_DIAGNOSTIC.md`; frozen contract `SPEC_REPRESENTATION_DIAGNOSTIC.md`.
+The experiment is valid but its fixed local quality gate is **FAIL** for A10, S05 and S10.
+Do not reinterpret this as a correctness failure or retry with changed thresholds/seeds.
 
-C2.5 real collection completed at clean source `a56fb73d008c38550babf8add7b0515122b267a9`
-in `collection/`: Linux223 CPU tests/smoke/goldens and three CUDA proof tests pass. RTX4090
-teacher visited all64 windows/32768 tokens, retaining256 rows for each of21 projections.
-`probe/collection.json` SHA-256: `f13fb5295946694f053f3bb63f5ec60997ccbe661a04169d581a3c0732a23764`.
-Prepared191 files and model hashes reverified before/after. Logs: `collection-linux-tests.log`,
-`collection-cuda-tests.log`, `collect-probe.log`. Collection bundle SHA-256:
-`2e888d139a5f869f4027f6ae3a153ee57afd78f294a65ac2092eb09f88cf1d0e`.
-C2.6 local scoring implementation now has small independent metric/code-count oracles and
-a tiny11-row orchestration proof. It requires an external `--probe-sha256` in addition to
-the prepared hash. Next run the clean-source Linux CPU gate and fixed231-row scoring;
-no full-model evaluation, extra fit, new seed or native performance run.
+- All21 real A05 code/FP16-scale/FP32-prefix parity checks match frozen B1 controls.
+  All84 candidate pairs/63 W4 references were frozen before probe collection.
+- RTX4090 teacher collection:64 windows/32768 tokens, exactly256 sampled rows per21
+  projection; batch1/context512, eager FP16, TF32/cache off. Three tiny CUDA tests pass.
+- CPU NumPy FP64 scoring retains all168 candidate +63 W4-reference rows,84 fit traces,
+  signed/full/diagonal/realized-code/scale/endpoint statistics. No full-model PPL run.
+- A10 G1/G2=.712965/1.489044; S05=1.019095/.590801; S10=.619749/.933420.
+  S10 meets both mean thresholds but fails per-matrix protection (worst p1/p2=2.563668/3.282486).
+  All conditions and outliers remain; no refit, favorable subset or matrix-wise mixture.
+- Mac/Linux233 CPU tests + smoke + both goldens pass. Reader and no-harm mutations were
+  caught, restored, force-recompiled and followed by passing tests. Tiny full21-matrix
+  freeze→231-row→summary proof correctly returns UNAVAILABLE for zero reference energy.
+- Linux full payload audit and Mac metadata-only independent arithmetic agree exactly,
+  except the explicit verification label. No compute process remains; locked pip check passes.
+  New native kernels/CTest, latency, VRAM savings or SSD streaming are NOT claimed.
 
-C2.5 implementation in progress: the pinned prepared reader rejects incomplete or changed
-payloads; focused tests pass and an inverted verification guard is detected by the tests.
-Mac223 CPU tests/smoke/goldens pass (`build/c2-collection-mac.log`). Three small CUDA hook
-tests passed on RTX4090 using the isolated `cuda-proof.knJADh/` source overlay, including
-global row selection, determinism, unchanged weights, missing/duplicate/nonfinite input
-and cleanup after failure. This overlay is correctness evidence only, not the real run.
-Next create a clean collection source checkout, rerun Linux CPU/CUDA gates there, then
-collect the fixed64 windows/256 rows; no new quantizer fits or PPL experiments are allowed.
+### Recovery and immutable evidence
 
-The user's latest “Tamam devam et” approves the bounded C2 diagnostic scope. Existing B1 TRAIN
-diagnostics were reanalysed without a new GPU/model run; report and reproduction command:
-`REPRESENTATION_DIAGNOSIS.md` (commit8c35e53). All three inventories match the frozen hashes.
-P2 positive/negative weight-MSE medians are about2.4–2.5, with negative mean weight error in
-154/154 matrices per seed; this supports a grid/objective hypothesis, not a causal proof.
-Mac201 tests, smoke and goldens pass again; log `build/c2-diagnosis-baseline.log`.
+SSH: `ilkergalipatak@192.168.0.36`, key `/Users/ilkergalipatak/.ssh/harpq_ubuntu_ed25519`,
+existing HostKeyAlias192.168.0.101; retain strict host-key checking.
+Linux root: `/home/ilkergalipatak/harpq-representation.rJgnfF`.
+Existing interpreter: `/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python`.
+RTX4090, driver580.178.04, Ubuntu24.04/kernel6.11.0-28, ext4, Ryzen9 7950X;
+torch2.7.1+cu126/torch CUDA12.6, NumPy2.3.5, transformers4.51.3, Python3.12.3.
 
-`SPEC_REPRESENTATION_DIAGNOSTIC.md` is scope-approved:21 fixed matrices,
-two numerical grids × two base-prefix weights, a separate train-probe and no full-model PPL.
-The balanced grid is diagnostic-only and must NOT be serialized as v2 or sent to native code.
-The technical plan and tasks C2.0–C2.8 in `tasks/plan.md` / `tasks/todo.md` were approved
-together by the subsequent “Tamam devam et”. Initial SSH checks reach192.168.0.36:
-RTX4090, driver580.178.04, no active compute process,1.2TB free and locked `pip check` passes.
-New root `/home/ilkergalipatak/harpq-representation.rJgnfF`; clean `preflight/` at b5954d7.
-Linux201 CPU tests/smoke/both goldens pass, B1 full payload verification passes, original
-model/train/token hashes match. CUDA torch2.7.1+cu126 reports12.6, filesystem ext4.
-Evidence: root `cpu-preflight.log`, `b1-preflight-summary.json`; Mac `build/c2-preflight-check.log`.
-The isolated numerical pair/fitter is implemented with eight tests: independent16-pair and
-weighted least-squares oracles, exact A05 codes/scales/decoded-prefix parity, signed/zero/
-padded/rank-deficient groups and stored-objective traces. Mac209 tests/smoke/goldens pass
-(`build/c2-pair-full.log`); assignment and acceptance mutations are detected. Recompile the
-module after same-size rapid mutation/restore: Python timestamp bytecode caching was observed.
-C2.2 diagnostic-only NPZ/JSON roundtrip is implemented with external metadata hashes,
-identity/provenance/dtype/geometry checks, escape rejection and explicit v2 incompatibility.
-Mac/Linux213 tests/smoke/goldens pass at8433f83 (`build/c2-checkpoint-a-{mac,linux}.log`);
-Linux clean checkout `checkpoint-a/`. C2.3 fixed protocol/selection is implemented with four
-additional tests; Mac217 full tests/smoke/goldens pass (`build/c2-protocol-full.log`).
-C2.4 `scripts/prepare_representation.py` is implemented: verified existing B1 moments,
-same-tokenization protocol, exact stored A05 parity, all84 pairs/63 W4 references and
-completion publication only after every payload is re-read. Mac223 tests/smoke/goldens
-pass (`build/c2-preparation-full.log`), including a complete tiny21-matrix freeze and
-last-payload corruption test. Linux223 tests/smoke/goldens also pass at clean source
-`c16c512bc1919effb2ce1959acd97ddbf33d369d` in `preparation/`.
-The real offline fit is COMPLETE:21/21 A05 code/scale/p1/p2 bit-parity checks pass against
-the frozen B1 packs; all84 numerical pairs and63 local W4 references are in `prepared/`.
-All191 frozen files and original model files were rehashed after completion. No active
-compute process remains. This was CPU offline fitting on Linux, not a GPU throughput run.
-No C2 probe collection/scoring has run; production/native/default sources remain unchanged.
-Next: implement C2.5 selected CUDA teacher proof/collection, then C2.6–C2.8 metrics,
-independent summary and report. These tasks are already approved; do not ask scope approval
-again or mutate this completed preparation. Use a fresh source checkout for the next stage.
-Execute those bounded tasks without repeated
-approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
-and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.
-Planning-only verification: Mac201 tests, smoke and both golden checks pass again in
-`build/c2-plan-baseline.log`. This is not a new Linux/CUDA validation run.
+Clean source snapshots: `preparation/` c16c512, `collection/` a56fb73,
+`evaluation/` 66cc506, `analysis/` 87f7d3d. Full commits are in the report.
+Do not edit these measured checkouts or overwrite `prepared/`, `probe/`, `results/`.
+The earlier `preflight/`, `checkpoint-a/`, P0/C1/B1 roots also remain unchanged.
 
-Frozen C2 identities:
+SHA-256:
 
-- Prepared catalog SHA-256: `4c4becf4721830116fcef353f790be51f698bd931d4ae094d58ec12f4e0de299`.
-- Protocol SHA-256: `f47bbc4af8127f826e812f209676297cfc83a524918574054cb65d69607f6c27`.
-- Clean preparation bundle: Mac `build/c2-preparation.bundle`, Linux `preparation.bundle`;
-  SHA-256 `313e7884e217091e02b616319e7f57893ed3b0828e78f3e1ac3788157e20f3c9`.
-- Small evidence archive: `c2-prepared-evidence.tar.gz` under the Linux root / Mac `build/`;
-  SHA-256 `d4df2cec044b6c46e7baf52f87700fa49a83d9810cbf8f8e2b990c3803996d60`.
- 91 JSON/log files only, no weights/NPZ/packs/activations. Mac mirror
- `build/c2-prepared-evidence.rw9iNS/` verifies85 frozen metadata hashes and the fixed probe
- selection independently; large payloads are verified on Linux only.
-- Post-preparation audit: `build/c2-prepared-audit.log`; measured-source test/run logs are
-  in the archive (`preparation-linux-tests.log`, `prepare.log`).
-
-Actual successful preparation command, from the clean Linux `preparation/` checkout
-(do not rerun against the existing output; exclusive creation intentionally rejects it):
-
-```sh
-PYTHONPATH=src /home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python scripts/prepare_representation.py \
-  --artifacts /home/ilkergalipatak/harpq-w4-baseline.jd5fYi/artifact-set.json \
-  --artifact-sha256 ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034 \
-  --output /home/ilkergalipatak/harpq-representation.rJgnfF/prepared
+```text
+prepared/catalog.json  4c4becf4721830116fcef353f790be51f698bd931d4ae094d58ec12f4e0de299
+prepared/protocol.json f47bbc4af8127f826e812f209676297cfc83a524918574054cb65d69607f6c27
+probe/collection.json  f13fb5295946694f053f3bb63f5ec60997ccbe661a04169d581a3c0732a23764
+results/results.json   dc2fd90b9f21f5a6572ec3abcadd3e9786773cb569eccb419d6d8649889f85dc
+summary-linux.json     dfef163b63773daa27831d82086afd3ca04e456b2aa14bab061505773a1f7ebd
+summary-mac.json       1c282c1441341cb9b8bf23fedca54a9c915991f3ab87c7f854a5d52ac2bf26d3
+c2-final-evidence.tar.gz a1804c5f594332bb25fbabfbca608f41c2c0f5cba0cdef8f36a0141c0f6402e6
 ```
 
-The main objective remains on-demand SSD→bounded RAM→bounded GPU model execution. C2 uses
-a dense teacher only for local quality diagnosis; it does not deliver real-model streaming.
-It stops after the four conditions, even for a negative result. The next systems boundary
-is device-resident activations/stream-event ownership for native model integration, not
-another automatic quantizer sweep. Symmetric RTN4 is reconstructed deterministically from
-the original weights (B1 did not save it separately); grid-RTN/GPTQ reuse frozen payloads.
+Small JSON/log archive is at the Linux root and Mac `build/c2-final-evidence.tar.gz`;
+Mac extraction `build/c2-final-evidence.OFMPLG/`. No weights/NPZ/packs/activations inside.
+Mac summary is separate from the archive, also copied/hash-checked on Linux.
+Linux rehashed191 prepared files and21 probe NPZs; Mac checked85 prepared metadata files,
+collection and results identities, but did NOT claim NPZ verification.
+The report lists run/test logs; Mac final tests `build/c2-summary-mac.log`, Linux
+`analysis-linux-tests.log`. `environment-final.log` records final hardware/pip/process state.
+
+Source bundles, present in Mac `build/` as c2-NAME.bundle and Linux root as NAME.bundle:
+
+```text
+preparation 313e7884e217091e02b616319e7f57893ed3b0828e78f3e1ac3788157e20f3c9
+collection  2e888d139a5f869f4027f6ae3a153ee57afd78f294a65ac2092eb09f88cf1d0e
+evaluation  a4cca2e8ecb82dfdc99814a8d85b6d7d4497b68605097fd1500fee600c32ecad
+analysis    2f55e53000dbd4a9a42b4939dac923f3b8b00228af1cb7a60057bc4852198248
+```
+
+Earlier preparation-only archive `c2-prepared-evidence.tar.gz` and Mac
+`build/c2-prepared-evidence.rw9iNS/` remain, SHA
+`d4df2cec044b6c46e7baf52f87700fa49a83d9810cbf8f8e2b990c3803996d60`.
+Initial train-only hypothesis report `REPRESENTATION_DIAGNOSIS.md` is historical;
+the new `REPRESENTATION_DIAGNOSTIC.md` contains the actual frozen-probe result.
+
+### Next boundary, not an automatic experiment
+
+Return to on-demand SSD→bounded RAM→bounded GPU model execution: specify/implement the
+device-resident activation tensor boundary, ownership and CUDA stream/event dependencies,
+then small real-layer parity and bounded native model integration. Preserve existing v2
+and every supported prefix's reference semantics. Do not silently load a dense whole-model
+weight copy or infer usable2-bit quality. Systems correctness and representation quality
+are separate gates; B1's negative low-bit result remains applicable.
+
+C2 authorizes no additional sweep, full-model PPL, 7B/MoE download, format/default promotion
+or full-Hessian implementation. S-grid is diagnostic-only and incompatible with v2/native.
+No push/merge was performed. Preserve the user's unrelated AGENTS.md (+93 Arduino/Blynk
+lines) and the congress concept-only document. All model artifacts remain outside Git.
 
 ## Completed: B1 calibrated W4 baseline (2026-11-03)
 

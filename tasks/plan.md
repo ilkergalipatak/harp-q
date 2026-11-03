@@ -1,17 +1,19 @@
 # HARP-Q implementation plans
 
-## C2: bounded representation diagnostic — scope and execution plan approved
+## C2: bounded representation diagnostic — completed, quality gate FAIL
 
 The user's “Tamam devam et” approves the scope in
 `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`. The subsequent “Tamam devam et” approves this
-implementation plan and tasks C2.0–C2.8 together. Implementation starts with isolated preflight;
-no repeated approval pause is required for these tasks. No C2 quality result exists yet.
+implementation plan and tasks C2.0–C2.8 together. All approved tasks are now complete;
+the fixed local quality gate FAILS for all three candidates. No automatic retry/sweep follows.
 All earlier completed plans below remain historical. Task state lives in `tasks/todo.md`.
 
-Current checkpoint: C2.0–C2.4 complete, including all21 real A05 parity checks and complete
-84-pair/63-reference preparation at c16c512. Mac/Linux223 tests/smoke/goldens pass.
-Next is C2.5 CUDA teacher proof/collection; it is not implemented or run yet. No new approval
-is required for the remaining already-approved C2 tasks. Frozen identities are in HANDOFF.
+Final checkpoint: C2.0–C2.8 complete, all21 A05 parity checks,84 frozen pairs/63 references,
+RTX4090 teacher collection and all231 local metric rows. Mac/Linux233 tests/smoke/goldens
+and three CUDA hook tests pass. Independent arithmetic agrees; S10 passes both mean gates
+but fails per-matrix protection, A10/S05 also fail. Full results/limits and the next separate
+device-tensor/native streaming boundary: `docs/REPRESENTATION_DIAGNOSTIC.md`. Frozen identities
+and recovery paths are in HANDOFF. The rest of this C2 plan is the executed frozen design.
 
 ### Purpose and stopping point
 
@@ -137,11 +139,13 @@ make test smoke golden-check PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprI
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
 ```
 
-CLI contract: **only `prepare_representation.py` is implemented and validated so far**.
-The collection, evaluation, proof and summary commands below remain planned, not runnable yet:
+CLI contract: all commands below are implemented and validated. Evaluator and summary also
+require externally pinned `--probe-sha256`; summary requires `--results-sha256`. These bind
+completed stages rather than trusting mutable paths. Recorded successful hashes/commands
+are in the report; do not rerun into existing output directories.
 
 ```sh
-# After implementation/approval, in the clean Linux source checkout.
+# Reproduction only, in the corresponding clean Linux source checkout.
 # mktemp creates a NEW output root; resolve/record it before running later commands.
 C2_RUN=$(mktemp -d /home/ilkergalipatak/harpq-representation.XXXXXX)
 C2_PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python
@@ -154,12 +158,17 @@ read -r C2_PREPARED_HASH
 PYTHONPATH=src "$C2_PYTHON" scripts/check_representation_cuda.py
 PYTHONPATH=src "$C2_PYTHON" scripts/collect_representation_probe.py \
   --prepared "$C2_RUN/prepared/catalog.json" --prepared-sha256 "$C2_PREPARED_HASH" --output "$C2_RUN/probe"
+# Use the collection hash printed above.
+read -r C2_PROBE_HASH
 PYTHONPATH=src "$C2_PYTHON" scripts/evaluate_representation.py \
   --prepared "$C2_RUN/prepared/catalog.json" --prepared-sha256 "$C2_PREPARED_HASH" \
-  --probe "$C2_RUN/probe/collection.json" --output "$C2_RUN/results"
+  --probe "$C2_RUN/probe/collection.json" --probe-sha256 "$C2_PROBE_HASH" --output "$C2_RUN/results"
+# Use the results hash printed above.
+read -r C2_RESULTS_HASH
 PYTHONPATH=src "$C2_PYTHON" scripts/summarize_representation.py \
   --prepared "$C2_RUN/prepared/catalog.json" --prepared-sha256 "$C2_PREPARED_HASH" \
-  --probe "$C2_RUN/probe/collection.json" --results "$C2_RUN/results" \
+  --probe "$C2_RUN/probe/collection.json" --probe-sha256 "$C2_PROBE_HASH" \
+  --results "$C2_RUN/results" --results-sha256 "$C2_RESULTS_HASH" \
   --verify-payloads --output "$C2_RUN/summary-linux.json"
 ```
 
