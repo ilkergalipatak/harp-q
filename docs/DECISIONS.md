@@ -659,7 +659,7 @@ p1 is not useful. No default promotion, native performance or novelty claim is a
 
 ## D-037 — Matched calibration with original GPTQ and a separate grid control
 
-Status: accepted by explicit user approval, 2026-11-03; B1 preparation in progress.
+Status: accepted by explicit user approval, 2026-11-03; B1 complete, quality triage failed.
 
 Keep the C1 fitter and measure its remaining quality gap before introducing another quantizer.
 Use unchanged original GPTQ core/quantizer at a pinned commit, with a narrow tested wrapper for
@@ -673,6 +673,12 @@ corpora. Freeze all candidate artifacts before held-out scoring. Dense replay ar
 permitted for quality only; their file size is not physical W4 storage. HARP-Q uses real v2 packs.
 No dependency, format, native implementation or runtime default changes are required. The MoE
 question is answered as future research feasibility; it does not replace this dense experiment.
+
+Outcome: all20 conditions and independent audits complete. HARP-Q p2 misses the same-seed
+GPTQ and grid-RTN5% gates; p4/FP16 and symmetric-RTN checks pass. Preserve all results and
+the unchanged opt-in/default boundary. Details: `W4_BASELINE_PILOT.md`. Read-only analysis
+of existing train diagnostics is in `REPRESENTATION_DIAGNOSIS.md`; it does not alter this
+experiment's settings or constitute a new quality run.
 
 ## Open decisions for Linux evidence
 
