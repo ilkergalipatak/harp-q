@@ -1,5 +1,15 @@
 # HARP-Q implementation plans
 
+## Active: C1 low-bit diagnosis and calibration
+
+User approved continuing with cause analysis, calibration improvement and RTX 4090 retest.
+Contract: `docs/SPEC_CALIBRATION_PILOT.md`. Sequential slices: isolated preflight and training
+statistics → tested joint-fit reference → layer diagnostics and candidate packs → held-out GPU
+comparisons → review/evidence/handoff. Preserve all completed plans and historical outputs.
+No default, native API, scheduler, format, dependency or congress-document changes.
+The user's implementation request supplies approval to execute this bounded follow-on; report
+failed gates, do not add repeated approval pauses for the same work. No agents are needed.
+
 ## Completed: real-model P0 quality-control pilot
 
 Six conditions completed; see `docs/REAL_MODEL_PILOT.md`. P2 PPL is +69.85% versus FP16,

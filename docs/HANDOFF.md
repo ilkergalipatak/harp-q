@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+## Active: C1 calibration follow-on (2026-11-03)
+
+User approved analyzing 4-bit loss, improving calibration and retesting on RTX 4090.
+Contract: `SPEC_CALIBRATION_PILOT.md`; new Linux root
+`/home/ilkergalipatak/harpq-calibration.kDmHUl`. Reuse P0 assets/locked venv read-only; never
+overwrite P0 prepared packs or results. Driver580.178.04 healthy, no compute process at preflight,
+1.2 TB disk free, `pip check` passes. Train-only calibration; validation and fresh test windows
+8–15 are evaluation only. Native and default reference behavior remain unchanged.
+
 ## Active: real-model pilot
 
 User now authorizes plan update and a bounded pretrained-model pilot on RTX 4090. This supersedes

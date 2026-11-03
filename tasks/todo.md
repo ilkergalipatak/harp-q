@@ -1,5 +1,16 @@
 # HARP-Q tasks
 
+## Active: C1 low-bit calibration (approved)
+
+- [x] C0 — Preflight and frozen experiment contract; no active competing CUDA process.
+- [ ] C1 — Collect train-only activation statistics and diagnostic samples with asset hashes.
+- [ ] C2 — Test-first opt-in joint two-stage fitter; legacy/default bytes unchanged.
+- [ ] C3 — All-layer/category diagnostics, joint ablation and calibrated v2 artifacts.
+- [ ] C4 — CPU/CUDA gates and both held-out splits on RTX 4090; all candidate prefixes.
+- [ ] C5 — Independent evidence checks, actual gate decision, report and handoff.
+
+Acceptance/commands: `docs/SPEC_CALIBRATION_PILOT.md`. No new native performance claim.
+
 ## Completed: pretrained dense P0 quality-control pilot (approved)
 
 - [x] P0 — Update research priority and predeclare a bounded measurement contract.
