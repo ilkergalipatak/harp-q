@@ -1,5 +1,32 @@
 # HARP-Q handoff
 
+## C2 representation diagnosis: scope approved; implementation plan for review
+
+The user's latest “Tamam devam et” approves the bounded C2 diagnostic scope. Existing B1 TRAIN
+diagnostics were reanalysed without a new GPU/model run; report and reproduction command:
+`REPRESENTATION_DIAGNOSIS.md` (commit8c35e53). All three inventories match the frozen hashes.
+P2 positive/negative weight-MSE medians are about2.4–2.5, with negative mean weight error in
+154/154 matrices per seed; this supports a grid/objective hypothesis, not a causal proof.
+Mac201 tests, smoke and goldens pass again; log `build/c2-diagnosis-baseline.log`.
+
+`SPEC_REPRESENTATION_DIAGNOSTIC.md` is scope-approved:21 fixed matrices,
+two numerical grids × two base-prefix weights, a separate train-probe and no full-model PPL.
+The balanced grid is diagnostic-only and must NOT be serialized as v2 or sent to native code.
+The technical plan and tasks C2.0–C2.8 are now in `tasks/plan.md` / `tasks/todo.md`, awaiting
+review together before implementation. No fitter/format/default/dependency change or new
+Linux/GPU job has begun. After plan approval execute those bounded tasks without repeated
+approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
+and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.
+Planning-only verification: Mac201 tests, smoke and both golden checks pass again in
+`build/c2-plan-baseline.log`. This is not a new Linux/CUDA validation run.
+
+The main objective remains on-demand SSD→bounded RAM→bounded GPU model execution. C2 uses
+a dense teacher only for local quality diagnosis; it does not deliver real-model streaming.
+It stops after the four conditions, even for a negative result. The next systems boundary
+is device-resident activations/stream-event ownership for native model integration, not
+another automatic quantizer sweep. Symmetric RTN4 is reconstructed deterministically from
+the original weights (B1 did not save it separately); grid-RTN/GPTQ reuse frozen payloads.
+
 ## Completed: B1 calibrated W4 baseline (2026-11-03)
 
 All three preparations, full artifact freeze,20 fresh-process RTX4090 evaluations and independent
@@ -44,7 +71,7 @@ GNU tar ignores Mac provenance extended headers; all content hashes still pass.
 Final source recovery uses `w4-complete-checkpoint.bundle` / `recovery-complete/`, separate
 from the unchanged measured checkouts. Verify the bundle/HEAD before using it on another host.
 
-Next proposed scope, not yet authorized: a bounded representation-quality follow-on addressing
+Historical B1 next-scope proposal (now narrowed/approved as C2 above): a bounded representation-quality follow-on addressing
 base/p2 objectives and/or second-order compensation, with train-only diagnosis and a newly
 frozen evaluation protocol. Larger calibration alone did not close the observed gap. Do not
 promote this candidate, tune on B1 and call it unseen again, or launch7B/MoE/native model work

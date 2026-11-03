@@ -58,6 +58,16 @@ evaluation before a follow-on; B1 positions are now seen. No compressed memory/s
 claim follows from dense FP16 replay. MoE calibration/routing/prior-art risks remain in
 `MOE_FEASIBILITY.md`; no new MoE download or implementation is authorized by that discussion.
 
+Approved next diagnostic scope: `SPEC_REPRESENTATION_DIAGNOSTIC.md`, grounded in the read-only
+train analysis `REPRESENTATION_DIAGNOSIS.md`. Before a full-Hessian implementation or another
+held-out model run, compare grid asymmetry and the p1/p2 objective on21 fixed matrices with
+four fixed numerical conditions. Balanced levels are not v2-compatible and remain diagnostic
+only. The execution plan/tasks C2.0–C2.8 await review in `tasks/plan.md` / `tasks/todo.md`;
+no new experiment or runtime-format change is claimed. C2 ends with all four conditions,
+not an automatic follow-on sweep. On-demand SSD→RAM→GPU execution remains the main objective;
+the dense teacher is only a quality control. After this bounded diagnosis, explicitly return
+to the device-tensor/native real-model streaming boundary and its quality constraints.
+
 ## Research question
 
 Can a single post-training-quantized LLM checkpoint be represented as an always-executable base

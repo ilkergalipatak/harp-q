@@ -1,5 +1,185 @@
 # HARP-Q implementation plans
 
+## C2: bounded representation diagnostic — scope approved, execution plan for review
+
+The user's “Tamam devam et” approves the scope in
+`docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`. This section and tasks C2.0–C2.8 are the new
+implementation plan, awaiting review together. No C2 code or GPU measurement exists yet.
+All earlier completed plans below remain historical. Task state lives in `tasks/todo.md`.
+
+### Purpose and stopping point
+
+The project still targets **on-demand SSD → bounded RAM → bounded GPU execution**, not a
+whole-model loader or a stand-alone quantizer. C2 answers a limited prerequisite: whether
+the code grid and prefix objective explain enough local p1/p2 error to justify further work.
+It ends after all 21 matrices × four conditions × two prefixes have been reported, whether
+the frozen gate passes or fails. No extra seeds, grid search, full-Hessian work, PPL run,
+7B/MoE download, v3 format or native runtime change follows automatically.
+
+The teacher used here is the existing dense FP16 model. This is intentionally a quality
+diagnostic, **not evidence that real-model SSD streaming has been implemented**. The next
+systems scope remains a device-tensor boundary and real-model native streaming integration,
+with explicit ownership/streams/events and VRAM/RAM budgets. C2's report must identify which
+quality/prefix constraints that work must preserve; it must not silently replace it with
+another open-ended quantizer study. An unsuccessful C2 is a retained result and decision
+point, not permission to continue searching until a favorable result appears.
+
+### Dependency order and review checkpoints
+
+`C2.0 preflight → C2.1 numeric parity → C2.2 artifact isolation → checkpoint A →
+C2.3 frozen protocol → C2.4 complete preparation → checkpoint B →
+C2.5 teacher proof/collection → C2.6 local scoring → C2.7 independent decision →
+checkpoint C → C2.8 evidence/handoff`.
+
+Work is sequential: shared experiment files and the GPU must not be modified by concurrent
+jobs. No agents are needed. Once this plan/task list is approved, execute its bounded tasks
+without asking again at every checkpoint. Each checkpoint is an evidence gate and progress
+report, not new scope approval. Stop for failed correctness/provenance gates or new authority;
+a valid negative quality result is not a reason to retry or change the thresholds.
+
+### Implementation boundaries
+
+- New NumPy-only `representation_diagnostic.py` owns a private diagnostic pair type and
+  grid-aware math. It is NOT `ProgressiveQuantizedMatrix`, has no native/pack conversion,
+  and is not exported from the public package API. Every artifact carries schema
+  `harpq-representation-diagnostic-v1`, condition/grid identity and `diagnostic_only=true`.
+- Preserve `calibration.py`, `quantization.py`, v1/v2 codecs, native sources and all B1
+  defaults. Reuse existing geometry helpers, legacy initializer and `projection_errors`.
+  The small parameterized solver is deliberately isolated rather than refactoring the
+  established fitter. Its duplication risk is controlled by exact A05 differential tests
+  and real-matrix comparisons; future divergence fails the experiment, not the oracle.
+- A05/A10 keep legacy fallback codes/scales. S05/S10 use the same legacy initial scales,
+  but sequential nearest-level first/residual codes on their own grid for the fallback.
+  S nearest-level ties use even indices in ascending `[-1.5,-.5,.5,1.5]`; zero scales use
+  normalized zero. Pair assignment visits first-stage levels in ascending order, uses
+  nearest second-stage levels, and updates on strict improvement only. The asymmetric
+  path retains the exact old `np.rint` arithmetic/ties for A05 parity.
+- Both grids use two starts and eight assignment/scale updates, the same FP16 rounding,
+  nonnegative scales (zero allowed), moment normalization and p2-protected acceptance.
+  Lambda reaches assignment, scale solve and acceptance. Record fit-objective/p2 traces
+  independently of probe metrics; don't add iterations or relax acceptance after scoring.
+- Decode diagnostic prefixes with the reference FP32 accumulation order, then measure
+  with the existing FP64 `projection_errors`. Check A05 code, scale and decoded arrays
+  bit-for-bit before any probe evaluation. Baselines retain their B1 FP16 replay values;
+  report that numeric boundary explicitly, not as a packed-kernel comparison.
+- `representation_artifacts.py` validates geometry, IDs, finite FP16 scales, array dtypes,
+  exact coverage and hashes. Use NPZ with `allow_pickle=False`, JSON metadata and exclusive
+  creation; no v2 manifest/index/pack output. Reuse `snapshot_files`/`verify_files` for
+  explicit path-safe file lists, never reinterpret the B1 condition plan as C2.
+- `representation_protocol.py` freezes only blocks 0/10/21 × seven projections and four
+  conditions from the spec. Reuse `diagnostic_rows` for the 256 global sample positions.
+  Reproduce existing train tokenization; exclude all three B1 calibration sets plus
+  blocks 0–3, then use PCG64 seed20261106 for 64 sorted, distinct 512-token blocks.
+  No validation/test scoring, fit selection or probe-dependent preparation.
+
+### Data preparation and measurement barrier
+
+Use the existing B1 artifact catalog with expected SHA-256
+`ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034`.
+Verify source/model/token/data identities and all reused payloads, including seed20261103
+teacher moments and the stored A05 packs. Model weights and artifacts stay outside Git.
+No new environment, dependency, download or upstream GPTQ execution is needed.
+
+One CPU preparation process handles one selected matrix/candidate at a time and writes all
+84 candidate pairs. Original FP16 weights may be loaded through the existing model helper
+on CPU; bound working memory to those weights plus one matrix's fit workspace. Do not hold
+all candidate matrices or full activation histories in RAM. The 512-group fitter chunk
+bound is preserved. Hash original weights, moments and result arrays per matrix.
+
+Read the existing grid-RTN4/GPTQ4 FP16 matrix files by verified inventory; do not install or
+recalibrate a full baseline model. **B1 symmetric RTN4 has no saved dense checkpoint**: it
+was generated by `model_pilot.rtn4` on original weights, then cast into FP16 parameters.
+Recreate exactly that deterministic operation once for the selected matrices and freeze
+its outputs before scoring. This is not a new calibrated baseline or new RTN search.
+
+Freeze protocol/tokens, all 84 candidates, all 63 local W4 reference matrices and original
+weight/moment identities in a completion catalog before collecting/scoring probe inputs.
+The collector/evaluator require its externally supplied hash and verify it before and after
+use. Partial/mutated catalogs never produce an aggregate decision. Outputs use new paths;
+failed partial runs are retained as failed, not silently resumed with mixed source revisions.
+
+The new teacher collector attaches hooks only to the selected 21 projections, visits the
+64 windows once with batch1/context512, and keeps exactly 256 evenly spaced rows per matrix.
+Prove input shape/order, count32768, hook removal on success/failure and unchanged model
+parameters with a tiny CUDA test before the real collection. Reuse the existing deterministic
+CUDA runtime setup; CPU/MPS fallback is forbidden. No GPU speed benchmark is involved.
+
+Scoring produces **168 candidate rows** and **63 W4-reference rows** on the same 256 teacher
+inputs per projection. Use NumPy FP64 local metrics on Linux; label that backend separately
+from CUDA teacher collection. Record weight/signed errors, full/diagonal output errors,
+per-group code-pair/unique-sum counts, scale ratios and endpoint use. Define zero denominator
+cases as unavailable, never infinity/NaN silently converted to zero. These are local metrics,
+not full-model logits, PPL or latency/memory results.
+
+Independent summary checks every matrix/condition/prefix identity, hashes and metric
+arithmetic. Recompute ratios/geometric means from raw energies; require G1<=.90, G2<=.95
+and every per-matrix ratio<=1.05 for each candidate versus A05. Undefined denominators or
+missing/duplicate rows block the aggregate gate. Report every candidate and both prefixes;
+W4 baselines are references, not equal-bit p1 competitors. A valid zero candidate error
+with positive denominators gives ratio zero and geometric mean zero, not a log failure.
+
+### Commands and source hygiene
+
+Existing validation commands (run from repository root; capture stdout/stderr to new logs):
+
+```sh
+# Mac: existing NumPy gates; no NVIDIA performance inference
+make test smoke golden-check PYTHON=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
+# Linux: isolated clean source checkout, before any CUDA collection
+make test smoke golden-check PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python
+/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python -m pip check
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
+```
+
+Planned CLI contract — **these scripts do not exist yet and are not runnable today**:
+
+```sh
+# After implementation/approval, in the clean Linux source checkout.
+# mktemp creates a NEW output root; resolve/record it before running later commands.
+C2_RUN=$(mktemp -d /home/ilkergalipatak/harpq-representation.XXXXXX)
+C2_PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python
+C2_B1=/home/ilkergalipatak/harpq-w4-baseline.jd5fYi
+C2_B1_HASH=ab7217d6059eec24a2427316e42ec2473769f8f850264928850858d6f6062034
+PYTHONPATH=src "$C2_PYTHON" scripts/prepare_representation.py \
+  --artifacts "$C2_B1/artifact-set.json" --artifact-sha256 "$C2_B1_HASH" --output "$C2_RUN/prepared"
+# Use the preparation catalog hash printed above; fail if it is absent or not 64 hex digits.
+read -r C2_PREPARED_HASH
+PYTHONPATH=src "$C2_PYTHON" scripts/check_representation_cuda.py
+PYTHONPATH=src "$C2_PYTHON" scripts/collect_representation_probe.py \
+  --prepared "$C2_RUN/prepared/catalog.json" --prepared-sha256 "$C2_PREPARED_HASH" --output "$C2_RUN/probe"
+PYTHONPATH=src "$C2_PYTHON" scripts/evaluate_representation.py \
+  --prepared "$C2_RUN/prepared/catalog.json" --prepared-sha256 "$C2_PREPARED_HASH" \
+  --probe "$C2_RUN/probe/collection.json" --output "$C2_RUN/results"
+PYTHONPATH=src "$C2_PYTHON" scripts/summarize_representation.py \
+  --prepared "$C2_RUN/prepared/catalog.json" --prepared-sha256 "$C2_PREPARED_HASH" \
+  --probe "$C2_RUN/probe/collection.json" --results "$C2_RUN/results" \
+  --verify-payloads --output "$C2_RUN/summary-linux.json"
+```
+
+`prepare_representation.py` resolves `old/assets/model` and
+`c1/collection/data/wikitext-2-raw-v1/train-00000-of-00001.parquet` using the verified B1
+catalog's `old`/`c1` roots, then verifies file hashes against the original records. Missing
+local data is a failure, not permission to download. Each downstream result binds the collection JSON
+hash and all sample payload hashes. Mirror only small evidence to Mac, with an explicitly
+metadata-only independent summary when large arrays are absent; Linux rehashes the payloads.
+Before measured work, commit scoped code and transfer a verified source bundle to a fresh
+Linux checkout; the user's dirty AGENTS.md must never be included or temporarily reverted.
+No push/merge, no modification of earlier measured checkouts, no reuse of output directories.
+
+### Risks and controls
+
+- Solver parameterization could change A05: exact synthetic and all21 real-matrix parity
+  gates stop preparation before probe; do not fix it by weakening equality tolerances.
+- Local gains may not transfer to model quality: fixed local engineering thresholds only;
+  no useful-base/PPL/novelty claim, no automatic deployment even for a passing S grid.
+- No zero level in S: test zero scales, sign-only groups, padding and rank deficiency;
+  do not import the old residual monotonicity guarantee.
+- Probe leakage/incomplete evidence: freeze all candidates before collection and require
+  complete231-row evidence, nonoverlap and exact counts; retain every negative result.
+- Scope drift away from streaming: stop at C2.8; report the concrete native integration
+  boundary still missing. A new representation/format or full-model experiment requires
+  its own decision, not a covert addition to this diagnostic.
+
 ## Completed: B1 approved calibrated W4 comparison
 
 Outcome: all20 conditions and independent Linux/Mac checks complete; the predeclared quality

@@ -1,5 +1,105 @@
 # HARP-Q tasks
 
+## C2: representation diagnostic (scope approved; plan/tasks await review)
+
+Contract: `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`; implementation choices, CLI and limits:
+`tasks/plan.md`. C2.0–C2.8 are new tasks, not completed code or GPU results. Sequential only.
+Each behavior change starts with failing deterministic tests. Use the full Mac/Linux
+`make test smoke golden-check PYTHON=...` commands from the plan at checkpoints.
+
+- [ ] **C2.0 — Isolated preflight.** Depends: none. Scope: small, evidence + HANDOFF.
+  - Acceptance: clean source snapshot, locked environment and healthy CUDA device identified;
+    reused B1/P0/C1 assets and frozen catalog hash verify; old experiments remain read-only.
+  - Verify: Linux CPU/smoke/golden gates, `pip check`, passive hardware/disk/process inventory.
+    No repair, download or competing GPU workload is authorized by a failed check.
+  - Files: `docs/HANDOFF.md`; ignored external preflight/source/hash logs.
+
+- [ ] **C2.1 — Numeric diagnostic pair.** Depends: C2.0. Scope: small, two files.
+  - Acceptance: A05 codes/scales/FP32 prefix values exactly match the existing fitter;
+    both grids/lambdas follow exhaustive-pair and stored-scale acceptance oracles;
+    sign-only/zero/rank-deficient/padded/overflow/tie cases are deterministic and safe.
+  - Verify: `PYTHONPATH=src <locked-python> -m unittest discover -s tests -p 'test_representation_diagnostic.py' -v`.
+    Include unequal moments, allzero moments and independent scale-objective checks.
+  - Files: new `src/harpq/representation_diagnostic.py`, `tests/test_representation_diagnostic.py`.
+
+- [ ] **C2.2 — Diagnostic artifact boundary.** Depends: C2.1. Scope: small, two files.
+  - Acceptance: schema/grid/lambda/geometry/hash metadata and arrays round-trip exactly;
+    invalid IDs/dtypes/scales/paths/corruption fail closed; diagnostic pairs cannot be
+    passed as production matrices or opened by v2/native readers.
+  - Verify: `PYTHONPATH=src <locked-python> -m unittest discover -s tests -p 'test_representation_artifacts.py' -v`.
+    Exercise native-facing container rejection without a CUDA requirement on Mac.
+  - Files: new `src/harpq/representation_artifacts.py`, `tests/test_representation_artifacts.py`.
+
+### Checkpoint A — semantic safety
+
+- [ ] Focused and full CPU/smoke/golden gates pass; production sources/defaults/goldens
+  unchanged. Review exact A05 parity and type isolation before real preparation.
+
+- [ ] **C2.3 — Frozen protocol.** Depends: checkpoint A. Scope: small, two files.
+  - Acceptance: exact21 projections/four conditions/two prefixes; 64 sorted nonoverlapping
+    train blocks exclude the three B1 sets and C1 blocks0–3; exact256 global rows and all
+    protocol/source/token identities are mandatory, with insufficient data rejected.
+  - Verify: `PYTHONPATH=src <locked-python> -m unittest discover -s tests -p 'test_representation_protocol.py' -v`.
+    Mutation tests cover exclusions, seed, counts, duplicate/missing projection and token hash.
+  - Files: new `src/harpq/representation_protocol.py`, `tests/test_representation_protocol.py`.
+
+- [ ] **C2.4 — Prepare/freeze the complete experiment.** Depends: C2.3. Scope: medium, <=4 files.
+  - Acceptance: verify/reuse seed20261103 moments and21 original weights with exact A05
+    parity against stored B1 packs; all84 candidate pairs and63 reference matrices are
+    frozen before probe access; one-matrix fitting and exclusive outputs preserve old data.
+  - Verify: new focused orchestration tests (tiny assets/failure injection), full Linux CPU
+    gate, then the planned `prepare_representation.py` command. Missing/mutated artifacts
+    or partial completion must prevent catalog publication and all downstream scoring.
+  - Files: new `scripts/prepare_representation.py`, `tests/test_representation_preparation.py`;
+    `representation_artifacts.py` and `representation_protocol.py` only if needed for binding.
+
+### Checkpoint B — freeze barrier
+
+- [ ] Record clean source SHA, all21 real A05 parity checks, complete candidate/reference
+  hashes and frozen protocol. No probe collection/scoring has run. A mismatch blocks progress.
+
+- [ ] **C2.5 — Selected CUDA teacher collection.** Depends: checkpoint B. Scope: small, two files.
+  - Acceptance: tiny CUDA proof covers selected hook/row order, cleanup on failure and
+    unchanged teacher weights; real collection sees32768 tokens and keeps256 rows for
+    each of21 projections; no CPU/MPS fallback or full activation history is retained.
+  - Verify: planned `check_representation_cuda.py` then `collect_representation_probe.py`
+    on RTX4090. Record actual environment, sample IDs and collection/payload hashes.
+  - Files: new `scripts/collect_representation_probe.py`, `scripts/check_representation_cuda.py`.
+
+- [ ] **C2.6 — Paired local metrics.** Depends: C2.5. Scope: medium, three files.
+  - Acceptance: exactly168 candidate rows plus63 W4-reference rows share the same256 inputs;
+    full/diagonal, signed-weight and realized-code statistics have independent small oracles;
+    zero-energy/zero-scale undefined quantities are explicit, with no refit or row omission.
+  - Verify: `PYTHONPATH=src <locked-python> -m unittest discover -s tests -p 'test_representation_metrics.py' -v`,
+    then the planned `evaluate_representation.py` command after hash revalidation.
+  - Files: new `src/harpq/representation_metrics.py`, `tests/test_representation_metrics.py`,
+    `scripts/evaluate_representation.py`.
+
+- [ ] **C2.7 — Independent decision.** Depends: C2.6. Scope: medium, three files.
+  - Acceptance: raw energies reproduce every ratio and G1/G2; complete coverage/provenance,
+    undefined denominators and any per-matrix ratio>1.05 enforce the frozen gate; all four
+    conditions survive in the summary regardless of success, with no favorable subset.
+  - Verify: `PYTHONPATH=src <locked-python> -m unittest discover -s tests -p 'test_representation_summary.py' -v`,
+    mutation tests for a single bad/missing/duplicate row and changed hashes, then independent
+    Linux payload-verified/Mac metadata-only summaries. Test valid zero numerator separately.
+  - Files: new `src/harpq/representation_summary.py`, `tests/test_representation_summary.py`,
+    `scripts/summarize_representation.py`.
+
+### Checkpoint C — valid result, including failure
+
+- [ ] All new/existing CPU gates pass on both hosts; tiny CUDA collection proof and real
+  counts pass; independent arithmetic agrees. Report the frozen gate as observed, not as
+  a target that permits more fitting. No new native throughput/CTest success is implied.
+
+- [ ] **C2.8 — Evidence and return to streaming goal.** Depends: checkpoint C. Scope: medium, five files.
+  - Acceptance: small hash-verified evidence archive/reproduction commands and every result
+    retained without weights/packs/activations in Git; report limits and next native
+    device-tensor integration boundary explicitly; no automatic sweep/format/default change.
+  - Verify: archive hashes on both machines, actual test logs, scoped diff and no user
+    AGENTS.md/congress edits. Mark tasks complete only from recorded evidence.
+  - Files: new `docs/REPRESENTATION_DIAGNOSTIC.md`; `docs/HANDOFF.md`, `docs/RESEARCH_PLAN.md`,
+    `tasks/plan.md`, `tasks/todo.md`.
+
 ## Completed: B1 calibrated W4 comparison
 
 - [x] B0 — New Linux experiment root, pinned upstream source, passive hardware and CPU gate.
