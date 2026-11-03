@@ -13,6 +13,7 @@ from harpq.calibration import quantize_calibrated
 from harpq.representation_diagnostic import fit_pair
 from harpq.representation_artifacts import read_pair, read_prepared
 from harpq.representation_protocol import matrix_names, make_protocol
+from harpq.representation_summary import summarize
 from harpq.integrity import sha256_file
 from harpq.w4_artifacts import snapshot_files, verify_files
 from harpq.w4_protocol import SEEDS
@@ -128,6 +129,17 @@ class RepresentationPreparationTests(unittest.TestCase):
             self.assertEqual(loaded,catalog)
             self.assertEqual(frozen,protocol)
             self.assertEqual(read_prepared(root/'catalog.json',digest,verify_payloads=False)[0],catalog)
+            rows,traces = [],[]
+            for entry in entries:
+                values,objectives = evaluate_matrix(root,entry,np.ones((256,2),np.float32))
+                rows.extend(values); traces.extend(objectives)
+            inputs = [dict(name=n,sha256='e'*64) for n in matrix_names()]
+            results = dict(schema='harpq-representation-results-v1',backend='numpy_fp64_local',
+                source_commit='a'*40,prepared_sha256=digest,protocol_sha256=catalog['protocol_sha256'],
+                collection_sha256='f'*64,inputs=inputs,rows=rows,fit_traces=traces)
+            summary = summarize(catalog,dict(entries=inputs),results,prepared_hash=digest,probe_hash='f'*64)
+            self.assertEqual(summary['decision'],'UNAVAILABLE')  # All original weights are zero.
+            self.assertEqual(summary['row_counts']['total'],231)
             payload.write_bytes(original+b'corrupt')
             with self.assertRaises(ValueError):
                 read_prepared(root/'catalog.json',digest)

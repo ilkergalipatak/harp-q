@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: CUDA collection complete; local scoring next
+## C2 representation diagnosis: all231 local rows complete; independent decision next
+
+C2.6 completed from clean source `66cc50689f2e71c0fb6b7e647c44c759be5a4052` in `evaluation/`:
+Mac/Linux228 CPU tests/smoke/goldens pass; all168 candidate +63 W4-reference rows retained.
+NumPy2.3.5 FP64 CPU local metrics, `OPENBLAS_NUM_THREADS=8`; NOT a CUDA throughput/PPL run.
+Results SHA-256: `dc2fd90b9f21f5a6572ec3abcadd3e9786773cb569eccb419d6d8649889f85dc`.
+Evaluation bundle SHA-256: `a4cca2e8ecb82dfdc99814a8d85b6d7d4497b68605097fd1500fee600c32ecad`.
+No probe-driven refit or changed selection. New independent summary recomputes ratios from
+raw energies, verifies complete pairing and blocks undefined denominators. Its five unit
+tests include one bad matrix, missing/duplicate rows, hash mismatch and valid zero numerator;
+removing the per-matrix no-harm gate makes the test fail. Next transfer a clean summary
+source, verify payloads on Linux, mirror only small evidence and check metadata/arithmetic
+independently on Mac. No candidate pass/fail is claimed until that audit completes.
 
 C2.5 real collection completed at clean source `a56fb73d008c38550babf8add7b0515122b267a9`
 in `collection/`: Linux223 CPU tests/smoke/goldens and three CUDA proof tests pass. RTX4090
