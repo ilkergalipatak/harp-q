@@ -1,9 +1,14 @@
-import copy
+import json
 from pathlib import Path
 import tempfile
 import unittest
+import numpy as np
 
-from harpq.w4_artifacts import artifact_plan, validate_plan, validate_pair, snapshot_files, verify_files
+from harpq.w4_artifacts import (artifact_plan, validate_plan, validate_pair, snapshot_files,
+                                verify_files, inspect_packs)
+from harpq.chunk_container import write_chunked_container
+from harpq.model_pilot import storage_bytes
+from harpq.quantization import quantize_progressive
 from harpq.w4_protocol import SEEDS, conditions, GPTQ_SETTINGS, UPSTREAM_COMMIT, UPSTREAM_HASHES
 
 
@@ -97,6 +102,43 @@ class W4ArtifactTests(unittest.TestCase):
             for filename in ('../outside', str(Path(tmp)/'outside'), 'link'):
                 with self.assertRaises(ValueError):
                     snapshot_files(root, [filename])
+
+    def packs(self, root):
+        matrix = quantize_progressive(np.random.default_rng(3).normal(0, .1, (128, 128)))
+        write_chunked_container(root/'matrix-000', {'w':matrix})
+        record = dict(name='w', shape=[128,128], folder='matrix-000',
+                      storage=[storage_bytes(root/'matrix-000', p) for p in range(1,5)])
+        (root/'inventory.json').write_text(json.dumps(dict(matrices=[record])))
+        return [record]
+
+    def test_packs_all_prefixes_and_actual_budgets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = self.packs(root)
+            actual = inspect_packs(root, expected)
+            verify_files(actual['snapshot'])
+            self.assertEqual(actual['storage'], expected[0]['storage'])
+            self.assertEqual(len(actual['matrix_max_abs'][0]), 4)
+            self.assertTrue(all(np.isfinite(actual['matrix_max_abs'][0])))
+            expected[0]['storage'][1]['selected_logical_bytes'] += 1
+            with self.assertRaises(ValueError):
+                inspect_packs(root, expected)
+
+    def test_pack_corruption_and_geometry_mismatch_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = self.packs(root)
+            expected[0]['shape'] = [128,256]
+            with self.assertRaises(ValueError):
+                inspect_packs(root, expected)
+            expected[0]['shape'] = [128,128]
+            manifest = json.loads((root/'matrix-000'/'manifest.json').read_text())
+            pack = root/'matrix-000'/next(p['name'] for p in manifest['packs'] if p['size'] > 0)
+            data = bytearray(pack.read_bytes())
+            data[0] ^= 1
+            pack.write_bytes(data)
+            with self.assertRaises(ValueError):
+                inspect_packs(root, expected)
 
 
 if __name__ == '__main__':

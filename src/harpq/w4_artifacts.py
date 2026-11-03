@@ -1,7 +1,12 @@
 """B1 artifact identity/binding checks, independent of torch and model execution."""
+import json
 from pathlib import Path
 
+import numpy as np
+
+from .chunk_container import ChunkedContainerReader
 from .integrity import sha256_file
+from .model_pilot import load_prefix, storage_bytes
 from .w4_protocol import SEEDS, GPTQ_SETTINGS, UPSTREAM_COMMIT, UPSTREAM_HASHES
 
 
@@ -75,3 +80,42 @@ def verify_files(snapshot):
     for name, digest in snapshot['files'].items():
         if sha256_file(_inside(root, name)) != digest:
             raise ValueError(f'changed artifact file: {name}')
+
+
+def inspect_packs(root, expected_matrices):
+    """Decode/check all prefixes and freeze actual files; never calculate model quality."""
+    root = Path(root)
+    info = json.loads((root/'inventory.json').read_text())
+    matrices = info['matrices']
+    if [(e['name'], e['shape']) for e in matrices] != [
+            (e['name'], e['shape']) for e in expected_matrices]:
+        raise ValueError('pack projection geometry/coverage mismatch')
+    files, maxima, totals = ['inventory.json'], [], None
+    for index, (entry, old) in enumerate(zip(matrices, expected_matrices)):
+        if entry['folder'] != f'matrix-{index:03d}':
+            raise ValueError('unexpected matrix folder')
+        folder = root/entry['folder']
+        with ChunkedContainerReader(folder) as reader:
+            files.extend(f"{entry['folder']}/{name}" for name in
+                         ['manifest.json', 'index.bin', *(p['name'] for p in reader.manifest['packs'])])
+        current, peak = [], []
+        for prefix in range(1, 5):
+            storage = storage_bytes(folder, prefix)
+            if storage != entry['storage'][prefix-1] or any(storage[k] != old['storage'][prefix-1][k]
+                    for k in ('selected_pack_bytes', 'selected_logical_bytes')):
+                raise ValueError('physical/logical pack budget or stored accounting mismatch')
+            decoded = load_prefix(folder, entry['name'], prefix)
+            if list(decoded.shape) != entry['shape'] or not np.isfinite(decoded).all():
+                raise ValueError('invalid reconstructed prefix')
+            if np.max(np.abs(decoded)) > np.finfo(np.float16).max:
+                raise ValueError('prefix would overflow FP16 replay weights')
+            current.append(storage)
+            peak.append(float(np.max(np.abs(decoded))))
+        maxima.append(peak)
+        if totals is None:
+            totals = current
+        else:
+            totals = [{k: a[k]+b[k] for k in a} for a,b in zip(totals,current)]
+    if totals is None:
+        raise ValueError('no packed matrices')
+    return dict(snapshot=snapshot_files(root, files), storage=totals, matrix_max_abs=maxima)
