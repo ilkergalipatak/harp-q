@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## C2: representation diagnostic (scope approved; plan/tasks await review)
+## C2: representation diagnostic (scope and plan/tasks approved; implementation active)
 
 Contract: `docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`; implementation choices, CLI and limits:
 `tasks/plan.md`. C2.0–C2.8 are new tasks, not completed code or GPU results. Sequential only.

@@ -1,6 +1,6 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: scope approved; implementation plan for review
+## C2 representation diagnosis: scope/plan approved; preflight starting
 
 The user's latest “Tamam devam et” approves the bounded C2 diagnostic scope. Existing B1 TRAIN
 diagnostics were reanalysed without a new GPU/model run; report and reproduction command:
@@ -12,9 +12,11 @@ Mac201 tests, smoke and goldens pass again; log `build/c2-diagnosis-baseline.log
 `SPEC_REPRESENTATION_DIAGNOSTIC.md` is scope-approved:21 fixed matrices,
 two numerical grids × two base-prefix weights, a separate train-probe and no full-model PPL.
 The balanced grid is diagnostic-only and must NOT be serialized as v2 or sent to native code.
-The technical plan and tasks C2.0–C2.8 are now in `tasks/plan.md` / `tasks/todo.md`, awaiting
-review together before implementation. No fitter/format/default/dependency change or new
-Linux/GPU job has begun. After plan approval execute those bounded tasks without repeated
+The technical plan and tasks C2.0–C2.8 in `tasks/plan.md` / `tasks/todo.md` were approved
+together by the subsequent “Tamam devam et”. Initial SSH checks reach192.168.0.36:
+RTX4090, driver580.178.04, no active compute process,1.2TB free and locked `pip check` passes.
+Next create an isolated source/output root and verify old hashes plus Linux CPU gates.
+No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
 and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.
 Planning-only verification: Mac201 tests, smoke and both golden checks pass again in

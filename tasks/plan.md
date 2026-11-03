@@ -1,10 +1,11 @@
 # HARP-Q implementation plans
 
-## C2: bounded representation diagnostic — scope approved, execution plan for review
+## C2: bounded representation diagnostic — scope and execution plan approved
 
 The user's “Tamam devam et” approves the scope in
-`docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`. This section and tasks C2.0–C2.8 are the new
-implementation plan, awaiting review together. No C2 code or GPU measurement exists yet.
+`docs/SPEC_REPRESENTATION_DIAGNOSTIC.md`. The subsequent “Tamam devam et” approves this
+implementation plan and tasks C2.0–C2.8 together. Implementation starts with isolated preflight;
+no repeated approval pause is required for these tasks. No C2 quality result exists yet.
 All earlier completed plans below remain historical. Task state lives in `tasks/todo.md`.
 
 ### Purpose and stopping point

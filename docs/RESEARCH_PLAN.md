@@ -62,8 +62,8 @@ Approved next diagnostic scope: `SPEC_REPRESENTATION_DIAGNOSTIC.md`, grounded in
 train analysis `REPRESENTATION_DIAGNOSIS.md`. Before a full-Hessian implementation or another
 held-out model run, compare grid asymmetry and the p1/p2 objective on21 fixed matrices with
 four fixed numerical conditions. Balanced levels are not v2-compatible and remain diagnostic
-only. The execution plan/tasks C2.0–C2.8 await review in `tasks/plan.md` / `tasks/todo.md`;
-no new experiment or runtime-format change is claimed. C2 ends with all four conditions,
+only. The execution plan/tasks C2.0–C2.8 in `tasks/plan.md` / `tasks/todo.md` are now approved;
+implementation starts with preflight. No new quality result or runtime-format change is claimed. C2 ends with all four conditions,
 not an automatic follow-on sweep. On-demand SSD→RAM→GPU execution remains the main objective;
 the dense teacher is only a quality control. After this bounded diagnosis, explicitly return
 to the device-tensor/native real-model streaming boundary and its quality constraints.

@@ -1,8 +1,9 @@
 # C2 — Kod seviyeleri ve prefix hedefi için kontrollü tanı pilotu
 
-Tarih: 2026-11-03. Durum: **KAPSAM ONAYLI — uygulama planı/görevleri inceleme bekliyor.**
+Tarih: 2026-11-03. Durum: **KAPSAM VE UYGULAMA PLANI ONAYLI — uygulama sürüyor.**
 Kullanıcının “Tamam devam et” yanıtı bu sınırlı tanı kapsamını onaylar. Teknik sıra ve
-görevler `tasks/plan.md` / `tasks/todo.md` C2 bölümlerindedir; birlikte incelemeye sunulur.
+görevler `tasks/plan.md` / `tasks/todo.md` C2 bölümlerindedir; sonraki “Tamam devam et”
+yanıtıyla birlikte onaylanmıştır. Aynı kapsam için yeniden onay beklenmez.
 Bu belge uygulama veya yeni sonuç değildir. Tamamlanmış B1 kayıtları değiştirilmez.
 
 ## Amaç ve kapsam
@@ -190,7 +191,7 @@ hashleri ve yeniden çalıştırma komutları tutulur. Bağımsız özet bütün
 
 - Her zaman: deterministik seçim, bütün koşulları koruma, salt okunur eski kanıt, temiz
   ayrı kaynak/çıktı kökü, küçük kanıt arşivi ve açık backend/bit/örnek sayısı etiketleri.
-- Önce sor: uygulama planı/görevleri onayı; daha fazla seed/matris/λ, format veya codebook'un runtime'a
+- Önce sor: daha fazla seed/matris/λ, format veya codebook'un runtime'a
   alınması, full-Hessian/rotation/compensation, tam-model PPL, yeni model/veri/bağımlılık,
   default etkinleştirme, push/merge veya yayın.
 - Asla: S-grid'i v2 diye kaydetme, eski held-out veride tuning, kötü matris/koşul atlama,
@@ -198,6 +199,6 @@ hashleri ve yeniden çalıştırma komutları tutulur. Bağımsız özet bütün
   Git'e ekleme, aktif KV'yi SSD'ye taşıma, kullanıcı AGENTS.md veya kongre metnini değiştirme.
 
 **21 matris / dört sabit koşul / yalnız yerel train-probe tanısı** kapsamı onaylıdır.
-Bekleyen inceleme uygulama sırası ve görev listesidir; kapsam yeniden oylanmaz.
+Uygulama sırası ve görev listesi de onaylıdır; kapsam yeniden oylanmaz.
 Mevcut çalışan formatı korumak ile alternatif sayısal seviyeleri araştırmak ayrı tutulur.
 Tasarım onayı, henüz yazılmamış bir v3 formatını veya tam-model pilotunu onaylamaz.
