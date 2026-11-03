@@ -1,5 +1,27 @@
 # HARP-Q handoff
 
+## Active request: device-resident real-model streaming connection
+
+The user explicitly requested implementation and RTX4090 testing after C2. Existing code
+inspection confirms `CachedChunkSession::Run` still takes/returns host vectors and copies
+per-chunk finite-check rows to the host. No device-tensor/model adapter has been implemented.
+The next “Tamam devam et” APPROVES the module boundary/build order in root
+`CAPABILITY_MAP_STREAMED_MODEL.md`: `device-projection` → `streamed-tinyllama`.
+The first module's proposed contract is now `docs/SPEC_DEVICE_PROJECTION.md`: borrowed
+contiguous FP32 device vectors, caller-stream ordering, synchronous ready-on-return output,
+GPU finite checks with scalar status only, unchanged v2 stage/cache semantics and explicit
+traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
+SPEC APPROVAL IS PENDING under spec-driven-development; do not start implementation planning
+or code yet, and do not request module-map approval again. The second module's spec is not
+written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
+Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
+existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
+CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.
+The latest turn is documentation-only; source/test/build/lock files remain identical to the
+previously tested C2 checkpoint. No new test/benchmark run or environment change occurred.
+Preserve initial full-file SHA
+validation and distinguish its startup I/O from demand traffic in future evidence.
+
 ## Completed: C2 representation diagnostic (2026-11-03)
 
 C2.0–C2.8 are COMPLETE. Full report and reproduction commands:
