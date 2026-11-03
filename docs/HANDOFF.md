@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+## Proposed next slice: B1 calibrated W4 baseline
+
+The user asked to continue after C1. Read-only feasibility checks confirm driver580.178.04,
+an idle RTX4090, healthy locked venv and recovery source `4ff7ccf`. Mac174 tests/smoke/goldens
+pass. Original GPTQ source HEAD is pinned to `2d65066eeb06a5c9ff5184d8cebdf33662c67faf`;
+its numerical core and historical Llama wrapper were inspected, not installed/executed.
+
+`SPEC_W4_BASELINE_PILOT.md` is PROPOSED, awaiting scope approval. It defines broader unseen
+positions, three matched calibration samples, an upstream-grid RTN control, a GPTQ reference
+and all HARP-Q prefixes. No new model score, fit, dependency or native change in this turn.
+The spec-driven workflow stops for approval here; do not treat the proposal as a completed
+implementation or overwrite C1 records. Existing task/plan history is unchanged.
+
 ## Latest completed slice: C1 calibration (2026-11-03)
 
 User approved analyzing 4-bit loss, improving calibration and retesting on RTX 4090.
