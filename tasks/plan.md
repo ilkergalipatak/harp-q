@@ -1,5 +1,27 @@
 # HARP-Q implementation plans
 
+## Active: B1 approved calibrated W4 comparison
+
+User approved `docs/SPEC_W4_BASELINE_PILOT.md` and explicitly requested starting RTX4090 work.
+Execute this narrow sequence under that authority; no additional scope/plan approval pause.
+The MoE question is read-only feasibility analysis, not an additional implementation or download.
+
+Dependency order: isolated preflight/upstream pin → deterministic protocol/token collection →
+reference GPTQ adapter proof → frozen HARP-Q/GPTQ/grid artifacts → all20 held-out evaluations →
+independent gate/limitations/report/handoff. Shared data/GPU work is sequential; no agents needed.
+One calibration workload at a time; code/docs may be prepared while an approved run progresses.
+
+The highest risk is the old GPTQ Llama wrapper versus Transformers4.51.3. Keep upstream math
+unchanged, use observed layer kwargs for attention/RoPE, and prove unquantized forward parity
+and direct-core agreement before full-model fitting. Keep exceptions narrow and cleanup exact.
+No held-out scoring before all candidate artifacts are complete; no silent numerical retries.
+The new pure protocol module is NumPy-only; optional torch integration belongs in scripts.
+Existing model helpers and C1 fitter are reused unchanged, not copied into another framework.
+
+Checkpoints: (A) protocol CPU tests + tiny CUDA adapter gates; (B) complete artifact/hash/size
+inventory for three seeds; (C) all20 results + independent pairing/NLL/budget checks. Invalid
+baseline integration blocks comparative claims, while an unfavorable valid result is retained.
+
 ## Completed: C1 low-bit diagnosis and calibration
 
 User approved continuing with cause analysis, calibration improvement and RTX 4090 retest.

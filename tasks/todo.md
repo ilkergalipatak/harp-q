@@ -1,5 +1,27 @@
 # HARP-Q tasks
 
+## Active: B1 calibrated W4 comparison (approved to start)
+
+- [ ] B0 — New Linux experiment root, pinned upstream source, passive hardware and CPU gate.
+  Verify clean source/revisions, file hashes, CUDA availability and locked `pip check`.
+- [ ] B1 — Deterministic train/evaluation selection and immutable token manifest.
+  Files: protocol module, its unit tests, collection script (<=3); red/green selection/seed/hash tests.
+- [ ] B2 — Narrow GPTQ/grid adapter and proof on actual CUDA before full fitting.
+  Files: adapter + CUDA gate script (2); direct upstream parity, full-block forward equality,
+  input/grid errors, unexpected exception propagation, cleanup and coverage tests.
+- [ ] B3 — Train moments, unchanged C1 v2 fitting, official GPTQ and grid artifacts.
+  Files: preparation runner + focused gates (<=3); all154 projections, three fixed seeds,
+  immutable source/data hashes, identical HARP-Q physical/logical sizes; no evaluation yet.
+- [ ] B4 — Fresh-process20-condition evaluation with fixed32,768-target splits.
+  Files: evaluation runner + GPU gate (<=2); NLL oracle, backend labels, no missing prefix.
+- [ ] B5 — Independent summary and deliberately failing pairing/gate tests.
+  Files: summary module/script + tests (<=3); both splits/all seeds, source/data identity,
+  finite NLL reconstruction and declared5% gate without favorable-seed selection.
+- [ ] B6 — Full proof, measured decision, small evidence archive and recovery handoff.
+  Files: report, HANDOFF, research plan, task state; keep every failure and old evidence.
+
+Contract: `docs/SPEC_W4_BASELINE_PILOT.md`. No native/default/format/dependency changes.
+
 ## Completed: C1 low-bit calibration (approved)
 
 - [x] C0 — Preflight and frozen experiment contract; no active competing CUDA process.

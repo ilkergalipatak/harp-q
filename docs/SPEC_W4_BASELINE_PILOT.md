@@ -1,8 +1,10 @@
 # B1 — Calibrated W4 baseline and broader quality evidence
 
-Date: 2026-11-03. Status: **PROPOSED — awaiting scope approval; not implemented or measured.**
-The user's “Devam et” continues the research. C1 is complete; this is a new experiment contract,
-not permission to tune C1 on its observed test subset. No new GPU quality result is claimed here.
+Date: 2026-11-03. Status: **APPROVED — implementation/evidence in progress.**
+The user explicitly approved this scope and requested starting GPTQ/RTN comparisons on RTX4090.
+C1 is complete; this is a new experiment contract, not permission to tune its observed subset.
+No new GPU quality result is claimed by approval alone. The additional MoE question requests
+feasibility analysis, not a change to this dense experiment or a new model download.
 
 ## Objective and scope
 
@@ -22,7 +24,7 @@ Use the same frozen TinyLlama-1.1B assets and WikiText revision as C1:
   two initializations and moment floor0.01. No coefficient/codebook/Hessian compensation sweep.
 - Native kernel, v2 format, scheduler, default CLI, dependencies and congress prose stay unchanged.
 
-## Data policy — proposed frozen settings
+## Data policy — approved frozen settings
 
 Tokenization stays C1's double-newline joining, no added special tokens. Record original file,
 tokenizer and selected-position hashes, not just a seed. All indices below are zero-based.
@@ -99,7 +101,7 @@ Report per-window NLL sums/counts, token-weighted PPL, paired NLL deltas, all se
 their range. Do not average window PPLs. Three calibration seeds are not three independent test
 corpora; do not claim statistical significance or generalization from their spread.
 
-Proposed engineering triage gate: on BOTH splits and for ALL three seeds, HARP-Q p2 PPL must
+Engineering triage gate: on BOTH splits and for ALL three seeds, HARP-Q p2 PPL must
 be <=1.05× each of same-seed GPTQ4, existing RTN4 and upstream-grid RTN4; HARP-Q p4 must be
 <=1.05× FP16. All prefixes must execute finitely and all source/data/format checks must pass.
 This5% tolerance is a declared research prioritization rule, not statistical non-inferiority,
@@ -174,6 +176,7 @@ updated. A poor quality outcome is valid evidence, not grounds to change the gat
 - Never: commit weights/secrets/packs/full activations, alter user AGENTS.md or congress prose,
   overwrite historical evidence, page active KV to SSD, push/merge without authorization.
 
-Open approval: accept this20-condition/three-seed scope, the data allocation, original GPTQ
-reference and5% engineering gate? Once approved, prepare the small implementation slices and
-their verification checkpoints. No Phase2 implementation plan or code is approved by this file.
+Approval received for the20-condition/three-seed scope, data allocation, original GPTQ reference
+and5% gate, with an explicit request to start. Execute the bounded slices in `tasks/plan.md` and
+`tasks/todo.md`; do not insert repeated scope-approval pauses for the same work. New authority
+is still required for changes listed under Ask first. MoE remains explanatory/future work.
