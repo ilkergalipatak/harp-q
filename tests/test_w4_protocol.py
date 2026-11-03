@@ -66,6 +66,8 @@ class W4ProtocolTests(unittest.TestCase):
         np.testing.assert_array_equal(diagnostic_rows(4), np.arange(4))
         with self.assertRaises(ValueError):
             diagnostic_rows(0)
+        with self.assertRaises(ValueError):
+            diagnostic_rows(True)
 
     def test_twenty_conditions_no_missing_bad_prefix(self):
         names = conditions()

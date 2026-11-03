@@ -57,7 +57,10 @@ def main():
     assert not model.model.layers[0]._forward_pre_hooks
     original = model.model.layers[0]
     direct = copy.deepcopy(original)
-    names = ['self_attn.k_proj', 'self_attn.v_proj', 'self_attn.q_proj']
+    # Independent original ordering; projections within q/k/v or gate/up have identical
+    # inputs, so fitting them individually is an oracle for the grouped adapter.
+    names = ['self_attn.k_proj', 'self_attn.v_proj', 'self_attn.q_proj',
+             'self_attn.o_proj', 'mlp.up_proj', 'mlp.gate_proj', 'mlp.down_proj']
     expected_weights = {}
     for name in names:
         layer = direct.get_submodule(name)

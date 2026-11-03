@@ -20,7 +20,7 @@ def token_hash(tokens):
 
 
 def diagnostic_rows(total):
-    if not isinstance(total, (int, np.integer)) or total < 1:
+    if isinstance(total, (bool, np.bool_)) or not isinstance(total, (int, np.integer)) or total < 1:
         raise ValueError('positive total token count required')
     return np.linspace(0, total-1, min(256, total), dtype=np.int64)
 
