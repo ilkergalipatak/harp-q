@@ -1,6 +1,15 @@
 # HARP-Q handoff
 
-## C2 representation diagnosis: preparation complete; CUDA teacher collection next
+## C2 representation diagnosis: selected CUDA collector implemented; real collection next
+
+C2.5 implementation in progress: the pinned prepared reader rejects incomplete or changed
+payloads; focused tests pass and an inverted verification guard is detected by the tests.
+Mac223 CPU tests/smoke/goldens pass (`build/c2-collection-mac.log`). Three small CUDA hook
+tests passed on RTX4090 using the isolated `cuda-proof.knJADh/` source overlay, including
+global row selection, determinism, unchanged weights, missing/duplicate/nonfinite input
+and cleanup after failure. This overlay is correctness evidence only, not the real run.
+Next create a clean collection source checkout, rerun Linux CPU/CUDA gates there, then
+collect the fixed64 windows/256 rows; no new quantizer fits or PPL experiments are allowed.
 
 The user's latest “Tamam devam et” approves the bounded C2 diagnostic scope. Existing B1 TRAIN
 diagnostics were reanalysed without a new GPU/model run; report and reproduction command:

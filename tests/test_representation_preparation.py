@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 from prepare_representation import prepare_matrix, require_complete, freeze_prepared, write_json
 from harpq.calibration import quantize_calibrated
 from harpq.representation_diagnostic import fit_pair
-from harpq.representation_artifacts import read_pair
+from harpq.representation_artifacts import read_pair, read_prepared
 from harpq.representation_protocol import matrix_names, make_protocol
 from harpq.integrity import sha256_file
 from harpq.w4_artifacts import snapshot_files, verify_files
@@ -113,6 +113,16 @@ class RepresentationPreparationTests(unittest.TestCase):
             self.assertEqual(len(catalog['matrices']),21)
             self.assertEqual(len(catalog['snapshot']['files']),191)
             verify_files(catalog['snapshot'])
+            digest = sha256_file(root/'catalog.json')
+            loaded,frozen = read_prepared(root/'catalog.json',digest)
+            self.assertEqual(loaded,catalog)
+            self.assertEqual(frozen,protocol)
+            self.assertEqual(read_prepared(root/'catalog.json',digest,verify_payloads=False)[0],catalog)
+            payload.write_bytes(original+b'corrupt')
+            with self.assertRaises(ValueError):
+                read_prepared(root/'catalog.json',digest)
+            with self.assertRaises(ValueError):
+                read_prepared(root/'catalog.json','0'*64,verify_payloads=False)
 
 
 if __name__ == '__main__':

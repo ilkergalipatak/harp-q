@@ -7,6 +7,7 @@ import numpy as np
 
 from .integrity import sha256_file, verify_sha256_file
 from .representation_diagnostic import CONDITIONS, DiagnosticPair
+from .representation_protocol import _record, matrix_names
 from .w4_artifacts import verify_files
 
 
@@ -73,3 +74,56 @@ def read_pair(folder, *, expected_sha256, matrix, condition, provenance):
         raise ValueError('diagnostic metadata/identity mismatch')
     verify_files(snapshot)
     return pair
+
+
+def read_prepared(path, expected_sha256, *, verify_payloads=True):
+    """Read a pinned complete experiment; metadata-only mode is for small evidence mirrors.
+
+    Even metadata-only mode verifies the protocol and all84 pair metadata files. It does
+    not attest to NPZ/model payloads. The CUDA caller separately verifies model_snapshot.
+    """
+    path = Path(path)
+    verify_sha256_file(path,expected_sha256)
+    catalog = json.loads(path.read_text())
+    if (catalog.get('schema') != 'harpq-representation-catalog-v1' or
+            catalog.get('diagnostic_only') is not True or
+            [m['name'] for m in catalog['matrices']] != matrix_names()):
+        raise ValueError('complete C2 catalog required')
+    verify_sha256_file(path.parent/'protocol.json',catalog['protocol_sha256'])
+    protocol = json.loads((path.parent/'protocol.json').read_text())
+    expected = _record(protocol['train_token_count'],protocol['calibration_blocks'],
+                       protocol['identity'],protocol['probe_token_sha256'])
+    if (_wire(protocol) != _wire(expected) or
+            catalog['source_commit'] != protocol['identity']['source_commit']):
+        raise ValueError('frozen protocol/source mismatch')
+    files = catalog['snapshot']['files']
+    names = {'protocol.json','probe-tokens.npz'}
+    if files.get('protocol.json') != catalog['protocol_sha256']:
+        raise ValueError('protocol snapshot mismatch')
+    for i,entry in enumerate(catalog['matrices']):
+        ref = f'matrix-{i:03d}/reference.npz'
+        if (entry.get('a05_exact_parity') is not True or set(entry['pairs']) != set(CONDITIONS)
+                or entry['reference_file'] != ref or files.get(ref) != entry['reference_sha256']
+                or entry['provenance']['protocol_sha256'] != catalog['protocol_sha256']
+                or entry['provenance']['source_commit'] != catalog['source_commit']):
+            raise ValueError('incomplete/misbound prepared matrix')
+        names.add(ref)
+        for condition,binding in entry['pairs'].items():
+            folder = f'matrix-{i:03d}/{condition}'
+            metadata,payload = folder+'/diagnostic.json',folder+'/arrays.npz'
+            if binding['folder'] != folder or files.get(metadata) != binding['metadata_sha256']:
+                raise ValueError('misbound diagnostic pair')
+            verify_sha256_file(path.parent/metadata,binding['metadata_sha256'])
+            pair = json.loads((path.parent/metadata).read_text())
+            if (pair['sha256'] != files.get(payload) or pair['condition'] != condition or
+                    pair['matrix'] != entry['name'] or pair['provenance'] != entry['provenance']):
+                raise ValueError('pair/catalog identity mismatch')
+            names.update((metadata,payload))
+    if set(files) != names:
+        raise ValueError('incomplete/unexpected prepared file coverage')
+    if verify_payloads:
+        if Path(catalog['snapshot']['root']).resolve() != path.parent.resolve():
+            raise ValueError('payload verification requires the original prepared root')
+        verify_files(catalog['snapshot'])
+    verify_sha256_file(path,expected_sha256)
+    return catalog,protocol
