@@ -64,5 +64,79 @@ class RepresentationMathTests(unittest.TestCase):
             fit_scales(w*100000, d, q, q*0, .05)
 
 
+class RepresentationPairTests(unittest.TestCase):
+    def test_a05_is_bit_identical_to_original_on_padding_and_multiple_fit_chunks(self):
+        from harpq.representation_diagnostic import fit_pair
+        from harpq.calibration import quantize_calibrated
+        from harpq.quantization import dequantize_prefix, unpack_2bit, _matrix_to_group_blocks
+        rng = np.random.default_rng(9)
+        for shape in ((3, 129), (129, 257)):
+            w = rng.normal(0, .15, shape).astype(np.float32)
+            for moment in (None, np.zeros(shape[1]), np.exp(np.linspace(-4, 4, shape[1]))):
+                original = quantize_calibrated(w, input_second_moment=moment)
+                pair = fit_pair(w, 'A05', input_second_moment=moment)
+                for i in range(2):
+                    codes = unpack_2bit(original.stages[i].packed_codes, np.prod(original.padded_shape))
+                    grouped = _matrix_to_group_blocks(codes.reshape(original.padded_shape), (128,128), 128)
+                    np.testing.assert_array_equal(pair.indices[i], grouped.reshape(-1,128)+2)
+                    np.testing.assert_array_equal(pair.scales[i], original.stages[i].scales.reshape(-1))
+                    self.assertEqual(pair.decode(i+1).tobytes(), dequantize_prefix(original,i+1).tobytes())
+
+    def test_all_conditions_have_finite_replay_and_protected_fit_traces(self):
+        from harpq.representation_diagnostic import fit_pair
+        rng = np.random.default_rng(53)
+        for condition in ('A05', 'A10', 'S05', 'S10'):
+            for w in (rng.normal(0,.2,(2,129)), np.full((2,129), .15), np.full((2,129), -.15),
+                      np.zeros((2,129))):
+                m2 = np.exp(np.linspace(-2, 2, 129))
+                pair = fit_pair(w, condition, input_second_moment=m2)
+                again = fit_pair(w, condition, input_second_moment=m2*16)
+                self.assertEqual(pair.indices.tobytes(), again.indices.tobytes())
+                self.assertEqual(pair.scales.tobytes(), again.scales.tobytes())
+                self.assertEqual(pair.fit_trace.shape, (17,2))
+                self.assertTrue(np.isfinite(pair.fit_trace).all())
+                self.assertTrue(np.all(np.diff(pair.fit_trace, axis=0) <= 0))
+                for prefix in (1, 2):
+                    self.assertTrue(np.isfinite(pair.decode(prefix)).all())
+                    self.assertEqual(pair.decode(prefix).shape, w.shape)
+                    if not np.any(w):
+                        np.testing.assert_array_equal(pair.decode(prefix), w)
+                self.assertFalse(pair.indices.flags.writeable)
+                self.assertFalse(pair.scales.flags.writeable)
+
+    def test_trace_final_objective_matches_stored_scales_and_selected_lambda(self):
+        from harpq.representation_diagnostic import fit_pair
+        from harpq.quantization import _group_blocks_to_matrix
+        w = np.random.default_rng(10).normal(0,.1,(128,128)).astype(np.float32)
+        d = np.linspace(.1, 3, 128); normalized = d/d.mean()+.01
+        for condition in ('A05', 'A10', 'S05', 'S10'):
+            pair = fit_pair(w, condition, input_second_moment=d)
+            values = pair.indices.astype(np.float64)-(2 if condition[0]=='A' else 1.5)
+            decoded = [_group_blocks_to_matrix((values[i]*pair.scales[i,:,None].astype(float)).reshape(
+                        1,1,128,1,128),(128,128),(128,128)) for i in range(2)]
+            d1 = np.sum(normalized*(w-decoded[0])**2)
+            d2 = np.sum(normalized*(w-decoded[0]-decoded[1])**2)
+            lam = .05 if condition.endswith('05') else 1.
+            np.testing.assert_allclose(pair.fit_trace[-1], [lam*d1+d2,d2], rtol=2e-15)
+
+    def test_invalid_boundaries_do_not_enter_production_decoder(self):
+        from harpq.representation_diagnostic import fit_pair
+        from harpq.quantization import dequantize_prefix
+        for weights in ([], [[np.nan]], [[np.inf]], [[1j]], np.empty((0,2))):
+            with self.assertRaises((ValueError, TypeError)):
+                fit_pair(weights, 'A05')
+        for moment in ([1], [1,-1], [1,np.inf], [1,1j]):
+            with self.assertRaises(ValueError):
+                fit_pair(np.ones((1,2)), 'A05', input_second_moment=moment)
+        with self.assertRaises(ValueError):
+            fit_pair(np.ones((1,2)), 'S99')
+        pair = fit_pair(np.zeros((1,2)), 'S05')
+        with self.assertRaises(TypeError):
+            dequantize_prefix(pair, 1)
+        for prefix in (0,3,True,1.5):
+            with self.assertRaises((TypeError,ValueError)):
+                pair.decode(prefix)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -19,8 +19,12 @@ New root `/home/ilkergalipatak/harpq-representation.rJgnfF`; clean `preflight/` 
 Linux201 CPU tests/smoke/both goldens pass, B1 full payload verification passes, original
 model/train/token hashes match. CUDA torch2.7.1+cu126 reports12.6, filesystem ext4.
 Evidence: root `cpu-preflight.log`, `b1-preflight-summary.json`; Mac `build/c2-preflight-check.log`.
-The initial numerical assignment/scale solver and four tests are added, with an independent
-16-pair oracle and weighted least-squares oracle; whole-pair fitting/parity is next.
+The isolated numerical pair/fitter is implemented with eight tests: independent16-pair and
+weighted least-squares oracles, exact A05 codes/scales/decoded-prefix parity, signed/zero/
+padded/rank-deficient groups and stored-objective traces. Mac209 tests/smoke/goldens pass
+(`build/c2-pair-full.log`); assignment and acceptance mutations are detected. Recompile the
+module after same-size rapid mutation/restore: Python timestamp bytecode caching was observed.
+C2.2 artifact isolation is next; no real-matrix C2 fitting or probe collection has run.
 No C2 quality/GPU experiment has run yet. Execute those bounded tasks without repeated
 approval pauses for the same scope; correctness gates can still stop a run. B1 is complete
 and its records remain unchanged. Preserve the unrelated user AGENTS.md edit and congress prose.

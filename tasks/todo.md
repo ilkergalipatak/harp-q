@@ -16,8 +16,10 @@ Each behavior change starts with failing deterministic tests. Use the full Mac/L
   - Evidence: clean source b5954d7 in `/home/ilkergalipatak/harpq-representation.rJgnfF/preflight`;
     Linux201 tests/smoke/goldens, locked pip/CUDA checks and B1 payload verification pass.
 
-- [ ] **C2.1 — Numeric diagnostic pair.** Depends: C2.0. Scope: small, two files.
-  - In progress: four independent assignment/scale tests pass; pair fitting/parity pending.
+- [x] **C2.1 — Numeric diagnostic pair.** Depends: C2.0. Scope: small, two files.
+  - Evidence: eight numerical tests pass, including exact A05 parity across padding and
+    multiple512-group chunks; Mac209 full tests/smoke/goldens pass (`build/c2-pair-full.log`).
+    Deliberately weakened acceptance is rejected by tests (`build/c2-pair-mutation.log`).
   - Acceptance: A05 codes/scales/FP32 prefix values exactly match the existing fitter;
     both grids/lambdas follow exhaustive-pair and stored-scale acceptance oracles;
     sign-only/zero/rank-deficient/padded/overflow/tie cases are deterministic and safe.
