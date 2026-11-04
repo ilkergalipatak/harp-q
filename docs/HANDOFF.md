@@ -13,22 +13,36 @@ GPU finite checks with scalar status only, unchanged v2 stage/cache semantics an
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
 The user's “onaylıyorum” approves that contract. The implementation plan and task list
 DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED together on2026-11-04.
-No further map/spec/plan approval is needed. DP0 is in progress: isolated Linux baseline,
+No further map/spec/plan approval is needed. DP0 is complete: isolated Linux baseline,
 profile, CPU gates and existing native regression, followed by the shared executor/device
 operator and independent traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
-not a full-model forward. No DP task or new CUDA test has run. The second module's spec is
+not a full-model forward. New device-operator tests have not run. The second module's spec is
 not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
 CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No environment change. Source/test/build/lock files still
-match the C2 checkpoint; new baseline test results are pending.
+match the C2 checkpoint; DP0 refreshed the baseline without changing runtime code.
 DP0 isolated root: `/home/ilkergalipatak/harpq-device-projection.sGers3`.
 Mac reference baseline passed233 tests, smoke and both goldens (`build/dp0-mac-reference.log`).
-Mac native configure could not start: `cmake` is not on PATH or in the checked Homebrew,
-application and bundled-runtime locations (`build/dp0-mac-native.log`). No installation was
-attempted. Linux baseline verification can proceed independently; DP1 waits for the full gate.
+Initial Mac native configure could not start (`build/dp0-mac-native.log`). The user explicitly
+approved project-local CMake installation:3.28.3 from https://pypi.org/project/cmake/3.28.3/,
+wheel SHA256 f27187ae016b089d1c1fca6a24b3af58f9d79471097eaa3b7a7a7623ad12ea89.
+Use `build/tools/cmake-3.28.3/cmake/data/bin/cmake` and sibling `ctest`, not a changed PATH.
+System settings, runtime locks and bundled Python environment were not modified.
+Mac native9 pass/13 explicit CUDA/Linux skips (`build/dp0-mac-native-installed.log`).
+Linux d20bb7f baseline:233 reference tests/smoke/goldens; explicit CUDA/io_uring ON,
+arch89/G++12 Release CTest22/22 pass with zero skips (`dp0-linux.log` at the isolated root).
+Profile SHA256064648b8403352598fa2fa237558d3e093391666f2883cce204ed037827b8bfb;
+native probe20d118c91996d5662c86dc4d76e235cc8f50abd31184fd370fb26768a363305b;
+CMakeCache44ad9a256f53bbd75ba57161a90c51bf67f2137f8cc13b71cdd0e9b44fd3d699.
+Source bundle `build/dp0-baseline.bundle` / Linux `baseline.bundle` SHA256
+11d9555037892382a71c55e8d13ad94d079cf9e0729890e01a043fd0f3915950.
+`dp0-linux.sh` retains exact commands. `host-baseline/` retains four-budget52-call
+host-probe inputs/outputs and original v2 fixture for DP1 differential replay; NumPy/policy
+oracle passes. Its `hashes.json` SHA2565536424bf39b7cd561fe10e192e5474ad3b6020245be9d4eaf3231b99ad79d4b.
+Do not edit the baseline checkout/artifacts. Next: DP1 pure shared-executor extraction.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
 

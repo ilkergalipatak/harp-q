@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — plan/tasks approved, DP0 in progress
+## Device projection — plan/tasks approved, DP0 complete
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; execute sequentially, starting with DP0. Each behavior change
@@ -8,7 +8,11 @@ gets a failing deterministic test first; each accepted increment gets focused te
 review and an atomic commit. Bookkeeping in this file/HANDOFF accompanies the code slices.
 Checkpoint failures stop progression; new scope requires approval, passing checkpoints do not.
 
-- [ ] **DP0 — Isolated baseline.** Depends: plan/task approval. Scope: small, evidence only.
+- [x] **DP0 — Isolated baseline.** Depends: plan/task approval. Scope: small, evidence only.
+  - Evidence2026-11-04: clean d20bb7f on Linux; Mac/Linux233 tests, smoke/both goldens pass.
+    Linux CUDA22/22 with zero skips; Mac CPU-native9 pass/13 explicit platform skips.
+    Frozen52 host calls across four budgets pass independent NumPy/policy checks.
+    User-approved CMake3.28.3 is isolated under Mac `build/tools`; system/venv unchanged.
   - Acceptance: fresh Linux root/clean source snapshot with recorded hashes; actual GPU,
     filesystem/toolchain and existing venv verified; CPU and old native CUDA gates pass with
     no required GPU/direct-I/O skip. Existing measured snapshots remain untouched.

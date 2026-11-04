@@ -4,8 +4,8 @@
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
 `docs/SPEC_DEVICE_PROJECTION.md`. On2026-11-04 the user explicitly approved this plan and
-DP0–DP8 together and requested RTX4090 execution. **Implementation is authorized; DP0 is
-in progress.** Earlier completed plans remain below.
+DP0–DP8 together and requested RTX4090 execution. **DP0 is complete; DP1 is next.**
+Earlier completed plans remain below.
 
 ### Outcome and scope
 
