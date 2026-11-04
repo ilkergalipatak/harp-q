@@ -1,7 +1,8 @@
 # Spec: GPU'da kalan projeksiyon giriş/çıkışı
 
 Modül: **`device-projection`**, onaylı `CAPABILITY_MAP_STREAMED_MODEL.md` içindeki ilk modül.
-Tarih: 2026-11-03. Durum: **SÖZLEŞME ONAYLI — uygulama yok.**
+Tarih: 2026-11-03; durum güncellemesi:2026-11-04. **SÖZLEŞME ONAYLI — DP0–DP2 tamam;
+public device operatörü henüz uygulanmadı.**
 Kullanıcının “onaylıyorum” yanıtı bu sözleşmeyi onayladı. DP0–DP8 uygulama planı ve görevleri
 2026-11-04 tarihinde ayrıca onaylandı; durum `tasks/plan.md` ile `tasks/todo.md` içindedir. Sözleşme onayı,
 henüz yapılmamış CUDA testinin geçtiği veya tam-model entegrasyonunun tamamlandığı anlamına gelmez.
@@ -213,16 +214,17 @@ kalite veya toplam-model VRAM kazanımı bu modülün sonucu sayılamaz. Başar�
 
 ## Komutlar
 
-Aşağıdaki temel komutlar mevcut araçlardır; bu tur çalıştırılmadı. Yeni modül için özel
-test hedefleri/CLI seçenekleri plan aşamasında adlandırılacak; burada mevcutmuş gibi yazılmaz.
+Aşağıdaki temel komutlar mevcut araçlardır; gerçekleşen koşular `docs/HANDOFF.md` içindedir.
+DP2 ile `native.device_finite` eklendi; diğer özel hedef/CLI'lerin uygulama durumu görev
+listesindedir. Mac'te kullanıcı onayıyla yalnız proje içi CMake3.28.3 kuruldu.
 Linux komutları yeni, temiz ve hash'i kaydedilmiş checkout'ta; önce CPU kapısı, sonra CUDA.
 
 ```sh
 # Mac: CPU reference; yeni CUDA performans çıkarımı yapılmaz
 make test smoke golden-check PYTHON=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
-cmake -S . -B build/device-projection-cpu -DHARPQ_ENABLE_CUDA=OFF -DHARPQ_ENABLE_IO_URING=OFF -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
-cmake --build build/device-projection-cpu --parallel 4
-ctest --test-dir build/device-projection-cpu --output-on-failure
+build/tools/cmake-3.28.3/cmake/data/bin/cmake -S . -B build/device-projection-cpu -DHARPQ_ENABLE_CUDA=OFF -DHARPQ_ENABLE_IO_URING=OFF -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/Users/ilkergalipatak/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3
+build/tools/cmake-3.28.3/cmake/data/bin/cmake --build build/device-projection-cpu --parallel 4
+build/tools/cmake-3.28.3/cmake/data/bin/ctest --test-dir build/device-projection-cpu --output-on-failure
 
 # Linux: kaynak/ortam ve CPU doğrulaması CUDA uygulamasından önce
 git status --porcelain

@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — DP0/DP1 complete, DP2 next
+## Device projection — DP0–DP2 / checkpoint A complete, DP3 next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; execute sequentially, starting with DP0. Each behavior change
@@ -34,7 +34,11 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     `cached_chunk_execution.cpp`, new `session_projection_io.hpp` (all under `native/src/`),
     `native/cuda/CMakeLists.txt`.
 
-- [ ] **DP2 — GPU-only finite validation.** Depends: DP1. Scope: medium.
+- [x] **DP2 — GPU-only finite validation.** Depends: DP1. Scope: medium.
+  - Evidence: missing-implementation RED link failure, then406 CUDA finite cases and10 invalid
+    views pass. Omitted-reset mutant fails and is restored/hash-checked. Final Linux CUDA23/23,
+    zero skips; CPU-OFF10 pass/13 skips, Mac9 pass/14 skips. Mac/Linux233 tests/smoke/goldens pass.
+    The helper is not yet connected to a public device projection or model adapter.
   - Acceptance: input/bias share one reset/reduction flag; chunk checks reuse it without
     stale status; finite/NaN/Inf, zeros, tails and successive calls match independent oracles.
     Only one uint32 status payload may leave GPU per check.
@@ -42,7 +46,7 @@ Checkpoint failures stop progression; new scope requires approval, passing check
   - Files: new `native/src/device_finite.hpp`, `device_finite.cu`, new
     `native/tests/device_finite_test.cu`, `native/cuda/CMakeLists.txt`, `native/CMakeLists.txt`.
 
-- [ ] **Checkpoint A (DP0–DP2):** baseline provenance retained, old host regression unchanged,
+- [x] **Checkpoint A (DP0–DP2):** baseline provenance retained, old host regression unchanged,
   finite helper proven on CUDA; review/report evidence before integrating device execution.
 
 - [ ] **DP3 — Borrowed device-view validation.** Depends: checkpoint A. Scope: medium.

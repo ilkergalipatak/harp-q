@@ -13,9 +13,9 @@ GPU finite checks with scalar status only, unchanged v2 stage/cache semantics an
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
 The user's “onaylıyorum” approves that contract. The implementation plan and task list
 DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED together on2026-11-04.
-No further map/spec/plan approval is needed. DP0 is complete: isolated Linux baseline,
-profile, CPU gates and existing native regression, followed by the shared executor/device
-operator and independent traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
+No further map/spec/plan approval is needed. DP0–DP2/checkpoint A are complete: isolated
+baseline, shared executor and GPU finite helper. DP3 borrowed-view validation is next,
+then DP4 device operator and DP5/DP6 cache/traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
 not a full-model forward. New device-operator tests have not run. The second module's spec is
 not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
@@ -30,7 +30,8 @@ Initial Mac native configure could not start (`build/dp0-mac-native.log`). The u
 approved project-local CMake installation:3.28.3 from https://pypi.org/project/cmake/3.28.3/,
 wheel SHA256 f27187ae016b089d1c1fca6a24b3af58f9d79471097eaa3b7a7a7623ad12ea89.
 Use `build/tools/cmake-3.28.3/cmake/data/bin/cmake` and sibling `ctest`, not a changed PATH.
-System settings, runtime locks and bundled Python environment were not modified.
+System settings, runtime locks and bundled Python environment were not modified. This is
+the sole additional environment action explicitly approved during implementation.
 Mac native9 pass/13 explicit CUDA/Linux skips (`build/dp0-mac-native-installed.log`).
 Linux d20bb7f baseline:233 reference tests/smoke/goldens; explicit CUDA/io_uring ON,
 arch89/G++12 Release CTest22/22 pass with zero skips (`dp0-linux.log` at the isolated root).
@@ -56,7 +57,32 @@ was restored/hash-checked, rebuilt, and followed by passing52-call replay and bo
 CTest cases (`dp1-restored-replay.log`, `dp1-restored-ctest.log`). `dp1-verify.sh` records
 the exact review experiment. Five-axis review found no changed validation/cache policy,
 unbounded allocation or public API; no speed claim accompanies the private dispatch.
-Next: DP2 GPU finite helper, test-first. No new model test or quantizer change.
+DP1 clean source5da9ae05a2c5210a2aec9485aab3118ca08e5678; native files matched the tested
+checkout before adopting that commit without force/overwrite. Source bundle SHA256
+f79bb620d66ed34c498831eba3fce9bf496549c17a37d1cd53321b09912a30b0.
+`dp1-evidence.tar.gz` SHA256feed5da38e1b400f31684fe2503c134c13035c650dae6bac7a48323d4ab22f40.
+
+DP2/checkpoint A complete: private `device_finite.hpp/.cu` resets/reduces one GPU uint32 flag
+over input/bias on the supplied stream. No helper allocation, host activation copy or hidden
+device synchronization. It is not wired into host Run or a new device operator yet.
+Test-first evidence: `dp2-red-build.log` has the expected missing LaunchFiniteCheck symbol;
+`dp2-green-test.log` has406 finite +10 invalid-view cases on RTX4090 (default/nonblocking,
+NaN/Inf, signed zero/subnormal/max finite, tails/grid-stride, dirty status and unchanged bits).
+The test harness uploads/readbacks fixture arrays; those are not claimed to be operator traffic.
+An omitted-reset mutant fails with the expected oracle mismatch; restoration hash verifies
+and full CUDA CTest23/23 passes without skips (`dp2-mutation-test.log`, `dp2-final-ctest.log`).
+Linux CPU-only10 pass/13 explicit CUDA skips (`dp2-linux-cpu.log`); Mac9 pass/14 explicit
+CUDA/Linux skips (`build/dp2-mac-native.log`). Final233 CPU tests/smoke/both goldens pass on
+each host (`dp2-linux-reference.log`, Mac `build/dp2-mac-reference.log`). GPU compute list is empty.
+Five-axis review: bounded256-thread/1024-block scan, addressable-count guard, prior CUDA error
+propagation, one flag/no payload allocation, no public ABI or new runtime dependency.
+CUDA12.0 contracts checked against NVIDIA's [isfinite documentation](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-math-api/group__CUDA__MATH__SINGLE.html)
+and [stream-ordered memset](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/group__CUDART__MEMORY.html).
+
+Next authorized task: DP3, then DP4. Do not repeat map/spec/plan approval. No public
+RunDeviceProjection, independent activation-traffic ledger, real16-matrix-prefix checks or
+TinyLlama integration is complete; do not claim zero-copy whole-model streaming/performance.
+No quantizer, format/default, KV handling, model weights, runtime locks or congress prose changed.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
 

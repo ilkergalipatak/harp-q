@@ -10,6 +10,12 @@ if(NOT TARGET HARPQ::packet_io)
     "configure with HARPQ_ENABLE_CUDA=OFF on unsupported hosts")
 endif()
 
+add_library(harpq_device_finite STATIC ../src/device_finite.cu)
+target_compile_features(harpq_device_finite PUBLIC cxx_std_17 cuda_std_17)
+target_link_libraries(harpq_device_finite PUBLIC CUDA::cudart)
+set_target_properties(harpq_device_finite PROPERTIES
+  CXX_EXTENSIONS OFF CUDA_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+
 add_library(harpq_cuda_oracle STATIC
   ../src/cuda_oracle.cu
 )
@@ -200,6 +206,12 @@ set_target_properties(harpq_gemv_benchmark PROPERTIES
 )
 
 if(BUILD_TESTING)
+  add_executable(harpq_device_finite_test ../tests/device_finite_test.cu)
+  target_compile_features(harpq_device_finite_test PRIVATE cxx_std_17 cuda_std_17)
+  target_link_libraries(harpq_device_finite_test PRIVATE harpq_device_finite)
+  set_target_properties(harpq_device_finite_test PROPERTIES CXX_EXTENSIONS OFF CUDA_EXTENSIONS OFF)
+  add_test(NAME native.device_finite COMMAND harpq_device_finite_test)
+  set_tests_properties(native.device_finite PROPERTIES TIMEOUT 30)
   add_test(NAME native.destination_benchmark_smoke COMMAND harpq_destination_benchmark --smoke)
   set_tests_properties(native.destination_benchmark_smoke PROPERTIES TIMEOUT 30)
   add_executable(harpq_cuda_oracle_test

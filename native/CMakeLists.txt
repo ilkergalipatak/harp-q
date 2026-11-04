@@ -201,6 +201,7 @@ elseif(BUILD_TESTING)
   add_executable(harpq_cuda_unavailable tests/cuda_unavailable.cpp)
   target_compile_features(harpq_cuda_unavailable PRIVATE cxx_std_17)
   foreach(cuda_test IN ITEMS
+      native.device_finite
       native.cuda_oracle
       native.progressive_gemv
       native.cuda_packet_ring
