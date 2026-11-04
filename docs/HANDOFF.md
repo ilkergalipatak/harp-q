@@ -22,8 +22,8 @@ Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
 CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
-1.2TiB free on /dev/nvme0n1p4. No environment change. Source/test/build/lock files still
-match the C2 checkpoint; DP0 refreshed the baseline without changing runtime code.
+1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
+files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
 DP0 isolated root: `/home/ilkergalipatak/harpq-device-projection.sGers3`.
 Mac reference baseline passed233 tests, smoke and both goldens (`build/dp0-mac-reference.log`).
 Initial Mac native configure could not start (`build/dp0-mac-native.log`). The user explicitly
@@ -79,8 +79,20 @@ propagation, one flag/no payload allocation, no public ABI or new runtime depend
 CUDA12.0 contracts checked against NVIDIA's [isfinite documentation](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-math-api/group__CUDA__MATH__SINGLE.html)
 and [stream-ordered memset](https://docs.nvidia.com/cuda/archive/12.0.0/cuda-runtime-api/group__CUDART__MEMORY.html).
 
+DP2 clean source `b8e21e514440afe5a0726fcf4dfb8e8b3f8a04b3`; tested native files were
+matched to that commit before adopting it, with a clean final Linux checkout. Source bundle
+`build/dp2-source.bundle` / Linux `dp2-source.bundle` SHA256
+909205da56dbd49e2164bc9a9f7eb1c851aae73fbcca08fac81064318fe479e4.
+Finite test binary SHA256d8adda518f97671928184e05d53415606c7e3c8673712a79b1d8a80107f655d5;
+CMakeCache SHA25681219a4965750c33abd523cefeadcfc683ee2b09cecc456c7b6cfa2b33c7375f.
+`dp2-evidence.tar.gz` SHA256a783736906190e214c0efe9ecc0a31b22fac38e441ddac1344810fbdc7a79ce7.
+DP1/DP2 small evidence archives are copied/hash-verified under Mac `build/`; they contain
+logs, test XML, CMake cache, review scripts/patches and identities, no weights/packs/activations.
+`baseline/`, `dp1/`, `dp2/` under the isolated Linux root are now frozen; make a new DP3
+checkout from the source bundle rather than changing these measured snapshots.
+
 Next authorized task: DP3, then DP4. Do not repeat map/spec/plan approval. No public
-RunDeviceProjection, independent activation-traffic ledger, real16-matrix-prefix checks or
+RunDeviceProjection, independent activation-traffic ledger, the16 real projection/prefix/budget checks or
 TinyLlama integration is complete; do not claim zero-copy whole-model streaming/performance.
 No quantizer, format/default, KV handling, model weights, runtime locks or congress prose changed.
 Preserve initial full-file SHA

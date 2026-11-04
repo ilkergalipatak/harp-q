@@ -3,7 +3,7 @@
 ## Device projection — DP0–DP2 / checkpoint A complete, DP3 next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
-Plan/tasks approved2026-11-04; execute sequentially, starting with DP0. Each behavior change
+Plan/tasks approved2026-11-04; continue sequentially from the first unchecked task. Each behavior change
 gets a failing deterministic test first; each accepted increment gets focused tests, source
 review and an atomic commit. Bookkeeping in this file/HANDOFF accompanies the code slices.
 Checkpoint failures stop progression; new scope requires approval, passing checkpoints do not.
