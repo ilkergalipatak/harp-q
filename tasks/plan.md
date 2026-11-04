@@ -1,10 +1,11 @@
 # HARP-Q implementation plans
 
-## Device projection: approved contract, proposed implementation plan
+## Device projection: approved contract and implementation plan
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
-`docs/SPEC_DEVICE_PROJECTION.md`. **This plan and DP0–DP8 in `tasks/todo.md` await joint
-approval; implementation has not started.** Earlier completed plans remain below.
+`docs/SPEC_DEVICE_PROJECTION.md`. On2026-11-04 the user explicitly approved this plan and
+DP0–DP8 together and requested RTX4090 execution. **Implementation is authorized; DP0 is
+in progress.** Earlier completed plans remain below.
 
 ### Outcome and scope
 
@@ -116,7 +117,7 @@ only small logs/JSON summaries and hashes may be copied for independent Mac revi
 - New CUDA/driver/I/O incompatibility could block proof: retain logs and stop the affected
   gate; no CPU substitution, dependency installation or automatic system repair.
 
-No contract choice remains open. The only pending decision is joint plan/task approval.
+No contract choice or plan/task approval remains open.
 Task acceptance, verification and likely files are in `tasks/todo.md`; if a slice grows beyond
 roughly five implementation files or changes scope, split it before coding. Preserve the
 user's unrelated AGENTS.md changes and the concept-only congress document.

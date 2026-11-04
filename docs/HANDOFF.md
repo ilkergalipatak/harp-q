@@ -12,9 +12,8 @@ contiguous FP32 device vectors, caller-stream ordering, synchronous ready-on-ret
 GPU finite checks with scalar status only, unchanged v2 stage/cache semantics and explicit
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
 The user's “onaylıyorum” approves that contract. The implementation plan and task list
-DP0–DP8 are now proposed together in `tasks/plan.md` and `tasks/todo.md`; PLAN/TASK APPROVAL
-IS PENDING under spec-driven-development/planning-and-task-breakdown. Do not implement yet
-or request map/spec approval again. After plan approval, begin DP0: isolated Linux baseline,
+DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED together on2026-11-04.
+No further map/spec/plan approval is needed. DP0 is in progress: isolated Linux baseline,
 profile, CPU gates and existing native regression, followed by the shared executor/device
 operator and independent traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
 not a full-model forward. No DP task or new CUDA test has run. The second module's spec is
@@ -22,8 +21,14 @@ not written. No PyTorch binding or full-model run is claimed; no C2 retry is aut
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
 CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.
-The latest turn is documentation-only; source/test/build/lock files remain identical to the
-previously tested C2 checkpoint. No new test/benchmark run or environment change occurred.
+2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
+1.2TiB free on /dev/nvme0n1p4. No environment change. Source/test/build/lock files still
+match the C2 checkpoint; new baseline test results are pending.
+DP0 isolated root: `/home/ilkergalipatak/harpq-device-projection.sGers3`.
+Mac reference baseline passed233 tests, smoke and both goldens (`build/dp0-mac-reference.log`).
+Mac native configure could not start: `cmake` is not on PATH or in the checked Homebrew,
+application and bundled-runtime locations (`build/dp0-mac-native.log`). No installation was
+attempted. Linux baseline verification can proceed independently; DP1 waits for the full gate.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
 

@@ -3,7 +3,7 @@
 Modül: **`device-projection`**, onaylı `CAPABILITY_MAP_STREAMED_MODEL.md` içindeki ilk modül.
 Tarih: 2026-11-03. Durum: **SÖZLEŞME ONAYLI — uygulama yok.**
 Kullanıcının “onaylıyorum” yanıtı bu sözleşmeyi onayladı. DP0–DP8 uygulama planı ve görevleri
-`tasks/plan.md` ile `tasks/todo.md` içinde birlikte onaya sunuluyor. Sözleşme onayı,
+2026-11-04 tarihinde ayrıca onaylandı; durum `tasks/plan.md` ile `tasks/todo.md` içindedir. Sözleşme onayı,
 henüz yapılmamış CUDA testinin geçtiği veya tam-model entegrasyonunun tamamlandığı anlamına gelmez.
 
 ## Amaç, varsayımlar ve tüketici
@@ -251,6 +251,6 @@ ctest --test-dir build/device-projection-cuda --output-on-failure
   v2'ye geçir, KV'yi SSD'ye yaz, eski deneyleri overwrite et, büyük artifact/secret commit et.
 
 Onaylanan sınır: **senkron, çağrı başına bir FP32 GPU vektörü ve yalnız metadata döndüren
-native operatör**. Açık sözleşme sorusu kalmadı. Sonraki kapı DP0–DP8 plan/görev onayıdır;
+native operatör**. Açık sözleşme sorusu kalmadı. DP0–DP8 plan/görev onayı da alındı;
 aynı modül haritası veya sözleşme için tekrar onay istenmez. İkinci modülün tensor bağlayıcısı
 ve gerçek model yürütmesi ayrı sözleşmede tanımlanır.

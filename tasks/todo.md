@@ -1,9 +1,9 @@
 # HARP-Q tasks
 
-## Device projection — plan/tasks awaiting joint approval
+## Device projection — plan/tasks approved, DP0 in progress
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
-All DP tasks below are unstarted. Execute sequentially after approval. Each behavior change
+Plan/tasks approved2026-11-04; execute sequentially, starting with DP0. Each behavior change
 gets a failing deterministic test first; each accepted increment gets focused tests, source
 review and an atomic commit. Bookkeeping in this file/HANDOFF accompanies the code slices.
 Checkpoint failures stop progression; new scope requires approval, passing checkpoints do not.
