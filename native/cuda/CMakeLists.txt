@@ -75,7 +75,8 @@ set_target_properties(harpq_cuda_packet_ring PROPERTIES
 )
 
 if(HARPQ_HAS_IO_URING)
-  add_library(harpq_cached_chunk_session STATIC ../src/cached_chunk_session.cpp)
+  add_library(harpq_cached_chunk_session STATIC ../src/cached_chunk_session.cpp
+    ../src/cached_chunk_execution.cpp)
   add_library(HARPQ::cached_chunk_session ALIAS harpq_cached_chunk_session)
   target_compile_definitions(harpq_cached_chunk_session PRIVATE HARPQ_CACHED_CUDA=1)
   target_link_libraries(harpq_cached_chunk_session PUBLIC HARPQ::container HARPQ::cuda_direct_packet_io HARPQ::progressive_gemv)

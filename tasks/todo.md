@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — plan/tasks approved, DP0 complete
+## Device projection — DP0/DP1 complete, DP2 next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; execute sequentially, starting with DP0. Each behavior change
@@ -20,7 +20,10 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     retain baseline old-probe fixtures/results for the DP1 differential comparison.
   - Files: `docs/HANDOFF.md`; logs/bundles/build outputs outside Git. No environment changes.
 
-- [ ] **DP1 — Shared weight execution without behavior change.** Depends: DP0. Scope: medium.
+- [x] **DP1 — Shared weight execution without behavior change.** Depends: DP0. Scope: medium.
+  - Evidence: Mac native9 pass/13 explicit platform skips; Linux CUDA22/22, zero skips.
+    All52 frozen host responses/FP32 bits match; missing-stage-commit mutation is rejected,
+    restored file hash matches, and both cached-chunk CTests pass again. No public device API yet.
   - Acceptance: one stage/cache/reader loop serves a private projection-I/O boundary; old
     host results, counters, stop reasons and failure/lifetime semantics remain identical;
     CPU-only consumers still compile without CUDA headers.

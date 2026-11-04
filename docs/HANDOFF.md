@@ -42,7 +42,21 @@ Source bundle `build/dp0-baseline.bundle` / Linux `baseline.bundle` SHA256
 `dp0-linux.sh` retains exact commands. `host-baseline/` retains four-budget52-call
 host-probe inputs/outputs and original v2 fixture for DP1 differential replay; NumPy/policy
 oracle passes. Its `hashes.json` SHA2565536424bf39b7cd561fe10e192e5474ad3b6020245be9d4eaf3231b99ad79d4b.
-Do not edit the baseline checkout/artifacts. Next: DP1 pure shared-executor extraction.
+Do not edit the baseline checkout/artifacts. DP0 archive `dp0-evidence.tar.gz` is on both hosts,
+SHA2562f27f1c2153637e1d343df5aa5b648ad647df7368afe034f4c1105a1d682dc21.
+
+DP1 is complete: the one cache/stage/I/O executor is now `cached_chunk_execution.cpp`;
+private `SessionProjectionIo` separates activation work while host Run keeps its copies,
+finite check, accumulation and publication order. Workspace cleanup remains inside the
+execution exception boundary, after packet leases drain. No public device API exists yet.
+Mac `build/dp1-mac-native.log`:9 pass/13 explicit skips. Linux `dp1/` checkout,
+`dp1-linux.log`:22/22 CUDA/native pass, zero skips. `dp1-replay.log`:52 exact response and
+FP32-bit comparisons match. A missing CommitStage mutation failed (`dp1-mutation.log`),
+was restored/hash-checked, rebuilt, and followed by passing52-call replay and both cached
+CTest cases (`dp1-restored-replay.log`, `dp1-restored-ctest.log`). `dp1-verify.sh` records
+the exact review experiment. Five-axis review found no changed validation/cache policy,
+unbounded allocation or public API; no speed claim accompanies the private dispatch.
+Next: DP2 GPU finite helper, test-first. No new model test or quantizer change.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
 

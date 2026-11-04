@@ -5,6 +5,7 @@
 #include <thread>
 
 namespace harpq::native_runtime {
+namespace detail { class SessionProjectionIo; }
 struct CachedChunkSession::Impl {
   struct RamEntry {
     const ContainerChunk* chunk = nullptr;
@@ -16,6 +17,8 @@ struct CachedChunkSession::Impl {
   Impl(const std::string& directory, WeightCacheConfig config, ContainerLimits limits);
   void CheckAccess(bool allow_poisoned = false) const;
   WeightCacheStats Snapshot() const;
+  CachedChunkGemvResult Execute(const std::string& id, std::size_t target,
+                               detail::SessionProjectionIo& projection);
   static WeightCacheConfig Preflight(WeightCacheConfig config);
   static thread_local bool fail_ram_allocation;  // One-shot, test-only injection.
   void (*before_return_for_test)() = nullptr;  // Deterministic post-use file-mutation test gate.
