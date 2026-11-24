@@ -150,6 +150,8 @@ int main(int argc, char** argv) {
           CacheMemory(actual.memory) != CacheMemory(expected.memory))
         throw std::runtime_error("host/device bitwise or metadata parity failure: "+id);
       observations.push_back({{"output",y},{"prefix",actual.effective_prefix},
+        {"matrix",id},{"requested",prefix},{"gpu_reserved",actual.memory.gpu_reserved_bytes},
+        {"ram_reserved",actual.memory.ram_reserved_bytes},{"packet_capacity",actual.memory.streaming_device_bytes},
         {"ledger",{{"weights",ledger.weights},{"status",ledger.status},
           {"activation_h2d",ledger.activation_h2d},{"activation_d2h",ledger.activation_d2h},
           {"workspace",ledger.workspace_peak},{"published",ledger.publication_bytes}}},
