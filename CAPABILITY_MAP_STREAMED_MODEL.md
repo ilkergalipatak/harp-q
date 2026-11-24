@@ -20,8 +20,8 @@ Test/ölçüm araçları bu modüllerin doğrulamasıdır; ayrı ürün veya gen
 İlk modülün `docs/SPEC_DEVICE_PROJECTION.md` sözleşmesi kullanıcının “onaylıyorum” yanıtıyla
 onaylandı. `tasks/plan.md` ve `tasks/todo.md` içindeki DP0–DP8 uygulama planı/görevleri
 2026-11-04 tarihinde birlikte onaylandı; güncel ilerleme bu dosyalarda izlenir. İkinci modülün
-`docs/SPEC_STREAMED_TINYLLAMA.md` sözleşmesi henüz yazılmadı;
-ilk modülün sınırı doğrulandıktan sonra hazırlanacak. Bu harita modül sözleşmelerinin
+[sözleşme taslağı](docs/SPEC_STREAMED_TINYLLAMA.md) 2026-11-24 tarihinde yazıldı;
+kullanıcı incelemesini bekliyor. Bu harita modül sözleşmelerinin
 veya uygulama görevlerinin yerine geçmez. Modül sınırı onayı, yazılmamış kodun doğrulaması değildir.
 
 ## Mevcut koddan doğrulanan eksik sınır

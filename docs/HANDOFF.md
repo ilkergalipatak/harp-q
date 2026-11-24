@@ -16,8 +16,11 @@ DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED togeth
 DP0–DP8/checkpoint D are complete: the public GPU operator, cache/traffic/lifetime proofs,
 16 checks on actual TinyLlama q/down projections and independent audit. Start with
 [`DEVICE_PROJECTION.md`](DEVICE_PROJECTION.md) for results, hashes and reproduction.
-The next module is streamed TinyLlama, not another native operator benchmark. Its spec is
-not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
+The next module is streamed TinyLlama, not another native operator benchmark.
+Its [draft contract](SPEC_STREAMED_TINYLLAMA.md) awaits user review. Read-only Ubuntu
+preflight matched all 154 projections to an all-meta scaffold and counted 47 shared F32
+tensors; no weight construction, adapter implementation or full-model forward was tested.
+No C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
 CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.
@@ -2235,7 +2238,7 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-Current (2026-11-24): define the model adapter contract after native checkpoint D.
+Current (2026-11-24): review docs/SPEC_STREAMED_TINYLLAMA.md after native checkpoint D.
 Historical optimization constraints below describe the older K/V work.
 
 K0–K10, diagnostics D0–D5 and borrowed-validation V0–V8 are complete. The approved experiment
