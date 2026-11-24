@@ -4,8 +4,8 @@
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
 `docs/SPEC_DEVICE_PROJECTION.md`. On2026-11-04 the user explicitly approved this plan and
-DP0–DP8 together and requested RTX4090 execution. **DP0–DP2 and checkpoint A are complete;
-DP3 is next.**
+DP0–DP8 together and requested RTX4090 execution. **DP0–DP4 and checkpoint B are complete;
+DP5 cache/error parity is next.**
 Earlier completed plans remain below.
 
 ### Outcome and scope
@@ -89,8 +89,8 @@ In Linux evidence, inspect CTest results as well as exit code: a skipped require
 direct-I/O test is failure, even if CTest itself succeeds. A multi-GPU-only subtest may skip
 with its explicit one-device reason. Mac reports unsupported CUDA tests explicitly.
 
-`native.device_finite` is implemented and verified on RTX4090. The remaining device-projection
-targets and real-evidence scripts below are **planned additions**, not currently working tools:
+The three native targets below exist and passed on RTX4090. The DP7 real-evidence
+script and its checker are still planned.
 
 ```sh
 # DP2; DP3; DP4–DP6 respectively, after their targets exist

@@ -333,6 +333,9 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
     r.discarded_logical_bytes = call.discarded_logical_bytes; r.discarded_h2d_bytes = call.discarded_h2d_bytes;
     result.memory = state.Snapshot().memory;
     return result;
+  } catch (const detail::NonfiniteProjectionInput&) {
+    // Initialize has not looked up, read or modified any weight packet.
+    throw;
   } catch (...) {
     if (stage_active) { discard_stage(); }
     state.poisoned = true;

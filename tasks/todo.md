@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — DP3 boundary complete, DP4 execution next
+## Device projection — checkpoint B complete, DP5 cache/error parity next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; continue sequentially from the first unchecked task. Each behavior change
@@ -62,7 +62,10 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     `native/src/device_projection_validation.hpp` / `.cpp`, new
     `native/tests/device_projection_boundary_test.cpp`, `native/cuda/CMakeLists.txt`.
 
-- [ ] **DP4 — Complete zero-cache device execution.** Depends: DP3. Scope: medium.
+- [x] **DP4 — Complete zero-cache device execution.** Depends: DP3. Scope: medium.
+  - 2026-11-24: expected missing-symbol RED; RTX4090 48 zero-retention calls bitwise
+    equal to the native host path and within 2e-4 of NumPy at all four prefixes.
+    CUDA+io_uring ON 25/25 tests pass; no GPU/direct-I/O skip.
   - Acceptance: implement the approved synchronous operator via the shared executor; explicit
     producer/seed/consumer order, GPU finite checks, whole-stage commit and final D2D publish;
     all four prefixes, bias/no-bias, zeros/random/tails and changing matrices/inputs match
@@ -74,7 +77,7 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     `native/tests/device_projection_probe.cpp`, new `scripts/check_native_device_projection.py`,
     `native/cuda/CMakeLists.txt`.
 
-- [ ] **Checkpoint B (DP3–DP4):** small complete GPU-input/GPU-output path works; no activation
+- [x] **Checkpoint B (DP3–DP4):** small complete GPU-input/GPU-output path works; no activation
   array in the result, no new weight loader, no changed host API. Report proof and remaining gates.
 
 - [ ] **DP5 — Cache and failure equivalence.** Depends: checkpoint B. Scope: medium.

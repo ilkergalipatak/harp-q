@@ -65,6 +65,7 @@ class CachedChunkSession final {
   [[nodiscard]] WeightCacheStats Stats() const;
  private:
   friend class CachedChunkSessionTestAccess;
+  friend class DeviceProjectionAccess;
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

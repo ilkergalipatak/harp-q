@@ -1,8 +1,8 @@
 # Spec: GPU'da kalan projeksiyon giriş/çıkışı
 
 Modül: **`device-projection`**, onaylı `CAPABILITY_MAP_STREAMED_MODEL.md` içindeki ilk modül.
-Tarih: 2026-11-03; durum güncellemesi:2026-11-04. **SÖZLEŞME ONAYLI — DP0–DP2 tamam;
-public device operatörü henüz uygulanmadı.**
+Tarih: 2026-11-03; durum güncellemesi:2026-11-24. **SÖZLEŞME ONAYLI — DP0–DP4 tamam;
+public device operatörü RTX4090'da sıfır cache ile doğrulandı.**
 Kullanıcının “onaylıyorum” yanıtı bu sözleşmeyi onayladı. DP0–DP8 uygulama planı ve görevleri
 2026-11-04 tarihinde ayrıca onaylandı; durum `tasks/plan.md` ile `tasks/todo.md` içindedir. Sözleşme onayı,
 henüz yapılmamış CUDA testinin geçtiği veya tam-model entegrasyonunun tamamlandığı anlamına gelmez.
@@ -41,7 +41,7 @@ Var olan `ProgressiveGemvIoDeviceView` yeniden kullanılır: `input/input_count`
 Yeni bir tensor framework'ü, genel C ABI veya libtorch bağımlılığı eklenmez.
 
 ```cpp
-// Onaylı hedef arayüz; henüz kaynakta mevcut değil.
+// CUDA-only native/include/harpq/device_projection.hpp
 [[nodiscard]] DeviceProjectionResult RunDeviceProjection(
     CachedChunkSession& session, const std::string& matrix_id,
     const ProgressiveGemvIoDeviceView& io, std::size_t prefix,
@@ -165,7 +165,7 @@ nvcc12.0.140, G++12.4.0, CMake3.28.3, sürücü580.178.04 vardı. İlk native mo
 bağlanmaz; PyTorch2.7.1+cu126 ABI uyumunun doğrulandığını iddia etmez. İkinci modül bunu ayrıca
 sınar; compiler/toolkit/driver kurulumu veya yükseltmesi otomatik çözüm değildir.
 
-- `native/include/harpq/device_projection.hpp`: onaylı CUDA-only public sınır; henüz uygulanmadı.
+- `native/include/harpq/device_projection.hpp`: uygulanan CUDA-only public sınır.
 - `native/src/`: mevcut session orchestration'ı ve dar device finite/ordering yardımcıları.
 - `native/tests/`, `scripts/check_native_*.py`: native ledger, oracle ve yaşam süresi testleri.
 - `tests/`: gerekiyorsa NumPy-only fixture/kanıt doğrulaması; torch zorunlu bağımlılığı yok.

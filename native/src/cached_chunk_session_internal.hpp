@@ -2,6 +2,7 @@
 // Private ownership layout shared with the lifecycle probe, not a public API.
 #include "harpq/cached_chunk_session.hpp"
 #include "harpq/cuda_direct_packet_io.hpp"
+#include <cuda.h>
 #include <thread>
 
 namespace harpq::native_runtime {
@@ -27,6 +28,7 @@ struct CachedChunkSession::Impl {
   const WeightCacheConfig config;
   const std::thread::id owner_thread = std::this_thread::get_id();
   int device = -1;
+  CUcontext creation_context = nullptr;  // Borrowed identity, not an owned reference.
   bool busy = false, poisoned = false;
   ChunkedContainerReader reader;
   WeightCacheCounters counters;

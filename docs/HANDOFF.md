@@ -13,9 +13,9 @@ GPU finite checks with scalar status only, unchanged v2 stage/cache semantics an
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
 The user's “onaylıyorum” approves that contract. The implementation plan and task list
 DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED together on2026-11-04.
-No further map/spec/plan approval is needed. DP0–DP3 are complete: isolated
-baseline, shared executor, GPU finite helper and borrowed-view validation. DP4 implements the
-device operator; DP5/DP6 cover cache/traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
+No further map/spec/plan approval is needed. DP0–DP4/checkpoint B are complete: isolated
+baseline, shared executor, GPU finite helper, borrowed-view validation and synchronous device
+operator. DP5/DP6 cover cache/traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
 not a full-model forward. The second module's spec is
 not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
@@ -28,6 +28,21 @@ CUDA12.6; validate the eventual bridge compatibility without silently upgrading 
 Boundary regression reproduced an accepted same-device foreign context before the fix; then
 `ctest --test-dir build/cuda -R native.device_projection.boundary --output-on-failure` passed on RTX4090.
 Mac reference 233 tests, smoke and both goldens passed; project-local CMake only.
+
+DP4: `native.device_projection` initially failed linking the missing implementation. Final
+RTX4090 run passed all 48 cases (prefixes 1–4; zero/seeded-random/fixed inputs; bias/no bias;
+two tail-shaped matrices; default/nonblocking streams). Output bits matched host Run and
+NumPy met atol=rtol=2e-4. No activation arrays returned. Traffic fields are self-reported:
+the independent copy and workspace ledger is DP6. Linux CUDA/uring ON 25/25 tests, no
+skip (107.23 s suite wall time; not inference latency). Mac native CPU 9 pass/16 skips;
+Ubuntu CPU-only, CUDA/uring OFF, 9 pass/16 skips. Both reference suites 233/233, smoke and
+goldens. Linux Ubuntu 24.04.4, driver580.178.04, nvcc12, GCC12, arch89, ext4 /dev/nvme0n1p4.
+At the DP3 isolated root: `dp4-red.log`, `dp4-focused.log`, `dp4-suite.log`,
+`dp4-cpu-suite.log`; `src/build/profile.json` SHA256
+98f24ba54bd72d62aef99ae22e1c67450283a24140871bd3e75f44f4c6b08aec;
+DP4 probe f2e381ea6ff874463584a59a5cf0e33d3f7fef63a36f367c012335ebf50e1192;
+CMakeCache 6a010af849d584ab012e43b3c01726a1db7b9c7c2192278b666539bc59c372a7.
+Proposed external model scope/budgets in `docs/LARGE_MODEL_PILOT.md`; no new model downloaded.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
 files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
@@ -98,9 +113,9 @@ logs, test XML, CMake cache, review scripts/patches and identities, no weights/p
 `baseline/`, `dp1/`, `dp2/` under the isolated Linux root are now frozen; make a new DP3
 checkout from the source bundle rather than changing these measured snapshots.
 
-Next authorized task: DP3, then DP4. Do not repeat map/spec/plan approval. No public
-RunDeviceProjection, independent activation-traffic ledger, the16 real projection/prefix/budget checks or
-TinyLlama integration is complete; do not claim zero-copy whole-model streaming/performance.
+Next authorized task: DP5, then DP6. Do not repeat map/spec/plan approval. The independent
+activation-traffic ledger, the16 real projection/prefix/budget checks and TinyLlama integration
+are not complete; do not claim zero-copy whole-model streaming/performance.
 No quantizer, format/default, KV handling, model weights, runtime locks or congress prose changed.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
@@ -2168,6 +2183,9 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 | `k9-logs.sha256` | `9d531ccbc2ae7efd9710650a5bd1bd7321c03f95fb3ee36a62c214641898e0eb` |
 
 ## Exact next implementation action
+
+Current (2026-11-24): DP5 cache/error parity from `tasks/todo.md`, using a fresh snapshot
+of checkpoint B. Historical optimization constraints below describe the older K/V work.
 
 K0–K10, diagnostics D0–D5 and borrowed-validation V0–V8 are complete. The approved experiment
 improved the primary endpoint but failed the no-regression gate in both blocks; the candidate is

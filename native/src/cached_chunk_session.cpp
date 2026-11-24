@@ -58,6 +58,8 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
   const auto cap = static_cast<std::size_t>(config.packet_capacity_bytes);
   ring = std::make_unique<CudaPacketRing>(PacketRingConfig{1, cap, 4096});
   streaming_pool = std::make_unique<CudaPacketDevicePool>(1, cap);
+  if (cuCtxGetCurrent(&creation_context) != CUDA_SUCCESS || !creation_context)
+    throw ContainerError("cannot identify session CUDA context");
   if (config.gpu_cache_bytes) {
     gpu_policy = std::make_unique<WeightCacheTier>(config.gpu_cache_bytes, cap);
     retention_pool = std::make_unique<CudaPacketDevicePool>(config.gpu_cache_bytes / cap, cap);

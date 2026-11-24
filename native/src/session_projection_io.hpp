@@ -5,6 +5,11 @@
 #include "harpq/progressive_gemv.hpp"
 
 namespace harpq::native_runtime::detail {
+// Only the device preflight can report a user value error from inside Initialize.
+class NonfiniteProjectionInput final : public std::invalid_argument {
+ public:
+  NonfiniteProjectionInput() : std::invalid_argument("nonfinite projection input or bias") {}
+};
 class SessionProjectionIo {
  public:
   virtual ~SessionProjectionIo() = default;
