@@ -1,8 +1,8 @@
 # Spec: GPU'da kalan projeksiyon giriş/çıkışı
 
 Modül: **`device-projection`**, onaylı `CAPABILITY_MAP_STREAMED_MODEL.md` içindeki ilk modül.
-Tarih: 2026-11-03; durum güncellemesi:2026-11-24. **SÖZLEŞME ONAYLI — DP0–DP4 tamam;
-public device operatörü RTX4090'da sıfır cache ile doğrulandı.**
+Tarih: 2026-11-03; durum güncellemesi:2026-11-24. **DP0–DP8 tamam.** RTX4090
+kanıtları, kabul kapıları ve yeniden üretim: [DEVICE_PROJECTION.md](DEVICE_PROJECTION.md).
 Kullanıcının “onaylıyorum” yanıtı bu sözleşmeyi onayladı. DP0–DP8 uygulama planı ve görevleri
 2026-11-04 tarihinde ayrıca onaylandı; durum `tasks/plan.md` ile `tasks/todo.md` içindedir. Sözleşme onayı,
 henüz yapılmamış CUDA testinin geçtiği veya tam-model entegrasyonunun tamamlandığı anlamına gelmez.

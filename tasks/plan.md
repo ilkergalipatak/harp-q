@@ -4,8 +4,8 @@
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
 `docs/SPEC_DEVICE_PROJECTION.md`. On2026-11-04 the user explicitly approved this plan and
-DP0–DP8 together and requested RTX4090 execution. **DP0–DP6 and checkpoint C are complete;
-DP7 frozen real-matrix evidence is next.**
+DP0–DP8 together and requested RTX4090 execution. **DP0–DP8 / checkpoint D complete.**
+Current results, verified commands and measured scope: `docs/DEVICE_PROJECTION.md`.
 Earlier completed plans remain below.
 
 ### Outcome and scope
@@ -89,8 +89,7 @@ In Linux evidence, inspect CTest results as well as exit code: a skipped require
 direct-I/O test is failure, even if CTest itself succeeds. A multi-GPU-only subtest may skip
 with its explicit one-device reason. Mac reports unsupported CUDA tests explicitly.
 
-The three native targets below exist and passed on RTX4090. The DP7 real-evidence
-script and its checker are still planned.
+The three native targets below and the DP7 real-evidence script/checker are implemented.
 
 ```sh
 # DP2; DP3; DP4–DP6 respectively, after their targets exist

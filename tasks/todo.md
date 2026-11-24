@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — checkpoint C complete, DP7 frozen q/down checks next
+## Device projection — DP0–DP8 / checkpoint D complete
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; continue sequentially from the first unchecked task. Each behavior change
@@ -117,7 +117,8 @@ Checkpoint failures stop progression; new scope requires approval, passing check
 - [x] **Checkpoint C (DP5–DP6):** all synthetic cache/error gates and independent traffic,
   allocation/lifetime/mutation proofs pass before real frozen packets are used.
 
-- [ ] **DP7 — Frozen real-matrix checks.** Depends: checkpoint C. Scope: medium.
+- [x] **DP7 — Frozen real-matrix checks.** Depends: checkpoint C. Scope: medium.
+  - 16/16 pass on RTX4090, actual B1 files/first input rows rehashed and recomputed on audit.
   - Acceptance: pinned B1 catalog and payload identities verified; seed20261103 q_proj and
     down_proj first teacher row, four prefixes, zero/mixed cache give exactly16 complete
     native/NumPy parity checks, with traffic/memory evidence; no refit or model forward.
@@ -130,7 +131,9 @@ Checkpoint failures stop progression; new scope requires approval, passing check
   - Files: new `scripts/check_device_projection_real.py`,
     `src/harpq/device_projection_evidence.py`, `tests/test_device_projection_evidence.py`.
 
-- [ ] **DP8 — Evidence closure and handoff.** Depends: DP7. Scope: medium, documentation.
+- [x] **DP8 — Evidence closure and handoff.** Depends: DP7. Scope: medium, documentation.
+  - Final source: both hosts 236 CPU tests/smoke/goldens; RTX4090 CUDA/uring ON 25/25.
+    See docs/DEVICE_PROJECTION.md, including the separate Mac metadata and Linux payload audits.
   - Acceptance: actual results/limits, source and artifact hashes, exact reproduction commands
     and recovery paths recorded; small evidence copied/hash-checked; no weights or large
     output committed. Module 1 completion is not full-model/performance/quality success.
@@ -140,7 +143,7 @@ Checkpoint failures stop progression; new scope requires approval, passing check
   - Files: new `docs/DEVICE_PROJECTION.md`, `docs/HANDOFF.md`,
     `docs/SPEC_DEVICE_PROJECTION.md`, `tasks/plan.md`, `tasks/todo.md`.
 
-- [ ] **Checkpoint D (DP7–DP8):** all seven spec acceptance gates mapped to passing evidence;
+- [x] **Checkpoint D (DP7–DP8):** all seven spec acceptance gates mapped to passing evidence;
   hand off first-module result. `streamed-tinyllama` specification remains the next separate
   step; do not silently add its PyTorch adapter/full-model workload to these tasks.
 

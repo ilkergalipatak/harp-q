@@ -6,6 +6,10 @@ bir prototiptir. Ağırlıklar `128 x 128` tile'lara ve sıralı `2+2+2+2` bit r
 ayrılır. Base katman her zaman hesaplanabilir; scheduler zaman ve cache bütçesi elverdikçe residual
 katmanları ekler.
 
+RTX 4090'da doğrulanmış son aşama: [GPU'da kalan projeksiyonlar](docs/DEVICE_PROJECTION.md).
+Gerçek TinyLlama matrisleriyle 16 kontrolün sonuçları ve yeniden üretim komutları orada.
+Bu aşama henüz tüm modeli diskten çalıştırarak üretilmiş token veya hızlanma iddiası değildir.
+
 NumPy uygulaması formatın ve sayısal davranışın taşınabilir referansıdır. C++17 katmanı aynı stage
 payload'larını bağımsız olarak decode eder; CUDA doğruluk oracle'ı seçilen residual prefix'i GPU'da
 açıp cuBLAS ile hesaplar. İlk batch-one fused GEMV ise FP32 ağırlık oluşturmadan device-resident

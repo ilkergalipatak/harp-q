@@ -6,6 +6,10 @@ Kullanıcı gerçek model bağlantısının uygulanmasını ve RTX4090'da denenm
 Bu belge hedefi değiştirmez; iki bağımsız doğrulanabilir yeteneğin sınırını kaydeder.
 Güncel uygulama ve test durumu `docs/HANDOFF.md` ve `tasks/todo.md` içinde izlenir.
 
+2026-11-24 güncellemesi: birinci modülün yedi kabul kapısı tamamlandı;
+[ölçümler ve kapsam](docs/DEVICE_PROJECTION.md). Aşağıdaki ilk inceleme notları
+2026-11-03 tarihlidir. İkinci modül için tam-model doğrulaması henüz yoktur.
+
 | Sabit modül kimliği | Sorumluluk | Bağımlılık |
 |---|---|---|
 | `device-projection` | Mevcut v2 demand-cache hesap yoluna GPU girdisi/GPU çıktısı sınırı; tensor sahipliği, cihaz/thread, producer/consumer stream sırası, tamamlanma ve hata semantiği. | Mevcut `CachedChunkSession`, v2 reader, CUDA packet pool, GEMV ve RAM/SSD yolu. |

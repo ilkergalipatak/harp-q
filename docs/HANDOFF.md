@@ -13,10 +13,10 @@ GPU finite checks with scalar status only, unchanged v2 stage/cache semantics an
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
 The user's “onaylıyorum” approves that contract. The implementation plan and task list
 DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED together on2026-11-04.
-No further map/spec/plan approval is needed. DP0–DP4/checkpoint B are complete: isolated
-baseline, shared executor, GPU finite helper, borrowed-view validation and synchronous device
-operator. DP5/DP6 cover cache/traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
-not a full-model forward. The second module's spec is
+DP0–DP8/checkpoint D are complete: the public GPU operator, cache/traffic/lifetime proofs,
+16 checks on actual TinyLlama q/down projections and independent audit. Start with
+[`DEVICE_PROJECTION.md`](DEVICE_PROJECTION.md) for results, hashes and reproduction.
+The next module is streamed TinyLlama, not another native operator benchmark. Its spec is
 not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
@@ -82,6 +82,19 @@ Disposable mutant builder: `scripts/check_device_projection_mutants.py --new-dir
 (run with existing Linux pilot interpreter). Extra activation row D2H and omitted stage
 event wait both exit CTest 8; restored source a7b6893ebd15424d160caeeeb9d688b97327ece62dcc6d0b84e5b47f24e19970
 passes. Operator/quantizer unchanged. Next: verify pinned real B1 artifacts in DP7.
+
+DP7/DP8, 2026-11-24: measured clean checkout 0c9913d in
+`/home/ilkergalipatak/harpq-dp7.6S2CdF/src`; 16/16 native/NumPy checks, maximal
+absolute difference 5.364418029785156e-7. Independent Linux audit recomputed all 16
+from the original B1 source packages, not from a second fit. Full Linux CUDA25/25
+without skips; Linux CPU/uring ON 10 pass, 15 explicit CUDA skips; Mac CPU9 pass,
+16 platform skips; both hosts 236 Python tests/smoke/both goldens. Logs in the parent:
+real.log, audit.log, reference.log, final-cuda.log (SHA256
+dada66e23fedfddd3eaa6486dd3b8e25ffa423ca1090eaf1ee34b01775ecc80f), cpu.log.
+Mac audit metadata under build/dp7-audit.cMqBSt; no weights/teacher arrays/large
+artifacts committed. All reproducible inputs and command lines are in DEVICE_PROJECTION.md.
+Next: model-level adapter contract for all 154 TinyLlama projections and total budgets.
+The larger-model proposal remains separate; no new download was performed.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
 files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
@@ -152,8 +165,8 @@ logs, test XML, CMake cache, review scripts/patches and identities, no weights/p
 `baseline/`, `dp1/`, `dp2/` under the isolated Linux root are now frozen; make a new DP3
 checkout from the source bundle rather than changing these measured snapshots.
 
-Next authorized task: DP7. Do not repeat map/spec/plan approval. Frozen real-matrix checks
-and TinyLlama integration are not complete; do not claim zero-copy whole-model streaming/performance.
+Native module complete. The full TinyLlama integration remains; do not claim whole-model
+streaming/performance from these operator results.
 No quantizer, format/default, KV handling, model weights, runtime locks or congress prose changed.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
@@ -2222,7 +2235,7 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-Current (2026-11-24): DP7 from `tasks/todo.md`, using checkpoint C.
+Current (2026-11-24): define the model adapter contract after native checkpoint D.
 Historical optimization constraints below describe the older K/V work.
 
 K0–K10, diagnostics D0–D5 and borrowed-validation V0–V8 are complete. The approved experiment
