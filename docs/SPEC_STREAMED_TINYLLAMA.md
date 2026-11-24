@@ -1,6 +1,6 @@
 # Tam model sözleşmesi: streamed-tinyllama
 
-2026-11-24 · **Taslak: kullanıcı incelemesi bekliyor. Henüz bir tam-model sonucu değildir.**
+2026-11-24 · **Onaylı pilot sözleşmesi.** Deney sonucu bu sözleşmeden ayrı kaydedilir.
 [Onaylı kapsam haritası](../CAPABILITY_MAP_STREAMED_MODEL.md) içindeki ikinci modüldür.
 Sağlayıcısı [doğrulanmış native GPU projeksiyonudur](DEVICE_PROJECTION.md).
 
@@ -152,5 +152,5 @@ PYTHONPATH=src "$pilot_py" scripts/check_streamed_tinyllama.py --mode audit --or
 sakla; kullanıcı dosyalarına dokunma. **Önce sor:** yeni bağımlılık, model/driver
 indirme, dtype/batch değişimi, otomatik scheduler, Mistral veya Mixtral deneyine
 geçiş. **Asla:** gizli dense fallback, bütün modeli yükleyen çıkarım, aktif KV'yi
-SSD'ye yazma, ağır çıktıları/erişim bilgilerini Git'e koyma. **Açık karar:**
-yukarıdaki tek oturumlu, F32 ve gerçek token eşdeğerliği isteyen pilotun onayı.
+SSD'ye yazma, ağır çıktıları/erişim bilgilerini Git'e koyma. Kullanıcı bu tek oturumlu
+F32 dört-token pilotunu yerel paketlerle çalıştırmayı onayladı.

@@ -1,5 +1,14 @@
 # HARP-Q tasks
 
+## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
+
+- [x] ST0: isolated Ubuntu hardware profile and CPU baseline.
+- [ ] ST1: verified global v2 and shared-only model assets.
+- [ ] ST2: real CUDA tensor bridge and nondefault-stream smoke.
+- [ ] ST3: 22-layer meta adapter and independent dense oracle.
+- [ ] ST4: two prompts, two prefixes, two budgets, and mixed-prefix parity.
+- [ ] ST5: separate transfer/latency evidence, positive control, regression and handoff.
+
 ## Device projection — DP0–DP8 / checkpoint D complete
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.

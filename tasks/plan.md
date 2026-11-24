@@ -1,5 +1,12 @@
 # HARP-Q implementation plans
 
+## Streamed TinyLlama (approved)
+
+Verify pinned inputs; combine v2 packets without decoding and extract only shared weights.
+Validate the borrowed PyTorch stream on the RTX; replace all 154 meta projections. Freeze the
+independent dense oracle, generate four tokens without teacher forcing in each streaming case,
+then compare all logits and separately audit copy traffic. Contract: docs/SPEC_STREAMED_TINYLLAMA.md.
+
 ## Device projection: approved contract and implementation plan
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
