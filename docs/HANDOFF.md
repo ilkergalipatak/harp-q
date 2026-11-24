@@ -1,6 +1,13 @@
 # HARP-Q handoff
 
-## Active request: device-resident real-model streaming connection
+## Current checkpoint: four-token TinyLlama parity on RTX 4090
+
+The user approved the offline, full-model pilot. All nine cases matched a separate dense
+reference reconstructed from the same v2 packets. See [results, limitations and replay](STREAMED_TINYLLAMA_PILOT.md).
+Measured source: `d3ccdde`; isolated Ubuntu run: `/home/ilkergalipatak/harpq-st.gKCN4t`.
+No larger model was downloaded or authorized.
+
+## Historical request: device-resident real-model streaming connection
 
 The user explicitly requested implementation and RTX4090 testing after C2. Existing code
 inspection confirms `CachedChunkSession::Run` still takes/returns host vectors and copies
@@ -17,7 +24,7 @@ DP0–DP8/checkpoint D are complete: the public GPU operator, cache/traffic/life
 16 checks on actual TinyLlama q/down projections and independent audit. Start with
 [`DEVICE_PROJECTION.md`](DEVICE_PROJECTION.md) for results, hashes and reproduction.
 The next module is streamed TinyLlama, not another native operator benchmark.
-Its [draft contract](SPEC_STREAMED_TINYLLAMA.md) awaits user review. Read-only Ubuntu
+Its [contract](SPEC_STREAMED_TINYLLAMA.md) was subsequently approved and exercised. The original read-only Ubuntu
 preflight matched all 154 projections to an all-meta scaffold and counted 47 shared F32
 tensors; no weight construction, adapter implementation or full-model forward was tested.
 No C2 retry is authorized.

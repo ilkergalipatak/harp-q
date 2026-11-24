@@ -3,11 +3,13 @@
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 
 - [x] ST0: isolated Ubuntu hardware profile and CPU baseline.
-- [ ] ST1: verified global v2 and shared-only model assets.
-- [ ] ST2: real CUDA tensor bridge and nondefault-stream smoke.
-- [ ] ST3: 22-layer meta adapter and independent dense oracle.
-- [ ] ST4: two prompts, two prefixes, two budgets, and mixed-prefix parity.
-- [ ] ST5: separate transfer/latency evidence, positive control, regression and handoff.
+- [x] ST1: verified global v2 and shared-only model assets (154 projections, 47 shared).
+- [x] ST2: real CUDA tensor bridge and nondefault-stream smoke at all four prefixes.
+- [x] ST3: 22-layer meta adapter and independent dense oracle.
+- [x] ST4: two prompts, two prefixes, two budgets, and mixed-prefix parity (9/9).
+- [x] ST5: nine separate unprofiled timings, one full-model independent copy trace plus
+  positive control, Linux CUDA 25/25, Mac/Linux reference 241/241 and handoff.
+  Evidence and scope limits: [streamed TinyLlama pilot](../docs/STREAMED_TINYLLAMA_PILOT.md).
 
 ## Device projection — DP0–DP8 / checkpoint D complete
 

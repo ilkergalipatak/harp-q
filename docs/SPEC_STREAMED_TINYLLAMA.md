@@ -136,15 +136,15 @@ make test smoke golden-check PYTHON="$pilot_py"
 ctest --test-dir build/cuda --output-on-failure -R '^native.device_projection'
 ```
 
-Yeni modül için önerilen **gelecekteki** komut sözleşmesi (henüz mevcut değil);
-temiz yeni checkout ve yeni çıktı dizinleri kullanılır, katalog SHA sabittir:
+Tam pilot için [sonuçlar ve tekrar çalıştırma](STREAMED_TINYLLAMA_PILOT.md).
+Temiz yeni checkout ve yeni çıktı dizinleri kullanılır, katalog SHA sabittir:
 
 ```sh
 catalog=/home/ilkergalipatak/harpq-w4-baseline.jd5fYi/artifact-set.json
 model=/home/ilkergalipatak/harpq-model-pilot.XXprIs/assets/model
 PYTHONPATH=src "$pilot_py" scripts/prepare_streamed_tinyllama.py --catalog "$catalog" --model "$model" --seed 20261103 --output ../prepared
 PYTHONPATH=src "$pilot_py" scripts/check_streamed_tinyllama.py --mode reference --prepared ../prepared --output ../oracle
-PYTHONPATH=src "$pilot_py" scripts/check_streamed_tinyllama.py --mode stream --prepared ../prepared --output ../stream
+PYTHONPATH=src "$pilot_py" scripts/check_streamed_tinyllama.py --mode stream --library build/cuda/native/cuda/libharpq_torch_projection.so --prepared ../prepared --output ../stream
 PYTHONPATH=src "$pilot_py" scripts/check_streamed_tinyllama.py --mode audit --oracle ../oracle --stream ../stream --output ../report
 ```
 
