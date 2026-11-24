@@ -128,9 +128,12 @@ if(HARPQ_HAS_IO_URING)
     target_link_libraries(harpq_projection_boundary_test PRIVATE HARPQ::cached_chunk_session)
     add_test(NAME native.device_projection.boundary COMMAND harpq_projection_boundary_test)
     add_executable(harpq_device_projection_probe ../tests/device_projection_probe.cpp
-      ../tests/device_projection_faults.cpp)
+      ../tests/device_projection_faults.cpp ../tests/device_projection_ledger.cpp)
     target_link_options(harpq_device_projection_probe PRIVATE -Wl,--wrap=cudaMalloc
-      -Wl,--wrap=cudaMemcpyAsync)
+      -Wl,--wrap=cudaMemcpyAsync -Wl,--wrap=cudaMemcpy -Wl,--wrap=cudaFree
+      -Wl,--wrap=cudaHostRegister -Wl,--wrap=cudaHostUnregister
+      -Wl,--wrap=cudaEventRecord -Wl,--wrap=cudaStreamWaitEvent
+      -Wl,--wrap=_Znam -Wl,--wrap=_ZdaPv -Wl,--wrap=_ZdaPvm)
     target_link_libraries(harpq_device_projection_probe PRIVATE HARPQ::cached_chunk_session)
     target_include_directories(harpq_device_projection_probe SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
     target_compile_options(harpq_device_projection_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)

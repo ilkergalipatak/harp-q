@@ -63,6 +63,25 @@ tests confirmed the actual error cause, poisoned state, retry/clear rejection an
 untouched caller output before publication. CUDA/io_uring mandatory ON 25/25 tests
 passed, zero skips, including the old cached lifetime and GEMV tests. The test hook
 changes the mtime of a disposable fixture only. No production source changed. DP6 next.
+
+DP6/checkpoint C completed: `/home/ilkergalipatak/harpq-dp6.8XyMBP/src`, same RTX/driver,
+explicit CUDA/uring ON. 80 valid calls (including fallback), seven fatal cases and a
+two-stream 257→129→3 chain. Test-only ELF wrappers classify actual synchronous/asynchronous
+CUDA copies by direction and address: registered weight sources, reserved GPU slots,
+4-byte per-call flag, workspace and caller output. Input uploads and oracle readback outside
+the operator; an independent intermediate-range watch spans **both** calls. GNU C++ array
+allocation hooks check the actual ordinary RAM payload size; CUDA allocation/register/free
+check G/R/C, transient workspace and release. Delayed producer/seeds/publication and a
+queued consumer during a fault are covered. This is not a system-wide profiler or a speed test.
+CPU reference 233/233 on both systems, smoke/goldens; Mac CPU-native 9 pass/16 explicit
+skips; Ubuntu CUDA-native 25/25, zero skips (111.97 s suite, not latency). Final focused probe
+SHA256 128d3447788247d5757ac136f8f8126aafec91916d057cb090eadc8361154104,
+CMakeCache 4235ee0dd6b2c11ff1ba5b9d1715804c4aa6624e72e0e770850e11b067c81569.
+Logs one level above source: dp6-final-probe.log, dp6-full-ctest.log, dp6-mutants.log.
+Disposable mutant builder: `scripts/check_device_projection_mutants.py --new-directory NEW`
+(run with existing Linux pilot interpreter). Extra activation row D2H and omitted stage
+event wait both exit CTest 8; restored source a7b6893ebd15424d160caeeeb9d688b97327ece62dcc6d0b84e5b47f24e19970
+passes. Operator/quantizer unchanged. Next: verify pinned real B1 artifacts in DP7.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
 files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
@@ -133,9 +152,8 @@ logs, test XML, CMake cache, review scripts/patches and identities, no weights/p
 `baseline/`, `dp1/`, `dp2/` under the isolated Linux root are now frozen; make a new DP3
 checkout from the source bundle rather than changing these measured snapshots.
 
-Next authorized task: DP6. Do not repeat map/spec/plan approval. The independent
-activation-traffic ledger, the16 real projection/prefix/budget checks and TinyLlama integration
-are not complete; do not claim zero-copy whole-model streaming/performance.
+Next authorized task: DP7. Do not repeat map/spec/plan approval. Frozen real-matrix checks
+and TinyLlama integration are not complete; do not claim zero-copy whole-model streaming/performance.
 No quantizer, format/default, KV handling, model weights, runtime locks or congress prose changed.
 Preserve initial full-file SHA
 validation and distinguish its startup I/O from demand traffic in future evidence.
@@ -2204,8 +2222,8 @@ as do 14 transferred `k9-*.log` hashes. Raw packs were temporary owned synthetic
 
 ## Exact next implementation action
 
-Current (2026-11-24): DP5 cache/error parity from `tasks/todo.md`, using a fresh snapshot
-of checkpoint B. Historical optimization constraints below describe the older K/V work.
+Current (2026-11-24): DP7 from `tasks/todo.md`, using checkpoint C.
+Historical optimization constraints below describe the older K/V work.
 
 K0–K10, diagnostics D0–D5 and borrowed-validation V0–V8 are complete. The approved experiment
 improved the primary endpoint but failed the no-regression gate in both blocks; the candidate is

@@ -2,6 +2,9 @@
 #include "harpq/device_projection.hpp"
 #include "../src/cached_chunk_session_internal.hpp"
 #include "../src/serial_gemv_internal.hpp"
+#include "device_projection_ledger.hpp"
+#include <atomic>
+#include <thread>
 #include <filesystem>
 #include <chrono>
 #include <iostream>
@@ -16,23 +19,29 @@ class CachedChunkSessionTestAccess {
 }
 namespace {
 int malloc_after = -1, status_after = -1;
+std::atomic<bool> consumer_pending{false};
 std::filesystem::path fixture_pack;
 void Require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 }
-extern "C" cudaError_t __real_cudaMalloc(void**, std::size_t);
-extern "C" cudaError_t __real_cudaMemcpyAsync(void*,const void*,std::size_t,cudaMemcpyKind,cudaStream_t);
-extern "C" cudaError_t __wrap_cudaMalloc(void** p, std::size_t n) {
-  if (malloc_after >= 0 && malloc_after-- == 0) return cudaErrorMemoryAllocation;
-  return __real_cudaMalloc(p,n);
+bool FailProjectionMalloc() { return malloc_after >= 0 && malloc_after-- == 0; }
+bool FaultWorkPending() { return consumer_pending.load(); }
+const void* ProjectionRamPayload(CachedChunkSession& s) {
+  return CachedChunkSessionTestAccess::State(s).ram_payload.get();
 }
-extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* dst,const void* src,std::size_t n,
-                                            cudaMemcpyKind kind,cudaStream_t stream) {
+bool FailProjectionCopy(cudaMemcpyKind kind, std::size_t n,cudaStream_t stream) {
   if (kind == cudaMemcpyDeviceToHost && n == sizeof(std::uint32_t) &&
-      status_after >= 0 && status_after-- == 0) return cudaErrorUnknown;
-  return __real_cudaMemcpyAsync(dst,src,n,kind,stream);
+      status_after >= 0 && status_after-- == 0) {
+    consumer_pending=true;
+    if (cudaLaunchHostFunc(stream,[](void*) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30)); consumer_pending=false;
+      }, nullptr) != cudaSuccess) std::abort();
+    return true;
+  }
+  return false;
 }
 void CheckProjectionFault(const std::string& directory, const std::string& mode) {
-  CachedChunkSession session(directory, {8192, 0, mode == "ram_crc" ? 16384U : 0U});
+  auto owned = harpq::projection_test::Open(directory, {8192, 0, mode == "ram_crc" ? 16384U : 0U});
+  auto& session = *owned;
   auto& state = CachedChunkSessionTestAccess::State(session);
   const auto& matrix = state.reader.matrix("z");
   const auto rows = matrix.geometry.original_rows, cols = matrix.geometry.original_columns;
@@ -61,6 +70,7 @@ void CheckProjectionFault(const std::string& directory, const std::string& mode)
   if (mode == "allocation") malloc_after = 1;
   if (mode == "status_copy") status_after = 1;
   bool matched = false;
+  harpq::projection_test::Begin(io,nullptr);
   try { (void)run(); }
   catch (const RequiredPacketLoadError& e) {
     matched = mode == "base_crc" && e.failure().code == PacketIoErrorCode::kChecksumMismatch;
@@ -74,6 +84,7 @@ void CheckProjectionFault(const std::string& directory, const std::string& mode)
               (mode == "status_copy" && what == cudaGetErrorString(cudaErrorUnknown));
     if (!matched) throw;
   }
+  (void)harpq::projection_test::End();
   Require(matched && session.Stats().poisoned, "did not reject and poison for the injected cause");
   Require(malloc_after == -1 && status_after == -1, "injection was not reached");
   for (int action = 0; action < 2; ++action) {

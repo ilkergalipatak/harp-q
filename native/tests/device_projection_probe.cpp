@@ -2,10 +2,13 @@
 #include "harpq/device_projection.hpp"
 #include "nlohmann/json.hpp"
 #include "../src/serial_gemv_internal.hpp"
+#include "device_projection_ledger.hpp"
 #include <array>
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <thread>
+#include <chrono>
 
 using namespace harpq::native_runtime;
 using Json = nlohmann::json;
@@ -40,16 +43,57 @@ auto CacheMemory(const WeightCacheMemory& m) {
       m.ram_reserved_bytes, m.ram_occupied_bytes, m.ram_high_water_bytes,
       m.streaming_device_bytes, m.registered_host_bytes};
 }
+void Chain(const std::string& path) {
+  namespace pt = harpq::projection_test;
+  Json request; std::cin >> request;
+  const auto x = request.get<std::vector<float>>();
+  if (x.size()!=257) throw std::runtime_error("chain input fixture size");
+  auto session=pt::Open(path,{8192,16384,16384});
+  detail::DeviceFloats first(257), mid(129), last(3);
+  cudaStream_t a{}, b{};
+  detail::Check(cudaStreamCreateWithFlags(&a,cudaStreamNonBlocking));
+  detail::Check(cudaStreamCreateWithFlags(&b,cudaStreamNonBlocking));
+  void* pinned=nullptr;
+  detail::Check(cudaMallocHost(&pinned,x.size()*sizeof(float)));
+  std::memcpy(pinned,x.data(),x.size()*sizeof(float));
+  detail::Check(cudaMemset(first.data,0,x.size()*sizeof(float)));
+  detail::Check(cudaStreamSynchronize(nullptr));
+  detail::Check(cudaLaunchHostFunc(a,[](void*){ std::this_thread::sleep_for(std::chrono::milliseconds(20)); },nullptr));
+  detail::Check(cudaMemcpyAsync(first.data,pinned,x.size()*sizeof(float),cudaMemcpyHostToDevice,a));
+  pt::WatchIntermediate(mid.data,129);
+  std::size_t delayed=0;
+  const auto step=[&](const char* id,ProgressiveGemvIoDeviceView io,std::size_t prefix,cudaStream_t stream){
+    pt::Begin(io,stream,true);
+    const auto r=RunDeviceProjection(*session,id,io,prefix,stream);
+    const auto l=pt::End();
+    if (r.effective_prefix!=prefix || l.activation_h2d || l.activation_d2h ||
+        l.status!=4*(1+r.counters.computed_chunks) || l.weights!=r.counters.weight_h2d_bytes ||
+        l.publication_bytes!=io.output_count*sizeof(float))
+      throw std::runtime_error("chain traffic or prefix mismatch");
+    delayed+=l.delayed_copies;
+  };
+  step("a/İ",{first.data,257,nullptr,0,mid.data,129},2,a);
+  step("z",{mid.data,129,nullptr,0,last.data,3},3,b);
+  auto result=Read(last.data,3);
+  const auto reads=pt::FinishWatching();
+  detail::Check(cudaFreeHost(pinned));
+  detail::Check(cudaStreamDestroy(b)); detail::Check(cudaStreamDestroy(a));
+  session->ClearWeights(); session.reset(); pt::VerifyEmpty();
+  std::cout << Json({{"output",result},{"intermediate_readbacks",reads},{"delayed_copies",delayed}}).dump() << '\n';
+}
 }
 int main(int argc, char** argv) {
   try {
+    if (argc == 3 && std::string(argv[2]) == "--test-chain") { Chain(argv[1]); return 0; }
     if (argc == 4 && std::string(argv[2]) == "--test-fault") {
-      CheckProjectionFault(argv[1], argv[3]); return 0;
+      CheckProjectionFault(argv[1], argv[3]); harpq::projection_test::VerifyEmpty(); return 0;
     }
     if (argc != 2) return 2;
     Json request; std::cin >> request;
     WeightCacheConfig config{request.at("cap"), request.value("gpu", 0U), request.value("ram", 0U)};
-    CachedChunkSession host(argv[1], config), device(argv[1], config);
+    CachedChunkSession host(argv[1], config);
+    auto owned = harpq::projection_test::Open(argv[1], config);
+    auto& device = *owned;
     cudaStream_t producer{};
     detail::Check(cudaStreamCreateWithFlags(&producer, cudaStreamNonBlocking));
     Json observations = Json::array();
@@ -94,7 +138,9 @@ int main(int argc, char** argv) {
           throw std::runtime_error("invalid input changed session/output or not rejected");
         if (bad_bias) Upload(bias->data, b, stream); else Upload(input.data, x, stream);
       }
+      harpq::projection_test::Begin(io,stream,item.value("delay",false));
       const auto actual = RunDeviceProjection(device, id, io, prefix, stream);
+      const auto ledger = harpq::projection_test::End();
       const auto y = Read(output.data, rows);
       if (!Same(y, expected.computation.output) || !Same(x, Read(input.data, x.size())) ||
           (bias && !Same(b, Read(bias->data, b.size()))) ||
@@ -104,6 +150,9 @@ int main(int argc, char** argv) {
           CacheMemory(actual.memory) != CacheMemory(expected.memory))
         throw std::runtime_error("host/device bitwise or metadata parity failure: "+id);
       observations.push_back({{"output",y},{"prefix",actual.effective_prefix},
+        {"ledger",{{"weights",ledger.weights},{"status",ledger.status},
+          {"activation_h2d",ledger.activation_h2d},{"activation_d2h",ledger.activation_d2h},
+          {"workspace",ledger.workspace_peak},{"published",ledger.publication_bytes}}},
         {"stop",static_cast<int>(actual.stop)},{"chunks",actual.counters.computed_chunks},
         {"ssd",actual.counters.ssd_physical_bytes},{"weights",actual.counters.weight_h2d_bytes},
         {"gpu_hits",actual.counters.gpu_hits},{"ram_hits",actual.counters.ram_hits},
@@ -116,6 +165,7 @@ int main(int argc, char** argv) {
         {"bias_bytes",actual.caller_bias_bytes},{"output_bytes",actual.caller_output_bytes}});
     }
     detail::Check(cudaStreamDestroy(producer));
+    owned.reset(); harpq::projection_test::VerifyEmpty();
     std::cout << observations.dump() << '\n';
   } catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

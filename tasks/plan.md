@@ -4,8 +4,8 @@
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves
 `docs/SPEC_DEVICE_PROJECTION.md`. On2026-11-04 the user explicitly approved this plan and
-DP0–DP8 together and requested RTX4090 execution. **DP0–DP5 and checkpoint B are complete;
-DP6 transfer/lifetime proof is next.**
+DP0–DP8 together and requested RTX4090 execution. **DP0–DP6 and checkpoint C are complete;
+DP7 frozen real-matrix evidence is next.**
 Earlier completed plans remain below.
 
 ### Outcome and scope

@@ -14,7 +14,13 @@ def run(probe, path, calls, gpu=0, ram=0):
                           input=json.dumps(dict(cap=8192, gpu=gpu, ram=ram, calls=calls)), timeout=180)
     if proc.returncode:
         raise RuntimeError(proc.stderr)
-    return json.loads(proc.stdout)
+    values = json.loads(proc.stdout)
+    for v in values:
+        ledger = v['ledger']
+        assert ledger['activation_h2d'] == ledger['activation_d2h'] == 0, ledger
+        assert ledger['weights'] == v['weights'] and ledger['status'] == 4*(1+v['chunks']), ledger
+        assert ledger['workspace'] == v['workspace'] and ledger['published'] == v['output_bytes'], ledger
+    return values
 
 
 def cache_cases(probe, root):
@@ -70,6 +76,19 @@ def hard_failures(probe, root):
     print(f'{len(cases)} device hard-failure/poison cases')
 
 
+def chain_case(probe, path, matrices, samples):
+    x = samples['a/İ']['input']
+    expected = progressive_matmul(progressive_matmul(x, matrices['a/İ'], prefix=2), matrices['z'], prefix=3)
+    p = subprocess.run([str(probe.resolve()), str(path), '--test-chain'], input=json.dumps(x),
+                       text=True, capture_output=True, timeout=30)
+    if p.returncode:
+        raise RuntimeError(f'GPU chain: exit {p.returncode}: {p.stderr}')
+    result = json.loads(p.stdout)
+    np.testing.assert_allclose(result['output'], expected, rtol=2e-4, atol=2e-4)
+    assert result['intermediate_readbacks'] == 0 and result['delayed_copies'] >= 7
+    print('two nonblocking caller streams, one borrowed intermediate, delayed copies, NumPy parity')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--probe', required=True, type=Path)
@@ -103,6 +122,7 @@ def main():
             assert result['bias_bytes'] == 4*len(call['bias'])
             assert result['ssd'] >= result['weights'] > 0
         print(f'{len(results)} zero-retention native/NumPy parity cases')
+        chain_case(args.probe, path, matrices, samples)
         cache_cases(args.probe, Path(tmp))
         hard_failures(args.probe, Path(tmp))
 

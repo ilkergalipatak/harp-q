@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — DP5 complete, DP6 independent transfer/lifetime proof next
+## Device projection — checkpoint C complete, DP7 frozen q/down checks next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; continue sequentially from the first unchecked task. Each behavior change
@@ -97,7 +97,11 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     `native/src/device_projection.cpp`, `cached_chunk_execution.cpp`,
     `cached_chunk_session_internal.hpp` (last two under `native/src/`, fixes/hooks only as needed).
 
-- [ ] **DP6 — Independent transfer and lifetime proof.** Depends: DP5. Scope: medium.
+- [x] **DP6 — Independent transfer and lifetime proof.** Depends: DP5. Scope: medium.
+  - RTX4090: real linked memcpy/async and allocation/registration addresses audited across
+    80 valid calls, plus faults and a 257→129→3 GPU chain. Delayed producer/seed/publish,
+    no intermediate readback, fault cleanup and session destruction passed. Both disposable
+    mutants failed for the intended reason and restored production source passed again.
   - Acceptance: two compatible projections share GPU output/input storage; operator-scoped
     copy ledger proves activation H2D=D2H=0 and status≤4*(1+computed_chunks); allocation ledger
     proves workspace/G/R/C bounds. Fixture input upload/final readback remain outside that scope.
@@ -110,7 +114,7 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     `native/tests/device_projection_probe.cpp`, `scripts/check_native_device_projection.py`,
     `native/cuda/CMakeLists.txt`.
 
-- [ ] **Checkpoint C (DP5–DP6):** all synthetic cache/error gates and independent traffic,
+- [x] **Checkpoint C (DP5–DP6):** all synthetic cache/error gates and independent traffic,
   allocation/lifetime/mutation proofs pass before real frozen packets are used.
 
 - [ ] **DP7 — Frozen real-matrix checks.** Depends: checkpoint C. Scope: medium.
