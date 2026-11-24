@@ -46,3 +46,44 @@ host'ta kendisi yapılandırır. Yer açmak için kullanıcı dosyaları silinme
    kalitenin yanında ilk-token gecikmesi, sonraki-token p50/p95, tepe GPU/RAM,
    fiziksel SSD ve ağırlık H2D bayt/token. Başlatma / prefill / decode ayrı;
    KV GPU'da. Kısa smoke çalışma makale veya Pareto üstünlüğü kanıtı değildir.
+
+## Mistral-7B için Ubuntu ön kontrolü — 24 Kasım 2026
+
+[TinyLlama dört-token kapısı](STREAMED_TINYLLAMA_PILOT.md) geçti. Aşağıdakiler
+Mistral ağırlıkları indirilmeden doğrulandı; Mistral için henüz sayısal sonuç yok.
+
+* [Sabit revizyonun dosya metadatası](https://huggingface.co/api/models/mistralai/Mistral-7B-v0.1/revision/27d67f1b5f57dc0953326b2601d68371d40ea8da?blobs=true)
+  ve Ubuntu'dan anonim HEAD yanıtları revizyon, boyut ve LFS SHA-256 üzerinde eşleşti.
+  Birinci safetensors: **9.942.981.696 B**, SHA-256 `9742cb4764964155b7a5f35eefad651f590006091ddeb536863d6c5865cca1b9`;
+  ikinci: **4.540.516.344 B**, SHA-256 `9bcf56354ec0c68b5f8e97b4f3b02d16af899a65b0868d6dba5a51c1b30f01cb`.
+  İki shard ve sekiz yan dosya (README, config, generation config, indeks,
+  special tokens map, tokenizer JSON/model/config): **14.485.815.439 B**.
+  Bunlar uzak kimliklerdir; indirilen dosyaları daha sonra yerel olarak hash'lemek gerekir.
+* [Config](https://huggingface.co/mistralai/Mistral-7B-v0.1/blob/27d67f1b5f57dc0953326b2601d68371d40ea8da/config.json)
+  ve yukarıdaki yoğun indeks kullanılarak Ubuntu'da yalnız `meta` tensörleriyle
+  gerçek `MistralForCausalLM` iskeleti kuruldu. İndeksteki **291** adın tamamı
+  eşleşti: 32 katmanda **224** projeksiyon, **67** ortak parametre.
+  Katman 0'ın bütün parametreleri **birinci** shard'da: ikinciyi almadan önce
+  sabit GPU girdisinde tek katmanın paketli ve yoğun çıktısı karşılaştırılabilir.
+* TinyLlama paketlerindeki group=128 ile, çalışan v2 chunk planlayıcısında
+  128×128 tile ve 256 KiB fiziksel paket sınırı uygulandı: **47.104 kayıt**
+  (sınır 100.000); dört stage toplam **7.591.690.240 B** hizalı pack.
+  Boş packet kullanıcı metadatası ve en uzun CRC32C metin alanıyla indeks üst
+  sınırı **22.966.028 B** (biçim sınırı 64 MiB). Gerçek metadata eklenirse
+  yazım sırasında yeniden kontrol edilir. Bu bir geometri hesabı, üretilmiş pack değildir.
+* Tam yoğun FP32 ağırlıklar tek prefix için **28.966.928.384 B (26,98 GiB)**;
+  RTX 4090 raporu 24.564 MiB. TinyLlama oracle'ı gibi iki yoğun prefix'i birden
+  GPU'da tutmak bir yana, tek prefix bile sığmaz. Öneri: ayrı oracle sürecinde
+  her seferinde bir katmanın yoğun FP32 ağırlıklarını kur, GPU'da hesapla ve
+  serbest bırak. HARP-Q sürecinde yoğun projeksiyona geri dönüş yok. Ortak
+  FP32 parametreler **1.049.640.960 B**; kısa, batch=1 bağlamda aktif KV token
+  başına **262.144 B**. Bunlar tüm süreç tepe bellek ölçümü değildir.
+* Ubuntu'da deney bölümünde **1.294.833.762.304 B** boştu. Kaynak + matris
+  başına pack + birleşik pack + ortak tensörlerin payload toplamı yaklaşık
+  **28,61 GiB**; indeksler ve çalışma alanı hariç. **50 GiB** deney tavanı
+  değişmedi. Kalıcı yoğun FP32 kopya planlanmıyor.
+
+**Önerilen onay kapsamı:** yalnız Mistral-7B-v0.1, anonim erişim, en çok 15 GB
+mantıksal indirme / 50 GiB yerel kullanım. Önce ilk shard ve katman 0
+karşılaştırması; sayısal kapı geçmezse ikinci shard'a geçme. Geçerse ikinci shard
+ve tam modelde dört bağımsız greedy token. Mixtral için ayrı karar gerekir.
