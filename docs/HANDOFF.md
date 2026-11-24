@@ -56,6 +56,13 @@ chunks. Additional NaN input/Inf bias attempts leave counters, cache and output 
 and a valid retry succeeds. All 26 counter fields, including both policies, match legacy.
 Next: complete DP5 hard failures, then DP6 independent copy/allocation/ordering proof.
 No large-model inference or throughput result is attributable to these tests.
+
+DP5b completed in the same isolated Ubuntu checkout. See `../dp5b-red.log`,
+`../dp5b-focused.log` and `../dp5b-suite.log`. The seven new device hard-failure
+tests confirmed the actual error cause, poisoned state, retry/clear rejection and
+untouched caller output before publication. CUDA/io_uring mandatory ON 25/25 tests
+passed, zero skips, including the old cached lifetime and GEMV tests. The test hook
+changes the mtime of a disposable fixture only. No production source changed. DP6 next.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
 files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
@@ -126,7 +133,7 @@ logs, test XML, CMake cache, review scripts/patches and identities, no weights/p
 `baseline/`, `dp1/`, `dp2/` under the isolated Linux root are now frozen; make a new DP3
 checkout from the source bundle rather than changing these measured snapshots.
 
-Next authorized task: DP5, then DP6. Do not repeat map/spec/plan approval. The independent
+Next authorized task: DP6. Do not repeat map/spec/plan approval. The independent
 activation-traffic ledger, the16 real projection/prefix/budget checks and TinyLlama integration
 are not complete; do not claim zero-copy whole-model streaming/performance.
 No quantizer, format/default, KV handling, model weights, runtime locks or congress prose changed.

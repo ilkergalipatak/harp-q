@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — checkpoint B complete, DP5 cache/error parity next
+## Device projection — DP5 complete, DP6 independent transfer/lifetime proof next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; continue sequentially from the first unchecked task. Each behavior change
@@ -80,10 +80,12 @@ Checkpoint failures stop progression; new scope requires approval, passing check
 - [x] **Checkpoint B (DP3–DP4):** small complete GPU-input/GPU-output path works; no activation
   array in the result, no new weight loader, no changed host API. Report proof and remaining gates.
 
-- [ ] **DP5 — Cache and failure equivalence.** Depends: checkpoint B. Scope: medium.
+- [x] **DP5 — Cache and failure equivalence.** Depends: checkpoint B. Scope: medium.
   - 2026-11-24 partial: four budgets, cold/warm/clear, host/device interleaving,
     pressure, NaN/Inf retry and partial-stage optional CRC rollback passed on RTX4090.
-    Still open: hard-failure/poison checks (see verification below); not yet a DP5 pass.
+    DP5b: seven hard faults (base CRC/codec, final pack identity, RAM CRC, arithmetic,
+    partial allocation and consumer status-copy errors) refused retry/clear and preserved
+    prepublication output. CUDA/uring ON 25/25 pass on Ubuntu RTX4090.
   - Acceptance: all four G/R budgets exercise cold/warm/pressure/clear and host/device
     interleaving with real eviction/bypass; prefix/stop/cache/discard decisions equal the
     host path; invalid input keeps session usable while hard failures poison and optional

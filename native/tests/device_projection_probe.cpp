@@ -9,6 +9,7 @@
 
 using namespace harpq::native_runtime;
 using Json = nlohmann::json;
+void CheckProjectionFault(const std::string& directory, const std::string& mode);
 namespace {
 bool Same(const std::vector<float>& a, const std::vector<float>& b) {
   return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size()*sizeof(float)) == 0);
@@ -41,8 +42,11 @@ auto CacheMemory(const WeightCacheMemory& m) {
 }
 }
 int main(int argc, char** argv) {
-  if (argc != 2) return 2;
   try {
+    if (argc == 4 && std::string(argv[2]) == "--test-fault") {
+      CheckProjectionFault(argv[1], argv[3]); return 0;
+    }
+    if (argc != 2) return 2;
     Json request; std::cin >> request;
     WeightCacheConfig config{request.at("cap"), request.value("gpu", 0U), request.value("ram", 0U)};
     CachedChunkSession host(argv[1], config), device(argv[1], config);

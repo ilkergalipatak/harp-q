@@ -55,6 +55,21 @@ def cache_cases(probe, root):
     print(f'{n} cache/rollback calls across four budgets, including invalid-input retries')
 
 
+def hard_failures(probe, root):
+    # Every case gets its own pack and process; never mutate a measured pack.
+    cases = ('base_crc', 'base_codec', 'identity', 'ram_crc', 'arithmetic', 'allocation', 'status_copy')
+    for mode in cases:
+        path = root / mode
+        fixture(path, shapes=[('z', (3,129))])
+        if mode.startswith('base_'):
+            corrupt_chunk(path, 'z', 0, 1, codec=mode == 'base_codec')
+        p = subprocess.run([str(probe.resolve()), str(path), '--test-fault', mode],
+                           capture_output=True, text=True, timeout=30)
+        if p.returncode != 0 or p.stdout.strip() != f'{mode}: poisoned, retry rejected':
+            raise AssertionError((mode, p.returncode, p.stdout, p.stderr))
+    print(f'{len(cases)} device hard-failure/poison cases')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--probe', required=True, type=Path)
@@ -89,6 +104,7 @@ def main():
             assert result['ssd'] >= result['weights'] > 0
         print(f'{len(results)} zero-retention native/NumPy parity cases')
         cache_cases(args.probe, Path(tmp))
+        hard_failures(args.probe, Path(tmp))
 
 
 if __name__ == '__main__':
