@@ -1,6 +1,6 @@
 # HARP-Q tasks
 
-## Device projection — DP0–DP2 / checkpoint A complete, DP3 next
+## Device projection — DP3 boundary complete, DP4 execution next
 
 Contract APPROVED: `docs/SPEC_DEVICE_PROJECTION.md`; implementation plan: `tasks/plan.md`.
 Plan/tasks approved2026-11-04; continue sequentially from the first unchecked task. Each behavior change
@@ -49,7 +49,9 @@ Checkpoint failures stop progression; new scope requires approval, passing check
 - [x] **Checkpoint A (DP0–DP2):** baseline provenance retained, old host regression unchanged,
   finite helper proven on CUDA; review/report evidence before integrating device execution.
 
-- [ ] **DP3 — Borrowed device-view validation.** Depends: checkpoint A. Scope: medium.
+- [x] **DP3 — Borrowed device-view validation.** Depends: checkpoint A. Scope: medium.
+  - RTX4090: boundary CTest passed, including an actual same-ordinal foreign context,
+    mapped/pageable/managed storage, capture, overlap and unchanged sentinel.
   - Acceptance: approved result/view types and narrow preflight validate count/prefix,
     overflow/alignment/alias, device-memory ownership and capture restrictions with valid
     allocations. Rejection does not touch output/cache; no claim to detect dangling storage.
@@ -58,7 +60,7 @@ Checkpoint failures stop progression; new scope requires approval, passing check
     The declared execution entry point is not usable until DP4; do not provide a fake stub.
   - Files: new `native/include/harpq/device_projection.hpp`, new
     `native/src/device_projection_validation.hpp` / `.cpp`, new
-    `native/tests/device_projection_probe.cpp`, `native/cuda/CMakeLists.txt`.
+    `native/tests/device_projection_boundary_test.cpp`, `native/cuda/CMakeLists.txt`.
 
 - [ ] **DP4 — Complete zero-cache device execution.** Depends: DP3. Scope: medium.
   - Acceptance: implement the approved synchronous operator via the shared executor; explicit

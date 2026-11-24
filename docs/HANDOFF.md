@@ -13,14 +13,21 @@ GPU finite checks with scalar status only, unchanged v2 stage/cache semantics an
 traffic/workspace proof. Reuses the existing GEMV device view, not a second cache/runtime.
 The user's “onaylıyorum” approves that contract. The implementation plan and task list
 DP0–DP8 in `tasks/plan.md` and `tasks/todo.md` were explicitly APPROVED together on2026-11-04.
-No further map/spec/plan approval is needed. DP0–DP2/checkpoint A are complete: isolated
-baseline, shared executor and GPU finite helper. DP3 borrowed-view validation is next,
-then DP4 device operator and DP5/DP6 cache/traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
-not a full-model forward. New device-operator tests have not run. The second module's spec is
+No further map/spec/plan approval is needed. DP0–DP3 are complete: isolated
+baseline, shared executor, GPU finite helper and borrowed-view validation. DP4 implements the
+device operator; DP5/DP6 cover cache/traffic/lifetime proofs. Real q_proj/down_proj validation is DP7,
+not a full-model forward. The second module's spec is
 not written. No PyTorch binding or full-model run is claimed; no C2 retry is authorized.
 Read-only preflight on192.168.0.36: RTX4090/driver580.178.04 healthy, no compute process,
 existing pip check passes; nvcc12.0.140/G++12.4.0/CMake3.28.3 available. PyTorch wheel uses
 CUDA12.6; validate the eventual bridge compatibility without silently upgrading dependencies.
+
+2026-11-24 DP3: isolated Ubuntu source/build at
+`/home/ilkergalipatak/harpq-dp34.wD3UDx/src` (DP2 code base b8e21e5); profile
+`build/profile.json`, preflight logs one directory above. Explicit CUDA/io_uring ON, arch89.
+Boundary regression reproduced an accepted same-device foreign context before the fix; then
+`ctest --test-dir build/cuda -R native.device_projection.boundary --output-on-failure` passed on RTX4090.
+Mac reference 233 tests, smoke and both goldens passed; project-local CMake only.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
 files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
