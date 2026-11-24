@@ -1,5 +1,13 @@
 # HARP-Q handoff
 
+## Large-model prerequisite: independent memory-bounded dense reference
+
+RTX 4090, existing TinyLlama only: one reusable dense GPU weight buffer passed
+the frozen mixed-prefix four-token check; the entire logits file matched the old
+resident oracle byte-for-byte. See [memory, scope and replay](LARGE_MODEL_PILOT.md#yoğun-referansın-gpu-sınırı-mevcut-tinyllama-ile-doğrulama).
+No Mistral weights downloaded. The proposed two-shard Mistral experiment still
+requires separate user approval.
+
 ## Current checkpoint: four-token TinyLlama parity on RTX 4090
 
 The user approved the offline, full-model pilot. All nine cases matched a separate dense

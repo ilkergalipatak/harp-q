@@ -87,3 +87,38 @@ Mistral ağırlıkları indirilmeden doğrulandı; Mistral için henüz sayısal
 mantıksal indirme / 50 GiB yerel kullanım. Önce ilk shard ve katman 0
 karşılaştırması; sayısal kapı geçmezse ikinci shard'a geçme. Geçerse ikinci shard
 ve tam modelde dört bağımsız greedy token. Mixtral için ayrı karar gerekir.
+
+### Yoğun referansın GPU sınırı: mevcut TinyLlama ile doğrulama
+
+Tek GPU tamponlu doğruluk yolu, kaynak `3f80ca1`, Ubuntu/RTX 4090'da **yalnız
+TinyLlama** üzerinde sınandı. `--one-matrix-reference` sadece ayrı referans
+sürecinde kullanılabilir. CPU, doğrulanmış sıkıştırılmış aşamaları tutar; her
+çağrıda yalnız istenen matrisin prefix'ini NumPy ile FP32'ye açar. Aynı CUDA
+stream'indeki en büyük projeksiyon boyutunda tek tampon, dense linear için
+yeniden kullanılır. Bu, ölçülen HARP-Q/SSD yürütme yolunda dense fallback değildir.
+
+* Aynı [sabit pilot](STREAMED_TINYLLAMA_PILOT.md), case 8: “Hello world”,
+  prefill 4-bit → decode 8-bit, GPU KV korunur. 6 forward × 154 projeksiyon;
+  dört greedy ID `[29991, 13, 13, 29909]`. 192.000 FP32 logit'in tamamının
+  dosya SHA-256'sı eski yoğun referansla aynı:
+  `108ca17df932b2504378ae12501096b6c8a4a84f9e8569609c98e424e3d0ace3`.
+  Donmuş native streaming logits'ine göre maksimum mutlak hata 8,94e-6.
+* Tepe **PyTorch allocated**: önceki iki prefix'i GPU'da tutan referansta
+  8.310.052.352 B, yeni referansta 605.115.904 B (577,08 MiB). GPU ağırlık
+  tamponu 46.137.344 B (44 MiB); CPU'da sıkıştırılmış diziler 1.029.439.488 B
+  (981,75 MiB); yeni süreç peak RSS 2.344.156 KiB. Bunlar farklı sayaçlardır.
+  Yeniden açma maliyeti vardır: bu altı adım 90,72 s, hazırlık ayrıca 75,30 s.
+  Referansın süreleri HARP-Q hız ölçümü değildir.
+* Gerçek CUDA'da iki şekil × dört prefix birebir eşleşti ve yabancı stream
+  reddedildi. Mac ve Linux 244/244 CPU testi, smoke ve iki golden geçti.
+  Mistral'ın 224 projeksiyonu veya kalite sonuçları bu doğrulamaya **dahil değil**.
+
+Ubuntu kanıt kökü: `/home/ilkergalipatak/harpq-oracle.yuv6Qj`. Kaynak
+dizininden tekrar için yeni bir çıktı dizini kullan:
+
+```sh
+pilot_py=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python
+baseline=/home/ilkergalipatak/harpq-st.gKCN4t
+PYTHONPATH=src "$pilot_py" scripts/check_streamed_tinyllama.py --mode reference --one-matrix-reference --case 8 --prepared "$baseline/prepared" --output ../mixed-repeat
+PYTHONPATH=src "$pilot_py" scripts/audit_one_matrix_cuda.py "$baseline" ../mixed-repeat
+```
