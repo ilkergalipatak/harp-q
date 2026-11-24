@@ -2,6 +2,8 @@
 import tempfile
 import unittest
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 
@@ -37,3 +39,13 @@ class OracleWeightTests(unittest.TestCase):
     def test_coverage_and_shape_are_checked_before_use(self):
         for shapes in ({'wide':(9,513)},self.shapes|{'wide':(513,9)}):
             with self.assertRaises(ValueError): PackedOracleWeights(self.path,shapes)
+
+    def test_measured_streaming_cannot_select_dense_oracle(self):
+        script=Path(__file__).resolve().parents[1]/'scripts'/'check_streamed_tinyllama.py'
+        out=self.path.parent/'must-not-exist'
+        for mode in ('stream','traffic'):
+            result=subprocess.run([sys.executable,str(script),'--mode',mode,'--output',str(out),
+                                   '--one-matrix-reference'],capture_output=True,text=True)
+            self.assertEqual(result.returncode,2)
+            self.assertIn('requires --mode reference',result.stderr)
+            self.assertFalse(out.exists())

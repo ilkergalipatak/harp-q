@@ -39,7 +39,7 @@ def generate(model,case,out,mode,trace=False,control=False):
         result=model.net(input_ids=x,past_key_values=cache,use_cache=True,return_dict=True)
         cache=result.past_key_values
         logits=result.logits.view(-1)
-        if model.session is not None and model.names!=model.order:
+        if (model.session is not None or model.one_matrix is not None) and model.names!=model.order:
             raise ValueError('missing, duplicated or reordered projections')
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if (len(kv)!=44 or any(t.shape!=(1,4,j+1,64) or t.dtype!=torch.float32 or
@@ -71,9 +71,12 @@ def main():
     for name in ('prepared','output','library','oracle','stream'):
         p.add_argument('--'+name,type=Path,required=name in ('output',))
     p.add_argument('--case',type=int,choices=range(9))
+    p.add_argument('--one-matrix-reference',action='store_true',
+                   help='reference process only: retain packed CPU stages and one dense GPU weight buffer')
     p.add_argument('--profile',action='store_true')
     p.add_argument('--positive-control',action='store_true')
     a=p.parse_args()
+    if a.one_matrix_reference and a.mode!='reference': p.error('--one-matrix-reference requires --mode reference')
     if a.mode=='audit':
         a.output.mkdir(mode=0o700)
         rows=[]
@@ -98,6 +101,8 @@ def main():
             subprocess.run([sys.executable,__file__,*sys.argv[1:],'--case',str(idx)],check=True)
         return
     cases=[CASES[a.case]] if a.case is not None else list(dict.fromkeys((i,p,'reference') for i,p,_ in CASES))
+    if a.mode=='reference' and a.case is not None:
+        cases=[(*cases[0][:2],'reference')]
     if any((a.output/(slug(c)+'.json')).exists() for c in cases): raise FileExistsError('case already recorded')
     os.environ['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
     os.environ['HF_HUB_OFFLINE']='1'
@@ -112,14 +117,17 @@ def main():
              ProjectionSession(a.library,a.prepared/'weights',*BUDGETS[cases[0][2]]))
     with session as active, torch.inference_mode():
         model=PilotModel(a.prepared,active)
-        if a.mode=='reference': model.prepare_dense(a.prepared)
+        if a.mode=='reference': model.prepare_dense(a.prepared,one_matrix=a.one_matrix_reference)
         manifest=read(a.prepared/'weights'/'manifest.json')
         save(a.output/(slug(cases[0])+'.environment.json'),dict(torch=torch.__version__,cuda=torch.version.cuda,
             transformers=transformers.__version__,gpu=torch.cuda.get_device_name(),eager=True,dtype='float32',
             deterministic=True,tf32=False,batch=1,warmup=0,setup_s=time.perf_counter()-start,
             open_hash_bytes=sum(e['size'] for e in manifest['packs'])+manifest['index']['size'],
             prepared_receipt_sha256=sha256_file(a.prepared/'receipt.json'),shared_bytes=524656640,
-            bridge_sha256=sha256_file(a.library) if a.library else None))
+            bridge_sha256=sha256_file(a.library) if a.library else None,
+            oracle_storage=(dict(layout='one-matrix',gpu_dense_weight_bytes=model.one_matrix.weight_buffer.nbytes,
+                cpu_packed_bytes=model.one_matrix.source.packed_bytes) if model.one_matrix is not None else
+                dict(layout='resident') if a.mode=='reference' else None)))
         for case in cases: generate(model,case,a.output,a.mode,a.profile,a.positive_control)
 
 

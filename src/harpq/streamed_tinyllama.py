@@ -34,6 +34,7 @@ class PacketLinear(torch.nn.Module):
 class PilotModel:
     def __init__(self, root, session=None):
         self.session=session
+        self.one_matrix=None
         self.counts,self.memory=Counter(),Counter()
         self.names=[]
         info=json.loads((root/'receipt.json').read_text())
@@ -76,8 +77,15 @@ class PilotModel:
         parent,key=name.rsplit('.',1)
         setattr(self.net.get_submodule(parent),key,module)
 
-    def prepare_dense(self, root):
+    def prepare_dense(self, root, *, one_matrix=False):
         if self.session is not None: raise RuntimeError('dense weights forbidden in streaming')
+        if one_matrix:
+            from .oracle_weights import PackedOracleWeights
+            from .oracle_linear import OneMatrixOracle, OracleLinear
+            self.one_matrix=OneMatrixOracle(PackedOracleWeights(root/'weights',self.shapes))
+            for name in self.order: self.set_layer(name,OracleLinear(name,self))
+            self.check_device()
+            return
         from .chunk_codec import reassemble_chunks
         from .chunk_container import ChunkedContainerReader
         from .quantization import dequantize_prefix
@@ -91,7 +99,7 @@ class PilotModel:
                     self.dense[p][n]=torch.nn.Parameter(torch.from_numpy(dequantize_prefix(q,p)).cuda(),requires_grad=False)
 
     def select(self,p):
-        if self.session is None and p!=getattr(self,'prefix',None):
+        if self.session is None and self.one_matrix is None and p!=getattr(self,'prefix',None):
             for n,w in self.dense[p].items(): self.net.get_submodule(n).weight=w
             self.check_device()
         self.prefix=p
