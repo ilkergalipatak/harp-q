@@ -1,0 +1,56 @@
+"""Private, inference-only bridge. Importing the portable package does not import torch."""
+import ctypes as ct
+from pathlib import Path
+from threading import get_ident
+
+FIELDS = ('effective stop requests gpu_hits ram_hits ssd_logical ssd_physical weight_h2d '
+          'status_d2h gpu_evictions ram_evictions gpu_reserved ram_reserved host_slot gpu_slot '
+          'device_workspace host_metadata activation_h2d activation_d2h chunks discarded bookkeeping').split()
+
+
+def checked(error):
+    if error: raise RuntimeError(error.decode('utf8',errors='replace'))
+
+
+class ProjectionSession:
+    def __init__(self, library, root, gpu, ram):
+        import torch
+        self.device = torch.cuda.current_device()
+        torch.empty(1,device=f'cuda:{self.device}')  # Make the primary context current.
+        self.owner = get_ident()
+        self.lib = ct.CDLL(str(Path(library).resolve()))
+        ptr, u64, string = ct.c_void_p, ct.c_uint64, ct.c_char_p
+        for name, result, args in (
+            ('hq_open',string,[string,u64,u64,ct.POINTER(ptr)]),('hq_close',None,[ptr]),
+            ('hq_project',string,[ptr,string,ptr,u64,ptr,u64,ct.c_uint,ptr,ct.POINTER(u64),ct.c_size_t])):
+            fn=getattr(self.lib,name); fn.argtypes=args; fn.restype=result
+        self.handle=ptr()
+        if min(gpu,ram)<0: raise ValueError('negative cache budget')
+        checked(self.lib.hq_open(bytes(Path(root)),gpu,ram,ct.byref(self.handle)))
+
+    def check_owner(self):
+        if get_ident()!=self.owner: raise RuntimeError('foreign projection thread')
+
+    def close(self):
+        self.check_owner()
+        if self.handle:
+            self.lib.hq_close(self.handle)
+            self.handle=None
+
+    def __enter__(self): return self
+    def __exit__(self,*_): self.close()
+
+    def project(self, name, x, rows, prefix):
+        import torch
+        self.check_owner()
+        if not self.handle: raise RuntimeError('closed projection session')
+        if (not torch.is_inference_mode_enabled() or not x.is_cuda or x.device.index!=self.device or
+            torch.cuda.current_device()!=self.device or x.requires_grad or x.dtype!=torch.float32 or
+            x.ndim!=1 or not x.is_contiguous() or x.is_neg() or x.numel()<1 or
+            (x.storage_offset()+x.numel())*4>x.untyped_storage().nbytes() or rows<=0 or not 1<=prefix<=4):
+            raise ValueError('expected contiguous CUDA FP32 inference vector and valid geometry/prefix')
+        y=torch.empty(rows,device=x.device,dtype=x.dtype)
+        stats=(ct.c_uint64*len(FIELDS))()
+        checked(self.lib.hq_project(self.handle,name.encode(),x.data_ptr(),x.numel(),
+            y.data_ptr(),rows,prefix,torch.cuda.current_stream(x.device).cuda_stream,stats,len(stats)))
+        return y,dict(zip(FIELDS,stats,strict=True))
