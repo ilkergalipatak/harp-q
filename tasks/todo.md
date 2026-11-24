@@ -81,6 +81,9 @@ Checkpoint failures stop progression; new scope requires approval, passing check
   array in the result, no new weight loader, no changed host API. Report proof and remaining gates.
 
 - [ ] **DP5 — Cache and failure equivalence.** Depends: checkpoint B. Scope: medium.
+  - 2026-11-24 partial: four budgets, cold/warm/clear, host/device interleaving,
+    pressure, NaN/Inf retry and partial-stage optional CRC rollback passed on RTX4090.
+    Still open: hard-failure/poison checks (see verification below); not yet a DP5 pass.
   - Acceptance: all four G/R budgets exercise cold/warm/pressure/clear and host/device
     interleaving with real eviction/bypass; prefix/stop/cache/discard decisions equal the
     host path; invalid input keeps session usable while hard failures poison and optional

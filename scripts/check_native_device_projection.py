@@ -6,7 +6,53 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_native_chunks import fixture, np, progressive_matmul
+from check_native_chunks import corrupt_chunk, fixture, np, progressive_matmul
+
+
+def run(probe, path, calls, gpu=0, ram=0):
+    proc = subprocess.run([str(probe.resolve()), str(path)], text=True, capture_output=True,
+                          input=json.dumps(dict(cap=8192, gpu=gpu, ram=ram, calls=calls)), timeout=180)
+    if proc.returncode:
+        raise RuntimeError(proc.stderr)
+    return json.loads(proc.stdout)
+
+
+def cache_cases(probe, root):
+    path = root / 'cache'
+    matrices, samples = fixture(path)
+    # z/base fits the two-slot cache; a/İ does not. Repeat z immediately for
+    # warm hits and alternate them to force actual eviction and bypass.
+    calls = []
+    for name, p in [('z',1), ('z',1), ('z',2), ('a/İ',4), ('z',1), ('z',1)]:
+        s = samples[name]
+        calls.append(dict(id=name, prefix=p, x=s['input'], bias=s['bias']))
+    calls[2].update(bad_value='bias_inf', host_warm=True)
+    calls[3].update(bad_value='input_nan')
+    calls[4].update(clear=True)
+    n = 0
+    for g, r in ((0,0), (16384,0), (0,16384), (16384,16384)):
+        values = run(probe, path, calls, g, r)
+        for c, v in zip(calls, values, strict=True):
+            np.testing.assert_allclose(v['output'], progressive_matmul(c['x'], matrices[c['id']],
+                prefix=c['prefix'], bias=c['bias']), atol=2e-4, rtol=2e-4)
+            assert v['prefix'] == c['prefix'] and v['stop'] == 0
+        if g or r:
+            assert values[1]['ssd'] == 0 and values[4]['ssd'] > 0
+            assert values[1]['gpu_hits' if g else 'ram_hits'] > 0
+            assert values[3]['evictions'] > 0 and values[3]['bypasses'] > 0
+        n += len(values)
+    # Late optional CRC failure: stage candidate contains partial work but must
+    # never be published. Exercise cold and retained paths on the same bad pack.
+    corrupt_chunk(path, 'a/İ', 2, 2)
+    c = calls[3].copy()
+    c.pop('bad_value')
+    for g, r in ((0,0), (16384,0), (0,16384), (16384,16384)):
+        for v in run(probe, path, [c,c], g, r):
+            assert v['prefix'] == 2 and v['stop'] == 2 and v['discarded'] == 2
+            np.testing.assert_allclose(v['output'], progressive_matmul(c['x'], matrices[c['id']],
+                prefix=2, bias=c['bias']), atol=2e-4, rtol=2e-4)
+            n += 1
+    print(f'{n} cache/rollback calls across four budgets, including invalid-input retries')
 
 
 def main():
@@ -29,11 +75,7 @@ def main():
                     for bias in ([], sample['bias']):
                         calls.append(dict(id=name, prefix=prefix, x=x.tolist(), bias=bias,
                                           default=mode == 'fixed'))
-        proc = subprocess.run([str(args.probe.resolve()), str(path)], text=True, capture_output=True,
-                              input=json.dumps(dict(cap=8192, calls=calls)), timeout=180)
-        if proc.returncode:
-            raise RuntimeError(proc.stderr)
-        results = json.loads(proc.stdout)
+        results = run(args.probe, path, calls)
         for call, result in zip(calls, results, strict=True):
             b = call['bias'] or None
             y = progressive_matmul(call['x'], matrices[call['id']], prefix=call['prefix'], bias=b)
@@ -46,6 +88,7 @@ def main():
             assert result['bias_bytes'] == 4*len(call['bias'])
             assert result['ssd'] >= result['weights'] > 0
         print(f'{len(results)} zero-retention native/NumPy parity cases')
+        cache_cases(args.probe, Path(tmp))
 
 
 if __name__ == '__main__':

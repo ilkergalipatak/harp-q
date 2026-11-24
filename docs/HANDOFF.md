@@ -43,6 +43,19 @@ At the DP3 isolated root: `dp4-red.log`, `dp4-focused.log`, `dp4-suite.log`,
 DP4 probe f2e381ea6ff874463584a59a5cf0e33d3f7fef63a36f367c012335ebf50e1192;
 CMakeCache 6a010af849d584ab012e43b3c01726a1db7b9c7c2192278b666539bc59c372a7.
 Proposed external model scope/budgets in `docs/LARGE_MODEL_PILOT.md`; no new model downloaded.
+
+DP5a (tests only): clean independent Ubuntu checkout at
+`/home/ilkergalipatak/harpq-dp5.Z4wAFZ/src` from checkpoint B
+`ad7281d14cd16585f598fc8740cbd8d0b4c2553a` (bundle SHA256
+024c526b087dd07fca421f917f0507187e68c97c5acbd0839376f9677fced173).
+Profile/CPU/smoke/goldens and original 48-call operator test reproduced there before extending
+the harness. `../dp5a-focused.log`: 48 zero-cache plus 32 cache/rollback calls pass.
+The latter exercise C=8192, (G,R)=(0,0)/(2C,0)/(0,2C)/(2C,2C); actual hits, eviction,
+dependency bypass, clears, mixed host/device use and late optional CRC failure after two
+chunks. Additional NaN input/Inf bias attempts leave counters, cache and output unchanged
+and a valid retry succeeds. All 26 counter fields, including both policies, match legacy.
+Next: complete DP5 hard failures, then DP6 independent copy/allocation/ordering proof.
+No large-model inference or throughput result is attributable to these tests.
 2026-11-04 fresh SSH check: same RTX4090/driver/nvcc, no compute process, pip check passes,
 1.2TiB free on /dev/nvme0n1p4. No Linux environment change. At DP0, source/test/build/lock
 files matched the C2 checkpoint; subsequent DP1/DP2 native changes are recorded below.
