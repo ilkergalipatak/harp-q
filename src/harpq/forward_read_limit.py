@@ -1,4 +1,7 @@
 """Uniform progressive precision selected per full forward, never from future token IDs."""
+from contextlib import nullcontext
+
+
 class ForwardReadLimit:
     def __init__(self,limit,prefixes):
         if type(limit) is not int or not 0<=limit<1<<64:
@@ -12,20 +15,24 @@ class ForwardReadLimit:
 
     def stable_for_draft(self,session):
         """Never assume a cold first-pass admission holds for all speculative positions."""
-        return bool(self.steps and not self.steps[-1]['fallback_projections'] and
+        return bool(self.steps and 'row_io' not in self.steps[-1] and not self.steps[-1]['fallback_projections'] and
                     self.steps[-1]['quotes']==list(session.aligned_read_quotes()))
 
-    def run(self,session,state,phase,members,columns,forward):
+    def run(self,session,state,phase,members,columns,forward,*,row_request=None):
         costs=session.aligned_read_quotes()
-        prefix=next((p for p in self.prefixes if p<=len(costs) and costs[p-1]<=self.limit),None)
+        rows=0 if row_request is None else row_request.quote
+        if type(rows) is not int or rows<0 or rows%4096:raise ValueError('invalid aligned row quote')
+        combined=[v+rows for v in costs]
+        prefix=next((p for p in self.prefixes if p<=len(costs) and combined[p-1]<=self.limit),None)
         if prefix is None:
-            raise ValueError(f"no eligible complete prefix fits {self.limit} aligned weight bytes; quotes={costs}")
+            raise ValueError(f"no eligible complete prefix fits {self.limit} aligned weight bytes; quotes={combined}")
         quote=costs[prefix-1]
         previous=state.prefix
         session.begin_read_limit(quote)
         try:
             state.prefix=prefix
-            result=forward()
+            with (row_request if row_request is not None else nullcontext()):
+                result=forward()
         finally:
             state.prefix=previous
             charged=session.end_read_limit()
@@ -33,6 +40,12 @@ class ForwardReadLimit:
         fallback=state.counts.get('fallback_projections',0)
         if not 0<=completed<=charged<=quote or (not fallback and completed!=quote):
             raise RuntimeError("native weight-read ledger differs from forward quote")
-        self.steps.append(dict(phase=phase,members=list(members),columns=columns,quotes=list(costs),
+        extra={}
+        if row_request is not None:
+            if row_request.charged!=rows or not 0<row_request.returned<=rows:
+                raise RuntimeError('direct row ledger differs from reservation')
+            extra=dict(combined_quotes=combined,combined_charged=charged+rows,
+                       row_io=dict(quoted=rows,charged=rows,returned=row_request.returned))
+        self.steps.append(dict(phase=phase,members=list(members),columns=columns,quotes=list(costs),**extra,
                                prefix=prefix,charged=charged,completed=completed,fallback_projections=fallback))
         return result

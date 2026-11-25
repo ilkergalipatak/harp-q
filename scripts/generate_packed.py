@@ -67,7 +67,7 @@ def open_generator(a, *, cohort=False):
         return dict(aligned_read_budget_bytes=p.limit,eligible_prefixes=list(sorted(p.prefixes)),read_steps=p.steps)
     compact=getattr(a,'compact_ram',False)
     with torch.inference_mode(), generator_rows(getattr(a,'embedding_row_index',None),a.model,cohort,root,
-                                                read_limit=io_limit) as store, \
+                                                read_limit=io_limit,verify=verify) as store, \
             ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
                                                    reuse_stage_source=extent or getattr(a,'reuse_stage_source',False),
@@ -108,7 +108,10 @@ def open_generator(a, *, cohort=False):
                 nonlocal position,can_draft
                 state.names.clear();state.counts.clear()
                 def evaluate():return net(input_ids=x,past_key_values=cache,use_cache=True)
-                result=evaluate() if reads is None else reads.run(session,state,phase,(0,),x.shape[1],evaluate)
+                if reads is None:result=evaluate()
+                else:
+                    ticket=store.request(x.reshape(-1).tolist()) if store is not None else None
+                    result=reads.run(session,state,phase,(0,),x.shape[1],evaluate,row_request=ticket)
                 position+=x.shape[1]
                 if (result.past_key_values is not cache or cache.get_seq_length()!=position or
                         state.names!=order or not result.logits.is_cuda):
@@ -146,6 +149,8 @@ def open_generator(a, *, cohort=False):
             if store is not None:
                 evidence['embedding_rows']=dict(index_sha256=MISTRAL_INDEX,payload_bytes=store.payload_bytes-row_start,
                     h2d_bytes=net.model.embed_tokens.h2d_bytes-h2d_start,resident_table_bytes=0)
+                if reads is not None:
+                    evidence['embedding_rows']['aligned_submitted_bytes']=sum(s['row_io']['charged'] for s in reads.steps)
             return dict(model=a.model,**precision(reads),**opening_meta,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
@@ -187,7 +192,7 @@ if __name__=='__main__':
     parser.add_argument('--extent-reads',action='store_true',
                         help='reuse the stage source and read up to four contiguous misses (1 MiB pinned staging)')
     parser.add_argument('--trusted-demand-sha256',help='external digest of a sealed physical-packet table; requires --extent-reads')
-    parser.add_argument('--embedding-row-index',type=Path,help='fetch verified input rows only (single-stream, fixed-prefix repaired Mistral)')
+    parser.add_argument('--embedding-row-index',type=Path,help='single-stream repaired Mistral: fetch input rows only; with a read limit, reserve their O_DIRECT bytes before selecting precision')
     placement.add_argument('--budget',choices=('zero','split'),help='packet-cache preset (default: split)')
     placement.add_argument('--cache-mib',nargs=2,type=int,metavar=('GPU','RAM'),
                            help='independent packet retention in MiB per tier (0..4096), not whole-process memory')

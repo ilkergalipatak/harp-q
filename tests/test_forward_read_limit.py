@@ -11,6 +11,28 @@ class FakeSession:
 
 
 class ForwardReadLimitTests(unittest.TestCase):
+    def test_rows_share_one_limit_before_either_source_reads(self):
+        from contextlib import nullcontext
+        class Ticket(nullcontext):
+            quote=4096
+            charged=4096
+            returned=4000
+        s=FakeSession();state=SimpleNamespace(prefix=4,counts={});row=Ticket()
+        def forward():
+            self.assertEqual(state.prefix,1)
+            s.charged=s.guard;state.counts={'ssd_physical':s.guard}
+        p=ForwardReadLimit(16384+4095,[1,2])
+        p.run(s,state,'decode',(0,),1,forward,row_request=row)
+        self.assertEqual(p.steps[0]['combined_quotes'],[12288,20480,28672,36864])
+        self.assertEqual(p.steps[0]['combined_charged'],12288)
+        self.assertEqual(p.steps[0]['row_io'],{'quoted':4096,'charged':4096,'returned':4000})
+        self.assertFalse(p.stable_for_draft(s))
+        with self.assertRaisesRegex(ValueError,'no eligible'):
+            ForwardReadLimit(12287,[1,2]).run(s,state,'decode',(0,),1,lambda:self.fail(),row_request=row)
+        self.assertFalse(hasattr(s,'guard'))
+        row.charged=0
+        with self.assertRaisesRegex(RuntimeError,'row'):
+            p.run(s,state,'decode',(0,),1,forward,row_request=row)
     def test_highest_enabled_prefix_not_cheapest_or_silently_lowered(self):
         s=FakeSession();state=SimpleNamespace(prefix=4,counts={})
         p=ForwardReadLimit(16384,[1,3])

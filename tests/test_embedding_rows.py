@@ -51,5 +51,7 @@ class EmbeddingRowsTests(unittest.TestCase):
                 generator_rows(self.index,model,cohort,self.file.parent)
         with self.assertRaisesRegex(ValueError,'size or SHA'):
             generator_rows(self.index,'mistral-repaired',False,self.file.parent)
-        with self.assertRaisesRegex(ValueError,'fixed prefix'):
+        with self.assertRaisesRegex(ValueError,'draft'):
+            generator_rows(self.index,'mistral-repaired',False,self.file.parent,read_limit=4<<30,verify=True)
+        with self.assertRaisesRegex(ValueError,'size or SHA'):
             generator_rows(self.index,'mistral-repaired',False,self.file.parent,read_limit=4<<30)

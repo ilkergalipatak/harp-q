@@ -88,12 +88,16 @@ class RowStore:
         return b''.join(batch[i] for i in ids)
 
 
-def generator_rows(index,model,cohort,root,*,read_limit=None):
+def generator_rows(index,model,cohort,root,*,read_limit=None,verify=False):
     if index is None:return nullcontext(None)
     if model!='mistral-repaired' or cohort:
         raise ValueError('embedding row index requires single-request repaired Mistral')
-    if read_limit is not None:raise ValueError('row reads require fixed prefix until the shared byte guard covers them')
-    return RowStore(root/'shared'/(NAME+'.safetensors'),index,MISTRAL_INDEX,MISTRAL_SOURCE,MISTRAL_SHAPE)
+    reader=RowStore
+    if read_limit is not None:
+        if verify:raise ValueError('cannot reuse a row-dependent prefix quote for a speculative draft')
+        from .direct_embedding import DirectRows
+        reader=DirectRows
+    return reader(root/'shared'/(NAME+'.safetensors'),index,MISTRAL_INDEX,MISTRAL_SOURCE,MISTRAL_SHAPE)
 
 
 if __name__=='__main__':
