@@ -24,6 +24,9 @@ Mistral W6'da sıcak token süresi iki ölçüm çiftinde yaklaşık %14 azaldı
 [MoE yönlendirme testi](docs/MOE_ROUTING_PILOT.md): tek token için sekiz
 uzmandan ikisinin paketleri yürütüldü. Bu, kontrollü blok testidir;
 eğitilmiş Mixtral ile dil kalitesi ölçümü değildir.
+[Ayrı doğrulanan uzman paketleri](docs/LAZY_EXPERT_PACKS.md), aynı 24 matrisli
+kontrole göre ilk sonuç için soğuk disk okumasını %63,19 azalttı; ikinci
+geçişin trafiği değişmedi.
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve

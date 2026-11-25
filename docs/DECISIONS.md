@@ -741,6 +741,17 @@ assuming the next expert can be predicted. The global open-time pack SHA scan
 is still mandatory; this decision applies to forward demand, not boot I/O or
 pretrained Mixtral accuracy. [Evidence and negative control](MOE_ROUTING_PILOT.md).
 
+## D-043 — Scope verification to the selected expert, not the entire MoE
+
+Accepted for the opt-in routed experiment; the ordinary v2 reader remains
+unchanged. Package each expert's three projections in its own complete v2
+container. The pinned top-level catalog binds each local manifest. Reuse
+the existing verified reader rather than bypassing pack hashing. Open on
+first nonempty projection only, and keep at most two sessions with zero
+weight retention in this pilot. Eviction can therefore require another
+full expert hash scan. The [cold first-use comparison](LAZY_EXPERT_PACKS.md)
+measures both the deferred scan and actual weight reads, not merely boot.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

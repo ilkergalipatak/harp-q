@@ -83,6 +83,7 @@ süreçlerde baştan çalıştırıldı. Yedi senaryonun her birinde akış ve
 referans dizilerinin ayrı ayrı SHA'ları, rotalar, baytlar ve farklar ilk
 kabul edilmiş koşuyla eşleşti (`jq -S .steps` SHA-256
 `af0b7069d481c3f7b153c1300b325d2df9ff60de13059e7c266fc62a94cca49f`).
-İzleyen deney: seçilmeyen uzmanların **oturum açılışında da** okunmamasını
-sağlayan, ayrı doğrulanmış uzman paketleri. Gerçek Mixtral'in ilk bloğu
+Sonraki [uzman bazlı paket deneyi](LAZY_EXPERT_PACKS.md), seçilmeyen
+uzmanların **oturum açılışında da** okunmamasını ayrıca doğruladı.
+Gerçek Mixtral'in ilk bloğu
 için [ayrı tek-shard planı](LARGE_MODEL_PILOT.md) geçerli.

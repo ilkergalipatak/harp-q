@@ -48,8 +48,10 @@
 - [x] Before any new download, validate top-2 routed expert execution and
   unselected-expert read exclusion with existing full-size FFN packets on
   RTX 4090. [Controlled fixture; not a pretrained Mixtral result](../docs/MOE_ROUTING_PILOT.md).
-- [ ] Avoid the single global pack integrity scan for unselected experts at
-  open, without weakening SHA/CRC coverage; test a cold conditional first use.
+- [x] Avoid the single global pack integrity scan for unselected experts at
+  open, without weakening SHA/CRC coverage; [cold matched pairs and fault controls](../docs/LAZY_EXPERT_PACKS.md).
+- [ ] Bind checkpoint-named Mixtral experts and the learned block-0 router;
+  compare true pretrained outputs when the separately scoped shard is available.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

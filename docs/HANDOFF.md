@@ -1,5 +1,21 @@
 # HARP-Q handoff
 
+## 2026-11-25: cold expert-local verification on the 4090
+
+Source `88adce2`, Ubuntu `/home/ilkergalipatak/harpq-lazy.6CbcVf`. See
+[identical pack proof, real file opens, cold pairs, negative controls and replay](LAZY_EXPERT_PACKS.md).
+Full eight-expert fixture: only directories 2 and 6 opened; same W6 output with
+the other six physically absent. Cold AB/BA at identical 24-matrix payloads:
+1,822,437,376 → 670,920,704 Linux block bytes through first result in both
+pairs; next pass unchanged at 287,047,680 B. Seven routed cases passed.
+No new model download or pretrained Mixtral result. Mac/Linux 308 Python tests;
+smoke/goldens pass. Native unchanged; Mac 10 passes / 18 platform skips.
+The previous global production path was rerun on the 4090; its seven-case
+numeric/traffic summary SHA remained `af0b7069d481c3f7b153c1300b325d2df9ff60de13059e7c266fc62a94cca49f`.
+
+Next: prepare the real Mixtral block-0 adapter for **checkpoint** expert names,
+learned gate and independent reference. First-shard payload scope is separate.
+
 ## 2026-11-25: controlled top-2 expert execution on RTX 4090
 
 Source `d51a3b0`, native `5e409a5`, Ubuntu `/home/ilkergalipatak/harpq-routed.hJqL1W`.
