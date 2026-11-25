@@ -97,7 +97,8 @@ seçilmiş base paketlerini koruyan politikayı **aynı** daha büyük toplam b�
 karşılaştır. Örneğin 512 MiB toplam saklama hâlâ bir 4-bit geçişin yalnız küçük
 bir bölümüdür. Önce aynı prefix'te token/logits eşitliği ve gerçek okuma/H2D
 azalması aransın. Bunlar sağlanırsa ayrı tekrarlı süre dağılımı ölçülsün.
-Bu karşılaştırma henüz yapılmadı; daha az bayt her zaman daha düşük gecikme değildir.
+Bu öneri sonradan [eşit bütçeli 512 MiB deneyinde](MISTRAL_BASE_RESIDENCY.md) sınandı.
+Daha az bayt her zaman daha düşük gecikme değildir.
 
 ## Tekrar ve kanıt
 

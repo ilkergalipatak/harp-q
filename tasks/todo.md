@@ -6,7 +6,11 @@
 - [x] Prepare 224 v2 projections and 67 shared weights; check 224 real tiles against NumPy.
 - [x] Compare four independently generated W4 tokens and all 224,000 logits under zero and bounded retention with the one-matrix oracle.
 - [x] Run separate fresh-process timings, reproduce both numerical and traffic audits from the tested clean source, and record latency, memory and hit counts.
-- Next research question: can selective base retention save measured bytes and latency at a budget large enough to matter, without changing logits? [Evidence and scope](../docs/MISTRAL_STREAMING_PILOT.md).
+- [x] Same-budget selective base retention vs demand, with zero-retention control:
+  480 MiB less warm direct I/O, no change in logits. [Experiment](../docs/MISTRAL_BASE_RESIDENCY.md).
+- [x] First held-out original/W4/W6 comparison: [negative W4 quality result](../docs/MISTRAL_HELDOUT_QUALITY.md).
+- [ ] Localize Mistral W4 degradation on a separate calibration split and test fixed
+  mixed-prefix budgets against W4 and W6 on untouched positions.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

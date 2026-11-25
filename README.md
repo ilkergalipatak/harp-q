@@ -9,6 +9,10 @@ residual seçimini inceler; aşağıdaki gerçek model pilotlarında prefix prog
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve
 [native projeksiyon doğrulaması](docs/DEVICE_PROJECTION.md).
+Mistral'da [seçici temel paket önbelleği](docs/MISTRAL_BASE_RESIDENCY.md)
+256 MiB GPU + 256 MiB RAM ile ısınmış adımlarda doğrudan okumayı %13,26 azalttı.
+Bu, [özgün ağırlıklara karşı dil modeli kalitesi](docs/MISTRAL_HELDOUT_QUALITY.md)
+ile aynı ölçüt değildir.
 Projeksiyon ağırlıkları ihtiyaç anında SSD → RAM → GPU yolundan gelir. Embedding, normlar,
 çıktı katmanı ve aktif KV GPU'da kalır. Sayısal eşdeğerlik, BF16 kalite eşitliği veya
 başka bir motora karşı hızlanma iddiası değildir.

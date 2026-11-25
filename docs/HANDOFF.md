@@ -1,5 +1,21 @@
 # HARP-Q handoff
 
+## 2026-11-25: equal-budget Mistral base retention and held-out quality
+
+The opt-in native base plan is demand-filled, tier-disjoint and session-scoped.
+At 256 MiB GPU + 256 MiB RAM, warm forward SSD extents fell by 480 MiB and
+weight H2D by 255.02 MiB versus demand retention at identical reservations.
+All 224,000 W4 logits remained byte-identical to the previous streaming run.
+Source `68bc4c6`, evidence root `/home/ilkergalipatak/harpq-residency.nHKSPK`.
+See [paired timings, exact counters and replay](MISTRAL_BASE_RESIDENCY.md).
+A separate [held-out precision experiment](MISTRAL_HELDOUT_QUALITY.md) uses
+the frozen Mistral tokenizer and 1,024 next-token targets across eight disjoint
+windows (targets within each window are dependent). No model download.
+Original/W4/W6 sample PPL: 10.8590 / 780.9948 / 12.4062, checked from raw
+logits. Treat the current uncalibrated Mistral W4 representation as a failed
+quality pilot, not as a competitive operating point. Use different text for
+future calibration and freeze the larger confirmation sample before evaluation.
+
 ## 2026-11-25: streamed Mistral-7B on the Ubuntu RTX 4090
 
 Isolated evidence root: `/home/ilkergalipatak/harpq-mistral.1EkKjY`.
