@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+## 2026-11-25: reject the per-packet checked-store optimization
+
+[Four capped Mistral-7B runs, independent device counts and replay](CHECKED_PACKET_STORE.md).
+Candidate `559edc0` lives on the isolated experiment branch, not in the
+active runtime. On the RTX 4090, 35,328 D2D copies and as many flag resets
+disappeared per warm token. Same 19-position logits, GPU KV, SSD/H2D and
+35,552 status transfers. Warm median improved only 1.41% / 1.14%, below
+the 5%-in-both-pairs gate. Do not retest this exact kernel as a new idea.
+Artifacts: Ubuntu `/home/ilkergalipatak/harpq-gpu-finish.n7yTrF`.
+Independent pretrained MoE remains a separate evidence gate; see the
+[single-shard scope](MIXTRAL_CHECKPOINT_BLOCK.md). A full second large
+model run cannot be inferred from the synthetic block or these timings.
+
 ## 2026-11-25: real bounded READV, CRC and compute-wait clocks
 
 [RTX 4090 measurements, independent CUPTI capture, exclusions and replay](EXTENT_CLOCKS.md).
