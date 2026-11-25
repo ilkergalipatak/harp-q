@@ -1,5 +1,6 @@
 """CPU replay of one successful, complete projection's exclusive diagnostic clocks."""
 from collections import Counter
+from statistics import median
 PHASES=('other','workspace','stage_seed','policy_ownership','ssd_source_setup','ssd_submit_wait',
         'host_validation','ram_copy','transfer_enqueue','compute_wait_finite','finalization')
 
@@ -58,3 +59,33 @@ def activity_stats(events,ledger,projections):
             counts['gemv']!=ledger['chunks'] or counts['finite']!=ledger['chunks']+projections):
         raise ValueError('incomplete CUDA capture or traffic not explained by native ledger')
     return dict(sum_ns=dict(sums),counts=dict(counts),bytes=dict(volume),union_ns=busy,range_ns=end-first)
+
+
+def auth_clock_step(rows,order,ledger,prefix,groups,wall_ns):
+    """Check the per-matrix host counters against the forward's independent traffic ledger."""
+    if [r['matrix'] for r in rows]!=order or len(set(order))!=len(order):
+        raise ValueError('missing or reordered projection clocks')
+    total=Counter()
+    for r in rows:
+        c=r['counts'];ns=r['ns']
+        if set(c)!=set(ns) or set(c)!=set(PHASES):raise ValueError('wrong phase names')
+        requests=c['compute_wait_finite']
+        gpu=requests-c['host_validation']
+        ram=requests-gpu-c['ssd_submit_wait']
+        packet=dict(requests=requests,chunks=requests,gpu_hits=gpu,ram_hits=ram)
+        decode_phases([r['native_ns'],*[ns[k] for k in PHASES],*[c[k] for k in PHASES]],packet,prefix)
+        total.update(packet)
+    if any(total[k]!=ledger[k] for k in ('requests','chunks','gpu_hits','ram_hits')):
+        raise ValueError('phase counters disagree with packet ledger')
+    return dict(groups=groups,parts_ns=extent_partition(rows,groups,wall_ns))
+
+
+def worker_saving(serial,helper):
+    if len(serial)!=3 or len(helper)!=3 or any(type(x) is not int or x<=0 for x in [*serial,*helper]):
+        raise ValueError('expected three measured positive decode intervals in both arms')
+    return (1-median(helper)/median(serial))*100
+
+
+def auth_peaks_match(prior,current):
+    # Pinned x86-64 experiment: one owner pointer and one uint64 dispatch counter in sizeof(Impl).
+    return current==dict(prior,bookkeeping=prior['bookkeeping']+16)

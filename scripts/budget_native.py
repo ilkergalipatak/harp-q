@@ -7,6 +7,10 @@ from pathlib import Path
 from budget_scope import witness, read_bytes
 
 
+def profile_opening_allowed(opening,sustained):
+    return not sustained and opening in ({'--opening-fast'},{'--opening-demand'})
+
+
 def trace_source_metadata(source_modes,sources,trace,library):
     from harpq.integrity import sha256_file
     meta={'library':sha256_file(library)} if source_modes or trace else {}
@@ -25,12 +29,15 @@ def run():
     repaired='--repaired-study' in flags
     opening=set(flags)&{'--opening-demand','--opening-eager','--opening-fast'}
     teachers=set(flags)&{'--teacher-w4','--teacher-adaptive'}
+    workers=set(flags)&{'--auth-serial','--auth-helper'}
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
-    if (len(opening)>1 or (opening and not repaired) or len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
-            (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace or profile
+    if (len(workers)>1 or (workers and (opening!={'--opening-demand'} or profile or sustained))
+            or len(opening)>1 or (opening and not repaired) or len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
+            (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace
+                           or (profile and not profile_opening_allowed(opening,sustained))
                            or (sustained and opening not in ({'--opening-fast'},{'--opening-demand'})))) or
-            len(set(flags))!=len(flags) or set(flags)-opening-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
+            len(set(flags))!=len(flags) or set(flags)-workers-opening-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -81,7 +88,7 @@ def run():
         groups=[];sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
         kv_trace=[];occupancy=[]
         policy=ForwardReadLimit(4<<30,[2] if teacher=='--teacher-w4' else [2,3]) if adaptive or teacher else None
-        block_reads=[]
+        block_reads=[];parallel_groups=[]
         if sustained and net.config.eos_token_id!=2:raise ValueError('unexpected Mistral EOS')
         for i in range(33 if sustained else 5):
             z=x[:,teacher_span(i)] if teacher else (x[:,8*i:8*(i+1)] if i<2 else nxt)
@@ -109,6 +116,7 @@ def run():
             if profile:phases.append(session.finish_step(order))
             if source_modes:sources.append(session.direct_source_opens())
             if '--extent-sources' in flags:groups.append(session.extent_groups())
+            if workers:parallel_groups.append(session._source_counter('hq_parallel_auth_groups'))
             if sustained:
                 tensors=tuple(cache.key_cache)+tuple(cache.value_cache)
                 pos=cache.get_seq_length()
@@ -120,6 +128,10 @@ def run():
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if len(kv)!=64 or any(z.shape!=(1,8,15+len(events),128) or not z.is_cuda for z in kv):
             raise ValueError('nonresident KV')
+        if workers:
+            active='--auth-helper' in workers
+            if any((b>a)!=active or not 0<=b<=g for a,b,g in zip([0]+parallel_groups[:-1],parallel_groups,groups,strict=True)):
+                raise ValueError('wrong execution lane for requested authentication mode')
         np.save(out/'logits.npy',torch.cat(raw).cpu().numpy(),allow_pickle=False)
         if profile:save(out/'phases.json',dict(schema=2 if '--extent-sources' in flags else 1,
                                               clock='steady-host-ns',steps=phases,library=sha256_file(library)))
@@ -130,6 +142,7 @@ def run():
              **trace_source_metadata(source_modes,sources,trace,library),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
              **({'extent_groups':groups} if groups else {}),
+             **({'parallel_auth_groups':parallel_groups} if workers else {}),
              **({'teacher':teacher} if teacher else {}),
              **({'read_steps':policy.steps,'block_reads':block_reads} if policy else {})))
 

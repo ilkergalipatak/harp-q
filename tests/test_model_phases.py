@@ -3,6 +3,32 @@ from harpq.model_phases import PHASES, decode_phases
 
 
 class ModelPhasesTests(unittest.TestCase):
+    def test_release_peaks_only_allow_the_two_new_session_words(self):
+        from harpq.model_phases import auth_peaks_match
+        old=dict(host_slot=1048576,bookkeeping=74648,gpu_slot=262144)
+        new=dict(old,bookkeeping=74664)
+        self.assertTrue(auth_peaks_match(old,new))
+        for bad in [old,dict(new,host_slot=1048577),dict(new,gpu_slot=262145),dict(new,extra=0)]:
+            self.assertFalse(auth_peaks_match(old,bad))
+
+    def test_worker_savings_use_paired_decode_medians_not_ttft(self):
+        from harpq.model_phases import worker_saving
+        self.assertAlmostEqual(worker_saving([100,102,300],[93,96,400]),(1-96/102)*100)
+        for a,b in [([1],[1]),([1,2,3],[0,2,3]),([1,2,3],[-1,2,3])]:
+            with self.assertRaises(ValueError):worker_saving(a,b)
+
+    def test_auth_clock_uses_verified_groups_and_reconciles_each_packet(self):
+        from harpq.model_phases import auth_clock_step
+        row=dict(decode_phases(self.raw,self.ledger,3),matrix='a',
+                 extent=dict(groups=1,direct_readv_ns=2,crc_account_ns=1))
+        rows=[row,dict(row,matrix='b')]
+        ledger={k:2*v for k,v in self.ledger.items()}
+        wall=2*row['native_ns']+17
+        x=auth_clock_step(rows,['a','b'],ledger,3,2,wall)
+        self.assertEqual((x['groups'],x['parts_ns']['crc_account'],x['parts_ns']['outside_native']),(2,2,17))
+        for bad,order in [(dict(ledger,ram_hits=7),['a','b']), (ledger,['b','a'])]:
+            with self.assertRaises(ValueError):auth_clock_step(rows,order,bad,3,2,wall)
+
     def test_extent_clocks_replace_parent_and_conserve_wall_time(self):
         from harpq.model_phases import extent_partition
         phase=decode_phases(self.raw,self.ledger,3)
