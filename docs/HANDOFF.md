@@ -4,6 +4,15 @@
 eşiklerin ölçüldüğü, hangilerinin açık olduğu ve 32 eski Mistral sürecinin
 açılış dahil okuma denetimi. Kör çalışmanın sonuçlarından bağımsızdır.
 
+The serial pinned-H2D control in that ledger is frozen at `85e5ff2`.
+Ubuntu study subdirectory `h2d-control-src`, service
+`harpq-serialh2d-c4ri7z.service` (invocation
+`a40013954807446aad2b48ad10fac112`) waits for the original link-audit
+process and checks that the GPU has no compute client. Look for
+`serial-h2d.log` and `serial-h2d/result.json`; a source geometry mismatch
+means **not measured**, not a zero rate. Do not restart timed Mistral for
+this independent transfer diagnostic. Mac regression: 438 Python tests.
+
 ## 2026-11-26: blind Mistral-7B panel on the RTX 4090
 
 This is a **running study**, not a completed result. [Protocol, input pins
