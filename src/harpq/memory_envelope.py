@@ -14,8 +14,38 @@ def base_hits(ranked,gpu_slots,ram_slots,ram_bytes,compact):
     return gpu,ram,used
 
 
-def measured_intervals(events,reads,probe,launch):
-    if (probe!=[0,2,0] or len(events)!=4 or len(reads)!=5 or
+def sustained_stop(tokens):
+    if (not 1<=len(tokens)<=32 or any(type(v) is not int or not 0<=v<32000 for v in tokens)
+            or 2 in tokens[:-1] or (len(tokens)<32 and tokens[-1]!=2)):
+        raise ValueError('incomplete or invalid sustained greedy continuation')
+    return 'eos' if tokens[-1]==2 else 'limit'
+
+
+def replay_sequence(prompt,tokens):
+    sustained_stop(tokens)
+    if len(prompt)!=16 or any(type(v) is not int or not 0<=v<32000 for v in prompt):
+        raise ValueError('expected a complete 16-ID prompt')
+    return list(prompt)+list(tokens[:-1])
+
+
+def check_sustained_logits(native,dense,prompt,tokens):
+    import numpy as np
+    shape=(len(replay_sequence(prompt,tokens)),32000)
+    if any(a.shape!=shape or a.dtype!=np.float32 or not np.isfinite(a).all() for a in (native,dense)):
+        raise ValueError('bad complete logit trajectory')
+    a=native.argmax(-1);b=dense.argmax(-1)
+    if (not np.allclose(native,dense,atol=.002,rtol=.002) or a[15:].tolist()!=tokens
+            or b[15:].tolist()!=tokens):
+        raise ValueError('dense replay does not reproduce generated continuation')
+    return dict(max_abs=float(np.abs(native-dense).max()),positions=shape[0],
+                all_position_argmax_matches=int((a==b).sum()),greedy_matches=len(tokens))
+
+
+def measured_intervals(events,reads,probe,launch,*,sustained=False):
+    if sustained:
+        if any(len(e)!=5 for e in events):raise ValueError('malformed sustained event')
+        sustained_stop([e[1] for e in events])
+    if (probe!=[0,2,0] or (not sustained and len(events)!=4) or len(reads)!=len(events)+1 or
             any(type(v) is not int or v<0 for v in reads) or reads!=sorted(reads)):
         raise ValueError('missing device cap witness, tokens or monotone I/O')
     stamps=[];ready=None

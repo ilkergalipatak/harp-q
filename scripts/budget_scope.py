@@ -71,7 +71,7 @@ def run(a):
     if not root.name.startswith('harpq-budget.') or root.stat().st_mode&0o077:
         raise ValueError('fresh private experiment directory required')
     if sha256_file(a.ids)!=IDS_SHA:raise ValueError('wrong validation input')
-    ids=np.load(a.ids,allow_pickle=False)[0,:16].tolist()
+    ids=np.load(a.ids,allow_pickle=False)[1 if a.sustained else 0,:16].tolist()
     out=root/a.name;out.mkdir(mode=0o700)
     for sub in ('pipe','logs'):(out/sub).mkdir(mode=0o700)
     env=dict(os.environ,CUDA_MPS_PIPE_DIRECTORY=str(out/'pipe'),CUDA_MPS_LOG_DIRECTORY=str(out/'logs'),
@@ -84,10 +84,12 @@ def run(a):
     subprocess.run(['nvidia-cuda-mps-control','-d'],env=env,check=True,timeout=20)
     try:
         launch=time.monotonic_ns()
+        control=(Path(__file__).resolve().parents[1]/'build/sustained-control') if a.sustained else root/'prefix-control'
         cmd=([sys.executable,str(Path(__file__).with_name('budget_native.py')),str(weights),str(a.library),str(out),
               str(g),str(r),str(launch)]+(['--compact-ram'] if a.compact_ram else [])+(['--phases'] if a.phases else [])
               +(['--'+a.sources+'-sources'] if a.sources else []) if native else
-             [str(root/'prefix-control'),str(weights),'14' if a.arm=='q4' else '10','16',str(launch)])
+             [str(control),str(weights),'14' if a.arm=='q4' else '10','16',str(launch)])
+        if a.sustained:cmd.append('--sustained')
         with (out/'stdout').open('x') as stdout,(out/'stderr').open('x') as stderr:
             rc=subprocess.run(cmd,input=' '.join(map(str,ids)),text=True,env=env,stdout=stdout,stderr=stderr).returncode
     finally:
@@ -101,6 +103,9 @@ def run(a):
     if a.compact_ram:data['ram_layout']='compact'
     if a.phases:data['phases']=True
     if a.sources:data['sources']=a.sources
+    if a.sustained:
+        data['sustained']=True
+        if not native:data['control_sha256']=sha256_file(control)
     save(out/'scope.json',data)
     print(a.name,'rc',rc,'peak MiB',round(data['peak']/2**20),data['events'],flush=True)
     if rc:raise RuntimeError('model failed; retain this condition: '+str(out))
@@ -113,6 +118,7 @@ if __name__=='__main__':
     p.add_argument('--host-gib',choices=(2,4),type=int,required=True)
     p.add_argument('--cache-ram-mib',choices=(256,1280),type=int,default=256)
     p.add_argument('--name',required=True)
+    p.add_argument('--sustained',action='store_true',help='fixed second input window; stop at EOS or 32 greedy tokens')
     p.add_argument('--compact-ram',action='store_true')
     p.add_argument('--phases',action='store_true',help='capture exclusive host clocks with a diagnostic native library')
     p.add_argument('--sources',choices=('packet','stage'),help='direct source lifetime experiment with measured opening counts')

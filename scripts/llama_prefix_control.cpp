@@ -43,7 +43,8 @@ static int score(llama_context *ctx) {
 
 int main(int argc, char **argv) {
     const bool quality = argc==4 && std::string(argv[3])=="quality";
-    if (!quality && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
+    const bool sustained = argc==6 && std::string(argv[5])=="--sustained";
+    if (!quality && !sustained && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
     const int layers = std::stoi(argv[2]), n = quality ? 128 : std::stoi(argv[3]);
     const int64_t launch = quality ? 0 : std::stoll(argv[4]);
     if (layers<0 || layers>33 || (n != 16 && n != 32 && n != 64 && n != 128)) return 2;
@@ -77,7 +78,8 @@ int main(int argc, char **argv) {
     scope_io();
 #endif
     llama_token token = 0;
-    for (int step=0; step<4; ++step) {
+    if (sustained && llama_vocab_eos(llama_model_get_vocab(model))!=2) return 3;
+    for (int step=0; step<(sustained ? 32 : 4); ++step) {
         auto batch = step ? llama_batch_get_one(&token,1) : llama_batch_get_one(prompt.data(),n);
         if (llama_decode(ctx,batch)) return 4;
         llama_synchronize(ctx);
@@ -89,6 +91,7 @@ int main(int argc, char **argv) {
 #ifdef HARPQ_SCOPE
         scope_io();
 #endif
+        if (sustained && token==2) break;
     }
     llama_free(ctx);
     llama_model_free(model);

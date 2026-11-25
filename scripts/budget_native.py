@@ -12,8 +12,9 @@ def run():
     gpu_mib,ram_mib,launch=map(int,sys.argv[4:7])
     flags=sys.argv[7:];compact='--compact-ram' in flags;profile='--phases' in flags
     trace='--uncapped-decode-trace' in flags
+    sustained='--sustained' in flags
     source_modes=set(flags)&{'--packet-sources','--stage-sources'}
-    if len(set(flags))!=len(flags) or set(flags)-source_modes-{'--compact-ram','--phases','--uncapped-decode-trace'} or (trace and profile) or len(source_modes)>1:
+    if len(set(flags))!=len(flags) or set(flags)-source_modes-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained'} or (trace and profile) or len(source_modes)>1:
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -42,7 +43,9 @@ def run():
         state.prefix=3;state.prefill=True
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
         sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
-        for i in range(5):
+        kv_trace=[];occupancy=[]
+        if sustained and net.config.eos_token_id!=2:raise ValueError('unexpected Mistral EOS')
+        for i in range(33 if sustained else 5):
             z=x[:,8*i:8*(i+1)] if i<2 else nxt
             state.names.clear();state.counts.clear()
             if trace and i==2:
@@ -62,8 +65,16 @@ def run():
                 print(*events[-1],flush=True)
             if profile:phases.append(session.finish_step(order))
             if source_modes:sources.append(session.direct_source_opens())
+            if sustained:
+                tensors=tuple(cache.key_cache)+tuple(cache.value_cache)
+                pos=cache.get_seq_length()
+                if len(tensors)!=64 or any(t.shape!=(1,8,pos,128) or t.device!=x.device or t.dtype!=torch.float32 for t in tensors):
+                    raise ValueError('KV geometry or placement changed')
+                kv_trace.append(sum(t.nbytes for t in tensors));occupancy.append(session.resident_bytes())
+                del tensors
+                if i and token==2:break
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
-        if len(kv)!=64 or any(z.shape!=(1,8,19,128) or not z.is_cuda for z in kv):
+        if len(kv)!=64 or any(z.shape!=(1,8,15+len(events),128) or not z.is_cuda for z in kv):
             raise ValueError('nonresident KV')
         np.save(out/'logits.npy',torch.cat(raw).cpu().numpy(),allow_pickle=False)
         if profile:save(out/'phases.json',dict(schema=1,clock='steady-host-ns',steps=phases,library=sha256_file(library)))
@@ -71,6 +82,7 @@ def run():
              occupied=session.resident_bytes(),native_peaks=dict(state.memory),kv_bytes=sum(z.nbytes for z in kv),
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
              **({'source_opens':sources,'source_mode':next(iter(source_modes)),'library':sha256_file(library)} if source_modes else {}),
+             **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
              **({'capture':'uncapped-first-decode-forward','library':sha256_file(library)} if trace else {})))
 
 

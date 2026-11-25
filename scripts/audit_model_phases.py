@@ -18,13 +18,13 @@ from harpq.model_phases import PHASES,activity_stats,decode_phases
 PRIOR='0a9bcf6e2966e99ba0a0bd293eab8cb01f984c4ab26bcd70bcc448a275d61d91'
 
 
-def inventory(catalog):
+def inventory(catalog,ram_mib=1280):
     gpu=Counter();ram=Counter();n=Counter();ranking=[]
     for e in catalog['matrices']:
         layout=ChunkLayout(tuple(e['original_shape']),e['group_size'],e['total_stage_count'],e['chunk_tile_columns'])
         for c in layout.chunks():
             n[e['id']]+=3;ranking.append((-c.logical_bytes,e['id'],c.index))
-    room=1280<<20
+    room=ram_mib<<20
     for i,(neg,name,_) in enumerate(sorted(ranking)):
         if i<1024:gpu[name]+=1;continue
         size=(-neg+63)//64*64
