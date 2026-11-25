@@ -53,3 +53,10 @@ class InteractionTests(unittest.TestCase):
         result=decompose(loss)
         self.assertEqual(result['head_on_w4'],3);self.assertEqual(result['tail_on_w4'],-1)
         self.assertEqual(result['interaction'],-1);self.assertEqual(result['total'],1)
+
+    def test_failed_calibration_blocks_access_to_confirmation_even_if_claim_is_truthy(self):
+        from harpq.mistral_interactions import require_calibration_pass
+        for value,link in ((False,'bound'),(1,'bound'),('yes','bound'),(True,'stale')):
+            with self.assertRaisesRegex(ValueError,'confirmation withheld'):
+                require_calibration_pass({'gate':{'passed':value},'search_sha256':link},'bound')
+        require_calibration_pass({'gate':{'passed':True},'search_sha256':'bound'},'bound')

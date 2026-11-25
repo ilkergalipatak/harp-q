@@ -57,6 +57,11 @@ def native_blocks(pair,calibration,confirmation):
     return selected
 
 
+def require_calibration_pass(report,search_sha256):
+    if report['gate']['passed'] is not True or report['search_sha256']!=search_sha256:
+        raise ValueError('confirmation withheld: failed calibration or changed candidate')
+
+
 def old_profile_ablation(blocks):
     if blocks!=[0,1,26,27,28,29,30,31]:raise ValueError('not the frozen failed profile')
     return dict(w4=[],head=blocks[:2],tail=blocks[2:],both=blocks)

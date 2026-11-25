@@ -7,7 +7,7 @@ import torch
 from evaluate_mistral_mixed import MultiPrefixLinear
 from freeze_mistral_interactions import OLD_PLAN
 from harpq.integrity import sha256_file
-from harpq.mistral_interactions import arms,old_profile_ablation
+from harpq.mistral_interactions import arms,old_profile_ablation,require_calibration_pass
 from harpq.mistral_quality import RECEIPT_SHA
 from mistral_mixed_inputs import device_settings
 from run_mistral_pilot import build,read,save
@@ -19,6 +19,8 @@ PROTOCOL='e096efaaeac2a09bcdc5e28c28aceff10fc8572af516fcd7005de9e6cab47d9b'
 def setup(root,prior,phase):
     if sha256_file(root/'inputs/protocol.json')!=PROTOCOL or sha256_file(prior/'plan.json')!=OLD_PLAN:
         raise ValueError('unrecognized protocol or prior plan')
+    if phase=='confirm':
+        require_calibration_pass(read(root/'gate.json'),sha256_file(root/'search.json'))
     split='search' if phase=='diagnose' else phase
     manifest=read(root/'inputs/protocol.json')['phases'][split]
     file=root/'inputs'/(split+'.npy')
@@ -28,10 +30,6 @@ def setup(root,prior,phase):
     if phase=='diagnose':return ids,old_profile_ablation(read(prior/'plan.json')['blocks']['cal8'])
     selected=read(root/'search.json')
     if selected['protocol']!=PROTOCOL:raise ValueError('wrong selection protocol')
-    if phase=='confirm':
-        g=read(root/'gate.json')
-        if not g['gate']['passed'] or g['search_sha256']!=sha256_file(root/'search.json'):
-            raise ValueError('candidate failed or changed since the calibration gate')
     p=read(prior/'plan.json')['blocks']
     return ids,{'joint':arms()[selected['selection']['joint']],
                 'additive':arms()[selected['selection']['additive']],

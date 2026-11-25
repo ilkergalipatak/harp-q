@@ -6,14 +6,16 @@ import torch
 from audit_mistral_interactions import audit
 from check_mistral_mixed_stream import stream_rows
 from harpq.integrity import sha256_file
-from harpq.mistral_interactions import native_blocks
+from harpq.mistral_interactions import native_blocks,require_calibration_pass
 from mistral_mixed_inputs import device_settings,policies
 from run_mistral_interactions import setup
 from run_mistral_pilot import read,save
 
 
 def run(root,prior,pilot,lib,out):
-    s,g,c=[read(root/(k+'.json')) for k in ('search','gate','confirm')]
+    g=read(root/'gate.json')
+    require_calibration_pass(g,sha256_file(root/'search.json'))
+    s,c=[read(root/(k+'.json')) for k in ('search','confirm')]
     selected=native_blocks(s['selection']['joint'],g,c)
     if c!=audit(root,prior,'confirm'):raise ValueError('raw evidence does not support the accepted profile')
     ids,modes=setup(root,prior,'confirm');_,cost=policies(prior,pilot)

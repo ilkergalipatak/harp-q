@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 from harpq.integrity import sha256_file
-from harpq.mistral_interactions import arms,select,gate,old_profile_ablation,decompose
+from harpq.mistral_interactions import arms,select,gate,old_profile_ablation,decompose,require_calibration_pass
 from harpq.mistral_quality import RECEIPT_SHA,token_losses
 
 PROTOCOL='e096efaaeac2a09bcdc5e28c28aceff10fc8572af516fcd7005de9e6cab47d9b'
@@ -17,6 +17,7 @@ def read(path):return json.loads(path.read_text())
 def audit(root,prior,phase):
     if sha256_file(root/'inputs/protocol.json')!=PROTOCOL or sha256_file(prior/'plan.json')!=OLD_PLAN:
         raise ValueError('changed calibration plan or protocol')
+    if phase=='confirm':require_calibration_pass(read(root/'gate.json'),sha256_file(root/'search.json'))
     protocol=read(root/'inputs/protocol.json')
     split='search' if phase=='diagnose' else phase
     file=root/'inputs'/(split+'.npy')
