@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+[Layer-selective residual admission](LAYER_SPREAD.md), opt-in source
+`b4afcfc`. Public single-request generator: `--spread-w6-layers` with
+the joint read cap. Native 4-token validation and independent position-
+and layer-aware dense replay must run **after** the two clock-related
+units and the resident-W4 experiment; never alongside a timed GPU worker.
+Use the existing repaired package and row index, not new model weights.
+
 [Production static W4 comparison](RESIDENT_W4.md): source `2ff7a29`
 is prepared locally. The Mistral clock panel retains sole GPU use until
 it and its CPU audit have terminated successfully. A Mac-side SSH waiter

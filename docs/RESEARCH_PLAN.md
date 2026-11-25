@@ -9,8 +9,11 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 table from repaired Mistral and reuses 448 MiB for projection packets.
 The single capped W4 pilot passed the predeclared byte and memory gates.
 Do not extrapolate the 10.71% warm traffic reduction into a latency or
-blind-panel win. Next integrate embedding reads into the same hard read
-budget before enabling the placement in the adaptive generator.
+blind-panel win. The [shared per-forward read cap](JOINT_ROW_BUDGET.md)
+now includes direct input rows. The [paired clock panel](ROW_CLOCK.md)
+tests latency at equal output; a separate [layer-spread pilot](LAYER_SPREAD.md)
+tests whether spare read budget can promote complete layers without violating
+the cap or changing the intended numerical calculation.
 
 [Blind dense decision (six prompts)](BLIND_DENSE.md): history verification
 reduced Mistral-7B response time against serial HARP-Q at both caps with

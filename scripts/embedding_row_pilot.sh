@@ -10,12 +10,16 @@ if [[ ( $# == 5 || $# == 6 ) && $1 == inner ]]; then
   mkdir -- "$out/pipe" "$out/logs"
   nvidia-cuda-mps-control -d
   trap 'echo quit | nvidia-cuda-mps-control' EXIT
+  if [[ $lane == spread && $# == 6 ]]; then
+    "$py" scripts/check_layer_spread.py worker "$out" --index "$index" --host "$6"
+    exit
+  fi
   args=()
   if (( $# == 6 )); then args+=(--joint-host-gib "$6"); fi
   "$py" scripts/embedding_row_pilot.py "$lane" "$index" "$out" "${args[@]}"
   exit
 fi
-if [[ $# != 2 && !( $# == 3 && $3 == --joint ) ]]; then echo 'usage: embedding_row_pilot.sh SEALED_INDEX NEW_ABSOLUTE_OUTPUT [--joint]' >&2; exit 2; fi
+if [[ $# != 2 && !( $# == 3 && ( $3 == --joint || $3 == --spread ) ) ]]; then echo 'usage: embedding_row_pilot.sh SEALED_INDEX NEW_ABSOLUTE_OUTPUT [--joint|--spread]' >&2; exit 2; fi
 index=$(realpath -e -- "$1");out=$(realpath -m -- "$2");py=$(command -v "${PYTHON:-python3}")
 mkdir -- "$out"
 run_lane() {
@@ -27,6 +31,13 @@ run_lane() {
     bash "$PWD/scripts/embedding_row_pilot.sh" inner "$lane" "$index" "$out/$dest" "$py" "$@"
 }
 if (( $# == 3 )); then
+  if [[ $3 == --spread ]]; then
+    for gib in 2 4; do run_lane spread "h$gib" "$gib" "$gib"; done
+    test -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)"
+    "$py" scripts/check_layer_spread.py replay "$out"
+    sha256sum "$out/audit.json"
+    exit
+  fi
   for gib in 2 4; do
     for lane in resident reinvest; do run_lane "$lane" "h${gib}-$lane" "$gib" "$gib"; done
   done

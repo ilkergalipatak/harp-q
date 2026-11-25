@@ -27,3 +27,15 @@ geçiş tavanında soğuk cache ile 8 katman sığar. Doğrudan satırlar + 704 
 GPU paket cache'iyle sıcak geçişlerde 2 GiB host zarfında 23, 4 GiB zarfta 32
 katman sığar. Bunlar eski okumalar üzerinde yeniden hesaplanmış kapasitelerdir;
 yeni yolda ölçülmüş skor, gecikme veya dil kalitesi değildir.
+
+**RTX doğrulama protokolü:** `PYTHON="$PY" bash scripts/embedding_row_pilot.sh "$INDEX" "$NEW_DIR" --spread`.
+İki ayrı soğuk süreç, swap kapalı 2/4 GiB RAM, 2.560 MiB GPU tanığı,
+batch 1, “The sky is” (BOS dahil 4 giriş), 4 yeni greedy token. Soğukta
+8 katman; sonraki 3 geçişte sırasıyla 23 veya 32 katman. Her geçişte
+başvurulan katmanların kimlikleri, girdi satırları, gerçek paket sayacı ve
+birleşik okuma ayrı doğrulanır. Sonra sınırsız bir doğruluk sürecinde,
+aynı 7 pozisyon tek seferde KV kullanmadan hesaplanır; her projeksiyon için
+o pozisyonun beklenen hassasiyeti bağımsız olarak atanır. Her iki zarfta
+7 × 32.000 sonlu skor için `allclose(atol=.002, rtol=.002)`, tüm argmax'lar
+ve dört token aynı olmalı. Bir başarısızlıkta koşu atılmaz veya tekrarla
+değiştirilmez. Bu kontrol süre, PPL veya hangi katmanın daha önemli olduğunu ölçmez.
