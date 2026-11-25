@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+## 2026-11-25: measured quality–cost trade-off on fresh Mistral windows
+
+Source `f211838`, Ubuntu `/home/ilkergalipatak/harpq-frontier.JjUrQ1`.
+[Frozen study, six representations, capped native pairs and replay](READ_BUDGET_QUALITY.md).
+2,048 targets outside the eight earlier Mistral validation windows. Adaptive
+won against fixed W4 in 32/32 windows (mean −1.646 nats), but used 88% more
+warm SSD bytes and ~64% more warm-step time. Conventional Q4_K_M remains
+more accurate (15.49 vs 39.45 PPL). No Pareto win; don't change the default.
+Next no-download test: same **actual** total bytes by trading third-stage
+K/V extents between first and last groups, not just the same upper limit.
+This is a hypothesis, not a measured quality win. Use calibration-side data
+before any new confirmation set. The pretrained Mixtral source gate is separate.
+
 ## 2026-11-25: bounded, live-precision weight reads on RTX 4090
 
 Source `0e5bd54`, Ubuntu `/home/ilkergalipatak/harpq-readcap.gpfBYs`.

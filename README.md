@@ -19,6 +19,9 @@ GPU ve RAM paket saklama alanını bağımsız seçmek için örneğin
 `--aligned-read-budget-bytes 4294967296 --eligible-prefixes 2 3` kullanılır.
 RTX 4090'da aynı Mistral-7B paketi ve bu sınırla ilk geçiş W4 çalıştı;
 önbellek ısınınca daha büyük RAM bütçesinde W6 sığdı, küçüğünde W4 kaldı.
+[32 yeni pencerede bu kararın kalite ve gecikme bedeli](docs/READ_BUDGET_QUALITY.md):
+aynı 4 GiB tavanında PPL 204,55 → 39,45; sıcak adım 2,86 → 4,69 s.
+Geleneksel Q4_K_M aynı hedeflerde 15,49 PPL verdi (düşük daha iyi).
 [Gerçek RAM/CUDA sınırları altında Mistral W6, Q6_K ve Q4_K_M karşılaştırması](docs/CONSTRAINED_W6.md).
 [32 tokenlık Mistral-7B deneyinde](docs/SUSTAINED_MISTRAL.md) iki RAM bütçesinde
 de tüm seçimler yoğun W6 referansıyla eşleşti; geleneksel Q6_K her ikisinde de daha hızlıydı.
