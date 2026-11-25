@@ -21,6 +21,11 @@ def require(ok,msg):
     if not ok:raise ValueError(msg)
 
 
+def dense_prefix(x):
+    require(x.shape==(1,47,32000) and x.dtype=='float32','wrong dense reference batch, sequence or vocabulary')
+    return x[0,:19]
+
+
 def worker(lane,index,out):
     import numpy as np
     import torch
@@ -78,7 +83,7 @@ def audit(out):
     import numpy as np
     require(sha256_file(DENSE)=='762f20cb65fa3a148cd27957ded6df14d3f6d391413cfad039c06bfaea3cd32c',
             'wrong independent dense oracle')
-    gold=np.load(DENSE,allow_pickle=False)[:19];base=None;runs={};groups=set()
+    gold=dense_prefix(np.load(DENSE,allow_pickle=False));base=None;runs={};groups=set()
     for lane,gpu in LANES.items():
         d=out/lane;r=json.loads((d/'run.json').read_bytes());file=d/'scores.npy'
         require(sha256_file(file)==r['scores'] and r['lane']==lane and r['cache_mib']==[gpu,256]
