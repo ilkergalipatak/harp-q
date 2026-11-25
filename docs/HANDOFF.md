@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+## 2026-11-25: Mistral SSD replay justifies testing bounded native reads
+
+[Protocol, actual request geometry, all four pairs and reproduction](EXTENT_REPLAY.md).
+Source `83ce630`, Ubuntu `/home/ilkergalipatak/harpq-extents.OvDnT0`.
+The 64-position native run matched the uninstrumented logits byte-for-byte.
+First warm group: 25,311 single reads → 6,328 gapless reads (up to four
+packets, 1 MiB); both read 4,048,015,360 B. The QD1 direct fio replay
+reduced paired median **storage-only** time by 24.53%, winning 4/4.
+No change to model execution or default reader yet. Next: a bounded native
+path, including corruption/short-read, full pre-submit charging, leases,
+CRC/codec and stage rollback; then check parity and end-to-end timing.
+Independent pretrained MoE remains a separate open gate.
+
 ## 2026-11-25: real equal-byte K/V swap on the 4090
 
 Source `7c52136`, Ubuntu `/home/ilkergalipatak/harpq-kvshift.5AnKxY`.

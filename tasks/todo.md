@@ -7,8 +7,10 @@
   quality controls. [Quality gain vs W4; no Pareto win](../docs/READ_BUDGET_QUALITY.md).
 - [x] Test early vs late K/V residual placement at **equal actual bytes**.
   [Calibration passed; independent confirmation missed the consistency gate](../docs/KV_SHIFT.md).
-- [ ] Quantify adjacent already-needed in-stage reads on a real manifest and
-  actual cache trajectory before implementing a coalesced I/O path.
+- [x] Count adjacent already-needed in-stage reads on the real Mistral trace
+  and [replay identical extents on NVMe](../docs/EXTENT_REPLAY.md).
+- [ ] Integrate bounded gapless reads; prove full precharge, per-packet validation,
+  error rollback and dense parity before measuring end-to-end latency.
 
 - [x] Put the [per-forward aligned weight-read limit](../docs/ALIGNED_READ_LIMIT.md)
   in the generation path, pricing actual GPU/RAM residents before precision

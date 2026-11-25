@@ -25,6 +25,9 @@ Geleneksel Q4_K_M aynı hedeflerde 15,49 PPL verdi (düşük daha iyi).
 [Aynı gerçek bayt sayısıyla K/V ağırlıklarının residual'ını erkene almak](docs/KV_SHIFT.md)
 ayrı testte PPL'yi 33,45'ten 24,15'e indirdi; pencere eşiğini 23/32 ile
 kaçırdı (gereken 24). Varsayılan üretim değişmedi.
+[Mistral’ın gerçek SSD erişim izinde](docs/EXTENT_REPLAY.md) sıcak bir geçişin
+aynı baytları 25.311 yerine 6.328 okumayla getirildi; yalnız disk deneyinde
+süre %24,53 düştü. Bu henüz uçtan uca model hızlanması değil.
 [Gerçek RAM/CUDA sınırları altında Mistral W6, Q6_K ve Q4_K_M karşılaştırması](docs/CONSTRAINED_W6.md).
 [32 tokenlık Mistral-7B deneyinde](docs/SUSTAINED_MISTRAL.md) iki RAM bütçesinde
 de tüm seçimler yoğun W6 referansıyla eşleşti; geleneksel Q6_K her ikisinde de daha hızlıydı.

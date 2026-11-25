@@ -9,8 +9,10 @@ quality threshold but not competitive quality or latency. Reallocating
 70 MiB of K/V residuals has now been [executed at equal actual bytes](KV_SHIFT.md).
 Calibration passed; separate confirmation missed the consistency gate by
 one window. Keep it experimental; no retuning on the confirmation set.
-Before another dense quality sweep, measure whether contiguous in-stage
-misses offer a path to fewer SSD submissions at the same bytes and outputs.
+The [real direct-read trace and ordered fio replay](EXTENT_REPLAY.md)
+passed the storage-only gate at equal bytes. Before another dense quality
+sweep, prototype bounded same-stage reads; verify faults, budget, memory
+and model latency with real computations before adopting them.
 
 The [native aligned weight-read limit](ALIGNED_READ_LIMIT.md) now enforces
 an explicit per-forward budget before direct I/O. Real Mistral-7B runs at two
