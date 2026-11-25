@@ -1,5 +1,17 @@
 # HARP-Q handoff
 
+## 2026-11-25: real bounded READV, CRC and compute-wait clocks
+
+[RTX 4090 measurements, independent CUPTI capture, exclusions and replay](EXTENT_CLOCKS.md).
+Native `438f132`, audit `197c53a`, Ubuntu `/home/ilkergalipatak/harpq-extent-phases.38wWSb`.
+Mistral W6 warm diagnostic mean 4.125 s/token: 1.287 s compute/wait/status,
+1.256 s direct READV call, 1.081 s other host codec/validation and 0.284 s
+extent CRC/accounting. Same W6 logits and traffic in every arm. Two clean
+opposite-order pairs; prior A/B exploratory timing excluded. Do not add
+uncapped device activities to these host clocks. Next candidate: eliminate
+one small D2D submission per chunk while preserving the immediate finite
+status, stage transaction and exact math. No new weights or default changes.
+
 ## 2026-11-25: bounded READV in the actual Mistral/TinyLlama GPU path
 
 [Design, timings, faults, CLI and replay](NATIVE_EXTENTS.md). Native `e782a90`,
