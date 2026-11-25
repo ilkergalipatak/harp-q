@@ -1,5 +1,19 @@
 # HARP-Q handoff
 
+## 2026-11-25: frozen W4 improvement reproduced on 8,192 disjoint Mistral targets
+
+On the RTX 4090, old → new HARP-Q W4 PPL **321.98 → 26.44** at exactly
+the same packed projection bytes. Mean paired difference −2.500 nats/target,
+95% block interval [−3.041, −1.984]; 116/128 windows improved. Conventional
+Q4_K_M **19.14** and original **18.75** still lead. Native SSD execution
+matched the dense packet reference at all 20 spot-checked positions. See
+[frozen test, limits and offline replay](W4_DISJOINT_CONFIRMATION.md).
+Ubuntu evidence: `/home/ilkergalipatak/harpq-w4-confirm.xLPxfe`.
+The [rebuilt four-stage family](W4_SUFFIX_REPAIR.md) also generated four
+greedy tokens with GPU KV: a cold W4 prompt and three warm W6 decodes under
+the same 4 GiB direct-weight-read ceiling. Independent dense replay agreed.
+These are quality and mechanism checks, not an end-to-end latency comparison.
+
 ## 2026-11-25: Mistral-7B W4 encoder calibration gate passed at equal bytes
 
 [Frozen protocol, same-input controls, real streamed check and reproduction](W4_GROUP_BALANCE.md).

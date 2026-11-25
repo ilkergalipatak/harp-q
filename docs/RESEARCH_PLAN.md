@@ -4,12 +4,14 @@ Last updated: 2026-11-25
 
 ## Current priority: quality-first, evidence-gated research
 
-The [Mistral group-balanced W4 experiment](W4_GROUP_BALANCE.md) passed its
-calibration-only NLL gate at exactly the old W4 prefix payload size, and the
-new packets passed a full-model native spot check. It remains behind Q4_K_M
-on these same windows. Prioritize independent, disjoint confirmation with the
-frozen candidate and rebuild W6/W8 against the changed W4 before considering
-any switch. Prior W4 results below refer to the old encoding unless stated.
+The frozen [Mistral group-balanced W4 candidate](W4_GROUP_BALANCE.md) now
+passes [disjoint confirmation](W4_DISJOINT_CONFIRMATION.md): 8,192 next-token
+targets, PPL 321.98 → 26.44 at equal HARP-Q bytes, 116/128 paired window
+wins. It remains behind Q4_K_M (19.14). The [rebuilt W6/W8 suffixes](W4_SUFFIX_REPAIR.md)
+preserve this W4 prefix and support adaptive native four-token generation.
+Keep the W4 confirmation set closed to tuning; independent upper-prefix quality
+and matched-envelope latency are separate questions. Prior W4 results below
+refer to the old encoding unless stated.
 
 The [fresh paired Mistral study](READ_BUDGET_QUALITY.md) passed its W4
 quality threshold but not competitive quality or latency. Reallocating
