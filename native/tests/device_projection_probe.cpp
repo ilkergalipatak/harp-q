@@ -49,14 +49,16 @@ void Prefill(const std::string& path) {
   const auto x = request.at("x").get<std::vector<float>>();
   const auto tokens = request.at("tokens").get<unsigned>();
   const auto prefix = request.at("prefix").get<unsigned>();
-  if (tokens < 1 || tokens > 8 || x.size() != tokens*257) throw std::runtime_error("bad test input");
+  const auto b = request.at("bias").get<std::vector<float>>();
+  if (tokens < 1 || tokens > 8 || x.size() != tokens*257 || b.size()!=tokens*129) throw std::runtime_error("bad test input");
   auto owned = pt::Open(path, {8192,0,0});
-  detail::DeviceFloats input(x.size()), output(tokens*129);
+  detail::DeviceFloats input(x.size()), bias(b.size()), output(tokens*129);
   cudaStream_t stream{};
   detail::Check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
   Upload(input.data, x, stream);
-  const auto scalar = RunDeviceProjection(*owned,"a/İ",{input.data,257,nullptr,0,output.data,129},prefix,stream);
-  const ProgressiveGemvIoDeviceView io{input.data,x.size(),nullptr,0,output.data,tokens*129};
+  Upload(bias.data, b, stream);
+  const auto scalar = RunDeviceProjection(*owned,"a/İ",{input.data,257,bias.data,129,output.data,129},prefix,stream);
+  const ProgressiveGemvIoDeviceView io{input.data,x.size(),bias.data,b.size(),output.data,tokens*129};
   for (const auto n : {0U, 9U, 1U}) {
     try { (void)RunPrefillProjection(*owned,"a/İ",io,prefix,n,stream); }
     catch (const std::invalid_argument&) { continue; }
@@ -65,6 +67,8 @@ void Prefill(const std::string& path) {
   pt::Begin(io,stream);
   const auto r = RunPrefillProjection(*owned,"a/İ",io,prefix,tokens,stream);
   const auto ledger = pt::End();
+  if (ledger.pitched_device_copies != r.counters.computed_chunks)
+    throw std::runtime_error("expected one device-only strided write per consumed packet");
   const auto traffic = [](const DeviceProjectionResult& v) {
     return std::array<std::uint64_t,4>{v.counters.ssd_physical_bytes,v.counters.weight_h2d_bytes,
                                        v.status_d2h_bytes,v.counters.requests};

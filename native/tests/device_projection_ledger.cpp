@@ -154,6 +154,18 @@ cudaError_t __wrap_cudaMemcpyAsync(void* dst,const void* src,std::size_t n,cudaM
   auto s=__real_cudaMemcpyAsync(dst,src,n,k,st); if (s==cudaSuccess) copy(dst,src,n,k,st); return s;
 }
 cudaError_t __real_cudaEventRecord(cudaEvent_t,cudaStream_t);
+cudaError_t __real_cudaMemcpy2DAsync(void*,std::size_t,const void*,std::size_t,std::size_t,
+                                    std::size_t,cudaMemcpyKind,cudaStream_t);
+cudaError_t __wrap_cudaMemcpy2DAsync(void* dst,std::size_t dp,const void* src,std::size_t sp,
+                                    std::size_t w,std::size_t h,cudaMemcpyKind k,cudaStream_t st) {
+  const auto status=__real_cudaMemcpy2DAsync(dst,dp,src,sp,w,h,k,st);
+  if (status==cudaSuccess && active) {
+    if (k==cudaMemcpyDeviceToDevice) ++tally.pitched_device_copies;
+    for (std::size_t i=0;i<h;++i)
+      copy(static_cast<unsigned char*>(dst)+i*dp,static_cast<const unsigned char*>(src)+i*sp,w,k,st);
+  }
+  return status;
+}
 cudaError_t __wrap_cudaEventRecord(cudaEvent_t e,cudaStream_t st) {
   auto s=__real_cudaEventRecord(e,st);
   if (s==cudaSuccess && active && st==caller && seed_pending) { seed_event=e; seed_pending=false; }

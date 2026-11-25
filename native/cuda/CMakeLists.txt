@@ -133,7 +133,7 @@ if(HARPQ_HAS_IO_URING)
     add_executable(harpq_device_projection_probe ../tests/device_projection_probe.cpp
       ../tests/device_projection_faults.cpp ../tests/device_projection_ledger.cpp)
     target_link_options(harpq_device_projection_probe PRIVATE -Wl,--wrap=cudaMalloc
-      -Wl,--wrap=cudaMemcpyAsync -Wl,--wrap=cudaMemcpy -Wl,--wrap=cudaFree
+      -Wl,--wrap=cudaMemcpyAsync -Wl,--wrap=cudaMemcpy2DAsync -Wl,--wrap=cudaMemcpy -Wl,--wrap=cudaFree
       -Wl,--wrap=cudaHostRegister -Wl,--wrap=cudaHostUnregister
       -Wl,--wrap=cudaEventRecord -Wl,--wrap=cudaStreamWaitEvent
       -Wl,--wrap=_Znam -Wl,--wrap=_ZdaPv -Wl,--wrap=_ZdaPvm)
