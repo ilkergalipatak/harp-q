@@ -38,3 +38,32 @@ class BlindDenseTests(unittest.TestCase):
             with self.assertRaises(ValueError):prompt_at(a,i)
         self.assertEqual(run_name(0,4,'verify'),'blind6-r0-h4-verify')
         with self.assertRaises(ValueError):run_name(8,4,'verify')
+
+    def test_shorter_gguf_response_cannot_win_by_comparing_unequal_output_counts(self):
+        from harpq.blind_dense import summarize
+        def obs(tokens,first,dt):
+            return dict(tokens=tokens,launch_to_token_ns=first,decode_ns=dt)
+        rows={str(i):dict(serial=obs([3]*31+[2],100,[10]*31),verify=obs([3]*31+[2],100,[8]*31),
+                          q4=obs([2],120,[]),equal=True) for i in range(6)}
+        v=summarize(rows)
+        self.assertTrue(v['history_gate'])
+        self.assertEqual(v['matched_ns'],dict(serial=600,verify=600,q4=720))
+        self.assertEqual(v['completion_ns']['q4'],720)
+        rows['4']['equal']=False
+        self.assertFalse(summarize(rows)['history_gate'])
+        rows['1']={'failure':['missing scope']}
+        self.assertIsNone(summarize(rows)['matched_ns'])
+        with self.assertRaises(ValueError):summarize({'0':rows['0']})
+
+    def test_corpus_targets_are_shifted_once_and_inference_never_receives_the_last_answer(self):
+        from harpq.blind_dense import teacher_sequences,quality_decision
+        p=np.arange(96,dtype='<i8').reshape(6,16);y=np.arange(192,dtype='<i8').reshape(6,32)+1000
+        z=teacher_sequences(p,y)
+        self.assertEqual(z.shape,(6,47));np.testing.assert_array_equal(z[:,:16],p)
+        np.testing.assert_array_equal(z[:,16:],y[:,:-1])
+        with self.assertRaises(ValueError):teacher_sequences(p,y[:,:31])
+        # A fast engine giving worse corpus scores is not a Pareto improvement.
+        t=dict(equal=True,matched_ns=dict(serial=120,verify=80,q4=100))
+        self.assertEqual(quality_decision(t,2.1,2.0),dict(serial=False,verify=False))
+        self.assertEqual(quality_decision(t,1.9,2.0),dict(serial=False,verify=True))
+        self.assertIsNone(quality_decision(dict(matched_ns=None),1.9,2.0))

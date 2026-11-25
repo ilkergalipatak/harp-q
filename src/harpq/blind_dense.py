@@ -46,3 +46,34 @@ def prompt_at(ids,row):
 def run_name(i,h,k):
     if (i,h,k) not in schedule():raise ValueError('not a registered trial')
     return f'blind6-r{i}-h{h}-{k}'
+
+
+def summarize(rows):
+    from .cross_engine import horizons
+    if set(rows)!=set(map(str,range(6))):raise ValueError('all six registered rows required')
+    failed=[i for i,r in rows.items() if 'failure' in r]
+    if failed:return dict(history_gate=False,failed=failed,matched_ns=None,completion_ns=None)
+    lanes=('serial','verify','q4')
+    times={i:horizons({k:r[k] for k in lanes}) for i,r in rows.items()}
+    def total(field):return {k:sum(x['arms'][k][field] for x in times.values()) for k in lanes}
+    complete=total('finish_ns')
+    worst=all(x['arms']['verify']['finish_ns']*100<=x['arms']['serial']['finish_ns']*105 for x in times.values())
+    equal=all(r['equal'] is True for r in rows.values())
+    aggregate=100*complete['verify']<=92*complete['serial']
+    return dict(history_gate=aggregate and equal and worst,aggregate=aggregate,worst=worst,equal=equal,
+                matched_ns=total('matched_ns'),completion_ns=complete,horizons=times)
+
+
+def teacher_sequences(prompts,targets):
+    if (targets.shape!=(6,32) or targets.dtype!=np.dtype('<i8') or targets.min()<0 or targets.max()>=32000):
+        raise ValueError('expected all six corpus continuations')
+    prompt_at(prompts,0)
+    return np.concatenate((prompts,targets[:,:-1]),axis=1)
+
+
+def quality_decision(timing,harp_nll,q4_nll):
+    times=timing['matched_ns']
+    if times is None:return None
+    if not all(np.isfinite(x) and x>=0 for x in (harp_nll,q4_nll)):raise ValueError('invalid corpus loss')
+    return {k:bool(times[k]<times['q4'] and harp_nll<q4_nll and (k=='serial' or timing['equal']))
+            for k in ('serial','verify')}
