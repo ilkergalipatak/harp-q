@@ -215,3 +215,15 @@ güvenli dönüşüm ve hedefin greedy doğrulaması gerekir. Ayrıca yardımcı
 ağırlıkları ve KV'si aynı istemci bütçesine dahil edilmelidir. Çalışan
 geçmiş-kopyalama yolu yalnız hedefin kendi ID'lerini kullanır, bu
 dönüşüme ihtiyaç duymaz ve bu ön kontrolde değiştirilmedi.
+
+**Ayrıca FP16 taslak bu zarfa sığmaz.** Yerel TinyLlama safetensors
+başlığındaki 201 F32 tensör toplam 1.100.048.384 parametre. Bunları yalnız
+16 bit ile GPU'da tutmak bile 2.200.096.768 B ister. Deneyin sabit Mistral
+paket makbuzunda 67 sürekli yerleşik ortak tensör 1.049.640.960 B.
+Yalnız bu ikisinin toplamı 3.249.737.728 B: 2.560 MiB istemci tavanından
+**539,19 MiB fazla**. Henüz paket cache'i, iki modelin KV'si, CUDA bağlamı
+ve çalışma alanı eklenmedi. Bu, fiziksel 24 GB kartta çalışamama iddiası
+değil; karşılaştırmanın aynı bellek zarfını koruma zorunluluğudur.
+TinyLlama başlık SHA-256'sı `fc32678ad25e71c2af992f291fa83671f45e39120236b9e5aaf5a98718af32d7`
+(ilk sekiz uzunluk baytı hariç); Mistral makbuzu `d29f0e0c51b7e756e827afaef25bfb90ae06f224a7998126a061bd41cb48e6a7`.
+Bu alt sınır için ağırlık payload'ı okunmadı veya GPU tahsis deneyi yapılmadı.
