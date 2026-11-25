@@ -730,6 +730,17 @@ the next stage; never hold a source across requests or model sessions.
 Preserve the pack identity check on every use. Keeping all packs open or
 submitting speculative packets is not necessary for this result. [Gate and limits](STAGE_SOURCE_REUSE.md).
 
+## D-042 — Dispatch verified packets from actual expert rows, not a guessed router
+
+Accepted for the controlled top-2 block. Keep the installed model's routing,
+weight normalization and combination on GPU; replace only expert linear layers.
+Empty expert batches must return without opening a direct source or requesting
+a single packet. A nonempty batch uses at most eight rows per projection.
+This makes forward selection measurable without changing model semantics or
+assuming the next expert can be predicted. The global open-time pack SHA scan
+is still mandatory; this decision applies to forward demand, not boot I/O or
+pretrained Mixtral accuracy. [Evidence and negative control](MOE_ROUTING_PILOT.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

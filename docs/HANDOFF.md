@@ -1,5 +1,22 @@
 # HARP-Q handoff
 
+## 2026-11-25: controlled top-2 expert execution on RTX 4090
+
+Source `d51a3b0`, native `5e409a5`, Ubuntu `/home/ilkergalipatak/harpq-routed.hJqL1W`.
+[Router, numbers, failed first-use accounting and replay](MOE_ROUTING_PILOT.md).
+No new weights: actual Transformers Mixtral block, deterministic gate and
+eight existing full-size Mistral FFNs. All 102,400 components pass independent
+dense parity in seven cases. W6 one-token forward: two of eight experts,
+six calls, 287,047,680 direct bytes, 280,790,784 weight H2D bytes.
+Recorded first use separately; during subsequent forwards every projection's
+process block-read delta equalled its requested aligned bytes. At open, the
+global v2 pack SHA scan is **not** expert-selective. No pretrained Mixtral
+quality or performance claim. Mac/Linux 302 Python tests, smoke and both
+goldens; native unchanged from the 28-test validation below.
+
+Next no-download gate: per-expert integrity scope and cold first-use dispatch.
+The actual Mixtral block-0 shard remains separately scoped.
+
 ## 2026-11-25: on-demand stage-source reuse passed the warm-decode gate
 
 Release source `5e409a5`, Ubuntu experiment root

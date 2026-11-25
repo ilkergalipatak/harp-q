@@ -34,11 +34,11 @@ identical logits and traffic. It remains on-demand and synchronous; no
 prefetch or overlap gain has been shown.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
-subject to its separate resource scope. Before downloading any new weights,
-exercise the actual top-2 MoE block with a controlled gate and existing
-full-size Mistral FFN packets. Require zero payload reads for unselected
-experts and numerical agreement with a dense routed oracle; do not report
-this fixture as a pretrained Mixtral experiment.
+subject to its separate resource scope. The [controlled top-2 adapter](MOE_ROUTING_PILOT.md)
+passed seven cases with existing full-size FFNs, an independent dense oracle,
+and no unselected expert requests during forward. Global pack verification
+still reads across expert boundaries at open. Next isolate expert packages
+and retain full integrity verification without opening unselected experts.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
 hardware is available for later external validation, not required for this initial pilot.

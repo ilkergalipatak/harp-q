@@ -45,9 +45,11 @@
   [Both passed on RTX 4090](../docs/STAGE_SOURCE_REUSE.md).
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
-- [ ] Before any new download, validate top-2 routed expert execution and
+- [x] Before any new download, validate top-2 routed expert execution and
   unselected-expert read exclusion with existing full-size FFN packets on
-  RTX 4090. Keep this fixture separate from the real Mixtral block-0 gate.
+  RTX 4090. [Controlled fixture; not a pretrained Mixtral result](../docs/MOE_ROUTING_PILOT.md).
+- [ ] Avoid the single global pack integrity scan for unselected experts at
+  open, without weakening SHA/CRC coverage; test a cold conditional first use.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 
