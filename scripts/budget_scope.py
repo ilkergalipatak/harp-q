@@ -73,7 +73,8 @@ def run(a):
     if sha256_file(a.ids)!=IDS_SHA:raise ValueError('wrong validation input')
     source_ids=np.load(a.ids,allow_pickle=False)
     cohort=getattr(a,'cohort_width',None)
-    ids=source_ids[:2,:16].tolist() if cohort else source_ids[1 if a.sustained else 0,:16].tolist()
+    adaptive=getattr(a,'read_limit_pilot',False)
+    ids=source_ids[:2,:16].tolist() if cohort else source_ids[1 if a.sustained or adaptive else 0,:16].tolist()
     out=root/a.name;out.mkdir(mode=0o700)
     for sub in ('pipe','logs'):(out/sub).mkdir(mode=0o700)
     env=dict(os.environ,CUDA_MPS_PIPE_DIRECTORY=str(out/'pipe'),CUDA_MPS_LOG_DIRECTORY=str(out/'logs'),
@@ -92,6 +93,7 @@ def run(a):
               +(['--'+a.sources+'-sources'] if a.sources else []) if native else
              [str(control),str(weights),'14' if a.arm=='q4' else '10','16',str(launch)])
         if a.sustained:cmd.append('--sustained')
+        if adaptive:cmd.append('--read-limit-pilot')
         if cohort and native:
             cmd=[sys.executable,str(Path(__file__).with_name('budget_cohort.py')),str(weights),str(a.library),
                  str(out),str(launch),str(cohort)]
@@ -113,6 +115,7 @@ def run(a):
     if a.phases:data['phases']=True
     if a.sources:data['sources']=a.sources
     if cohort:data['cohort_width']=cohort
+    if adaptive:data['aligned_read_budget_bytes']=4<<30
     if cohort and not native:data['control_sha256']=sha256_file(control)
     if a.sustained:
         data['sustained']=True
@@ -129,12 +132,15 @@ if __name__=='__main__':
     p.add_argument('--host-gib',choices=(2,4),type=int,required=True)
     p.add_argument('--cache-ram-mib',choices=(256,1280),type=int,default=256)
     p.add_argument('--name',required=True)
+    p.add_argument('--read-limit-pilot',action='store_true',help='W4/W6 admission at a 4 GiB per-forward read limit')
     p.add_argument('--sustained',action='store_true',help='fixed second input window; stop at EOS or 32 greedy tokens')
     p.add_argument('--cohort-width',choices=(1,2),type=int,help='two independent requests under fixed pilot budgets')
     p.add_argument('--compact-ram',action='store_true')
     p.add_argument('--phases',action='store_true',help='capture exclusive host clocks with a diagnostic native library')
     p.add_argument('--sources',choices=('packet','stage'),help='direct source lifetime experiment with measured opening counts')
     a=p.parse_args()
+    if a.read_limit_pilot and (a.arm!='harp' or not a.compact_ram or a.sources!='stage' or a.sustained
+            or a.cohort_width or a.phases):p.error('wrong aligned read-limit pilot setup')
     if a.cohort_width and (a.arm not in ('harp','q6') or a.host_gib!=4 or a.sustained or a.phases or
             (a.arm=='harp' and (a.cache_ram_mib!=1280 or not a.compact_ram or a.sources!='stage'))):
         p.error('wrong two-request experiment setup')

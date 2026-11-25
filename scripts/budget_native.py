@@ -13,8 +13,9 @@ def run():
     flags=sys.argv[7:];compact='--compact-ram' in flags;profile='--phases' in flags
     trace='--uncapped-decode-trace' in flags
     sustained='--sustained' in flags
+    adaptive='--read-limit-pilot' in flags
     source_modes=set(flags)&{'--packet-sources','--stage-sources'}
-    if len(set(flags))!=len(flags) or set(flags)-source_modes-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained'} or (trace and profile) or len(source_modes)>1:
+    if len(set(flags))!=len(flags) or set(flags)-source_modes-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot'} or (trace and profile) or len(source_modes)>1:
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -24,6 +25,7 @@ def run():
     from harpq.integrity import sha256_file
     from harpq.mistral_quality import RECEIPT_SHA
     from harpq.packet_budget import cache_limits
+    from harpq.forward_read_limit import ForwardReadLimit
     from harpq.torch_projection import ProjectionSession
     from mistral_mixed_inputs import device_settings
     from run_mistral_pilot import build,save
@@ -44,6 +46,8 @@ def run():
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
         sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
         kv_trace=[];occupancy=[]
+        policy=ForwardReadLimit(4<<30,[2,3]) if adaptive else None
+        block_reads=[]
         if sustained and net.config.eos_token_id!=2:raise ValueError('unexpected Mistral EOS')
         for i in range(33 if sustained else 5):
             z=x[:,8*i:8*(i+1)] if i<2 else nxt
@@ -51,7 +55,12 @@ def run():
             if trace and i==2:
                 torch.cuda.synchronize()
                 torch.cuda.check_error(torch.cuda.cudart().cudaProfilerStart())
-            r=net(input_ids=z,past_key_values=cache,use_cache=True)
+            def evaluate():return net(input_ids=z,past_key_values=cache,use_cache=True)
+            if policy:
+                before=read_bytes()
+                r=policy.run(session,state,'prompt' if i<2 else 'decode',(0,),z.shape[1],evaluate)
+                block_reads.append(read_bytes()-before)
+            else:r=evaluate()
             if trace and i==2:
                 torch.cuda.synchronize()
                 torch.cuda.check_error(torch.cuda.cudart().cudaProfilerStop())
@@ -83,6 +92,7 @@ def run():
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
              **({'source_opens':sources,'source_mode':next(iter(source_modes)),'library':sha256_file(library)} if source_modes else {}),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
+             **({'read_steps':policy.steps,'block_reads':block_reads} if adaptive else {}),
              **({'capture':'uncapped-first-decode-forward','library':sha256_file(library)} if trace else {})))
 
 
