@@ -41,6 +41,20 @@ int main() {
       Require(r.phases[static_cast<int>(Phase::Finalize)].ns == 11);
       Require(r.phases[static_cast<int>(Phase::Other)].ns == 2);
       Require(r.phases[static_cast<int>(Phase::Workspace)].count == 1);
+      {
+        Call call;
+        Scope parent(Phase::SsdWait);
+        const auto t=tick;
+        tick+=30;
+        c.extent(t+1,t+18,t+24);
+      }
+      Require(c.result().valid && c.result().total_ns==30 && c.result().extent_groups==1);
+      Require(c.result().extent_read_ns==17 && c.result().extent_crc_ns==6);
+      { Call call; c.extent(tick,tick,tick); }
+      Require(!c.result().valid);
+      { Call call; Scope parent(Phase::SsdWait); c.extent(tick,tick+2,tick+1); }
+      Require(!c.result().valid);
+      Run(); Require(c.result().valid && c.result().extent_groups==0);
       try { Run(true); Require(false); }
       catch (const std::runtime_error& e) { Require(std::string(e.what()) == "original failure"); }
       r = c.result();

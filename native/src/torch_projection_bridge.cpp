@@ -141,6 +141,13 @@ extern "C" const char* hq_project_rows(void* h, const char* id, const float* x,
 extern "C" const char* hq_phase_name_v1(std::size_t i) noexcept {
   return i < diagnostics::names.size() ? diagnostics::names[i] : nullptr;
 }
+extern "C" const char* hq_peek_extent_clocks_v1(void* handle, std::uint64_t* out, std::size_t n) noexcept {
+  return guarded([&] {
+    if (!handle || handle != latest_owner || !out || n != 3)
+      throw std::invalid_argument("no matching unread extent clocks");
+    out[0]=latest.extent_groups; out[1]=latest.extent_read_ns; out[2]=latest.extent_crc_ns;
+  });
+}
 extern "C" const char* hq_take_phases_v1(void* handle, std::uint64_t* out, std::size_t n) noexcept {
   return guarded([&] {
     const auto width = diagnostics::names.size();

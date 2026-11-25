@@ -1,5 +1,6 @@
 #include "harpq/cuda_direct_packet_io.hpp"
 #include "harpq/native/stage_codec.hpp"
+#include "cache_diagnostics_internal.hpp"
 #include <algorithm>
 
 #include <cstdlib>
@@ -336,7 +337,13 @@ CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketRea
   }
   const auto start=Clock::now();
   CudaDirectExtent out;
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+  const auto before_read=diagnostics::ClockNow();
+#endif
   out.physical=source_.ReadExtentInto(req,slots,count);
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+  const auto before_crc=diagnostics::ClockNow();
+#endif
   std::size_t left=out.physical;
   out.valid=true;
   for (std::size_t i=0;i<count;++i) {
@@ -346,6 +353,9 @@ CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketRea
     out.logical+=std::min(n,r.logical_bytes);
     if (n!=r.physical_bytes || Crc32c(slots[i].data,r.logical_bytes)!=r.expected_crc32c) out.valid=false;
   }
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+  if (diagnostics::active) diagnostics::active->extent(before_read,before_crc,diagnostics::ClockNow());
+#endif
   if (out.valid) for (std::size_t i=0;i<count;++i) {
     const auto& r=*req[i];
     auto ready=std::move(*filling[i]).Publish({r.packet_id,r.logical_bytes,r.physical_bytes,r.expected_crc32c});

@@ -18,6 +18,9 @@ struct Aggregate { std::uint64_t ns = 0, count = 0; };
 struct Observation {
   bool available = false, valid = true, closed = false, exception = false;
   std::uint64_t total_ns = 0;
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+  std::uint64_t extent_groups = 0, extent_read_ns = 0, extent_crc_ns = 0;
+#endif
   std::array<Aggregate, names.size()> phases{};
 };
 }
@@ -44,7 +47,7 @@ class Collector {
     result_ = {};
     result_.available = running_ = true;
     depth_ = 0; current_ = Phase::Other;
-    start_ = last_ = clock_();
+    start_ = last_ = last_extent_end_ = clock_();
     if (start_ < 0) { invalidate(); }
     result_.phases[0].count = 1;
     return true;
@@ -66,6 +69,15 @@ class Collector {
     if (!running_ || depth_ != token.depth) { invalidate(); return; }
     account(); current_ = token.previous; --depth_;
   }
+  // A subdivision of SsdWait, never added to the exclusive phase ledger.
+  void extent(std::int64_t start, std::int64_t read, std::int64_t checked) noexcept {
+    if (!running_ || current_ != Phase::SsdWait || start < last_ || start < last_extent_end_ ||
+        start < 0 || read < start || checked < read) { invalidate(); return; }
+    add(result_.extent_groups, 1);
+    add(result_.extent_read_ns, static_cast<std::uint64_t>(read-start));
+    add(result_.extent_crc_ns, static_cast<std::uint64_t>(checked-read));
+    last_extent_end_ = checked;
+  }
   void finish(bool exception) noexcept {
     if (!running_) { invalidate(); return; }
     account();
@@ -84,7 +96,7 @@ class Collector {
   }
   void account() noexcept {
     const auto now = clock_();
-    if (now < 0 || now < last_) { invalidate(); return; }
+    if (now < 0 || now < last_ || now < last_extent_end_) { invalidate(); return; }
     add(result_.phases[static_cast<std::size_t>(current_)].ns,
         static_cast<std::uint64_t>(now) - static_cast<std::uint64_t>(last_));
     last_ = now;
@@ -95,7 +107,7 @@ class Collector {
   }
   Clock clock_;
   Observation result_{};
-  std::int64_t start_ = 0, last_ = 0;
+  std::int64_t start_ = 0, last_ = 0, last_extent_end_ = 0;
   Phase current_ = Phase::Other;
   unsigned depth_ = 0;
   bool running_ = false;
