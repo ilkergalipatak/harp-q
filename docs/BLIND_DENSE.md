@@ -111,3 +111,27 @@ Kaynak: Ubuntu deney kökünde `proof/timing.json`, SHA-256
 `bf8a14a035659a8763381763097cb3d90fc1f295a2dc538c851c5463e05ee8f8`.
 Üç motorun gerçek korpus devamına verdiği olasılıklar ayrı kalite
 makbuzundan değerlendirilir; aynı çıktı uzunluğu aynı kalite demek değildir.
+
+### Aynı 192 gerçek devam tokenında kalite
+
+Altı istem × 32 sabit korpus hedefi. Her motor hedefi görmeden, önceki
+gerçek tokenlardan bir sonrakine olasılık verdi. Bu skorlar ayrı bir
+doğruluk sürecinde alındı; bu sürecin bellek kullanımı veya duvar saati
+sınırlandırılmış üretim koşularına mal edilmedi.
+
+| Yol | Ortalama NLL ↓ | PPL ↓ | İlk tercih doğru |
+|---|---:|---:|---:|
+| Özgün ağırlıklarla FP32 referans | 2,3106 | 10,081 | 96/192 |
+| llama.cpp Q4_K_M, 14/33 GPU katmanı | 2,3189 | 10,165 | 95/192 |
+| HARP-Q, 2 GiB zarfının W4 geçmişi | 2,5986 | 13,445 | 90/192 |
+| HARP-Q, 4 GiB zarfının W4 → W6 geçmişi | 2,4204 | 11,250 | 92/192 |
+
+Her motorun kendi ürettiği geçmişin bağımsız tekrarı da **36/36** geçti.
+Seri ve doğrulamalı HARP-Q aynı tokenları ürettiği için onlar için ayrı
+kalite kazanımı yazılmaz. İki bütçede de Q4_K_M karşısında önceden
+tanımlanan **kalite–gecikme Pareto koşulu geçmedi**. Süre ve kayıp aynı
+yönde rakibi destekliyor. Bu altı örnek genel dil kalitesi veya yayın
+düzeyinde istatistiksel üstünlük iddiası taşımaz.
+
+`proof/quality.json` SHA-256:
+`ec093815a3732ce901cf7a9b2bcce21aa619b2cdc9e5ed72029b80fdf1301614`.

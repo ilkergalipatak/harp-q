@@ -5,6 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
+[Blind dense decision (six prompts)](BLIND_DENSE.md): history verification
+reduced Mistral-7B response time against serial HARP-Q at both caps with
+identical tokens, but hybrid Q4_K_M was both faster and more accurate.
+Preserve the blind set for reporting, not tuning; do not claim a dense
+Pareto improvement. Exact grouped decode is useful inside the engine;
+against conventional offload the research priority is still **fewer
+transferred weights per correct output** and stronger low-bit quality.
+
 ## Current priority: quality-first, evidence-gated research
 
 The frozen [Mistral group-balanced W4 candidate](W4_GROUP_BALANCE.md) now
