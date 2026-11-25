@@ -99,6 +99,11 @@ def replay_lookup(prompt,tokens,*,limit=None):
 PANEL_ROWS=tuple(range(3,64,8))
 
 
+def confirmation_cases():
+    return [(row,lane,'A') for i,row in enumerate(PANEL_ROWS)
+            for lane in (('verify','serial') if i%2 else ('serial','verify'))]
+
+
 def panel_layout(records):
     """Infer active rows from actual stopping positions, not from the native worker's traffic log."""
     lengths={r:len(records[str(r)]['tokens']) for r in PANEL_ROWS}
