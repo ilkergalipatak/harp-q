@@ -10,7 +10,7 @@ from safetensors.torch import save_file
 from harpq.chunk_container import write_chunked_container
 from harpq.integrity import sha256_file
 from harpq.mistral_packing import native_checksum,quantize_aligned
-from harpq.mistral_spec import REVISION,SHARDS,names,check_layer_gate
+from harpq.mistral_spec import REVISION,SHARDS,TOKENIZER_FILES,names,check_layer_gate
 from harpq.quantization import quantize_progressive
 from harpq.streamed_assets import merge_containers
 
@@ -43,7 +43,9 @@ def prepare(root,lib,full):
     config=checked_git_blob(assets/'config.json','f4989f072a7f517d01d479eb1685c6e50e014f88')
     (out/'config.json').write_bytes(config)
     if full:
-        for file in ('special_tokens_map.json','tokenizer.json','tokenizer.model','tokenizer_config.json'):
+        for file,digest in TOKENIZER_FILES.items():
+            if len(digest)==40: checked_git_blob(assets/file,digest)
+            elif sha256_file(assets/file)!=digest: raise ValueError(f'changed tokenizer: {file}')
             shutil.copyfile(assets/file,out/file)
     selected={n+'.weight' for n in projections}|common
     needed={weight_map[n] for n in selected}
@@ -85,7 +87,8 @@ def prepare(root,lib,full):
     if m['packet_count']!=expected: raise ValueError('unexpected packet count')
     receipt=dict(revision=REVISION,full=full,parts=manifests,shared=shared,
                  source_sha256={s:SHARDS[s][1] for s in needed},config_sha256=sha256_file(out/'config.json'),
-                 manifest_sha256=sha256_file(out/'weights'/'manifest.json'),packet_count=expected)
+                 manifest_sha256=sha256_file(out/'weights'/'manifest.json'),packet_count=expected,
+                 tokenizer_sha256={f:sha256_file(out/f) for f in TOKENIZER_FILES} if full else {})
     (out/'receipt.json').write_text(json.dumps(receipt,sort_keys=True)+'\n')
     print('verified',len(projections),'projections',expected,'packets',flush=True)
 
