@@ -29,6 +29,8 @@ Onarılmış Mistral'da [`--embedding-row-index`](docs/ROW_EMBEDDING.md)
 Tek istekte [ortak okuma sınırıyla](docs/JOINT_ROW_BUDGET.md) birlikte
 kullanıldığında hem bu satırların hem de projeksiyon paketlerinin hizalı
 disk maliyeti, o geçişin hassasiyeti seçilmeden hesaba katılır.
+Deneysel [`--spread-w6-layers`](docs/LAYER_SPREAD.md) aynı bütçe tüm modeli
+W6 yapmaya yetmiyorsa yalnız sığan tam katmanların üçüncü aşamasını getirir.
 [Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
 isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
 (gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.
@@ -348,6 +350,14 @@ H2D çıktısı model throughput iddiası değildir; GEMV karşılaştırmasınd
 karşı kabul kapısını geçmiş sayılmaz.
 
 ## Tasarım sınırı
+
+Hangi makinede olduğunuzu ve CUDA sürücüsünün o süreçten GPU görüp
+görmediğini `PYTHONPATH=src python -m harpq.cli doctor --json` gösterir.
+Ubuntu'da `--native-build build/native-cuda` eklenirse Release/CUDA=ON
+ayarları ile GEMV/H2D çalıştırılabilir dosyalarının varlığı ayrıca kontrol
+edilir. `build-not-inspected` “CUDA kapalı” değildir; `ready-to-run`
+da performans eşiğinin geçildiği anlamına gelmez. Komut benchmark başlatmaz
+ve dosya sisteminin O_DIRECT desteğine ilişkin aktif bir ölçüm yapmaz.
 
 ```text
 offline: FP weights -> calibrate -> progressive quantize -> allocate -> aligned pack files

@@ -6,10 +6,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 from harpq.cli import main
+from harpq.types import HardwareProfile
 
 
 class CliTests(unittest.TestCase):
@@ -21,16 +23,34 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertTrue(report["reference_tests_supported"])
         self.assertFalse(report["nvidia_performance_tests_supported"])
-        self.assertIn(
-            "correctness-first fused GEMV", report["nvidia_performance_tests_reason"]
-        )
-        self.assertIn("registered pread-to-H2D ring", report["nvidia_performance_tests_reason"])
-        self.assertIn("static-W4", report["nvidia_performance_tests_reason"])
-        self.assertIn("io_uring/O_DIRECT", report["nvidia_performance_tests_reason"])
-        self.assertIn(
-            "lifetime-safe direct-I/O-to-CUDA bridge are implemented",
-            report["nvidia_performance_tests_reason"],
-        )
+        self.assertIn(report["native_gpu_bench_status"], {"non-linux","no-cuda-device","build-not-inspected"})
+        self.assertFalse(report["benchmarks_executed"])
+
+    def test_linux_gpu_visibility_is_independent_of_benchmark_build(self):
+        profile=HardwareProfile("Linux 6.8","x86_64","3.12",16,True,True,False)
+        def doctor(*args):
+            out=io.StringIO()
+            with patch("harpq.cli.basic_profile",return_value=profile),contextlib.redirect_stdout(out):
+                self.assertEqual(main(["doctor","--json",*args]),0)
+            r=json.loads(out.getvalue())
+            self.assertTrue(r["cuda_driver_device_available"])
+            self.assertFalse(r["benchmarks_executed"])
+            return r["native_gpu_bench_status"],r["nvidia_performance_tests_supported"]
+        self.assertEqual(doctor(),("build-not-inspected",False))
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            args=["--native-build",d]
+            self.assertEqual(doctor(*args),("build-not-ready",False))
+            cache=root/"CMakeCache.txt"
+            cache.write_text("HARPQ_ENABLE_CUDA:STRING=AUTO\nCMAKE_BUILD_TYPE:STRING=Release\n")
+            bindir=root/"native/cuda";bindir.mkdir(parents=True)
+            for name in ("harpq_gemv_benchmark","harpq_h2d_benchmark"):
+                f=bindir/name;f.touch();f.chmod(0o700)
+            self.assertEqual(doctor(*args),("build-not-ready",False))
+            cache.write_text("HARPQ_ENABLE_CUDA:STRING=ON\nCMAKE_BUILD_TYPE:STRING=Release\n")
+            self.assertEqual(doctor(*args),("ready-to-run",True))
+            f.chmod(0o600)
+            self.assertEqual(doctor(*args),("build-not-ready",False))
 
     def test_demo_writes_functional_summary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -31,21 +32,40 @@ def _write_json(path: Path, value: object) -> None:
     temporary.replace(path)
 
 
+def _gpu_bench_status(profile, build: Path | None) -> tuple[str, str]:
+    if profile.platform.split()[0] != "Linux":
+        return "non-linux", "the native NVIDIA benchmarks target Linux"
+    if not profile.cuda_available:
+        return "no-cuda-device", "the CUDA driver probe did not enumerate a device in this process"
+    if build is None:
+        return "build-not-inspected", "CUDA device visible; pass --native-build DIR to inspect the benchmark build"
+    cache = build / "CMakeCache.txt"
+    try:
+        flags = set(cache.read_text(encoding="utf-8").splitlines())
+    except (OSError, UnicodeError):
+        return "build-not-ready", "cannot read CMakeCache.txt in the supplied native build"
+    if not {"HARPQ_ENABLE_CUDA:STRING=ON", "CMAKE_BUILD_TYPE:STRING=Release"} <= flags:
+        return "build-not-ready", "the supplied build must specify CUDA=ON and Release"
+    for name in ("harpq_gemv_benchmark", "harpq_h2d_benchmark"):
+        program = build / "native" / "cuda" / name
+        if not program.is_file() or not os.access(program, os.X_OK):
+            return "build-not-ready", f"benchmark missing or not executable: {name}"
+    return "ready-to-run", "device visible and Release GEMV/H2D executables present; no benchmark was run"
+
+
 def _doctor(arguments: argparse.Namespace) -> int:
     profile = basic_profile()
+    status, reason = _gpu_bench_status(profile, arguments.native_build)
     report = {
         "harpq_version": __version__,
         "profile": profile.to_dict(),
         "numpy": np.__version__,
         "reference_tests_supported": True,
         "cuda_driver_device_available": profile.cuda_available,
-        "nvidia_performance_tests_supported": False,
-        "nvidia_performance_tests_reason": (
-            "a correctness-first fused GEMV, registered pread-to-H2D ring, Linux CPU "
-            "io_uring/O_DIRECT correctness adapter, and lifetime-safe direct-I/O-to-CUDA bridge "
-            "are implemented; optimized throughput/static-W4 validation, matched runtime "
-            "I/O/H2D benchmarks, and model integration are pending"
-        ),
+        "nvidia_performance_tests_supported": status == "ready-to-run",
+        "nvidia_performance_tests_reason": reason,
+        "native_gpu_bench_status": status,
+        "benchmarks_executed": False,
     }
     if arguments.json:
         print(json.dumps(report, indent=2, sort_keys=True))
@@ -56,11 +76,7 @@ def _doctor(arguments: argparse.Namespace) -> int:
         print(f"Python/NumPy: {profile['python']} / {report['numpy']}")
         print(f"CUDA visible: {profile['cuda_available']}")
         print(f"io_uring visible: {profile['io_uring_available']}")
-        if not report["nvidia_performance_tests_supported"]:
-            print(
-                "NVIDIA performance tests: unavailable "
-                f"({report['nvidia_performance_tests_reason']})"
-            )
+        print(f"Native GPU microbenchmarks: {status} ({reason})")
     return 0
 
 
@@ -200,6 +216,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     doctor = subparsers.add_parser("doctor", help="show host capabilities")
     doctor.add_argument("--json", action="store_true", help="emit machine-readable output")
+    doctor.add_argument("--native-build", type=Path, help="inspect an explicit Release CUDA build without running it")
     doctor.set_defaults(handler=_doctor)
 
     profile = subparsers.add_parser("profile-host", help="capture a handoff hardware profile")
