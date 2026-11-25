@@ -1,9 +1,13 @@
 import unittest
 
-from harpq.row_clock import cases,clock_metrics,decision
+from harpq.row_clock import cases,clock_metrics,decision,expected_history
 
 
 class RowClockTests(unittest.TestCase):
+    def test_prompt_tail_and_eos_are_not_fed_twice(self):
+        self.assertEqual(expected_history(list(range(9)),[7,2]),[list(range(8)),[8],[7]])
+        self.assertEqual(expected_history(list(range(8)),[2]),[list(range(8))])
+
     def test_matched_order_and_unique_arms(self):
         c=cases()
         self.assertEqual(len(c),len(set(c)))

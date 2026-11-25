@@ -30,3 +30,7 @@ def decision(gains):
     full=all(g is not None for g in gains)
     center=median(gains) if full else None
     return dict(paired=gains,median=center,passed=bool(full and min(gains)>0 and center>=.05))
+
+
+def expected_history(prompt,tokens):
+    return [prompt[i:i+8] for i in range(0,len(prompt),8)]+[[t] for t in tokens[:-1]]
