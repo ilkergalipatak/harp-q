@@ -78,33 +78,44 @@ class CountedSession:
         return self._record(name,x.shape[0],result)
 
 
-def stream(a,layouts):
+def make_router(metadata):
     import torch
     from transformers import MixtralConfig
     from transformers.models.mixtral.modeling_mixtral import MixtralSparseMoeBlock
-    from harpq.streamed_expert import RoutedPacketLinear
-    from harpq.torch_projection import ProjectionSession
-    cfg=MixtralConfig.from_pretrained(a.metadata,local_files_only=True)
+    cfg=MixtralConfig.from_pretrained(metadata,local_files_only=True)
     require((cfg.hidden_size,cfg.intermediate_size,cfg.num_local_experts,cfg.num_experts_per_tok)==
             (4096,14336,8,2),'unexpected MoE geometry')
     with torch.device('meta'): block=MixtralSparseMoeBlock(cfg)
     gate=torch.zeros(8,4096,device='cuda')
     gate[:,:8]=torch.eye(8,device='cuda')
     block.gate.weight=torch.nn.Parameter(gate,requires_grad=False)
+    return block
+
+
+def bind_experts(block,session,layouts=None):
+    from harpq.streamed_expert import RoutedPacketLinear
+    st=SimpleNamespace(session=session,prefill=True,prefix=1,names=[],counts=Counter(),memory=Counter())
+    for e,expert in enumerate(block.experts):
+        for w in ('w1','w2','w3'):
+            name=fixture_matrix(e,w)
+            shape=tuple(getattr(expert,w).weight.shape)
+            if layouts is not None: require(layouts[name].original_shape==shape,'geometry mismatch')
+            setattr(expert,w,RoutedPacketLinear(name,*shape,st))
+    require([n for n,_ in block.named_parameters()]==['gate.weight'] and
+            not list(block.buffers()),'dense expert retained')
+    block.eval()
+    return st
+
+
+def stream(a,layouts):
+    import torch
+    from harpq.torch_projection import ProjectionSession
+    block=make_router(a.metadata)
     report={}; before=block_bytes()
     with ProjectionSession(a.library,a.full/'weights',0,0,reuse_stage_source=True) as raw:
         setup_reads=block_bytes()-before
         monitor=CountedSession(raw)
-        st=SimpleNamespace(session=monitor,prefill=True,prefix=1,names=[],counts=Counter(),memory=Counter())
-        for e,expert in enumerate(block.experts):
-            for w in ('w1','w2','w3'):
-                name=fixture_matrix(e,w)
-                shape=layouts[name].original_shape
-                require(shape==tuple(getattr(expert,w).weight.shape),'geometry mismatch')
-                setattr(expert,w,RoutedPacketLinear(name,*shape,st))
-        require(list(block.named_parameters())[0][0]=='gate.weight' and
-                len(list(block.parameters()))==1 and not list(block.buffers()),'dense expert retained')
-        block.eval()
+        st=bind_experts(block,monitor,layouts)
         # Preserve first application use separately; /proc/self/io is process-wide.
         for i,(label,p,pairs) in [(0,('first-forward',1,CASES[0][2])),*enumerate(CASES)]:
             x=inputs(i,pairs);st.prefix=p;monitor.calls.clear();st.names.clear();st.counts.clear()

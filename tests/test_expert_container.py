@@ -8,6 +8,16 @@ from harpq.quantization import quantize_progressive
 
 
 class ExpertSubsetTests(unittest.TestCase):
+    def test_missing_residual_never_publishes_an_incomplete_offline_subset(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);q=quantize_progressive(np.ones((2,3),dtype='f4'))
+            write_chunked_container(root/'src',{'a':q})
+            (root/'src/refine-2.pack').unlink()
+            with ChunkedContainerReader(root/'src') as src:
+                from harpq.chunk_runtime import ChunkReadError
+                with self.assertRaises(ChunkReadError):write_matrix_subset(root/'partial',src,['a'])
+            self.assertFalse((root/'partial/manifest.json').exists())
+
     def test_independent_package_preserves_geometry_records_dependencies_and_every_byte(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)

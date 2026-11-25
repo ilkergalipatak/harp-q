@@ -10,13 +10,16 @@ from harpq.mistral_quality import RECEIPT_SHA
 from harpq.routed_experts import fixture_matrix
 
 
-def prepare(full,library,output):
+def prepare(full,library,output,*,flat=False):
     receipt=full/'receipt.json';root=full/'weights'
     if sha256_file(receipt)!=RECEIPT_SHA or sha256_file(root/'manifest.json')!=json.loads(receipt.read_bytes())['manifest_sha256']:
         raise ValueError('expected pinned fixture source')
-    output.mkdir(mode=0o700)
     experts=[]
     with ChunkedContainerReader(root,checksum=native_checksum(library)) as reader:
+        if flat:
+            write_matrix_subset(output,reader,[fixture_matrix(i,w) for i in range(8) for w in ('w1','w2','w3')])
+            return sha256_file(output/'manifest.json')
+        output.mkdir(mode=0o700)
         for i in range(8):
             names=[fixture_matrix(i,w) for w in ('w1','w2','w3')]
             path=output/f'expert-{i}'
@@ -30,4 +33,5 @@ def prepare(full,library,output):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('full','library','output'):p.add_argument('--'+k,type=Path,required=True)
-    a=p.parse_args(); print(prepare(a.full,a.library,a.output))
+    p.add_argument('--flat-control',action='store_true',help='same 24 matrices in one ordinary v2 container')
+    a=p.parse_args(); print(prepare(a.full,a.library,a.output,flat=a.flat_control))

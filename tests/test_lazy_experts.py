@@ -45,3 +45,13 @@ class LazyExpertTests(unittest.TestCase):
             with self.assertRaises(ValueError):pool.project('2.0',None,1,1)
             with self.assertRaises(ValueError):pool.project('8.0',None,1,1)
             self.assertFalse(self.live)
+
+    def test_manifest_change_during_native_open_closes_unpublished_session(self):
+        self.add(2)
+        def race(path):
+            session=self.open(path)
+            (path/'manifest.json').write_bytes(b'changed')
+            return session
+        with LazyExperts(self.root,self.sha,0,race) as pool:
+            with self.assertRaisesRegex(ValueError,'SHA-256'):pool.project('2.1',None,1,1)
+            self.assertFalse(self.live);self.assertEqual(pool.opens,[0]*8)
