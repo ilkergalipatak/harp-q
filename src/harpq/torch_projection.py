@@ -13,20 +13,21 @@ def checked(error):
 
 
 class ProjectionSession:
-    def __init__(self, library, root, gpu, ram):
+    def __init__(self, library, root, gpu, ram, *, selective_base=False):
         import torch
         self.device = torch.cuda.current_device()
         torch.empty(1,device=f'cuda:{self.device}')  # Make the primary context current.
         self.owner = get_ident()
         self.lib = ct.CDLL(str(Path(library).resolve()))
         ptr, u64, string = ct.c_void_p, ct.c_uint64, ct.c_char_p
+        open_name='hq_open_selective_base' if selective_base else 'hq_open'
         for name, result, args in (
-            ('hq_open',string,[string,u64,u64,ct.POINTER(ptr)]),('hq_close',None,[ptr]),
+            (open_name,string,[string,u64,u64,ct.POINTER(ptr)]),('hq_close',None,[ptr]),
             ('hq_project',string,[ptr,string,ptr,u64,ptr,u64,ct.c_uint,ptr,ct.POINTER(u64),ct.c_size_t])):
             fn=getattr(self.lib,name); fn.argtypes=args; fn.restype=result
         self.handle=ptr()
         if min(gpu,ram)<0: raise ValueError('negative cache budget')
-        checked(self.lib.hq_open(bytes(Path(root)),gpu,ram,ct.byref(self.handle)))
+        checked(getattr(self.lib,open_name)(bytes(Path(root)),gpu,ram,ct.byref(self.handle)))
 
     def check_owner(self):
         if get_ident()!=self.owner: raise RuntimeError('foreign projection thread')

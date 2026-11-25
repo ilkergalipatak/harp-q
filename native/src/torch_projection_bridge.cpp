@@ -27,6 +27,12 @@ extern "C" const char* hq_open(const char* directory, std::uint64_t gpu, std::ui
 extern "C" void hq_close(void* session) noexcept {
   delete static_cast<CachedChunkSession*>(session);
 }
+extern "C" const char* hq_open_selective_base(const char* directory, std::uint64_t gpu,
+                                             std::uint64_t ram, void** handle) noexcept {
+  return guarded([&] {
+    *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,true});
+  });
+}
 extern "C" const char* hq_project(void* handle, const char* id, const float* x,
     std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, cudaStream_t stream,
     std::uint64_t* out, std::size_t count) noexcept {

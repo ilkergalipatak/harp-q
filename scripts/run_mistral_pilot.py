@@ -22,6 +22,8 @@ from harpq.streamed_protocol import BUDGETS
 from harpq.streamed_tinyllama import PacketLinear
 from harpq.torch_projection import ProjectionSession
 
+MISTRAL_BUDGETS = {**BUDGETS, 'split512': (256 << 20, 256 << 20)}
+
 
 def read(p): return json.loads(p.read_text())
 def save(p,v):
@@ -115,6 +117,7 @@ def generate(root,net,state,order,out,traffic):
 
 def run(a):
     if a.traffic and (not a.full or a.mode!='stream'): raise ValueError('traffic requires full streaming')
+    if a.selective_base and a.mode!='stream': raise ValueError('base selection requires streaming')
     full=a.full; root=a.root/('full' if full else 'block')
     if full: check_layer_gate(read(a.root/'layer0-pass.json'))
     out=a.output; out.mkdir(mode=0o700)
@@ -122,7 +125,8 @@ def run(a):
     torch.backends.cuda.matmul.allow_tf32=False; torch.backends.cudnn.allow_tf32=False
     torch.use_deterministic_algorithms(True)
     start=time.perf_counter()
-    session=ProjectionSession(a.library,root/'weights',*BUDGETS[a.budget]) if a.mode=='stream' else nullcontext(None)
+    session=ProjectionSession(a.library,root/'weights',*MISTRAL_BUDGETS[a.budget],
+                              selective_base=a.selective_base) if a.mode=='stream' else nullcontext(None)
     with session as active, torch.inference_mode():
         net,state,order=build(root,full,active,a.library)
         torch.cuda.synchronize(); setup=time.perf_counter()-start; torch.cuda.reset_peak_memory_stats()
@@ -133,6 +137,7 @@ def run(a):
                     peak_allocated=torch.cuda.max_memory_allocated(),peak_reserved=torch.cuda.max_memory_reserved(),
                     rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,native_memory=dict(state.memory),
                     setup_s=setup,**data)
+        report['selective_base']=a.selective_base
         save(out/'report.json',report)
         print(a.mode,'full' if full else 'block',data.get('tokens',data.get('calls')),flush=True)
 
@@ -141,5 +146,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('root','library','output'): p.add_argument('--'+key,type=Path,required=True)
     p.add_argument('--mode',choices=['reference','stream'],required=True);p.add_argument('--full',action='store_true')
-    p.add_argument('--traffic',action='store_true'); p.add_argument('--budget',choices=BUDGETS,default='zero')
+    p.add_argument('--traffic',action='store_true'); p.add_argument('--budget',choices=MISTRAL_BUDGETS,default='zero')
+    p.add_argument('--selective-base',action='store_true')
     run(p.parse_args())

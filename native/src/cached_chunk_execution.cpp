@@ -126,7 +126,11 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
         HARPQ_DIAG_SCOPE(packet_phase, Policy);
         const auto& descriptor = *chunk.stages[stage];
         const CacheKey key{state.gpu_policy || state.ram_policy ? id : "", chunk.index, stage};
-        const bool hit = state.gpu_policy && state.gpu_policy->Contains(key);
+        const bool allow_gpu = state.gpu_policy && (!state.base_plan ||
+            (stage == 0 && state.base_plan->gpu.count(&chunk)));
+        const bool allow_ram = state.ram_policy && (!state.base_plan ||
+            (stage == 0 && state.base_plan->ram.count(&chunk)));
+        const bool hit = allow_gpu && state.gpu_policy->Contains(key);
         std::optional<CacheAdmission> plan;
         std::optional<CudaPacketTransfer> transfer;
         record(&WeightCacheCounters::requests, 1);
@@ -146,7 +150,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
           transfer.emplace(std::move(*entry.transfer));
           entry.transfer.reset();
         } else {
-          const bool ram_hit = state.ram_policy && state.ram_policy->Contains(key);
+          const bool ram_hit = allow_ram && state.ram_policy->Contains(key);
           std::optional<CudaReadySlotLease> ram_ready;
           CudaDirectPacketLoadResult loaded;
           if (ram_hit) {
@@ -217,7 +221,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
                   payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
               state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
               if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
-              if (state.ram_policy) {
+              if (allow_ram) {
                 HARPQ_DIAG_SET(packet_phase, Policy);
                 const auto ram_plan = state.ram_policy->Plan(key);
                 // RAM admission precedes GPU admission and cannot depend on GPU residency.
@@ -253,7 +257,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             HARPQ_DIAG_SET(packet_phase, Other);  // Existing direct-source cleanup stays in place.
           }
           HARPQ_DIAG_SET(packet_phase, Policy);
-          if (state.gpu_policy) {
+          if (allow_gpu) {
             plan = state.gpu_policy->Plan(key);
             std::size_t victim_number = 0;
             for (const auto& victim : plan->evicted()) {

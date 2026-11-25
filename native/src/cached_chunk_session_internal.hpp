@@ -2,6 +2,7 @@
 // Private ownership layout shared with the lifecycle probe, not a public API.
 #include "harpq/cached_chunk_session.hpp"
 #include "harpq/cuda_direct_packet_io.hpp"
+#include "base_residency.hpp"
 #include <cuda.h>
 #include <thread>
 
@@ -31,6 +32,7 @@ struct CachedChunkSession::Impl {
   CUcontext creation_context = nullptr;  // Borrowed identity, not an owned reference.
   bool busy = false, poisoned = false;
   ChunkedContainerReader reader;
+  std::optional<detail::BaseResidency> base_plan;
   WeightCacheCounters counters;
   WeightCacheMemory memory;
   std::unique_ptr<WeightCacheTier> gpu_policy, ram_policy;
