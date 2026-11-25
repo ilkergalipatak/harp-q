@@ -31,3 +31,30 @@ Sadece araştırma host'unda, GPU/disk boşken ve yeni çıkış diziniyle:
 export PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python
 bash scripts/extent_service.sh "$NEW_OUTPUT"
 ```
+
+## Ubuntu sonucu
+
+Sabit protokol ve kaynak `64dc8cc`; Ubuntu `harpq-expert-source.xj8Q1m/service`.
+GPU sürücüsü 580.178.04, Linux 6.11.0-28, Samsung 980 PRO 2 TB,
+`/dev/nvme0n1p4` / ext4. CUDA 12.0, SM89, G++12; zamanlanan
+yürütücü daha önceki SHA-sabit üretim kitaplığına dinamik bağlıdır.
+
+| Çift (sıra) | Native + CRC (ms) | fio (ms) | Eşit baytta native / fio hızı |
+|---|---:|---:|---:|
+| 1 (native, fio) | 1.531,69 | 1.666 | %108,77 |
+| 2 (fio, native) | 1.581,61 | 1.278 | %80,80 |
+| 3 (native, fio) | 1.544,84 | 1.258 | %81,43 |
+| 4 (fio, native) | 1.574,18 | 1.265 | %80,36 |
+
+**Dört çift geçti; medyan %81,12.** İlk fio gözlemi yavaştı, dışlanmadı;
+native'in genel olarak fio'dan hızlı olduğu sonucu çıkarılamaz. Native
+fiziksel hız 2,56–2,64 GB/s (ondalık). Her seferinde 3.953.236.332 B
+mantıksal içerik ve tam 4.048.015.360 B süreç blok okuması doğrulandı.
+Zaman ölçümü dışında ilk paketin yalnız beklenen CRC'si değiştirilince
+native program başarısız döndü ve ölçüm JSON'u üretmedi. Pack değişmedi.
+Bu sonuç tüm istek boyutlarına, başka dosya sistemine, fiziksel SHA yoluna
+veya bir modelin token/s hızına genellenemez.
+
+`audit.json` SHA-256: `ce8ae2a85951cd47cd6cb44cf49d5e9dcad918fb4cb518dc69d985f7c6797cf0`.
+Yürütülen plan: `2ce7eeb04e82165b5d34363ba6c24beb0cb6a8e61c1133edf62c4a5b4e1242cc`.
+Ham süreler ve sekiz sonuç dosyasının özetleri aynı denetim kaydındadır.

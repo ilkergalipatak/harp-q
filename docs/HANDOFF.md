@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+[Matched direct I/O vs fio](EXTENT_SERVICE.md): the real W6 Mistral extent
+geometry passed the 75% threshold in all four pairs. Ubuntu source
+`64dc8cc`, study `harpq-expert-source.xj8Q1m/extent-src`; raw
+jobs and audited report in sibling `service`. No change to model defaults.
+
 The offline [single-export MoE check](MOE_EXPERT_BUDGET.md#tek-pakette-kaynak--sabit-prefix--bütçe-denetimi)
 ran on the RTX 4090 at `4a1c18a`, study `harpq-expert-source.xj8Q1m`.
 All 446 Python tests passed on Mac and Ubuntu; the four adaptive arms

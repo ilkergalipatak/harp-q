@@ -82,8 +82,10 @@ one window. Keep it experimental; no retuning on the confirmation set.
 The [real direct-read trace and ordered fio replay](EXTENT_REPLAY.md)
 passed the storage-only gate at equal bytes. [Bounded native READV](NATIVE_EXTENTS.md)
 now also passed the Mistral end-to-end gate without changing scores. Keep it
-opt-in. Next profile the remaining model time with this transport enabled
-before choosing between overlap, CPU validation and GPU kernel work.
+opt-in. On the same real W6 extent geometry, [the standalone production
+reader including CRC](EXTENT_SERVICE.md) reached 80.36–108.77% of matched fio
+bandwidth in four ordered pairs (median 81.12%). This is a storage-service
+result, not a replacement for the [measured model-time breakdown](EXTENT_CLOCKS.md).
 
 The [native aligned weight-read limit](ALIGNED_READ_LIMIT.md) now enforces
 an explicit per-forward budget before direct I/O. Real Mistral-7B runs at two
