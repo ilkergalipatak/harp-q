@@ -7,6 +7,10 @@ ayrılır. Base aşama tek başına hesaplanabilir. Simülatör zaman ve cache b
 residual seçimini inceler. Mistral-7B pilotu ayrıca her ileri adımda gerçekleşen önbellek
 doluluğuna ve SSD okuma bütçesine göre izin verilen blok profilleri arasında seçim yapar.
 
+Hazır TinyLlama ve Mistral paketleriyle [kendi prompt'undan çevrimdışı üretim](docs/PACKET_PREFILL.md#kendi-metninle-çalıştırma)
+yapılabilir. Aynı ağırlık paketi GPU'dayken en fazla sekiz prompt tokenına
+uygulanır; autoregresif üretimde sonraki tokenlar eskisi gibi sırayla yürür.
+
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve
 [native projeksiyon doğrulaması](docs/DEVICE_PROJECTION.md).

@@ -1,5 +1,31 @@
 # HARP-Q handoff
 
+## 2026-11-25: packet-wise causal prefill on two real models
+
+Ubuntu root `/home/ilkergalipatak/harpq-prefill.rJEfnc`.
+Tested implementation through `a3b9e07`; `src/build/cuda` contains the
+CUDA-on sm_89 build, `verified` the clean Git replay. User-entry command:
+`scripts/generate_packed.py` (offline, custom text, per-phase traffic).
+[How to generate your own text, evidence and replay](PACKET_PREFILL.md).
+A verified SSD packet now serves 2–8 rows in one CUDA launch; optional-stage
+failure rolls the entire prompt tile back. The scalar route remains the
+default in existing pilots. Two models × two modes × two cache budgets:
+all 224,000 logits per condition matched the pinned dense oracle and four
+greedy IDs matched. On Mistral, four-token prompt, 256/256 MiB retention:
+13,673,431,040 → 3,795,845,120 B SSD; three isolated timing pairs gave
+15.970 s → 4.777 s median TTFT (3.350× median paired speedup; setup excluded).
+Decode traffic is unchanged. The two-branch engineering controller also
+stopped at the observed eight-token boundary on 17-token inputs, matching
+1,088,000 dense logits; this is not a new quality policy. No downloads.
+
+Ubuntu 26/26 native tests, no skips; Mac CPU-only 10 passed and 16 explicit
+platform skips. Both ran 284 Python tests, smoke and both golden checks.
+Clean-repetition summary SHA-256 `3199c0b3931fbda58f1e498c70b91bc872193fb4779b6f0a4f289d429aee41bc`;
+adaptive summary `b8f1f038942a83e901304f1b65e0af2061711a833a7775ddb2443911755484c1`.
+Fresh CUDA library `0d750c1a6b56e14b8ccd031ecd89f8a038cba8ddf03810d9ed1be29f04465e39`.
+Next: measure longer prompts, with separate setup and decode accounting;
+compare against conventional offload, not only the old scalar HARP-Q.
+
 ## 2026-11-25: Mistral prompt-history cause separated from equal-byte execution
 
 Tested source `3913a3b`, evidence `/home/ilkergalipatak/harpq-kv.Oq38oU`.

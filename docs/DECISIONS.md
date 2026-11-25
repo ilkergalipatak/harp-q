@@ -697,6 +697,21 @@ not certify the included profiles, particularly under changing precision and his
 Do not rank or select future profiles using this test split. No format or default session
 change. See [experiment and independent reference](MISTRAL_MIXED_PREFIX.md).
 
+## D-039 — Reuse a verified packet across bounded causal prompt rows
+
+Status: accepted, opt-in native research path, 2026-11-25.
+
+Keep one session traversal and one matrix-stage transaction for up to eight
+contiguous token rows requesting the same precision. Extend the existing
+CUDA grid over tokens; do not stage an entire layer or dequantize the model.
+The activation workspace grows with rows; the weight slot does not. Keep
+the old scalar ABI. Missing/bad optional stages roll all rows back together.
+Cut a span *before* an unobserved precision decision, even if this leaves
+room in the tile. A persistent KV cache is an input to each new span, never
+SSD storage. This reduces actual prefill transfers even at zero retention;
+replaying a projection once per token in a larger cache would not provide
+that property. No format or default precision change; see [tests and limits](PACKET_PREFILL.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

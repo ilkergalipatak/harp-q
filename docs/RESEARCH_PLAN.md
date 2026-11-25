@@ -11,9 +11,12 @@ validated the mechanism but not a quality gain. Reject the two-placement prompt 
 do not optimize another classifier at the same budget. The [GPU KV intervention](MISTRAL_KV_INTERVENTION.md)
 localized a large mean loss to differences in stored prompt values and in downstream layer histories.
 Moving identical residual requests eight positions later avoided the large mean loss but
-did not establish a general advantage over W4. Prioritize bounded weight reuse across
-causal prompt rows: native per-prefix parity, exact physical-byte comparison, then TTFT;
-separate prefill from single-token decode and do not change default precision.
+did not establish a general advantage over W4. [Bounded prompt reuse](PACKET_PREFILL.md)
+now passes per-prefix/fallback and full-model gates on TinyLlama and Mistral, including
+the true eight-token activation decision boundary. It reduces measured short-prompt
+TTFT; it does not reduce subsequent single-token decode reads. Next separate
+16–128-token scaling, startup cost, and decode bottlenecks at matched precision/budgets;
+include a strong conventional offload baseline before making competitive claims.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
