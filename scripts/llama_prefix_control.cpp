@@ -21,18 +21,18 @@ static int64_t now_ns() {
 }
 
 // A separate, untimed score path. No label is fed as the input at the same position.
-static int score(llama_context *ctx) {
-    auto b = llama_batch_init(128,0,1);
-    for (int row=0; row<8; ++row) {
+static int score(llama_context *ctx, int rows, int columns) {
+    auto b = llama_batch_init(columns,0,1);
+    for (int row=0; row<rows; ++row) {
         llama_memory_clear(llama_get_memory(ctx),true);
-        b.n_tokens=128;
-        for (int i=0; i<128; ++i) {
+        b.n_tokens=columns;
+        for (int i=0; i<columns; ++i) {
             if (!(std::cin >> b.token[i]) || b.token[i]<0 || b.token[i]>=32000) return 2;
             b.pos[i]=i; b.n_seq_id[i]=1; b.seq_id[i][0]=0; b.logits[i]=1;
         }
         if (llama_decode(ctx,b)) return 4;
         llama_synchronize(ctx);
-        for (int i=0; i<128; ++i) {
+        for (int i=0; i<columns; ++i) {
             const auto *y=llama_get_logits_ith(ctx,i);
             if (!y || std::fwrite(y,sizeof(float),32000,stdout)!=32000) return 5;
         }
@@ -80,7 +80,8 @@ static int cohort_run(llama_context *ctx, const std::vector<llama_token>& ids, i
 }
 
 int main(int argc, char **argv) {
-    const bool quality = argc==4 && std::string(argv[3])=="quality";
+    const bool short_quality = argc==4 && std::string(argv[3])=="quality64";
+    const bool quality = short_quality || (argc==4 && std::string(argv[3])=="quality");
     const bool sustained = argc==6 && std::string(argv[5])=="--sustained";
     const int cohort=argc==6 && std::string(argv[5])=="--cohort-1" ? 1 :
                      argc==6 && std::string(argv[5])=="--cohort-2" ? 2 : 0;
@@ -110,7 +111,7 @@ int main(int argc, char **argv) {
     auto *ctx = llama_init_from_model(model, cp);
     if (!ctx) return 3;
     if (quality) {
-        int result = score(ctx);
+        int result = score(ctx,short_quality ? 32 : 8,short_quality ? 64 : 128);
         llama_free(ctx); llama_model_free(model); llama_backend_free();
         return result;
     }
