@@ -30,4 +30,21 @@ if __name__=='__main__':
                 assert [i for i,p in enumerate(visited) if p==3]==blocks
                 assert state.prefix==1 and policy.steps==t+1
             assert policy.feature_reads==1
+        # Unequal groups must weight individual tokens, not average group means.
+        policy.reset()
+        fine=torch.tensor([[[1.,1.,1.,1.]]],device='cuda')
+        spike=torch.tensor([[[2.,0.,0.,0.]]],device='cuda')
+        assert policy.next_rows(17,6)==6
+        with policy.step(layers,state,rows=6): layers[1](spike.expand(1,6,4))
+        assert policy.next_rows(11,6)==2
+        try:
+            with policy.step(layers,state,rows=3): pass
+        except ValueError: pass
+        else: raise AssertionError('crossed unobserved precision boundary')
+        assert policy.steps==6 and policy.feature_reads==0
+        with policy.step(layers,state,rows=2): layers[1](fine.expand(1,2,4))
+        assert policy.feature==1.75 and policy.feature_reads==1
+        assert policy.next_rows(9,8)==8
+        with policy.step(layers,state,rows=8) as arm: assert arm=='stride'
+        assert policy.next_rows(1,8)==1 and policy.steps==16
     print('live prompt policy: exactly eight W4 steps; both placement branches; one scalar; reset/error recovery')
