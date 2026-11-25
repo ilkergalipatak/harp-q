@@ -28,10 +28,14 @@
 - [x] Separate 16–128-token prompt scaling, process launch, and autoregressive decode;
   run a practical llama.cpp hybrid and resident control on the identical IDs and compare
   held-out representation quality. [Protocol and measurements](../docs/PROMPT_SCALING.md).
-- [ ] Compare under enforced, matched **total** host/device weight working-set budgets.
-  The practical mmap control mapped 3,900 MiB on the CPU side; do not treat 265 MiB of
-  its GPU model buffer as equal to 256 MiB of HARP-Q packet cache. Include W6 and a
-  memory-resident control before attributing any advantage to SSD scheduling.
+- [x] Compare at matched process-group RAM and CUDA-client allocation limits (not
+  machine-wide physical memory): HARP-Q W6 vs conventional Q6_K and Q4_K_M,
+  model files cold at launch, two enforced host budgets, four greedy outputs,
+  actual per-token I/O and held-out quality. Q4 read no further blocks in three
+  warm decode steps at 4 GiB. [Limits and negative comparison](../docs/CONSTRAINED_W6.md).
+- [ ] Test variable-length RAM slots for statically selected base packets under
+  the same 4 GiB host / 2.5 GiB CUDA budget; retain complete dependency, rollback
+  and checksum behavior, compare real token traffic and report actual H2D.
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 

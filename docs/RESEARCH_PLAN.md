@@ -19,9 +19,13 @@ pilot with process launch, conventional hybrid and GPU-resident controls](PROMPT
 shows exactly that split. At 128 tokens grouped prefill was 6.86× faster than scalar
 HARP-Q, but the practical CPU-mmap/GPU Q4_K_M control was much faster and much
 more accurate than this HARP-Q W4 representation. No competitive or journal-quality
-claim. Next enforce comparable total CPU/GPU working sets, include W6, and quantify
-decode bottlenecks under an actual capacity constraint. Log actual memory separately
-from packet reservations and do not force SSD access for a model that otherwise fits.
+claim. [Matched client-GPU and cgroup-RAM envelopes](CONSTRAINED_W6.md) now confirm
+that the conventional control is still faster under actual host-memory pressure, including
+Q6_K vs progressive W6. At fixed 4 GiB host / 2.5 GiB CUDA-client ceilings, an extra
+1 GiB of dedicated HARP-Q RAM retention saved exactly 560 MiB per generated token;
+weight H2D remained unchanged. Next test compact RAM base-packet storage under that
+same envelope, against both the current memory layout and the conventional control.
+Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;

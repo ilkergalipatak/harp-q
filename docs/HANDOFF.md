@@ -1,5 +1,37 @@
 # HARP-Q handoff
 
+## 2026-11-25: bounded Mistral W6 and two practical GGUF controls
+
+Measured code `6d4c3b6`; Ubuntu evidence, private file copies and clean source:
+`/home/ilkergalipatak/harpq-budget.Vff0L5`. No downloaded model weights; Q6_K
+was locally quantized from the prior verified checkpoint. [Study and reproduction](CONSTRAINED_W6.md).
+Entry point `scripts/generate_packed.py --cache-mib GPU_MIB RAM_MIB` keeps the
+old default. TinyLlama 0/256 MiB GPU/RAM retained the same four output IDs with
+zero GPU packet hits; this does not move the compute or KV to CPU.
+
+Seven cold-file, fresh-process Mistral conditions. 2/4 GiB cgroup caps, no swap,
+2,560 MiB NVIDIA MPS CUDA-client cap (in-process allocation success / OOM /
+success witness), per-worker dedicated daemon shut down after each run. On
+4 GiB, HARP-Q W6 256 vs 1,280 MiB packet RAM: 5,190,451,200 → 4,603,248,640
+SSD bytes/decode; H2D unchanged. All native logits matched across budgets.
+Hybrid Q6_K was faster and more accurate on the frozen validation subset
+(PPL 10.8797 vs W6 12.4062). Tight 2 GiB Q6_K incurred ~4.046 GB read/decode;
+this is a genuine offload comparison, not only a fully resident control.
+
+Clean replay reproduced the memory/I/O summary
+`590e423e918c1320fce441753c1455b693f5d5252e2b946b5ad4c6f7bc3b9d41`
+and Q6_K quality summary `e3d54f61b3ec1e8f9a887594bc99cd87ff4158689bc49cbc7ab78cc72ce4a149`
+byte-for-byte. Native CUDA library unchanged. Next: opt-in compact RAM placement
+for immutable selected base packets, same 4 GiB scope, matched W6 logits, targeted
+integrity/fallback tests and a cold/warm measured comparison. The catalog predicts
+555,233,280 B/token in additional read savings, not a demonstrated speedup.
+
+Mac and Ubuntu both passed 291 Python tests, smoke and both golden checks.
+Mac CPU-only CTest: 10 passed and 16 explicitly skipped. Ubuntu CUDA-ON
+sm_89/G++12 CTest: 26 passed, none skipped. The clean external CUDA control
+binary also matched the measured binary byte-for-byte. No MPS service or
+CUDA compute job was left running after verification.
+
 ## 2026-11-25: launch-inclusive scaling, live requests and a real external control
 
 Tested source `8e4aad4`. Ubuntu evidence and clean Git checkout:

@@ -107,6 +107,13 @@ TinyLlama için `--model tiny --assets /home/ilkergalipatak/harpq-st.gKCN4t`.
 işlendiği, prompt/decode için ayrı gerçek paket sayaçları. EOS görünce durur.
 `--prefix 2` **iki aşama, yani W4** demektir; 1/2/3/4 aşama seçilebilir.
 `--prompt-rows 1` seri karşılık, `--budget zero` retention olmadan yürütür.
+`--budget` yerine `--cache-mib GPU RAM` ile iki paket havuzu ayrı seçilebilir
+(her biri 0–4.096 MiB). Örneğin `--cache-mib 0 256` GPU'da ağırlık cache'i
+ayırmaz; geçici GPU ağırlık slotu, hesap, ortak parametreler ve aktif KV
+yine GPU'dadır. Özel ayarda JSON sonucu `budget=custom` ve `cache_mib` verir.
+Ubuntu'da bu ayar TinyLlama W4 için eski dört ID'yi, decode boyunca 0 GPU ve
+3.072 RAM paket isabetiyle üretti. Toplam süreç tavanı ve paket alanı ayrımı
+için [W6 bellek deneyi](CONSTRAINED_W6.md).
 Komut varsayılan olarak sabit precision kullanır; başarısız öğrenilmiş bir
 kuralı etkinleştirmez. Precision bozulmuş veya eksik bir *opsiyonel* pakette
 son sağlam aşamaya düşerse sayaçta `fallback_projections` görünür. Zorunlu

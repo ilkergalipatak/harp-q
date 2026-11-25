@@ -13,6 +13,9 @@ uygulanır; autoregresif üretimde sonraki tokenlar eskisi gibi sırayla yürür
 Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`
 her token ID'sini hazır olur olmaz gönderir. [Uzun prompt, model açılış maliyeti
 ve llama.cpp karşılaştırma protokolü](docs/PROMPT_SCALING.md).
+GPU ve RAM paket saklama alanını bağımsız seçmek için örneğin
+`--cache-mib 256 1280` kullanılır. Bunlar toplam süreç belleği değildir.
+[Gerçek RAM/CUDA sınırları altında Mistral W6, Q6_K ve Q4_K_M karşılaştırması](docs/CONSTRAINED_W6.md).
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve
