@@ -5,11 +5,12 @@ Last updated: 2026-11-25
 ## Current priority: quality-first, evidence-gated research
 
 The [fresh paired Mistral study](READ_BUDGET_QUALITY.md) passed its W4
-quality threshold but not competitive quality or latency. Before adding
-another runtime policy, try reallocating an equal sum of measured extents:
-the current catalog permits shifting 70 MiB of K/V residuals across prompt
-groups at unchanged total bytes and below the same per-forward cap. Gate
-on calibration-side data; don't retune on the 32 evaluated windows.
+quality threshold but not competitive quality or latency. Reallocating
+70 MiB of K/V residuals has now been [executed at equal actual bytes](KV_SHIFT.md).
+Calibration passed; separate confirmation missed the consistency gate by
+one window. Keep it experimental; no retuning on the confirmation set.
+Before another dense quality sweep, measure whether contiguous in-stage
+misses offer a path to fewer SSD submissions at the same bytes and outputs.
 
 The [native aligned weight-read limit](ALIGNED_READ_LIMIT.md) now enforces
 an explicit per-forward budget before direct I/O. Real Mistral-7B runs at two

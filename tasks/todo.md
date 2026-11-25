@@ -5,8 +5,10 @@
 - [x] Compare live W4/W6 vs fixed W4 under the same ceiling on fresh text,
   with opposite-order native timings and original, all-W6, Q4_K_M and Q6_K
   quality controls. [Quality gain vs W4; no Pareto win](../docs/READ_BUDGET_QUALITY.md).
-- [ ] Test early vs late K/V residual placement at **equal actual bytes**;
-  advance only if it helps on calibration-side text, then use new evaluation windows.
+- [x] Test early vs late K/V residual placement at **equal actual bytes**.
+  [Calibration passed; independent confirmation missed the consistency gate](../docs/KV_SHIFT.md).
+- [ ] Quantify adjacent already-needed in-stage reads on a real manifest and
+  actual cache trajectory before implementing a coalesced I/O path.
 
 - [x] Put the [per-forward aligned weight-read limit](../docs/ALIGNED_READ_LIMIT.md)
   in the generation path, pricing actual GPU/RAM residents before precision

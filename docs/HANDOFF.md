@@ -1,5 +1,20 @@
 # HARP-Q handoff
 
+## 2026-11-25: real equal-byte K/V swap on the 4090
+
+Source `7c52136`, Ubuntu `/home/ilkergalipatak/harpq-kvshift.5AnKxY`.
+[Frozen gates, full results, checksums and offline replay](KV_SHIFT.md).
+Redistributing 70 MiB of third-stage K/V weight packets across a 64-position
+prefill preserved every matrix's total traffic: 32,131,952,640 SSD and
+40,772,859,904 H2D bytes in either arm. Independent dense parity passed at
+all 64 positions in each arm. Calibration: 28/32 wins. Confirmation: mean
+−0.326 nats and 23/32 wins, **below the frozen 24/32 gate**. Keep the
+research harness; no default or CLI generation policy change. Do not retune
+on these windows. Next implementation priority with available models: measure
+the opportunity to combine adjacent *already required* packet reads in the
+current stage without gaps, loss of integrity, or speculative cross-stage
+reads. The independent pretrained MoE source gate remains open.
+
 ## 2026-11-25: measured quality–cost trade-off on fresh Mistral windows
 
 Source `f211838`, Ubuntu `/home/ilkergalipatak/harpq-frontier.JjUrQ1`.
