@@ -1,5 +1,19 @@
 # HARP-Q handoff
 
+## 2026-11-25: independent request rows on RTX 4090
+
+Runtime `111f17d`, evidence `f3aa011`, Ubuntu
+`/home/ilkergalipatak/harpq-cohort.xvCXSr`. [CLI, full timings, negative
+comparison and replay](INDEPENDENT_REQUESTS.md). New opt-in `--cohort-width`
+uses equal-length, unpadded request groups; active GPU KV never crosses lanes.
+Actual Mistral W6 warmed throughput 2.000×/1.996× vs interleaved individual
+requests, exactly half the SSD and H2D per emitted token. Both sequences
+pass separate dense replay. First request's first token is later. Hybrid
+Q6_K on the same inputs and caps is still ~10× faster in two-sequence mode.
+TinyLlama all prefixes, row compaction, permutation, mixed lengths and eight
+lanes pass. This is an offline workload milestone, not a trained Mixtral
+or general-purpose serving result. See the source gate below for Mixtral.
+
 ## 2026-11-25: exact host scale conversion, NVIDIA model gate passed
 
 Tested code `5e975a2`, Ubuntu `/home/ilkergalipatak/harpq-packetperf.2Ms48h`.

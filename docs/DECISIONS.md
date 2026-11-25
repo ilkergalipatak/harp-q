@@ -771,6 +771,13 @@ packet read. This table is not cache admission or an authorization to reuse
 packet content. The [exhaustive and matched model gates](SCALE_TABLE.md)
 passed; this decision does not enable the rejected borrowed-buffer experiment.
 
+## D-046 — Share bounded projection rows, not autoregressive histories
+
+As measured in the [two-request experiment](INDEPENDENT_REQUESTS.md), the offline
+generator may share a projection across bounded, equal-length independent
+requests, never mixing their attention histories. Default generation is
+unchanged; no claim is made about a general serving scheduler.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

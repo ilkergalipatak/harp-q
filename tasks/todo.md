@@ -50,6 +50,9 @@
 - [x] Replace repeated scale conversion with an opt-in exact lookup; test
   all FP16 patterns, two real W6 timing pairs, the 32-token trajectory, and
   TinyLlama zero-cache parity. [Passed both 5% gates](../docs/SCALE_TABLE.md).
+- [x] Run two independent autoregressive requests through one HARP-Q packet
+  traversal, validate isolated histories at every position and compare against
+  round-robin HARP-Q and a real two-sequence conventional control. [Results](../docs/INDEPENDENT_REQUESTS.md).
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 - [x] Before any new download, validate top-2 routed expert execution and

@@ -40,6 +40,12 @@ An [exact host scale table](SCALE_TABLE.md) now reduces W6 warm decode latency
 by 8.49% and 8.08% in matched pairs at unchanged traffic. Use the opt-in
 build for future experiments only when its setting is reported in both arms.
 Do not count this host optimization as a gain in quantizer quality or routed I/O.
+For two ready, independent requests, [reuse of one weight traversal across
+two decode rows](INDEPENDENT_REQUESTS.md) halved measured HARP-Q SSD and
+weight H2D bytes per emitted token, with separate dense W6 parity. This
+is a throughput/first-response tradeoff, not a single-stream gain. Two-sequence
+Q6_K was still much faster. Keep batching distinct from the trained MoE
+hypothesis: only the latter could avoid reading unselected expert weights.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope. The [controlled top-2 adapter](MOE_ROUTING_PILOT.md)
