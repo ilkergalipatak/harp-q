@@ -23,12 +23,13 @@ def run():
     sustained='--sustained' in flags
     adaptive='--read-limit-pilot' in flags
     repaired='--repaired-study' in flags
+    opening=set(flags)&{'--opening-demand','--opening-eager'}
     teachers=set(flags)&{'--teacher-w4','--teacher-adaptive'}
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
-    if (len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
+    if (len(opening)>1 or (opening and not repaired) or len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
             (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace or profile or sustained)) or
-            len(set(flags))!=len(flags) or set(flags)-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
+            len(set(flags))!=len(flags) or set(flags)-opening-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -37,7 +38,7 @@ def run():
     from transformers.cache_utils import DynamicCache
     from harpq.integrity import sha256_file
     from harpq.mistral_quality import RECEIPT_SHA
-    from harpq.repaired_envelope import PACKAGE
+    from harpq.repaired_envelope import PACKAGE, DEMAND_TABLE
     from harpq.packet_budget import cache_limits
     from harpq.forward_read_limit import ForwardReadLimit
     from harpq.read_budget_quality import teacher_span
@@ -55,9 +56,14 @@ def run():
     if profile:
         from phase_session import PhaseSession
         session_type=PhaseSession
+    open_start=time.monotonic_ns();open_io=read_bytes() if opening else 0
     with torch.inference_mode(), session_type(library,root/'weights',gpu,ram,selective_base=True,compact_ram=compact,
                                              reuse_stage_source=bool(source_modes-{'--packet-sources'}),
+                                             **({'trusted_demand_sha256':DEMAND_TABLE} if '--opening-demand' in opening else {}),
                                              **({'extent_reads':True} if '--extent-sources' in flags else {})) as session:
+        open_ns=time.monotonic_ns()-open_start
+        opening_fields=dict(opening=next(iter(opening))[10:],session_ns=open_ns,
+                            session_read_bytes=read_bytes()-open_io) if opening else {}
         net,state,order=build(root,True,session,library)
         state.prefix=3;state.prefill=True
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
@@ -107,6 +113,7 @@ def run():
         if profile:save(out/'phases.json',dict(schema=2 if '--extent-sources' in flags else 1,
                                               clock='steady-host-ns',steps=phases,library=sha256_file(library)))
         save(out/'native.json',dict(probe=probe,ids=ids,events=events,io=io,steps=steps,
+             **opening_fields,
              occupied=session.resident_bytes(),native_peaks=dict(state.memory),kv_bytes=sum(z.nbytes for z in kv),
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=receipt,
              **trace_source_metadata(source_modes,sources,trace,library),

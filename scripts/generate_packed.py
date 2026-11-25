@@ -10,6 +10,7 @@ import torch
 from transformers import AutoTokenizer
 from transformers.cache_utils import DynamicCache
 from harpq.integrity import sha256_file
+from harpq.demand_cli import opening_options
 from harpq.mistral_quality import RECEIPT_SHA
 from harpq.mistral_spec import TOKENIZER_FILES
 from harpq.prompt_windows import prompt_windows
@@ -28,8 +29,10 @@ from run_packet_prefill import TINY_RECEIPT
 def open_generator(a, *, cohort=False):
     mistral=a.model=='mistral'
     root=a.assets/('full' if mistral else 'prepared')
-    if sha256_file(root/'receipt.json')!=(RECEIPT_SHA if mistral else TINY_RECEIPT):
-        raise ValueError('expected a verified offline model package')
+    extent=getattr(a,'extent_reads',False)
+    opening=opening_options(sha256_file(root/'receipt.json'),RECEIPT_SHA if mistral else TINY_RECEIPT,
+                            getattr(a,'trusted_demand_sha256',None),extent,repaired=mistral)
+    opening_meta=dict(opening='demand',**opening) if opening else {}
     r=read(root/'receipt.json')
     hashes=r['tokenizer_sha256'] if mistral else r['model_files']
     config_hash=r['config_sha256'] if mistral else hashes['config.json']
@@ -48,11 +51,10 @@ def open_generator(a, *, cohort=False):
         if p is None:return dict(prefix=a.prefix)
         return dict(aligned_read_budget_bytes=p.limit,eligible_prefixes=list(sorted(p.prefixes)),read_steps=p.steps)
     compact=getattr(a,'compact_ram',False)
-    extent=getattr(a,'extent_reads',False)
     with torch.inference_mode(), ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
                                                    reuse_stage_source=extent or getattr(a,'reuse_stage_source',False),
-                                                   extent_reads=extent) as session:
+                                                   extent_reads=extent,**opening) as session:
         if mistral: net,state,order=build(root,True,session,a.library)
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
@@ -69,7 +71,7 @@ def open_generator(a, *, cohort=False):
                 outputs=generate_cohort(net,state,order,ids,width=a.cohort_width,prompt_rows=a.prompt_rows,
                                         new_tokens=a.max_new_tokens,limit=limit,eos=tokenizer.eos_token_id,
                                         emit=emit,observe=observe,read_policy=reads)
-                return dict(event='cohort_done',model=a.model,**precision(reads),cohort_width=a.cohort_width,
+                return dict(event='cohort_done',model=a.model,**precision(reads),**opening_meta,cohort_width=a.cohort_width,
                             **({'direct_source':'extent'} if extent else {}),
                             cache_mib=[gpu>>20,ram>>20],traffic={k:dict(c) for k,c in traffic.items()},
                             requests=[dict(request=i,prompt_tokens=len(ids[i]),token_ids=t,
@@ -101,7 +103,7 @@ def open_generator(a, *, cohort=False):
                 if i:nxt=forward(nxt,'decode')
                 token=nxt.item();tokens.append(token);on_token(token)
                 if token==tokenizer.eos_token_id:break
-            return dict(model=a.model,**precision(reads),budget=budget,prompt_tokens=len(ids),
+            return dict(model=a.model,**precision(reads),**opening_meta,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
                         **({'direct_source':'extent'} if extent else
@@ -139,6 +141,7 @@ if __name__=='__main__':
     parser.add_argument('--reuse-stage-source',action='store_true',help='reuse the direct file/queue on misses within a projection stage')
     parser.add_argument('--extent-reads',action='store_true',
                         help='reuse the stage source and read up to four contiguous misses (1 MiB pinned staging)')
+    parser.add_argument('--trusted-demand-sha256',help='external digest of a sealed physical-packet table; requires --extent-reads')
     placement.add_argument('--budget',choices=('zero','split'),help='packet-cache preset (default: split)')
     placement.add_argument('--cache-mib',nargs=2,type=int,metavar=('GPU','RAM'),
                            help='independent packet retention in MiB per tier (0..4096), not whole-process memory')

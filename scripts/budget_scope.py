@@ -113,6 +113,7 @@ def run(a):
         if a.sustained:cmd.append('--sustained')
         if adaptive:cmd.append('--read-limit-pilot')
         if repaired and native:cmd.append('--repaired-study')
+        if getattr(a,'opening',None):cmd.append('--opening-'+a.opening)
         if teacher:cmd.append('--teacher-'+teacher)
         if kv:
             cmd=[sys.executable,str(Path(__file__).with_name('budget_kv_shift.py')),str(weights),str(a.library),
@@ -141,6 +142,7 @@ def run(a):
     if cohort:data['cohort_width']=cohort
     if adaptive:data['aligned_read_budget_bytes']=4<<30
     if repaired:data.update(repaired_study=PACKAGE,fixture_control=CONTROL)
+    if getattr(a,'opening',None):data['opening']=a.opening
     if teacher:data.update(teacher=teacher,sample_index=a.sample_index,aligned_read_budget_bytes=4<<30)
     if kv:data.update(kv_shift=kv,sample_index=0,aligned_read_budget_bytes=4<<30)
     if cohort and not native:data['control_sha256']=sha256_file(control)
