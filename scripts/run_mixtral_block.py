@@ -23,6 +23,7 @@ from harpq.integrity import sha256_file
 from harpq.lazy_experts import LazyExperts,bound_bytes
 from harpq.mistral_packing import native_checksum
 from harpq.mixtral_plan import CONFIG_SHA,FIRST_SHA,REVISION
+from harpq.moe_demand import group_options
 from harpq.quantization import dequantize_prefix
 from harpq.streamed_expert import RoutedPacketLinear
 from harpq.streamed_tinyllama import PacketLinear
@@ -122,14 +123,18 @@ def run(a):
     r,cfg,layout,shared,expert_catalog=setup(a);d=a.package
     require((a.mode=='original')==(a.shard is not None and a.metadata is not None),'unexpected/missing raw source')
     if a.mode!='original':require(a.shard is None and a.metadata is None,'shard forbidden on packed path')
-    a.out.mkdir(mode=0o700)
     data={};crc=native_checksum(a.library)
     packed=a.mode in ('stream','all-experts')
+    opening=getattr(a,'opening','stage')
+    pin=getattr(a,'demand_set_sha256',None)
+    if not packed and (opening!='stage' or pin is not None):raise ValueError('opening policy requires native block')
+    options=group_options(d,a.receipt_sha,opening,pin)
+    a.out.mkdir(mode=0o700)
     witness=getattr(a,'io_witness',False)
     require(not witness or packed,'I/O witness requires native packet execution')
     if a.mode=='original':
         _,keys,digest=source_info(a.kind,a.metadata,a.shard);require(digest==r['shard_sha256'],'wrong original source')
-    def native(path):return ProjectionSession(a.library,path,0,0,reuse_stage_source=True)
+    def native(path):return ProjectionSession(a.library,path,0,0,**options(path))
     with torch.inference_mode():
         x=shared['input_rows'].cuda()[None];rotary=MixtralRotaryEmbedding(cfg,device='cuda')
         for p in ([0] if a.mode=='original' else range(1,5)):
@@ -188,12 +193,14 @@ def run(a):
             del block
             print(a.mode,'prefix',p,flush=True)
     dump(a.out/'report.json',dict(mode=a.mode,kind=a.kind,receipt=a.receipt_sha,device=torch.cuda.get_device_name(),
-        torch=torch.__version__,library=sha256_file(a.library),data=data))
+        torch=torch.__version__,library=sha256_file(a.library),data=data,opening=opening,demand_set=pin))
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=('stream','all-experts','oracle','original'))
     parser.add_argument('--io-witness',action='store_true',help='mark forward ranges in direct SQE stderr and record Linux block reads')
+    parser.add_argument('--opening',choices=('stage','extent','demand'),default='stage')
+    parser.add_argument('--demand-set-sha256',help='externally trusted nine-group index pin for demand opening')
     parser.add_argument('--kind',choices=('fixture','pretrained'),required=True)
     parser.add_argument('--receipt-sha',required=True)
     for k in ('library','out','package','metadata','shard'):parser.add_argument('--'+k,type=Path,required=k in ('library','out','package'))
