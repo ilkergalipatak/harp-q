@@ -187,3 +187,31 @@ deney kökünün `tiny/` dizini kullanıldı; özgün kontrol ayrıca
 ile aynı CLI makbuzunu okudu. Rapor SHA-256: yoğun kuantize
 `1e421a49d389f6923d744aec51bacf2e70b61011b7e1bf1429e575923bac0aa4`,
 özgün FP32 `90013fafeddb0ebd4917255e6857f422007c6461646056bababd7e16945c531f`.
+
+### TinyLlama, Mistral için doğrudan token ID taslağı veremez
+
+Ubuntu'daki iki yerel `tokenizer.json` dosyasının `model.vocab` alanları
+karşılaştırıldı. Her biri 32.000 farklı ID içeriyor; parça dizgesi **ve**
+numarası aynı olan yalnız 270 giriş var. Aynı dizgenin iki sözlükte de
+bulunduğu 24.184 girişin 23.914'ünde numara farklı. Örneğin `▁the`
+TinyLlama'da 278, Mistral'de 272. Normalizasyon ve ön parçalama
+ayarları da aynı değil. Dosyaların SHA-256'sı sırasıyla
+`bcd04f0eadf90287bd26e1a183ac487d8a141b09b06aecb7725bbdd343640f2e`
+ve `11c08db21487c885d8c792180f0be237f6a261b89a46f128a6a80a3aa4bd1720`.
+
+[Önceki iki Mistral W4 isteğinde](AUTH32.md) seri A ve B'nin 32'şer
+çıktısı eşitti. İlk token hariç satır 7'deki 31 pozisyonun 28'inde,
+satır 31'dekinin 30'unda Mistral çıktı parçasının yazımı TinyLlama
+sözlüğünde vardı. Bunların sırasıyla yalnız 3 ve 3'ünde sayısal ID
+aynıydı. Tekrar: `harpq-response32.1FJege/proof/measured.json` özetini
+`521bdb2ab382b3ed8cccd7fb7f27a1dba1471985cbc6abdcfe95963667583c51`
+ile doğrula. Her `response32-r{7,31}-serial-A` kaydının `tokens[1:]`
+öğelerini Mistral sözlüğünün tersinden dizgeye çevir; TinyLlama sözlüğünde
+üyeliği ve ID eşitliğini ayrı say. Kör panel kullanılmadı.
+
+Bu bir **sözlük kontrolü**, taslak kabul oranı değil; burada TinyLlama'ya
+öneri ürettirilmedi. Gelecekte yardımcı model denenirse, hedef ID'sine
+güvenli dönüşüm ve hedefin greedy doğrulaması gerekir. Ayrıca yardımcının
+ağırlıkları ve KV'si aynı istemci bütçesine dahil edilmelidir. Çalışan
+geçmiş-kopyalama yolu yalnız hedefin kendi ID'lerini kullanır, bu
+dönüşüme ihtiyaç duymaz ve bu ön kontrolde değiştirilmedi.
