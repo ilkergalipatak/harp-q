@@ -34,3 +34,26 @@ def confirmation_gate(w4,balanced):
     wins=int((rows<0).sum());avg=float(rows.mean())
     return dict(mean_delta=avg,wins=wins,ci95=ci.tolist(),blocks=blocks.tolist(),windows=rows.tolist(),
                 **{'pass':bool(avg<=-.05 and wins>=96 and ci[1]<0)})
+
+
+def restore_order(panels):
+    if len(panels)!=4 or any(np.shape(a)!=(32,64) for a in panels):
+        raise ValueError('expected all four validated panels')
+    return np.stack(panels,axis=1).reshape(128,64)
+
+
+def check_native(report,got,ref,expected_io):
+    """Check the two dependent forwards separately; matching their sum is insufficient."""
+    if any(x.shape!=(1,5,32000) or x.dtype!=np.float32 or not np.isfinite(x).all() for x in (got,ref)):
+        raise ValueError('missing native/dense scores')
+    keys=('requests','chunks','ssd_physical','weight_h2d','gpu_hits','ram_hits')
+    errors=[]
+    for row,part,count in [(report,slice(4),4),(report['decode'],slice(4,5),5)]:
+        if (row['calls']!=224 or row['kv_bytes']!=262144*count or
+                any(row['io'][k]!=expected_io[k] for k in keys)):
+            raise ValueError('wrong native traversal, cache or GPU KV size')
+        a,b=got[:,part],ref[:,part]
+        if not np.allclose(a,b,atol=.002,rtol=.002) or not np.array_equal(a.argmax(-1),b.argmax(-1)):
+            raise ValueError('native/dense logit mismatch')
+        errors.append(float(abs(a-b).max()))
+    return errors

@@ -1,9 +1,24 @@
 import unittest
 import numpy as np
-from harpq.w4_confirmation import nearest_start, occurs, confirmation_gate
+from harpq.w4_confirmation import nearest_start, occurs, confirmation_gate, restore_order, check_native
 
 
 class ConfirmationTests(unittest.TestCase):
+    def test_panels_are_interleaved_not_concatenated(self):
+        x=np.broadcast_to(np.arange(128)[:,None],(128,64))
+        np.testing.assert_array_equal(restore_order([x[j::4] for j in range(4)]),x)
+        with self.assertRaises(ValueError):restore_order([x[:31]]*4)
+
+    def test_prefill_and_decode_have_separate_full_packet_and_logit_evidence(self):
+        io=dict(requests=23552,chunks=23552,ssd_physical=3795845120,weight_h2d=3708235776,ram_hits=0,gpu_hits=0)
+        r=dict(calls=224,kv_bytes=1048576,io=io,decode=dict(calls=224,kv_bytes=1310720,io=dict(io)))
+        x=np.arange(5*32000,dtype='f4').reshape(1,5,32000)
+        self.assertEqual(check_native(r,x,x.copy(),io),[0.,0.])
+        y=x.copy();y[0,4,0]=1e9
+        with self.assertRaises(ValueError):check_native(r,x,y,io)
+        r['decode']['io']['requests']-=1
+        with self.assertRaises(ValueError):check_native(r,x,x,io)
+
     def test_exact_gap_both_sides_and_deterministic_tie(self):
         # midpoint start is 118; both legal nearest starts are 118 +/- 100.
         self.assertEqual(nearest_start(0,300,[(147,154)]),18)
