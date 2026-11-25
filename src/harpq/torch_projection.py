@@ -41,6 +41,16 @@ class ProjectionSession:
     def __enter__(self): return self
     def __exit__(self,*_): self.close()
 
+    def resident_bytes(self):
+        self.check_owner()
+        if not self.handle: raise RuntimeError('closed projection session')
+        fn=self.lib.hq_occupied
+        ptr=ct.POINTER(ct.c_uint64)
+        fn.argtypes=[ct.c_void_p,ptr,ptr]; fn.restype=ct.c_char_p
+        gpu,ram=ct.c_uint64(),ct.c_uint64()
+        checked(fn(self.handle,ct.byref(gpu),ct.byref(ram)))
+        return gpu.value,ram.value
+
     def project(self, name, x, rows, prefix):
         import torch
         self.check_owner()

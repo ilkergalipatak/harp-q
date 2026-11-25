@@ -27,6 +27,13 @@ extern "C" const char* hq_open(const char* directory, std::uint64_t gpu, std::ui
 extern "C" void hq_close(void* session) noexcept {
   delete static_cast<CachedChunkSession*>(session);
 }
+extern "C" const char* hq_occupied(void* handle, std::uint64_t* gpu, std::uint64_t* ram) noexcept {
+  return guarded([&] {
+    if (!handle || !gpu || !ram) throw std::invalid_argument("invalid occupancy arguments");
+    const auto m=static_cast<CachedChunkSession*>(handle)->Stats().memory;
+    *gpu=m.gpu_occupied_bytes; *ram=m.ram_occupied_bytes;
+  });
+}
 extern "C" const char* hq_open_selective_base(const char* directory, std::uint64_t gpu,
                                              std::uint64_t ram, void** handle) noexcept {
   return guarded([&] {
