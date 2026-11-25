@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+## 2026-11-25: exact host scale conversion, NVIDIA model gate passed
+
+Tested code `5e975a2`, Ubuntu `/home/ilkergalipatak/harpq-packetperf.2Ms48h`.
+[Protocol, raw-data locations, limits and clean replay](SCALE_TABLE.md).
+Opt-in CMake `-DHARPQ_SCALE_TABLE=ON`; no change to default, format, quality
+or integrity checks. W6 warm Mistral decode medians fell 8.49% and 8.08%
+against scalar builds in matched pairs at 4 GiB host / 2,560 MiB CUDA client.
+Traffic did not change. Second prompt: all 32 generated tokens and the whole
+logit trajectory reproduced; TinyLlama W4 also matched its dense reference.
+This does not close the gap to Q6_K or substitute for a pretrained MoE result.
+
 ## 2026-11-25: full Mistral-7B sustained decode on RTX 4090
 
 [Protocol, four budgeted runs and independent replay](SUSTAINED_MISTRAL.md).

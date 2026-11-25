@@ -762,6 +762,15 @@ reported rather than treated as a kernel bug. Require pinned official weights
 for any pretrained label; a reduced-size full-block fixture tests the path
 but cannot establish Mixtral quality. [Protocol](MIXTRAL_CHECKPOINT_BLOCK.md).
 
+## D-045 — Reuse exact scalar conversions, never packet validation outcomes
+
+Keep the scalar decoder as the default. Opt-in builds may store the results
+of the same conversion for all 65,536 FP16 inputs in a 256 KiB immutable
+host table. Still verify CRC, geometry, finiteness and sign on every normal
+packet read. This table is not cache admission or an authorization to reuse
+packet content. The [exhaustive and matched model gates](SCALE_TABLE.md)
+passed; this decision does not enable the rejected borrowed-buffer experiment.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

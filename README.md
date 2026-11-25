@@ -18,6 +18,8 @@ GPU ve RAM paket saklama alanını bağımsız seçmek için örneğin
 [Gerçek RAM/CUDA sınırları altında Mistral W6, Q6_K ve Q4_K_M karşılaştırması](docs/CONSTRAINED_W6.md).
 [32 tokenlık Mistral-7B deneyinde](docs/SUSTAINED_MISTRAL.md) iki RAM bütçesinde
 de tüm seçimler yoğun W6 referansıyla eşleşti; geleneksel Q6_K her ikisinde de daha hızlıydı.
+[İsteğe bağlı tam FP16 ölçek tablosu](docs/SCALE_TABLE.md) bu Mistral W6
+yolunda aynı paket trafiğiyle sıcak token medyanını iki çiftte %8,49 ve %8,08 düşürdü.
 İsteğe bağlı `--compact-ram`, aynı RAM alanında daha fazla temel paket tutar.
 [TinyLlama doğruluk testi ve Mistral'da token başına ölçülen %12,06 daha az disk okuması](docs/COMPACT_RAM.md).
 [Mistral W6'da token süresi: disk beklemesi, doğrulama ve gerçek GPU kopyaları](docs/MISTRAL_DECODE_PHASES.md).

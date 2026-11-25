@@ -36,6 +36,10 @@ The [32-token sustained decode](SUSTAINED_MISTRAL.md) confirms full W6
 greedy parity in both envelopes. At 4 GiB host the median was 4.995 s/token
 vs 0.293 s for Q6_K. Do not prioritize tighter GPU base-slot packing under
 this policy: it could save less than 0.02% of per-token weight H2D even ideally.
+An [exact host scale table](SCALE_TABLE.md) now reduces W6 warm decode latency
+by 8.49% and 8.08% in matched pairs at unchanged traffic. Use the opt-in
+build for future experiments only when its setting is reported in both arms.
+Do not count this host optimization as a gain in quantizer quality or routed I/O.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope. The [controlled top-2 adapter](MOE_ROUTING_PILOT.md)

@@ -47,6 +47,9 @@
   both enforced memory envelopes. Verify GPU KV growth, step-level traffic,
   every output against dense W6, and compare sustained Q6_K at identical
   caps. [Four complete runs; conventional baseline faster](../docs/SUSTAINED_MISTRAL.md).
+- [x] Replace repeated scale conversion with an opt-in exact lookup; test
+  all FP16 patterns, two real W6 timing pairs, the 32-token trajectory, and
+  TinyLlama zero-cache parity. [Passed both 5% gates](../docs/SCALE_TABLE.md).
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 - [x] Before any new download, validate top-2 routed expert execution and
