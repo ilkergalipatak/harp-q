@@ -5,6 +5,13 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
+[Exact input-row placement](ROW_EMBEDDING.md) now removes a 500 MiB GPU
+table from repaired Mistral and reuses 448 MiB for projection packets.
+The single capped W4 pilot passed the predeclared byte and memory gates.
+Do not extrapolate the 10.71% warm traffic reduction into a latency or
+blind-panel win. Next integrate embedding reads into the same hard read
+budget before enabling the placement in the adaptive generator.
+
 [Blind dense decision (six prompts)](BLIND_DENSE.md): history verification
 reduced Mistral-7B response time against serial HARP-Q at both caps with
 identical tokens, but hybrid Q4_K_M was both faster and more accurate.

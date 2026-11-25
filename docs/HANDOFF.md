@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+[Mistral input rows on demand](ROW_EMBEDDING.md): study
+`/home/ilkergalipatak/harpq-row-input.wKQkSs`. The three capped RTX workers
+at `ed75e55` retain their original scores; audit at `5423204` against the
+unchanged dense oracle. Redistributing 448 MiB of the freed 500 MiB to
+projection packets cut warm aligned reads by 332.5 MiB at identical W4
+scores. The user CLI at `dfc5ef3` is opt-in and fixed-prefix only.
+
 [Matched direct I/O vs fio](EXTENT_SERVICE.md): the real W6 Mistral extent
 geometry passed the 75% threshold in all four pairs. Ubuntu source
 `64dc8cc`, study `harpq-expert-source.xj8Q1m/extent-src`; raw
