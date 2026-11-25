@@ -22,8 +22,11 @@ but regressed warm decode. The [accelerated eager control](FAST_EAGER_SHA.md)
 recovers ~89–91% of the original first-token difference. Demand retains a
 2.47–2.95 s first-token lead over that control, but the control finishes
 four tokens earlier at both budgets and also finishes 32 tokens earlier
-under the 2 GiB cap. Next test bounded verification overlap under unchanged
-integrity guarantees, then repeat across independent prompts.
+under the 2 GiB cap. [One helper sharing authenticated extents](AUTH_WORKER.md)
+improved warm median by 14.80–16.60% over **serial demand**, with the same
+checks, aligned packet/H2D bytes and logits. Next compare all three policies
+through EOS/32 on independent preselected prompts; a new four-token result
+is not evidence for sustained speed or superiority over GGUF.
 No default switch. Prior W4
 results below refer to the old encoding unless stated.
 

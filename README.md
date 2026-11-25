@@ -18,6 +18,9 @@ geldi. Eski tam tarama varsayılandır.
 isteğe bağlı doğrulamanın ilk-token avantajı 2,47–2,95 saniyeydi;
 hızlandırılmış tam tarama her iki bellek bütçesinde dört tokenı daha erken
 bitirdi. Tam tarama da üretim sırasında yalnızca gereken paketleri taşır.
+[Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
+isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
+(gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.
 Kalibre edilmiş paketi açıkça seçmek için `--model mistral-repaired`
 kullanılabilir.
 Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`

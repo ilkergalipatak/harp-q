@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+## 2026-11-25: single-helper authenticated reads on the RTX 4090
+
+[Attribution, two cold envelopes, integrity checks and replay](AUTH_WORKER.md).
+Eight diagnostic plus eight release Mistral-7B runs: the extra decode time
+was in group verification, not the direct read. Sharing only authenticated
+READV groups of at least 128 KiB reduced median decode by 14.80–16.60%
+in all four matched comparisons. Same logits, traffic and 1 MiB pinned
+staging. TinyLlama: both ordinary four-token streams matched independent
+quantized dense replay. Build option `HARPQ_PARALLEL_EXTENT_AUTH` defaults
+OFF. Evidence: `/home/ilkergalipatak/harpq-authclock.wDE0M9`. Next: freeze
+independent prompts before testing serial demand, helper demand and fast
+full verification through EOS/32; keep trained MoE and second GPU separate.
+
 ## 2026-11-25: matched accelerated full-scan control
 
 [Three-arm Mistral-7B study, command lines and evidence](FAST_EAGER_SHA.md).
