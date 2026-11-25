@@ -43,6 +43,10 @@
   and CRC checks, bounded FDs and no speculative requests. Require ≥5% matched
   warm decode improvement in both fresh pairs at unchanged logits and traffic.
   [Both passed on RTX 4090](../docs/STAGE_SOURCE_REUSE.md).
+- [x] Generate up to 32 autoregressive tokens from a frozen real prompt in
+  both enforced memory envelopes. Verify GPU KV growth, step-level traffic,
+  every output against dense W6, and compare sustained Q6_K at identical
+  caps. [Four complete runs; conventional baseline faster](../docs/SUSTAINED_MISTRAL.md).
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 - [x] Before any new download, validate top-2 routed expert execution and

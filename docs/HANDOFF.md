@@ -1,5 +1,19 @@
 # HARP-Q handoff
 
+## 2026-11-25: full Mistral-7B sustained decode on RTX 4090
+
+[Protocol, four budgeted runs and independent replay](SUSTAINED_MISTRAL.md).
+Tested code `2332eb6`; Ubuntu root
+`/home/ilkergalipatak/harpq-sustained.5kbMvU`. Clean audit SHA-256
+`22270748692415c6e811c6735bcc03f2be3816b3e12812e0b145d25e8e30d6e6`.
+The streamed W6 path generated 32 tokens at both 2 and 4 GiB of host RAM
+with a 2,560 MiB CUDA client cap. Native logits were identical across
+budgets; dense W6 independently selected all 32. At 4 GiB the within-request
+median decode was 4.995 s vs 0.293 s for conventional Q6_K. No dense latency
+win. Avoid GPU slot compaction as a traffic lever under this base policy:
+even its ideal bound is below 0.02% of weight H2D. The remaining pretrained
+Mixtral milestone and its separately scoped source are described below.
+
 ## 2026-11-25: checkpoint-named Mixtral decoder block, offline pilot ready
 
 Source `dda800b`, Ubuntu `/home/ilkergalipatak/harpq-mixblock.lzQO1n`.

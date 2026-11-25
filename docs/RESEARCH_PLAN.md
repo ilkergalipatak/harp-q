@@ -32,6 +32,10 @@ in submit/wait (includes direct-path CRC), 1.55 s in host validation, and
 reduced warm W6 decode by 13.89% and 13.97% in two matched 4090 pairs with
 identical logits and traffic. It remains on-demand and synchronous; no
 prefetch or overlap gain has been shown.
+The [32-token sustained decode](SUSTAINED_MISTRAL.md) confirms full W6
+greedy parity in both envelopes. At 4 GiB host the median was 4.995 s/token
+vs 0.293 s for Q6_K. Do not prioritize tighter GPU base-slot packing under
+this policy: it could save less than 0.02% of per-token weight H2D even ideally.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope. The [controlled top-2 adapter](MOE_ROUTING_PILOT.md)
