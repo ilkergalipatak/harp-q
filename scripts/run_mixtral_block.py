@@ -22,7 +22,7 @@ from harpq.chunk_container import ChunkedContainerReader
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import LazyExperts,bound_bytes
 from harpq.mistral_packing import native_checksum
-from harpq.mixtral_plan import CONFIG_SHA,FIRST_SHA,REVISION
+from harpq.mixtral_plan import validate_block_source
 from harpq.moe_demand import group_options
 from harpq.quantization import dequantize_prefix
 from harpq.streamed_expert import RoutedPacketLinear
@@ -36,13 +36,9 @@ from prepare_mixtral_block import dump,geometry,require,source_info
 def setup(a):
     d=a.package
     r=json.loads(bound_bytes(d/'receipt.json',a.receipt_sha,65536))
-    require(r['kind']==a.kind and r['input_ids']==list(TOKEN_IDS) and r['tile_checks']==28,'bad receipt')
-    real=a.kind=='pretrained'
-    require((r['revision']==REVISION and r['shard_sha256']==FIRST_SHA and r['config_sha256']==CONFIG_SHA)
-            if real else (r['revision'] is None and r['shard_sha256']!=FIRST_SHA),'invalid source identity')
-    cfg_dict=json.loads(bound_bytes(d/'config.json',r['config_sha256'],65536));layout=geometry(cfg_dict)
+    cfg_dict=json.loads(bound_bytes(d/'config.json',r['config_sha256'],65536))
+    validate_block_source(a.kind,r,cfg_dict);layout=geometry(cfg_dict)
     cfg=MixtralConfig.from_dict(cfg_dict);cfg._attn_implementation='eager'
-    require(cfg.hidden_size==(4096 if real else 256),'invalid geometry for source kind')
     # Validate only top-level catalogs here. An unselected expert need not exist.
     group=json.loads(bound_bytes(d/'experts/expert-set.json',r['catalog'],65536))['experts']
     require([v['matrices'] for v in group]==[list(expert_names(i)) for i in range(8)],'wrong expert namespace')

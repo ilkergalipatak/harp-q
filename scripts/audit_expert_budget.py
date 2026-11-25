@@ -2,14 +2,17 @@
 import argparse
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+from audit_mixtral_block import audit as audit_block
 from audit_mixtral_traffic import inventory
 from check_routed_experts import require
 from harpq.checkpoint_block import ATTN,MOE,checkpoint_calls,compare_block
 from harpq.expert_budget_evidence import exhaustive,stage_slots,check_projection
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
+from harpq.mixtral_plan import validate_block_source
 from harpq.moe_demand import GROUPS,group_options
 from harpq.moe_open_trace import audit_reads
 from harpq.routed_experts import split_read_evidence
@@ -25,9 +28,27 @@ def arrays(folder,stem,hashes):
     return out
 
 
+def replay_budget_baseline(a,kind):
+    if a.baseline is None:
+        require(kind=='fixture' and a.baseline_library is None,'missing independent block baseline')
+        return None  # Legacy fixture proof uses its separately frozen original-report digest.
+    base=a.baseline
+    require(a.baseline_library is not None and a.original.samefile(base/'original')
+            and a.package.samefile(base/'package'),'package and original must belong to the same baseline')
+    modes={k:base/k for k in ('stream','oracle','original')}
+    result=audit_block(SimpleNamespace(package=a.package,library=a.baseline_library,kind=kind,
+                                       receipt_sha=a.receipt_sha,**modes))
+    require((base/'audit.json').read_bytes()==json.dumps(result,sort_keys=True,allow_nan=False).encode(),
+            'block baseline differs from independent replay')
+    return dict(audit=sha256_file(base/'audit.json'),library=sha256_file(a.baseline_library),
+                reports={k:sha256_file(v/'report.json') for k,v in modes.items()})
+
+
 def audit(a):
     root=a.package;r=json.loads(bound_bytes(root/'receipt.json',a.receipt_sha,65536))
     cfg=json.loads(bound_bytes(root/'config.json',r['config_sha256'],65536))
+    validate_block_source(a.kind,r,cfg)
+    baseline=replay_budget_baseline(a,a.kind)
     group_options(root,a.receipt_sha,'demand',a.pin)
     # Experimental fixture identity is separate from the pinned original source report.
     src_r=json.loads(bound_bytes(a.original/'report.json',a.original_sha,65536))
@@ -90,13 +111,17 @@ def audit(a):
         m=json.loads((root/g/'manifest.json').read_bytes())
         sizes[g]={p['name']:p['size'] for p in m['packs']};tables[g]=44+32*m['packet_count']
     with (a.out/'stream.strace').open() as f:opening=audit_reads(f,root=root,sizes=sizes,opens=totals,tables=tables,mode='demand')
-    return dict(kind=r['kind'],source=r['shard_sha256'],receipt=a.receipt_sha,pin=a.pin,device=device,library=lib,
+    result=dict(kind=r['kind'],source=r['shard_sha256'],receipt=a.receipt_sha,pin=a.pin,device=device,library=lib,
                 torch=arms['stream']['torch'],original_control=a.original_sha,stage_bytes=bundle,opening=opening,
                 arms=stats,reports={k:sha256_file(a.out/k/'report.json') for k in arms})
+    if baseline is not None:result['baseline']=baseline
+    return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--kind',choices=('pretrained','fixture'),default='fixture')
+    for k in ('baseline','baseline-library'):p.add_argument('--'+k,type=Path)
     for k in ('original','library','package','out'):p.add_argument('--'+k,type=Path,required=True)
     for k in ('pin','receipt-sha','original-sha'):p.add_argument('--'+k,required=True)
     a=p.parse_args();result=audit(a)

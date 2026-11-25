@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 import numpy as np
 
-from harpq.checkpoint_block import ATTN,MOE,TOKEN_IDS,block_layout,checkpoint_calls,compare_block,expert_names
+from harpq.checkpoint_block import ATTN,MOE,block_layout,checkpoint_calls,compare_block,expert_names
 from harpq.chunk_codec import ChunkLayout
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
-from harpq.mixtral_plan import CONFIG_SHA,FIRST_SHA,REVISION
+from harpq.mixtral_plan import validate_block_source
 from check_routed_experts import nominal,require
 
 
@@ -17,10 +17,8 @@ def audit(a):
     cfg=json.loads(bound_bytes(d/'config.json',r['config_sha256'],65536))
     h,f,n,k=[cfg[t] for t in ('hidden_size','intermediate_size','num_attention_heads','num_key_value_heads')]
     geometry=block_layout(h,f,n,k)
-    require(r['kind']==a.kind and r['tile_checks']==28 and r['input_ids']==list(TOKEN_IDS)
-            and sha256_file(d/'shared.safetensors')==r['shared'],'wrong receipt or shared data')
-    require((r['shard_sha256'],r['config_sha256'],r['revision'])==(FIRST_SHA,CONFIG_SHA,REVISION)
-            if a.kind=='pretrained' else h==256 and r['shard_sha256']!=FIRST_SHA and r['revision'] is None,'wrong source kind')
+    validate_block_source(a.kind,r,cfg)
+    require(sha256_file(d/'shared.safetensors')==r['shared'],'wrong shared data')
     group=json.loads(bound_bytes(d/'experts/expert-set.json',r['catalog'],65536))['experts']
     layouts={}
     for path,expected,ids in [(d/'attention',r['attention'],ATTN),*[(d/'experts'/f'expert-{e}',
