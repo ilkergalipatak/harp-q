@@ -26,14 +26,19 @@ def dense_prefix(x):
     return x[0,:19]
 
 
-def worker(lane,index,out):
+def worker(lane,index,out,joint_host_gib=None):
     import numpy as np
     import torch
     from transformers.cache_utils import DynamicCache
     from harpq.torch_projection import ProjectionSession
     from mistral_mixed_inputs import device_settings
     from run_mistral_pilot import build
-    cg=cgroup(2); probe=witness();device_settings()
+    from harpq.direct_embedding import DirectRows
+    from harpq.forward_read_limit import ForwardReadLimit
+    ram=1280 if joint_host_gib==4 else 256
+    cg=cgroup(joint_host_gib or 2); probe=witness();device_settings()
+    reads=ForwardReadLimit(4<<30,[2,3]) if joint_host_gib else None
+    reader=DirectRows if reads else RowStore
     require(torch.cuda.get_device_name()=='NVIDIA GeForce RTX 4090' and sha256_file(LIB)==
             '472a8840360225dbacfe3879aba54f70c174a47db15ac210db06dff2c451582d','wrong native target')
     require(sha256_file(WEIGHTS/'receipt.json')==PACKAGE and sha256_file(IDS)==UPPER_IDS,'wrong package or inputs')
@@ -42,9 +47,9 @@ def worker(lane,index,out):
     index_pages=cold_private(index.parent,[index])
     initial=read_bytes()
     with torch.inference_mode(), ExitStack() as stack:
-        store=None if lane=='resident' else stack.enter_context(RowStore(
+        store=None if lane=='resident' else stack.enter_context(reader(
             WEIGHTS/'shared'/(NAME+'.safetensors'),index,MISTRAL_INDEX,MISTRAL_SOURCE,MISTRAL_SHAPE))
-        session=stack.enter_context(ProjectionSession(LIB,WEIGHTS/'weights',LANES[lane]<<20,256<<20,
+        session=stack.enter_context(ProjectionSession(LIB,WEIGHTS/'weights',LANES[lane]<<20,ram<<20,
             selective_base=True,compact_ram=True,reuse_stage_source=True,extent_reads=True,
             trusted_demand_sha256=DEMAND_TABLE))
         net,state,order=build(WEIGHTS,True,session,LIB,embedding_store=store)
@@ -59,7 +64,10 @@ def worker(lane,index,out):
             inp=torch.tensor([values],device='cuda')
             state.names.clear();state.counts.clear()
             old_io=read_bytes();old_rows=0 if store is None else store.payload_bytes
-            with torch.inference_mode():res=net(input_ids=inp,past_key_values=cache,use_cache=True)
+            def forward():return net(input_ids=inp,past_key_values=cache,use_cache=True)
+            if reads is None:res=forward()
+            else:res=reads.run(session,state,'prompt' if j<2 else 'decode',(0,),len(values),forward,
+                               row_request=None if store is None else store.request(values))
             scores=res.logits[0]; require(state.names==order and len(order)==224 and res.past_key_values is cache
                 and not state.counts['fallback_projections'] and scores.is_cuda and scores.isfinite().all().item(),
                 'incomplete full-model forward')
@@ -68,10 +76,13 @@ def worker(lane,index,out):
             logits.append(scores.cpu().numpy())
             if j:tokens.append(int(scores[-1].argmax().item()))
             steps.append(dict(ids=values,counts=dict(state.counts),occupied=session.resident_bytes(),
+                **({'ledger':reads.steps[-1]} if reads is not None else {}),
                 row_bytes=0 if store is None else store.payload_bytes-old_rows,process_bytes=read_bytes()-old_io,
                 active_kv=sum(t.nbytes for t in active)))
         scores=np.concatenate(logits); np.save(out/'scores.npy',scores,allow_pickle=False)
-        save(out/'run.json',dict(lane=lane,cache_mib=[LANES[lane],256],receipt=PACKAGE,lib=sha256_file(LIB),
+        save(out/'run.json',dict(lane=lane,cache_mib=[LANES[lane],ram],receipt=PACKAGE,lib=sha256_file(LIB),
+            **(dict(host_gib=joint_host_gib,aligned_cap=reads.limit,eligible=list(sorted(reads.prefixes)),
+                    row_index=MISTRAL_INDEX if store is not None else None) if reads else {}),
             group=cg.name,peak=int((cg/'memory.peak').read_text()),oom=int(dict(line.split() for line in
             (cg/'memory.events').read_text().splitlines())['oom']),probe=probe,pages=pages,index_pages=index_pages,
             open_io=ready-initial,token_ids=tokens,steps=steps,embedding_resident=resident,
@@ -116,6 +127,6 @@ def audit(out):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=(*LANES,'audit'))
     p.add_argument('index',type=Path);p.add_argument('out',type=Path)
-    a=p.parse_args()
+    p.add_argument('--joint-host-gib',type=int,choices=(2,4));a=p.parse_args()
     if a.mode=='audit':save(a.out/'audit.json',audit(a.out))
-    else:worker(a.mode,a.index,a.out)
+    else:worker(a.mode,a.index,a.out,a.joint_host_gib)
