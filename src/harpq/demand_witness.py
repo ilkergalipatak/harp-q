@@ -71,6 +71,24 @@ def weight_traffic(steps):
                 aligned_per_logical=aligned/logical)
 
 
+def scoped_reads(steps,forward_reads,io):
+    """Do not substitute useful H2D bytes or post-ready deltas for lifetime Linux reads."""
+    if (len(io)<2 or not steps or len(steps)!=len(forward_reads) or
+            any(type(x) is not int or x<0 for x in [*io,*forward_reads]) or io!=sorted(io)):
+        raise ValueError('missing or invalid Linux read counters')
+    logical=aligned=0
+    for s,b in zip(steps,forward_reads,strict=True):
+        l,p=s['ssd_logical'],s['ssd_physical']
+        if type(l) is not int or type(p) is not int or not 0<=l<=p<=b:
+            raise ValueError('inconsistent packet and forward reads')
+        logical+=l;aligned+=p
+    forward=sum(forward_reads);other=io[-1]-io[0]-forward
+    if not logical or other<0:raise ValueError('no useful reads or inconsistent endpoint')
+    return dict(logical=logical,aligned=aligned,setup=io[0],forward_blocks=forward,other_after_ready=other,
+                process=io[-1],packet_ratio=aligned/logical,process_ratio=io[-1]/logical,
+                packet_le_1p2=5*aligned<=6*logical,process_le_1p2=5*io[-1]<=6*logical)
+
+
 def response32_contrast(rows):
     lanes=('fast','serial','helper')
     if set(rows)!=set(lanes):raise ValueError('missing sustained policy')

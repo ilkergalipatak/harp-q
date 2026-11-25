@@ -1,8 +1,21 @@
 import unittest
-from harpq.demand_witness import sample_reads, full_scan_reads, opening_pair, long_pair, weight_traffic
+from harpq.demand_witness import sample_reads, full_scan_reads, opening_pair, long_pair, weight_traffic, scoped_reads
 
 
 class DemandWitnessTests(unittest.TestCase):
+    def test_opening_bytes_do_not_disappear_from_process_ratio(self):
+        steps=[dict(ssd_physical=120,ssd_logical=100),dict(ssd_physical=120,ssd_logical=100)]
+        v=scoped_reads(steps,[120,122],[80,205,205,328])
+        self.assertEqual((v['logical'],v['aligned'],v['setup'],v['forward_blocks'],v['other_after_ready'],v['process']),
+                         (200,240,80,242,6,328))
+        self.assertTrue(v['packet_le_1p2']);self.assertFalse(v['process_le_1p2'])
+        self.assertEqual(v['process_ratio'],1.64)
+
+    def test_too_few_observed_blocks_or_invalid_logical_reads_are_not_evidence(self):
+        for steps,blocks,io in [([(9,10)],[12],[0,12]), ([(12,10)],[11],[0,20]),
+                                ([(12,10)],[12],[11,20]), ([(12,10)],[12],[10,9,50]), ([(0,0)],[0],[0,1])]:
+            with self.assertRaises(ValueError):
+                scoped_reads([dict(ssd_physical=p,ssd_logical=l) for p,l in steps],blocks,io)
     def test_packet_amplification_is_not_whole_process_io_or_h2d(self):
         steps=[dict(ssd_physical=4096,ssd_logical=4000,weight_h2d=3000),dict(ssd_physical=8192,ssd_logical=8000,weight_h2d=5000)]
         self.assertEqual(weight_traffic(steps),dict(aligned_bytes=12288,logical_bytes=12000,h2d_bytes=8000,
