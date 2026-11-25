@@ -115,6 +115,7 @@ def run(a):
         if repaired and native:cmd.append('--repaired-study')
         if getattr(a,'opening',None):cmd.append('--opening-'+a.opening)
         if getattr(a,'auth_workers',None):cmd.append('--auth-'+a.auth_workers)
+        if getattr(a,'history_verify',False):cmd.append('--history-verify')
         if teacher:cmd.append('--teacher-'+teacher)
         if kv:
             cmd=[sys.executable,str(Path(__file__).with_name('budget_kv_shift.py')),str(weights),str(a.library),
@@ -146,6 +147,7 @@ def run(a):
     if getattr(a,'opening',None):data['opening']=a.opening
     if getattr(a,'auth_workers',None):data['auth_workers']=a.auth_workers
     if hasattr(a,'auth32_row'):data['auth32_row']=a.auth32_row
+    if getattr(a,'history_verify',False):data['history_verify']=True
     if teacher:data.update(teacher=teacher,sample_index=a.sample_index,aligned_read_budget_bytes=4<<30)
     if kv:data.update(kv_shift=kv,sample_index=0,aligned_read_budget_bytes=4<<30)
     if cohort and not native:data['control_sha256']=sha256_file(control)

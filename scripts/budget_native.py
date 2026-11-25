@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 from budget_scope import witness, read_bytes
+from harpq.history_lookup import bounded_draft, verify_greedy
 
 
 def profile_opening_allowed(opening,sustained):
@@ -25,6 +26,7 @@ def run():
     flags=sys.argv[7:];compact='--compact-ram' in flags;profile='--phases' in flags
     trace='--uncapped-decode-trace' in flags
     sustained='--sustained' in flags
+    verify='--history-verify' in flags
     adaptive='--read-limit-pilot' in flags
     repaired='--repaired-study' in flags
     opening=set(flags)&{'--opening-demand','--opening-eager','--opening-fast'}
@@ -33,12 +35,13 @@ def run():
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
     fast_serial=sustained and opening=={'--opening-fast'} and workers=={'--auth-serial'}
-    if (len(workers)>1 or (workers and ((opening!={'--opening-demand'} and not fast_serial) or profile))
+    if ((verify and not (sustained and repaired and workers=={'--auth-helper'})) or
+            len(workers)>1 or (workers and ((opening!={'--opening-demand'} and not fast_serial) or profile))
             or len(opening)>1 or (opening and not repaired) or len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
             (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace
                            or (profile and not profile_opening_allowed(opening,sustained))
                            or (sustained and opening not in ({'--opening-fast'},{'--opening-demand'})))) or
-            len(set(flags))!=len(flags) or set(flags)-workers-opening-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
+            len(set(flags))!=len(flags) or set(flags)-workers-opening-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--history-verify','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -90,9 +93,14 @@ def run():
         kv_trace=[];occupancy=[]
         policy=ForwardReadLimit(4<<30,[2] if teacher=='--teacher-w4' else [2,3]) if adaptive or teacher else None
         block_reads=[];parallel_groups=[]
+        history=list(ids);verification=[]
         if sustained and net.config.eos_token_id!=2:raise ValueError('unexpected Mistral EOS')
         for i in range(33 if sustained else 5):
-            z=x[:,teacher_span(i)] if teacher else (x[:,8*i:8*(i+1)] if i<2 else nxt)
+            if verify and i>=2:
+                draft=bounded_draft(history,32-len(events))
+                z=torch.tensor([[history[-1],*draft]],device=x.device)
+            else:z=x[:,teacher_span(i)] if teacher else (x[:,8*i:8*(i+1)] if i<2 else nxt)
+            before_kv=cache.get_seq_length() if verify else None
             state.names.clear();state.counts.clear()
             if trace and i==2:
                 torch.cuda.synchronize()
@@ -107,13 +115,29 @@ def run():
                 torch.cuda.synchronize()
                 torch.cuda.check_error(torch.cuda.cudart().cudaProfilerStop())
             if (state.names!=order or len(order)!=224 or r.past_key_values is not cache
-                    or cache.get_seq_length()!=(8 if i==0 else 15+i) or not r.logits.is_cuda):
+                    or cache.get_seq_length()!=(before_kv+z.shape[1] if verify else (8 if i==0 else 15+i))
+                    or not r.logits.is_cuda):
                 raise ValueError('incomplete model or KV')
-            raw.append(r.logits[0]);steps.append(dict(state.counts))
-            if i:
+            steps.append(dict(state.counts))
+            if verify and i>=2:
+                target=r.logits[0].argmax(-1).tolist()
+                emitted,accepted=verify_greedy(draft,target)
+                keep=before_kv+len(emitted)
+                cache.crop(keep)
+                if cache.get_seq_length()!=keep or cache._seen_tokens!=keep:raise RuntimeError('KV rollback failed')
+                verification.append(dict(prior=before_kv,trial=before_kv+len(target),keep=keep,
+                                         draft=draft,target=target,emitted=emitted,accepted=accepted))
+                raw.append(r.logits[0,:len(emitted)])
+                for token in emitted:
+                    events.append([len(events),token,launch,ready,time.monotonic_ns()]);io.append(read_bytes())
+                    print(*events[-1],flush=True)
+                history.extend(emitted)
+            else:raw.append(r.logits[0])
+            if i and not (verify and i>=2):
                 nxt=raw[-1][-1].argmax().reshape(1,1);token=nxt.item();end=time.monotonic_ns()
                 events.append([i-1,token,launch,ready,end]);io.append(read_bytes())
                 print(*events[-1],flush=True)
+                if verify:history.append(token)
             if profile:phases.append(session.finish_step(order))
             if source_modes:sources.append(session.direct_source_opens())
             if '--extent-sources' in flags:groups.append(session.extent_groups())
@@ -125,7 +149,7 @@ def run():
                     raise ValueError('KV geometry or placement changed')
                 kv_trace.append(sum(t.nbytes for t in tensors));occupancy.append(session.resident_bytes())
                 del tensors
-                if i and token==2:break
+                if i and (token==2 or len(events)==32):break
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if len(kv)!=64 or any(z.shape!=(1,8,15+len(events),128) or not z.is_cuda for z in kv):
             raise ValueError('nonresident KV')
@@ -142,6 +166,7 @@ def run():
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=receipt,
              **trace_source_metadata(source_modes,sources,trace,library),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
+             **({'verification':verification} if verify else {}),
              **({'extent_groups':groups} if groups else {}),
              **({'parallel_auth_groups':parallel_groups} if workers else {}),
              **({'teacher':teacher} if teacher else {}),

@@ -1,4 +1,4 @@
-"""Offline headroom probe. No speculative execution or speed claim."""
+"""Past-only proposals for a single greedy Mistral request; the target decides every ID."""
 
 
 def propose(history):
@@ -11,6 +11,25 @@ def propose(history):
                 draft=list(history[end:min(end+3,boundary)])
                 return draft[:draft.index(2)+1] if 2 in draft else draft
     return []
+
+
+def bounded_draft(history, remaining):
+    if type(remaining) is not int or remaining < 1:
+        raise ValueError('no remaining output slots')
+    return propose(history)[:remaining-1]
+
+
+def verify_greedy(draft, target):
+    """Return committed tokens and accepted proposal count (including accepted EOS)."""
+    if (len(draft)>3 or len(target)!=len(draft)+1 or
+            any(type(x) is not int or not 0<=x<32000 for x in (*draft,*target))):
+        raise ValueError('expected one target decision per speculative input column')
+    for i, token in enumerate(draft):
+        if token!=target[i]:
+            return target[:i+1],i
+        if token==2:
+            return target[:i+1],i+1
+    return target[:],len(draft)
 
 
 def replay_lookup(prompt,tokens):
