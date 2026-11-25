@@ -102,6 +102,9 @@ gerçek bitişini, varsa hız sıralamasının değiştiği tokenı, sıcak
 medyanını ve seri→yardımcı kazancını ayrı ver. Bu deney tamamlanmadan
 otomatik yol seçme kuralı çıkartma.
 
+İki yeni zamanlama isteminin uygulaması ve ayrı referans kontrolleri:
+[Mistral-7B: ilk token ve tamamlanma süresi](AUTH32.md).
+
 ## Tekrar
 
 Ubuntu'daki çalışma `W=/home/ilkergalipatak/harpq-authclock.wDE0M9`;

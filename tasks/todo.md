@@ -2,6 +2,11 @@
 
 ## Streamed Mistral-7B (RTX 4090)
 
+- [x] [Two frozen 32-token requests](../docs/AUTH32.md) at 2 GiB host
+  across three opening policies in both orders; audit all logits, compare
+  conditional original choices and quantify remaining fixed-cache byte savings.
+- [ ] Run existing Q4_K_M and Q6_K on the same two prompt IDs at the same
+  host/device limits; report matched output horizons even if an engine stops early.
 - [x] Compare live W4/W6 vs fixed W4 under the same ceiling on fresh text,
   with opposite-order native timings and original, all-W6, Q4_K_M and Q6_K
   quality controls. [Quality gain vs W4; no Pareto win](../docs/READ_BUDGET_QUALITY.md).
@@ -11,8 +16,10 @@
   and [replay identical extents on NVMe](../docs/EXTENT_REPLAY.md).
 - [x] Integrate [bounded gapless reads](../docs/NATIVE_EXTENTS.md); check precharge,
   actual SQEs, per-packet validation, rollback, parity and end-to-end latency.
-- [ ] Profile the remaining Mistral decode time with READV enabled; isolate
-  SSD wait versus validation, H2D and compute before changing the pipeline.
+- [x] Profile the remaining Mistral decode time with READV enabled:
+  [host clocks and separate CUDA trace](../docs/EXTENT_CLOCKS.md); the
+  [fused finite-store candidate](../docs/CHECKED_PACKET_STORE.md) missed
+  its prespecified 5% latency threshold and was not promoted.
 
 - [x] Put the [per-forward aligned weight-read limit](../docs/ALIGNED_READ_LIMIT.md)
   in the generation path, pricing actual GPU/RAM residents before precision
@@ -81,6 +88,8 @@
   in the first decoder layer. [Reduced-size four-prefix integration gate](../docs/MIXTRAL_CHECKPOINT_BLOCK.md).
 - [ ] Run the separately scoped real first shard and compare learned routing,
   hidden and KV against packed-dense and original-checkpoint references.
+  Audit reads for both selected and unselected experts: the [reduced
+  fixture](../docs/MIXTRAL_EXPERT_TRAFFIC.md) is not trained-model evidence.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

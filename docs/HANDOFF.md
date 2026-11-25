@@ -1,5 +1,23 @@
 # HARP-Q handoff
 
+## 2026-11-25: two frozen 32-token Mistral requests
+
+[Protocol, memory limits and offline replay](AUTH32.md). Worker `499fd3f`,
+original-checkpoint comparison `5c57ecc`, cache byte-bound analysis
+`16d1a44`. The Ubuntu run is in `/home/ilkergalipatak/harpq-response32.1FJege`;
+the twelve raw `response32-*` processes use the private fixture in
+`/home/ilkergalipatak/harpq-budget.Q3WGPJ`. Do not overwrite the raw data.
+The three-way timing is sequential. `proof/measured.json` is produced only
+after independent quantized replay; `proof/quality.json` compares against
+the original checkpoint on the emitted history. All twelve requests generated
+32 tokens. Helper demand had the earliest first token; fast full opening
+overtook it at token 9–10 and finished first. Each prompt had identical
+native scores across six processes and 47/47 packed-dense argmax matches.
+Original-checkpoint conditional matches were 21/32 and 23/32; both first
+choices differed. Under these cache budgets an ideal placement can remove
+at most 2.57% of warm aligned bytes. Next: same-prompt Q4_K_M/Q6_K at
+matched limits; trained Mixtral block remains separate. No new downloads.
+
 ## 2026-11-25: single-helper authenticated reads on the RTX 4090
 
 [Attribution, two cold envelopes, integrity checks and replay](AUTH_WORKER.md).

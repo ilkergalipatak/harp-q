@@ -21,6 +21,9 @@ bitirdi. Tam tarama da üretim sırasında yalnızca gereken paketleri taşır.
 [Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
 isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
 (gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.
+[İki başka istemde 32 tokenlık karşılaştırma](docs/AUTH32.md): ilk tokenı
+yardımcılı talep, 32. tokenı hızlandırılmış tam tarama daha erken verdi.
+Bu iki açılış biçimi de ağırlıkları GPU'ya gerektiğinde taşır.
 Kalibre edilmiş paketi açıkça seçmek için `--model mistral-repaired`
 kullanılabilir.
 Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`
