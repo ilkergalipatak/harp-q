@@ -199,6 +199,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             HARPQ_DIAG_SET(packet_phase, Policy);
             if (ram_plan) state.ram_policy->Commit(*ram_plan, state.counters.requests, descriptor.request.logical_bytes);
           } else {
+            state.read_allowance.Charge(descriptor.request.physical_bytes);
             record(&WeightCacheCounters::ssd_attempts, 1);
             HARPQ_DIAG_SET(packet_phase, SourceSetup);
             std::optional<CudaDirectPackFile> packet_source;

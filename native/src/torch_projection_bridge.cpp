@@ -68,6 +68,25 @@ extern "C" const char* hq_direct_sources(void* session, std::uint64_t* count) no
     *count=static_cast<CachedChunkSession*>(session)->Stats().counters.direct_source_opens;
   });
 }
+extern "C" const char* hq_read_quotes(void* handle,std::uint64_t* out,std::size_t cap,std::size_t* count) noexcept {
+  return guarded([&]{
+    if (!handle || !out || cap!=4 || !count) throw std::invalid_argument("invalid read quote arguments");
+    const auto quotes=static_cast<CachedChunkSession*>(handle)->AlignedReadQuotes();
+    std::copy(quotes.begin(),quotes.end(),out); *count=quotes.size();
+  });
+}
+extern "C" const char* hq_begin_read_limit(void* handle,std::uint64_t limit) noexcept {
+  return guarded([&]{
+    if (!handle) throw std::invalid_argument("null read limit session");
+    static_cast<CachedChunkSession*>(handle)->BeginReadLimit(limit);
+  });
+}
+extern "C" const char* hq_end_read_limit(void* handle,std::uint64_t* used) noexcept {
+  return guarded([&]{
+    if (!handle || !used) throw std::invalid_argument("invalid read limit result");
+    *used=static_cast<CachedChunkSession*>(handle)->EndReadLimit();
+  });
+}
 static const char* project(void* handle, const char* id, const float* x,
     std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, unsigned tokens, cudaStream_t stream,
     std::uint64_t* out, std::size_t count) noexcept {

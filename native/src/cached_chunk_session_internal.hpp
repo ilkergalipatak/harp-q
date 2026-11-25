@@ -3,6 +3,7 @@
 #include "harpq/cached_chunk_session.hpp"
 #include "harpq/cuda_direct_packet_io.hpp"
 #include "base_residency.hpp"
+#include "read_allowance.hpp"
 #include <cuda.h>
 #include <thread>
 
@@ -34,6 +35,7 @@ struct CachedChunkSession::Impl {
   ChunkedContainerReader reader;
   std::optional<detail::BaseResidency> base_plan;
   WeightCacheCounters counters;
+  detail::ReadAllowance read_allowance;
   WeightCacheMemory memory;
   std::unique_ptr<WeightCacheTier> gpu_policy, ram_policy;
   // Reverse destruction: transfers before pools, pools before registered ring,

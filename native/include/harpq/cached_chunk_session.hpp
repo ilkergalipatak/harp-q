@@ -62,6 +62,11 @@ class CachedChunkSession final {
   // Drains owned consumers, empties entries; preserves storage, counters/high-water.
   // No reopen, rehash, allocation or payload copy. Rejected if poisoned.
   void ClearWeights();
+  // One traversal of every catalog matrix, in any order, at a uniform prefix.
+  // Only zero-cache or disjoint selective-base layouts have this order-independent cost.
+  [[nodiscard]] std::vector<std::uint64_t> AlignedReadQuotes() const;
+  void BeginReadLimit(std::uint64_t bytes);
+  [[nodiscard]] std::uint64_t EndReadLimit();
   // Value snapshot; allowed after poisoning, but still owner-device/thread only.
   [[nodiscard]] WeightCacheStats Stats() const;
  private:

@@ -121,6 +121,39 @@ WeightCacheStats CachedChunkSession::Stats() const {
   impl_->CheckAccess(true);
   return impl_->Snapshot();
 }
+void CachedChunkSession::BeginReadLimit(std::uint64_t bytes) {
+  impl_->CheckAccess(); impl_->read_allowance.Begin(bytes);
+}
+std::uint64_t CachedChunkSession::EndReadLimit() {
+  impl_->CheckAccess(true); return impl_->read_allowance.End();
+}
+std::vector<std::uint64_t> CachedChunkSession::AlignedReadQuotes() const {
+  impl_->CheckAccess();
+  const auto& s=*impl_;
+  if (!s.base_plan && (s.config.gpu_cache_bytes || s.config.ram_cache_bytes))
+    throw std::logic_error("read quotes require zero cache or selective base retention");
+  std::uint64_t retained=0;
+  // These tiers are disjoint in selective mode. Count real, resident extents,
+  // not reservations, logical payload lengths or speculative future admissions.
+  for (const auto& e:s.gpu_entries) if (e.stage) retained=Add(retained,e.stage->request.physical_bytes);
+  for (const auto& e:s.ram_entries) if (e.stage) retained=Add(retained,e.stage->request.physical_bytes);
+  if (s.config.compact_ram) for (const auto& item:s.base_plan->compact)
+    if (item.second.resident) retained=Add(retained,item.first->stages[0]->request.physical_bytes);
+  std::vector<std::uint64_t> quotes;
+  std::uint64_t cumulative=0;
+  for (std::size_t stage=0; stage<4; ++stage) {
+    for (const auto& m:s.reader.matrices()) for (const auto& c:m.chunks) {
+      if (!c.stages[stage] || !c.stages[stage]->available) {
+        if (!stage) throw ContainerError("required base unavailable");
+        return quotes;
+      }
+      cumulative=Add(cumulative,c.stages[stage]->request.physical_bytes);
+    }
+    if (retained>cumulative) throw ContainerError("invalid resident read credit");
+    quotes.push_back(cumulative-retained);
+  }
+  return quotes;
+}
 void CachedChunkSession::ClearWeights() {
   impl_->CheckAccess();
   CallGuard call(impl_->busy);
@@ -224,6 +257,9 @@ namespace {
 CachedChunkSession::CachedChunkSession(const std::string&, WeightCacheConfig, ContainerLimits) { Unsupported(); }
 CachedChunkSession::~CachedChunkSession() = default;
 void CachedChunkSession::ClearWeights() { Unsupported(); }
+std::vector<std::uint64_t> CachedChunkSession::AlignedReadQuotes() const { Unsupported(); }
+void CachedChunkSession::BeginReadLimit(std::uint64_t) { Unsupported(); }
+std::uint64_t CachedChunkSession::EndReadLimit() { Unsupported(); }
 WeightCacheStats CachedChunkSession::Stats() const { Unsupported(); }
 CachedChunkGemvResult CachedChunkSession::Run(const std::string&, const std::vector<float>&,
                                             std::size_t, const std::vector<float>&) { Unsupported(); }
