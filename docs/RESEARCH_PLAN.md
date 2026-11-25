@@ -18,9 +18,12 @@ measures real adaptive precision history at a 4 GiB read limit instead of
 attributing static W6 quality to a W4→W6 run. Both GGUF controls are
 faster and more accurate at both caps. [Demand-verified cold
 opening](LAZY_OPEN_GATE.md) passed the no-unused-pack-read and TTFT gates,
-but regressed warm decode. Compare against accelerated eager SHA end to
-end before attributing the difference to demand loading. Then test overlap
-under unchanged integrity guarantees and at longer request lengths.
+but regressed warm decode. The [accelerated eager control](FAST_EAGER_SHA.md)
+recovers ~89–91% of the original first-token difference. Demand retains a
+2.47–2.95 s first-token lead over that control, but the control finishes
+four tokens earlier at both budgets and also finishes 32 tokens earlier
+under the 2 GiB cap. Next test bounded verification overlap under unchanged
+integrity guarantees, then repeat across independent prompts.
 No default switch. Prior W4
 results below refer to the old encoding unless stated.
 

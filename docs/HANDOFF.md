@@ -1,5 +1,24 @@
 # HARP-Q handoff
 
+## 2026-11-25: matched accelerated full-scan control
+
+[Three-arm Mistral-7B study, command lines and evidence](FAST_EAGER_SHA.md).
+On Ubuntu/RTX 4090 the OpenSSL full-scan control read every byte but
+recovered about 89–91% of the first-token gap against the earlier portable
+full scan. Genuine demand opening retained a 2.47–2.95 s first-token
+lead, lost by the 4th token (2 GiB) or 3rd (4 GiB) in both orders.
+Native output files were byte-identical within each budget and matched
+the dense oracle within tolerance. In the 2 GiB EOS/32-token extension
+both repeats reached 32 and matched all 47 dense argmaxes: fast 107.30–107.35 s,
+demand 142.78–142.96 s. Next: isolate per-group authentication on actual
+aligned reads and test bounded overlap without early publication. Default build and integrity policy
+unchanged. `HARPQ_FAST_EAGER_SHA=ON` builds the Linux full-scan control.
+Private evidence: `/home/ilkergalipatak/harpq-fastscan.ITiJdE`; raw
+limited runs: `/home/ilkergalipatak/harpq-budget.Q3WGPJ`.
+The ordinary offline CLI also produced the same four token IDs for the
+Turkish prompt in both modes. Source checkpoints: native `cf57584`,
+short/long experiments `c21f9a5` / `813dee9`, normal CLI `3e02fc9`.
+
 ## 2026-11-25: demand-authenticated opening tested on RTX 4090
 
 [Results, external pin, CLI, raw evidence and offline replay](LAZY_OPEN_GATE.md).
@@ -8,8 +27,8 @@ open instead of 7.61 GB. All eight 2/4 GiB cold runs finished; TTFT
 fell from 40.63–42.41 s to 13.10–15.17 s, but decode became slower.
 Same-budget logits were byte-identical across modes. A separate accelerated
 whole-pack hash took only 5.18–5.45 s; the full TTFT gap is **not** a
-method-only gain. Next: run an accelerated eager end-to-end control,
-then investigate overlap and longer generations. TinyLlama: both
+method-only gain. The accelerated eager follow-up is recorded above.
+TinyLlama: both
 four-token streams matched quantized dense replay; only one matched the
 original FP32 checkpoint. No new weights, no active KV paging, no default change.
 Ubuntu sources and evidence: `/home/ilkergalipatak/harpq-demand.1x5jS4`;

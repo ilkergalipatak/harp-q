@@ -3,6 +3,8 @@
 **Durum:** aşağıdaki deney planı, ölçümler alınmadan önce yazıldı.
 Seçimli açılış artık Python ve Linux/CUDA okuyucularında uygulanmıştır.
 Varsayılan v2 açılış değişmedi. [Biçim ve güven sınırı: D-049](DECISIONS.md#d-049--authenticate-physical-chunks-on-demand-only-under-an-external-pin).
+Sonraki [üç kollu gerçek motor kontrolü](FAST_EAGER_SHA.md), daha hızlı bir
+tam taramanın ilk-token farkının büyük kısmını kapattığını gösterir.
 
 [İki bellek bütçeli gerçek Mistral deneyi](REPAIRED_ENVELOPES.md)
 başlangıç ve decode darboğazlarını ayırıyor. Mevcut v2 okuyucu metadata ve

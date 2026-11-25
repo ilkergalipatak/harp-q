@@ -14,6 +14,12 @@ uygulanır; autoregresif üretimde sonraki tokenlar eskisi gibi sırayla yürür
 dosyalarını baştan taramadan istenen paketleri GPU öncesi doğrular.
 RTX 4090 Mistral testinde ilk token daha erken, sonraki tokenlar daha geç
 geldi. Eski tam tarama varsayılandır.
+[Aynı SHA kütüphanesiyle gerçek karşılaştırmada](docs/FAST_EAGER_SHA.md)
+isteğe bağlı doğrulamanın ilk-token avantajı 2,47–2,95 saniyeydi;
+hızlandırılmış tam tarama her iki bellek bütçesinde dört tokenı daha erken
+bitirdi. Tam tarama da üretim sırasında yalnızca gereken paketleri taşır.
+Kalibre edilmiş paketi açıkça seçmek için `--model mistral-repaired`
+kullanılabilir.
 Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`
 her token ID'sini hazır olur olmaz gönderir. [Uzun prompt, model açılış maliyeti
 ve llama.cpp karşılaştırma protokolü](docs/PROMPT_SCALING.md).
