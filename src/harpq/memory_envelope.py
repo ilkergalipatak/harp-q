@@ -1,5 +1,20 @@
 """Replay per-token observations, keeping Linux block I/O distinct from packet counters."""
 
+def dense_cache_floor(payload,gpu,ram,logical,aligned,h2d):
+    """One pass over distinct, unchanged packets. Only designated caches retain bytes.
+
+    Even an ideal, zero-padding, byte-granular cache cannot retain more than its
+    capacity at pass start. The slack is a ceiling on byte savings, not on latency.
+    """
+    if any(type(v) is not int or v<0 for v in (payload,gpu,ram,logical,aligned,h2d)) or not payload:
+        raise ValueError('expected byte counts for a nonempty pass')
+    ssd_floor=max(0,payload-gpu-ram)
+    h2d_floor=max(0,payload-gpu)
+    if not (ssd_floor<=logical<=h2d<=payload and aligned>=logical and h2d>=h2d_floor and h2d-logical<=ram):
+        raise ValueError('impossible traffic for a single dense pass')
+    return dict(logical_floor=ssd_floor,h2d_floor=h2d_floor,logical_headroom=logical-ssd_floor,
+                aligned_headroom=aligned-ssd_floor,h2d_headroom=h2d-h2d_floor)
+
 def base_hits(ranked,gpu_slots,ram_slots,ram_bytes,compact):
     """Predict immutable base hits from descending manifest lengths, independently of C++."""
     gpu=ranked[:gpu_slots]

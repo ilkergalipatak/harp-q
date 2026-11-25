@@ -3,6 +3,21 @@ from harpq.memory_envelope import measured_intervals
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_single_dense_pass_relaxes_alignment_and_per_packet_admission(self):
+        from harpq.memory_envelope import dense_cache_floor
+        r=dense_cache_floor(1000,100,200,711,768,909)
+        self.assertEqual(r,dict(logical_floor=700,h2d_floor=900,
+                               logical_headroom=11,aligned_headroom=68,h2d_headroom=9))
+        self.assertEqual(dense_cache_floor(10,40,30,0,0,0)['logical_floor'],0)
+        self.assertEqual(dense_cache_floor(10,0,10,0,0,10)['h2d_floor'],10)
+
+    def test_impossible_dense_pass_counters_are_not_treated_as_savings(self):
+        from harpq.memory_envelope import dense_cache_floor
+        for stats in [(100,10,20,69,100,90),(100,10,20,75,74,95),(100,10,20,75,80,89),
+                      (100,10,20,96,100,95),(100,10,20,70,76,96),(100,10,20,100,110,101),
+                      (100,True,20,100,110,100)]:
+            with self.subTest(stats=stats),self.assertRaises(ValueError):dense_cache_floor(*stats)
+
     def test_compact_prediction_uses_padded_lengths_gpu_first_and_fits_tail(self):
         from harpq.memory_envelope import base_hits
         shapes=[(130,4096),(129,4096),(100,4096),(63,4096)]
