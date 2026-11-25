@@ -10,7 +10,7 @@ import torch
 from transformers import AutoTokenizer
 from transformers.cache_utils import DynamicCache
 from harpq.integrity import sha256_file
-from harpq.demand_cli import opening_options
+from harpq.demand_cli import opening_options,repaired_opening_options
 from harpq.mistral_quality import RECEIPT_SHA
 from harpq.mistral_spec import TOKENIZER_FILES
 from harpq.prompt_windows import prompt_windows
@@ -27,11 +27,12 @@ from run_packet_prefill import TINY_RECEIPT
 
 @contextmanager
 def open_generator(a, *, cohort=False):
-    mistral=a.model=='mistral'
+    mistral=a.model in ('mistral','mistral-repaired')
     root=a.assets/('full' if mistral else 'prepared')
     extent=getattr(a,'extent_reads',False)
-    opening=opening_options(sha256_file(root/'receipt.json'),RECEIPT_SHA if mistral else TINY_RECEIPT,
-                            getattr(a,'trusted_demand_sha256',None),extent,repaired=mistral)
+    receipt=sha256_file(root/'receipt.json');pin=getattr(a,'trusted_demand_sha256',None)
+    opening=(repaired_opening_options(receipt,pin,extent) if a.model=='mistral-repaired' else
+             opening_options(receipt,RECEIPT_SHA if mistral else TINY_RECEIPT,pin,extent,repaired=mistral))
     opening_meta=dict(opening='demand',**opening) if opening else {}
     r=read(root/'receipt.json')
     hashes=r['tokenizer_sha256'] if mistral else r['model_files']
@@ -123,7 +124,7 @@ def generate(a):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model',choices=('tiny','mistral'),required=True)
+    parser.add_argument('--model',choices=('tiny','mistral','mistral-repaired'),required=True)
     parser.add_argument('--assets',type=Path,required=True,help='pilot root containing prepared/ or full/')
     parser.add_argument('--library',type=Path,required=True)
     parser.add_argument('--prompt',action='append',required=True,help='repeat for independent prompts in one session')
