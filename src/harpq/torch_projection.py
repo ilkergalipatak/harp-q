@@ -70,6 +70,30 @@ class ProjectionSession:
         if x.ndim != 1: raise ValueError('expected one input vector')
         return self._project(name, x, rows, prefix, False)
 
+    def _read_api(self,name,args):
+        self.check_owner()
+        if not self.handle:raise RuntimeError('closed projection session')
+        try:fn=getattr(self.lib,name)
+        except AttributeError as e:raise RuntimeError('native library lacks aligned weight read-limit support') from e
+        fn.restype=ct.c_char_p;fn.argtypes=[ct.c_void_p,*args]
+        return fn
+
+    def aligned_read_quotes(self):
+        out=(ct.c_uint64*4)();n=ct.c_size_t()
+        fn=self._read_api('hq_read_quotes',[ct.POINTER(ct.c_uint64),ct.c_size_t,ct.POINTER(ct.c_size_t)])
+        checked(fn(self.handle,out,len(out),ct.byref(n)))
+        if not 1<=n.value<=4:raise RuntimeError('invalid native read quotes')
+        return tuple(out[:n.value])
+
+    def begin_read_limit(self,n):
+        if type(n) is not int or not 0<=n<1<<64:raise ValueError('read limit exceeds native range')
+        checked(self._read_api('hq_begin_read_limit',[ct.c_uint64])(self.handle,n))
+
+    def end_read_limit(self):
+        used=ct.c_uint64()
+        checked(self._read_api('hq_end_read_limit',[ct.POINTER(ct.c_uint64)])(self.handle,ct.byref(used)))
+        return used.value
+
     def project_rows(self, name, x, rows, prefix):
         if x.ndim != 2 or not 2 <= x.shape[0] <= 8:
             raise ValueError('expected two to eight prompt rows')

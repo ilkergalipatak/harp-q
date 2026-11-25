@@ -31,7 +31,7 @@ def live_rows(members, tokens, eos):
 
 
 def generate_cohort(net, state, order, prompts, *, width, prompt_rows, new_tokens,
-                    limit, eos, emit, observe=None):
+                    limit, eos, emit, observe=None, read_policy=None):
     """Visit each group once per decode round. No padding, cross-request KV or speculative reads."""
     import torch
     from transformers.cache_utils import DynamicCache
@@ -43,7 +43,9 @@ def generate_cohort(net, state, order, prompts, *, width, prompt_rows, new_token
     tokens = [[] for _ in prompts]
     def forward(members, x, cache, position, phase):
         state.names.clear(); state.counts.clear()
-        r = net(input_ids=x, past_key_values=cache, use_cache=True)
+        def evaluate():return net(input_ids=x, past_key_values=cache, use_cache=True)
+        r = (evaluate() if read_policy is None else
+             read_policy.run(state.session,state,phase,members,x.shape[1],evaluate))
         if (r.past_key_values is not cache or cache.get_seq_length()!=position or
                 state.names!=order or not r.logits.is_cuda or r.logits.shape[:2]!=x.shape):
             raise RuntimeError("incomplete independent-row forward")

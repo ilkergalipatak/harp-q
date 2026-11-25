@@ -16,6 +16,7 @@ from harpq.prompt_windows import prompt_windows
 from harpq.packet_budget import cache_limits
 from harpq.request_stream import serve_prompts
 from harpq.request_cohort import generate_cohort
+from harpq.forward_read_limit import ForwardReadLimit
 from harpq.streamed_tinyllama import PilotModel
 from harpq.torch_projection import ProjectionSession
 from mistral_mixed_inputs import device_settings
@@ -40,6 +41,12 @@ def open_generator(a, *, cohort=False):
     os.environ['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
     device_settings()
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
+    io_limit=getattr(a,'aligned_read_budget_bytes',None)
+    def policy():
+        return None if io_limit is None else ForwardReadLimit(io_limit,a.eligible_prefixes)
+    def precision(p):
+        if p is None:return dict(prefix=a.prefix)
+        return dict(aligned_read_budget_bytes=p.limit,eligible_prefixes=list(sorted(p.prefixes)),read_steps=p.steps)
     compact=getattr(a,'compact_ram',False)
     with torch.inference_mode(), ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
@@ -54,12 +61,13 @@ def open_generator(a, *, cohort=False):
                     raise ValueError('cohort mode requires one to eight nonempty prompts')
                 ids=[tokenizer.encode(t,add_special_tokens=True,truncation=False) for t in texts]
                 traffic={k:Counter() for k in ('prompt','decode')}
+                reads=policy()
                 def observe(phase,members,position,logits,cache):
                     traffic[phase].update(state.counts)
                 outputs=generate_cohort(net,state,order,ids,width=a.cohort_width,prompt_rows=a.prompt_rows,
                                         new_tokens=a.max_new_tokens,limit=limit,eos=tokenizer.eos_token_id,
-                                        emit=emit,observe=observe)
-                return dict(event='cohort_done',model=a.model,prefix=a.prefix,cohort_width=a.cohort_width,
+                                        emit=emit,observe=observe,read_policy=reads)
+                return dict(event='cohort_done',model=a.model,**precision(reads),cohort_width=a.cohort_width,
                             cache_mib=[gpu>>20,ram>>20],traffic={k:dict(c) for k,c in traffic.items()},
                             requests=[dict(request=i,prompt_tokens=len(ids[i]),token_ids=t,
                                            continuation=tokenizer.decode(t,skip_special_tokens=True))
@@ -71,11 +79,13 @@ def open_generator(a, *, cohort=False):
             spans=prompt_windows(len(ids),a.prompt_rows,a.max_new_tokens,limit)
             # Cache weights across requests, never another prompt's attention history.
             cache=DynamicCache();position=0
+            reads=policy()
             tokens=[];totals={k:Counter() for k in ('prompt','decode')}
             def forward(x,phase):
                 nonlocal position
                 state.names.clear();state.counts.clear()
-                result=net(input_ids=x,past_key_values=cache,use_cache=True)
+                def evaluate():return net(input_ids=x,past_key_values=cache,use_cache=True)
+                result=evaluate() if reads is None else reads.run(session,state,phase,(0,),x.shape[1],evaluate)
                 position+=x.shape[1]
                 if (result.past_key_values is not cache or cache.get_seq_length()!=position or
                         state.names!=order or not result.logits.is_cuda):
@@ -88,7 +98,7 @@ def open_generator(a, *, cohort=False):
                 if i:nxt=forward(nxt,'decode')
                 token=nxt.item();tokens.append(token);on_token(token)
                 if token==tokenizer.eos_token_id:break
-            return dict(model=a.model,prefix=a.prefix,budget=budget,prompt_tokens=len(ids),
+            return dict(model=a.model,**precision(reads),budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
                         **({'direct_source':'stage'} if getattr(a,'reuse_stage_source',False) else {}),
@@ -114,7 +124,11 @@ if __name__=='__main__':
     parser.add_argument('--stream',action='store_true',help='flush token IDs and request summaries as NDJSON')
     parser.add_argument('--cohort-width',type=int,choices=range(1,9),
                         help='opt in: share each weight packet across independent equal-length requests')
-    parser.add_argument('--prefix',type=int,choices=range(1,5),default=2,help='number of ordered 2-bit stages')
+    precision_group=parser.add_mutually_exclusive_group()
+    precision_group.add_argument('--prefix',type=int,choices=range(1,5),help='fixed ordered 2-bit stages (default 2)')
+    precision_group.add_argument('--aligned-read-budget-bytes',type=int,help='cap on aligned weight reads per full forward, excluding model open')
+    parser.add_argument('--eligible-prefixes',nargs='+',type=int,choices=range(1,5),
+                        help='only these prefixes may run under the byte cap; this is not a quality guarantee')
     parser.add_argument('--prompt-rows',type=int,choices=range(1,9),default=8)
     placement=parser.add_mutually_exclusive_group()
     parser.add_argument('--compact-ram',action='store_true',help='store selected base packets in variable-size RAM slots')
@@ -126,6 +140,12 @@ if __name__=='__main__':
     parser.add_argument('--context-limit',type=int,default=256,
                         help='maximum input positions including decode; active KV stays on GPU')
     args=parser.parse_args()
+    if args.prefix is None:args.prefix=2
+    if (args.aligned_read_budget_bytes is None)!=(args.eligible_prefixes is None):
+        parser.error('supply the aligned weight budget and eligible prefixes together')
+    if args.eligible_prefixes:
+        try:ForwardReadLimit(args.aligned_read_budget_bytes,args.eligible_prefixes)
+        except ValueError as exc:parser.error(str(exc))
     def publish(event):
         print(json.dumps(event,ensure_ascii=False,allow_nan=False),flush=True)
     if args.cohort_width is None:
