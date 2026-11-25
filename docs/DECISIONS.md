@@ -680,6 +680,23 @@ the unchanged opt-in/default boundary. Details: `W4_BASELINE_PILOT.md`. Read-onl
 of existing train diagnostics is in `REPRESENTATION_DIAGNOSIS.md`; it does not alter this
 experiment's settings or constitute a new quality run.
 
+## D-038 — Keep read eligibility separate from language quality
+
+Status: accepted for the pinned Mistral research pilot, 2026-11-25.
+
+The live runner only considers precision profiles explicitly supplied by the caller.
+From those it chooses the most promoted profile that fits the aligned direct-read budget
+at the start of the forward. It uses occupied native slots, not reserved capacity.
+If no eligible profile fits, it stops before that forward; there is no hidden W4 fallback.
+This backend models only empty or fully occupied disjoint 256/256 MiB base caches on the
+pinned manifest, not arbitrary cache policies or hardware.
+
+More third-stage packets are not a language-quality ordering: an eight-block promotion
+scored worse than W4. Keep this negative arm in research records. The allowlist does
+not certify the included profiles, particularly under changing precision and historical KV.
+Do not rank or select future profiles using this test split. No format or default session
+change. See [experiment and independent reference](MISTRAL_MIXED_PREFIX.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

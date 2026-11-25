@@ -4,7 +4,8 @@ HARP-Q (Hierarchy-Aware Residual Progressive Quantization), büyük dil modeli a
 seferde GPU belleğine yüklemek yerine GPU–RAM–SSD hiyerarşisinde kademeli olarak sunmayı araştıran
 bir prototiptir. Ağırlıklar `128 x 128` tile'lara ve sıralı `2+2+2+2` bit residual katmanlarına
 ayrılır. Base aşama tek başına hesaplanabilir. Simülatör zaman ve cache bütçesine göre
-residual seçimini inceler; aşağıdaki gerçek model pilotlarında prefix programı önceden sabittir.
+residual seçimini inceler. Mistral-7B pilotu ayrıca her ileri adımda gerçekleşen önbellek
+doluluğuna ve SSD okuma bütçesine göre izin verilen blok profilleri arasında seçim yapar.
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve
@@ -13,6 +14,9 @@ Mistral'da [seçici temel paket önbelleği](docs/MISTRAL_BASE_RESIDENCY.md)
 256 MiB GPU + 256 MiB RAM ile ısınmış adımlarda doğrudan okumayı %13,26 azalttı.
 Bu, [özgün ağırlıklara karşı dil modeli kalitesi](docs/MISTRAL_HELDOUT_QUALITY.md)
 ile aynı ölçüt değildir.
+[Mistral karma hassasiyet deneyi](docs/MISTRAL_MIXED_PREFIX.md): aynı okuma maliyetinde
+16 blokluk seçim düzenli aralık kontrolünden daha düşük, 8 blokluk seçim ise daha yüksek
+test kaybı verdi. Adım başına 4 GiB sınırıyla dört token üreten ayrı deney de aynı kayıttadır.
 Projeksiyon ağırlıkları ihtiyaç anında SSD → RAM → GPU yolundan gelir. Embedding, normlar,
 çıktı katmanı ve aktif KV GPU'da kalır. Sayısal eşdeğerlik, BF16 kalite eşitliği veya
 başka bir motora karşı hızlanma iddiası değildir.

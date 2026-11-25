@@ -72,7 +72,8 @@ ve FP16 ölçek bitleri eşleşti. Tüm ağırlıkların yeniden kodlandığı v
 tek sebebinin belirlendiği iddia edilmiyor. Sonraki araştırma: ayrı eğitim /
 kalibrasyon metninde ilk bozulan blokları ölç, W4/W6 seçimini ve bütçesini orada
 sabitle; bu sekiz pencereyi ayar seçmek için yeniden kullanma. Son testi
-daha geniş, dokunulmamış örneklemde yap.
+daha geniş, dokunulmamış örneklemde yap. Bu takip deneyi ayrı eğitim ve test dosyalarıyla
+[tamamlandı; iki karma bütçeden yalnız biri önceden belirlenen ölçütü geçti](MISTRAL_MIXED_PREFIX.md).
 
 ## Kanıt dizini ve komutlar
 

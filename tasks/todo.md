@@ -9,8 +9,14 @@
 - [x] Same-budget selective base retention vs demand, with zero-retention control:
   480 MiB less warm direct I/O, no change in logits. [Experiment](../docs/MISTRAL_BASE_RESIDENCY.md).
 - [x] First held-out original/W4/W6 comparison: [negative W4 quality result](../docs/MISTRAL_HELDOUT_QUALITY.md).
-- [ ] Localize Mistral W4 degradation on a separate calibration split and test fixed
-  mixed-prefix budgets against W4 and W6 on untouched positions.
+- [x] Measure isolated and accumulated W4/W6 errors on training text, freeze two mixed
+  budgets, and score 4,096 separate test targets. Only the 16-block profile passed its
+  prespecified equal-byte comparison. [Study, including the 8-block failure](../docs/MISTRAL_MIXED_PREFIX.md).
+- [x] Run live byte-budget generation using observed packet-cache occupancy, an explicit
+  eligible-tier list and GPU KV; compare against a dense per-position precision replay.
+- [ ] Test end-to-end profile quality on separate calibration-side text before deployment:
+  compare local-error ranking with interaction-aware block choices at equal direct bytes;
+  preregister a new independent confirmation sample. Do not optimize on the 4,096 test targets.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

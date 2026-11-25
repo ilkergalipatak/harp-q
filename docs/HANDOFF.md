@@ -1,5 +1,26 @@
 # HARP-Q handoff
 
+## 2026-11-25: live read-budget Mistral and the limits of block promotion
+
+Tested source `1859dd9`, isolated Ubuntu evidence `/home/ilkergalipatak/harpq-mixed.IZ5ueW`.
+[Protocol, accuracy table, native counters, hashes and reproduction](MISTRAL_MIXED_PREFIX.md).
+The existing Mistral-7B weights did not change. Train-only ranking selected 8/16 blocks
+for W6 on a W4 backbone; frozen before scoring 4,096 separate test targets. Sample PPL:
+original 11.68, W4 124.26, W6 13.05, cal8 994.23 vs stride8 158.29, cal16 14.75
+vs stride16 16.22. Only the 16-block hypothesis passed; it beat stride in 16/32
+windows. Do not treat local error reduction or more packets as a language quality ordering.
+
+The separate live runner uses actual native cache occupancy, an explicit eligible list,
+and a 4 GiB per-forward aligned weight-read cap. On the RTX 4090 it selected W4 when
+cold, then cal16 on all six warm forwards; historical-precision dense replay confirmed
+all four generated IDs and 224,000 logits (max abs 2.10e-5). No new model download,
+latency claim, production default or mixed-schedule PPL claim. CPU 264/264 on both
+hosts; CUDA native 26/26 with no skips. Mac summary copies: `build/mistral-mixed-evidence/`.
+
+Next: freeze a separate calibration-side, end-to-end quality gate and investigate
+block interactions at matched bytes. Do not pick new profiles on this test sample;
+use a new untouched confirmation set and repeat useful points on another model/device.
+
 ## 2026-11-25: equal-budget Mistral base retention and held-out quality
 
 The opt-in native base plan is demand-filled, tier-disjoint and session-scoped.
