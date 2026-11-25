@@ -817,6 +817,21 @@ decode cost. Caching a verification bit for reread bytes would not provide
 the same assurance. This is not a signature, an anti-rollback mechanism, or
 protection against a compromised runtime. See [experiment](LAZY_OPEN_GATE.md).
 
+## D-050 — Bind demand verification to routed groups, without opening every expert
+
+Status: opt-in research implementation; the stage-source default is unchanged.
+
+For a packaged Mixtral block, offline sealing binds nine existing D-049
+table pins (attention plus eight named experts) to the exact outer block
+receipt in one small external index. Inference receives the trusted index
+digest separately. Do not discover a table and then trust its own hash;
+do not touch an inactive expert to construct this mapping. On the first
+actual route, the group-local manifest check and native packet authentication
+still apply. The two-live-expert LRU is unchanged; eviction does not grant
+future reads an exemption from verification. Missing optional stages still
+fall back; a missing base is fatal to the selected projection. The v2 pack
+format is unchanged. [Validation protocol and threat boundary](MOE_DEMAND_OPEN.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

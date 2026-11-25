@@ -120,6 +120,9 @@ göster. Toplam tamamlanma süresinde ≥%8 düşüş, hiçbir istemde >%5 geril
 ve tüm seri/aday yanıtlarının eşliği olmadan genel kullanım için ilerletme.
 Geçse de bu küçük, önceden geçmişleri görülmüş tarama, kör dergi testi değildir.
 
+Bu protokolün gerçek tek-istek ölçümleri ve ayrı özgün-model kontrolü
+[sekiz istemlik doğrulama](CONFIRM_EIGHT.md) sayfasında izlenir.
+
 ## Yeniden çalıştırma
 
 ```bash

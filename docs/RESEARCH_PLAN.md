@@ -29,10 +29,14 @@ experiment](AUTH32.md) timed all three policies in forward and reverse order
 under the 2 GiB cap. Choose no automatic policy from two prompts. The
 [same-input GGUF follow-up](GGUF_RESPONSE32.md) favored both conventional
 controls on latency and conditional quality; incremental, not bulk, GGUF
-scoring reproduced the timed choices. The next dense candidate is causal
-multi-token verification with GPU KV rollback: retain both a no-savings
-and a potential-savings case; verify identical token IDs and actual loaded
-bytes before any speed claim. For a second model architecture, prioritize
+scoring reproduced the timed choices. [Causal multi-token verification
+with GPU KV rollback](HISTORY_VERIFY32.md) eliminated eight weight passes
+on the repeated-text case and none on the other case. The [eight-prompt
+confirmation](CONFIRM_EIGHT.md) tests how far that carries across individual
+requests; do not substitute the batched screen's projected savings for
+measured completion times. For a second model architecture, distinguish
+[verification cost at expert open](MOE_DEMAND_OPEN.md) from routing and
+compute. For claims about a pretrained MoE, prioritize
 [actual trained expert selection](MIXTRAL_CHECKPOINT_BLOCK.md) rather
 than reporting the small synthetic block as a pretrained Mixtral.
 No default switch. Prior W4

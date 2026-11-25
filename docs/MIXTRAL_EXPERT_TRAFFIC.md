@@ -76,6 +76,8 @@ bash scripts/mixtral_block_pilot.sh fixture "$F" "$F/model-00001-of-00019.safete
 Entegre koşunun kanıtı: `$E/integrated-fixture/traffic.json`, SHA-256
 `5f3d38e01879a83610779ff49b882f55149316dcf7e012ca66f884c6c96671fb`;
 paket receipt `ed05c9d39e714d2ee746e56d34ffa66daf80ee4c7e281d3503422cbd8b812e13`.
+Bu deneyin kapsamadığı, oturum açılışındaki bütünlük taramaları için
+[isteğe bağlı uzman başına fiziksel paket doğrulaması](MOE_DEMAND_OPEN.md) ayrı ölçülür.
 Aynı ham kanıt CPU'da yeniden okunabilir. Yeni dizinde yeni inode'lar
 nedeniyle iz hash'leri değişebilir; eşlik, çağrı sırası ve paket baytları
 karşılaştırılır. Mac ve Ubuntu'da 346 Python testi geçti; Mac native

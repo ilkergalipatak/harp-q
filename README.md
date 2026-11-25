@@ -9,7 +9,11 @@ doluluğuna ve SSD okuma bütçesine göre izin verilen blok profilleri arasınd
 
 Hazır TinyLlama ve Mistral paketleriyle [kendi prompt'undan çevrimdışı üretim](docs/PACKET_PREFILL.md#kendi-metninle-çalıştırma)
 yapılabilir. Aynı ağırlık paketi GPU'dayken en fazla sekiz prompt tokenına
-uygulanır; autoregresif üretimde sonraki tokenlar eskisi gibi sırayla yürür.
+uygulanır. Varsayılan decode seridir. Sabit W4 Mistral'da isteğe bağlı
+[`--history-verify`](docs/HISTORY_VERIFY32.md), geçmişle eşleşen olası
+tokenları aynı paket okumasında birlikte sınar; yalnız doğrulanan greedy
+kararları sırasıyla yayımlar. [Sekiz istemlik kontrol](docs/CONFIRM_EIGHT.md)
+seri yolu referans alır; özgün model kalitesi ve llama.cpp hızı ayrı sorulardır.
 [İsteğe bağlı doğrulamalı açılış](docs/LAZY_OPEN_GATE.md), tüm ağırlık
 dosyalarını baştan taramadan istenen paketleri GPU öncesi doğrular.
 RTX 4090 Mistral testinde ilk token daha erken, sonraki tokenlar daha geç
@@ -71,7 +75,8 @@ kontrole göre ilk sonuç için soğuk disk okumasını %63,19 azalttı; ikinci
 geçişin trafiği değişmedi.
 [Mixtral ilk decoder bloğu için çevrimdışı pilot](docs/MIXTRAL_CHECKPOINT_BLOCK.md):
 attention, yönlendirilmiş uzmanlar ve GPU KV yolu sentetik kaynakta doğrulandı;
-eğitilmiş ilk shard için ayrı deney gerekiyor.
+[uzman açılışındaki tam pack taramasını kaldırma](docs/MOE_DEMAND_OPEN.md)
+ayrı bir kontroldür. Eğitilmiş ilk shard için ayrı deney gerekiyor.
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve
