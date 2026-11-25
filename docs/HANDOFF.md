@@ -15,8 +15,9 @@ this independent transfer diagnostic. Mac regression: 438 Python tests.
 
 ## 2026-11-26: blind Mistral-7B panel on the RTX 4090
 
-This is a **running study**, not a completed result. [Protocol, input pins
-and read-only status commands](BLIND_DENSE.md#ubuntu-kaydı). Ubuntu study
+All 36 cold timed scopes finished successfully. See the [two-budget timing
+and traffic table](BLIND_DENSE.md#rtx-4090-36-soğuk-üretimin-tamamlanmış-zamanlaması)
+and [protocol, input pins and read-only status commands](BLIND_DENSE.md#ubuntu-kaydı). Ubuntu study
 root: `/home/ilkergalipatak/harpq-blind.C4RI7z`. The freeze (`fad43f1`,
 `src`) preceded all model output; `de42c45` (`timed-src`) owns the 36
 cold observations; `4e6a125` (`proof-src`) independently audits timing
