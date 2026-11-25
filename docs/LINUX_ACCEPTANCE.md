@@ -8,7 +8,7 @@ ve rakibe karşı genel bir kazanım ayrı iddialardır.
 |---|---|---|
 | CUDA çıktısı, her 2/4/6/8-bit prefix'te referansa uygun | Test edilen şekillerde doğrulandı | [FP32 eleman bazlı toleranslar](BENCHMARK_PROTOCOL.md), [33/33 Linux native test ve gerçek model kaydı](HANDOFF.md). [TinyLlama](HISTORY_VERIFY32.md) toplam 8/8 üretilen ID'de bağımsız **kuantize** yoğun referansla eşleşti. Bu, özgün modelle aynı dil kalitesi demek değil. |
 | Progressive W4 ≥ optimize statik W4 hızının %85'i | Açık | [4096×4096, batch 1](HOST_BASELINE.md#exploratory-fused-gemv-measurement): 0,813×, ancak payda basit bir karşılaştırma kerneli. Optimize resident W4 ile aynı şekil, batch ve saatlerde ölçülmedi. Uçtan uca Q4_K_M token süreleri bu paydanın yerine geçmez. |
-| H2D ≥ eşleşen izole aktarım hızının %80'i | Açık | 64 MiB tek boyutlu test yaklaşık 26,86 GB/s. [Ayrı bir W6 cihaz izinde](MISTRAL_DECODE_PHASES.md) 34.304 kopya, 5.294.946.304 bayt ve 235,631 ms toplam kopya etkinliği var. Boyut dizisi, kuyruk ve eşzamanlılık eşleşmeden oran çıkarmıyoruz. |
+| H2D ≥ eşleşen izole aktarım hızının %80'i | Tek-yuvalı W6 yolunda geçti; tüm arka uçlara genellenmez | Aşağıdaki üç eşleşmiş cihaz-kopya oranı %99,17–99,28. 64 MiB tek boyutlu test veya ham PCIe hızı payda olarak kullanılmadı. |
 | Doğrudan okuma ≥ eşleşen fio hızının %75'i | Boyuta bağlı; genel hedef açık | [Sentetik, sıcak QD1](HOST_BASELINE.md): 64 KiB %45,9; 256 KiB %75,9; 1 MiB %88,5. [Gerçek extent dizisi](EXTENT_REPLAY.md) ve [native çalışma](NATIVE_EXTENTS.md) var; kendi eski okuyucusuna göre hızlanma, eşleşen fio oranı değildir. |
 | Fiziksel paket baytı / faydalı paket baytı ≤1,2 | Aşağıdaki 32 gerçek Mistral koşusunda geçti; her şekil için değil | 1,0239–1,0259. Dar kenar şekillerinde (ör. 129×7) hizalama bu eşiği aşabiliyor. Açılış dahil süreç okuması başka bir soruyu yanıtlar. |
 | İki bütçede kalite–gecikme Pareto kazanımı: dense **ve** eğitilmiş MoE | Gösterilmedi | [4.096 hedefli Mistral-7B çalışmasında](REPAIRED_ENVELOPES.md) 2/4 GiB RAM'de HARP-Q PPL 25,153 / 21,851; Q4_K_M 17,919 ve daha hızlı. [Ayrı kör panelde](BLIND_DENSE.md) de Q4_K_M her iki bütçede hem daha hızlı hem daha doğru (192 hedef). [MoE uzman bütçesi](MOE_EXPERT_BUDGET.md) sentetik bloktadır; eğitilmiş Mixtral veya ikinci GPU sonucu değildir. |
@@ -97,3 +97,21 @@ PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python \
   bash scripts/profile_serial_h2d.sh /home/ilkergalipatak/harpq-phases.WZyFpd \
   /home/ilkergalipatak/harpq-extent-phases.38wWSb YENI_MUTLAK_DIZIN
 ```
+
+**Ölçülen sonuç.** İki arşiv izinde de bir host göndericisi, tek H2D
+stream'i ve **her birinde tek bitmemiş H2D** görüldü. Boyut/adetler ve
+34.304 aktarımın sırası aynıydı. Önceden seçilen tek-yuvalı paket yolunda
+5.294.946.304 B / 235,631 ms = **22,471 GB/s** cihaz-kopya hızı. Üç
+bağımsız izole tekrarda eylem süreleri 233,813 / 233,941 / 233,679 ms;
+çalışan yolun izole hıza oranları **%99,23 / %99,28 / %99,17**. Üçü de
+%80'i geçti. Kaynak `85e5ff2`; Ubuntu, SM89, sürücü 580.178.04. Ön/son
+örneklerde PCIe Gen1→Gen4 ×16 (ilk tekrar), sonra Gen4 ×16; 46–47 °C,
+saatler kilitli değil. İzole hızı ayrı oturumdaki çalışma kaydıyla kıyaslıyoruz.
+İstek başı disk beklemesi, kopyalar arası boşluk veya toplam token süresi
+bu oranla açıklanmaz. Dört-yuvalı extent yolunda **261,753 ms** gözlendi;
+onun için tek-yuvalı kontrolü eşleşmiş payda olarak kullanmadık.
+
+Ubuntu denetimleri: `h2d-geometry.json`
+`91d4e38a7f54234f5028ad6f39f647829aaac17ab6333a1dfaa7ed38a2c8566a`;
+`serial-h2d/result.json` `c84df7e20058d0042dfb8409824c1298779a329146cb4c34dc886aa841dee4ad`.
+Bu kaynak kopyasında 438 Ubuntu Python testi geçti.

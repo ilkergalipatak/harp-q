@@ -7,11 +7,10 @@ açılış dahil okuma denetimi. Kör çalışmanın sonuçlarından bağımsız
 The serial pinned-H2D control in that ledger is frozen at `85e5ff2`.
 Ubuntu study subdirectory `h2d-control-src`, service
 `harpq-serialh2d-c4ri7z.service` (invocation
-`a40013954807446aad2b48ad10fac112`) waits for the original link-audit
-process and checks that the GPU has no compute client. Look for
-`serial-h2d.log` and `serial-h2d/result.json`; a source geometry mismatch
-means **not measured**, not a zero rate. Do not restart timed Mistral for
-this independent transfer diagnostic. Mac regression: 438 Python tests.
+`a40013954807446aad2b48ad10fac112`) completed all three device replays.
+The historical one-slot stream achieved 99.17–99.28% of the matched
+isolated H2D rate. See `serial-h2d.log` and `serial-h2d/result.json`.
+The four-slot extent route still lacks its own matched control.
 
 ## 2026-11-26: blind Mistral-7B panel on the RTX 4090
 
@@ -27,13 +26,11 @@ services survive an SSH disconnect. Do not start a second model job,
 replace a failed observation or rerun the driver against these fixtures.
 No new checkpoint, download or credential is required.
 
-First blind prompt at 2 GiB RAM / 2.5 GiB client GPU: serial HARP-Q
-119.679 s, history-verified HARP-Q 99.482 s, llama.cpp Q4_K_M 38.664 s,
-each from process launch through token 32; no OOM. These are three
-individual observations, **not** the six-prompt aggregate or a quality
-comparison. The final reports are `proof/timing.json` and
-`proof/quality.json`; check the two services' exit status and proof logs
-before citing them. Mac: 420 Python tests; Ubuntu timed checkout: 418.
+Final reports: `proof/timing.json` and `proof/quality.json` (hashes in
+the protocol). Both memory caps passed independent trajectory replay
+and the two HARP-Q history-verification latency gates; neither beat
+hybrid Q4_K_M on quality or latency. Ubuntu proof: 420 Python tests,
+33/33 native tests with CUDA and direct I/O, no skips.
 
 The requested [TinyLlama-1.1B four-token comparison](HISTORY_VERIFY32.md#tinyllama-11b-dört-gerçek-token-ve-iki-ayrı-referans)
 is already complete on all 22 layers. Both prompts matched the packed
@@ -42,15 +39,11 @@ The two reference report digests were rechecked on the Ubuntu host.
 
 [Per-expert byte admission](MOE_EXPERT_BUDGET.md) has its own frozen
 fixture protocol (`3b2fce4`) and two independent executors (`e4cdfed`,
-`expert-budget-src` in the blind study root). The service
-`harpq-expertbudget-c4ri7z.service` waits for the original proof process
-to exit and checks GPU availability before launching. Its logs are
-`expert-budget.log` and `expert-budget-cpu.log`; final validation must
-produce `expert-budget/audit.json`. At registration Mac passed 427 Python
-tests, smoke, demo and both goldens. Offline preflight using the old
-authenticated W4 router predicts a different allocation in one of four
-dispatch/envelope combinations at equal bytes. This is **not yet** an
-observed GPU transfer or evidence about trained experts.
+`expert-budget-src` in the blind study root). The native and exhaustive
+dense checks passed in `expert-budget/audit.json`: one of four choices
+changed, at identical actual expert read/H2D bytes. Tight-budget hidden
+error decreased about 1% relative; roomy was unchanged. This is evidence
+about a synthetic block, not trained Mixtral or language quality.
 
 [Transport-only lower bounds](DENSE_LINK_FLOOR.md): the completed previous
 12-run Mistral comparison was independently read on Ubuntu with
@@ -58,9 +51,9 @@ observed GPU transfer or evidence about trained experts.
 binds that comparison to the single-NVMe ext4 pack layout and GPU link.
 At 4 GiB the W6 warm floor is 506.00 ms versus Q4's 43.21–43.38 ms;
 the four-token cold floor does **not** exclude Q4. Phase-specific result,
-not an attained speed. After the complete blind timing audit, use
-`scripts/audit_blind_links.py` (source `d5f0e39`) on its actual common
-response horizons; never substitute full-response bytes for an early stop.
+not an attained speed. At the audited blind common horizons, 4 GiB
+**does** exclude Q4 on cold completion with today's traffic in all six
+requests (`blind-links.json`); 2 GiB does not.
 
 ## 2026-11-26: single-request confirmation and routed packet authentication
 
@@ -115,7 +108,8 @@ The eight completed trials passed their registered gates. With repeated text
 completion fell by 22.91%/23.25%. Without accepted proposals: 31→31 and no
 byte savings. Every 32-token continuation and 47/47 argmaxes matched serial
 and dense W4, not necessarily original FP32. This does not beat llama.cpp.
-Use `--history-verify` only as an explicit single-stream fixed-W4 option.
+That study used explicit single-stream fixed W4. The newer budgeted
+option and its narrower eligibility are documented in [the CLI guide](HISTORY_VERIFY32.md).
 The separate fixed eight-prompt W4 screen produced 256 tokens. Offline history
 replay predicted 30/248 saved decode passes (three requests saved none); **not**
 a measured 12.1% speedup. All 47 cohort pass ledgers verified. Next: the
