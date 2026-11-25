@@ -25,6 +25,18 @@ is already complete on all 22 layers. Both prompts matched the packed
 dense reference (8/8); only one full response matched original FP32.
 The two reference report digests were rechecked on the Ubuntu host.
 
+[Per-expert byte admission](MOE_EXPERT_BUDGET.md) has its own frozen
+fixture protocol (`3b2fce4`) and two independent executors (`e4cdfed`,
+`expert-budget-src` in the blind study root). The service
+`harpq-expertbudget-c4ri7z.service` waits for the original proof process
+to exit and checks GPU availability before launching. Its logs are
+`expert-budget.log` and `expert-budget-cpu.log`; final validation must
+produce `expert-budget/audit.json`. At registration Mac passed 427 Python
+tests, smoke, demo and both goldens. Offline preflight using the old
+authenticated W4 router predicts a different allocation in one of four
+dispatch/envelope combinations at equal bytes. This is **not yet** an
+observed GPU transfer or evidence about trained experts.
+
 ## 2026-11-26: single-request confirmation and routed packet authentication
 
 Main Ubuntu evidence root: `/home/ilkergalipatak/harpq-confirm8.CatXKn`.

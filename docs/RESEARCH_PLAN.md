@@ -50,6 +50,10 @@ compute: on the reduced fixture, full-pack preads fell to zero and all
 20 outputs matched, but inference weights still had to move. For claims about a pretrained MoE, prioritize
 [actual trained expert selection](MIXTRAL_CHECKPOINT_BLOCK.md) rather
 than reporting the small synthetic block as a pretrained Mixtral.
+The [per-expert byte budget](MOE_EXPERT_BUDGET.md) uses observed router
+weights to choose a separate dependency-closed prefix per active expert.
+Keep its equal-byte round-robin control and actual source-error comparison;
+an executable allocation by itself is not evidence of better quality.
 No default switch. Prior W4
 results below refer to the old encoding unless stated.
 
