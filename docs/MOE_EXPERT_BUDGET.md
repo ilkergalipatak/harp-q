@@ -79,3 +79,31 @@ ve KV GPU'da kalır; bitince doğrulama için çıktılar dosyaya alınır.
 Dosya izi açılışta senkron pack yüklemesini, indeks ve özet tablosu
 erişimlerini ayırır. `audit.json` oluşmadan native parite, gerçekleşen
 bayt veya kaynak ağırlığa göre hata hakkında sonuç çıkarılmaz.
+
+## RTX 4090 sonucu: aynı baytta farklı uzman hassasiyeti
+
+Dört kol da (iki bütçe × iki politika) tamamlandı. Dar prefill'de seçilen
+0, 2, 7 numaralı uzmanlarda eşit turlu dağılım W6/W4/W4, yönlendirme
+ağırlıklı dağılım W4/W8/W2 oldu. İkisinde de uzmanlar için **974.848 B
+gerçek hizalı okuma, 732.536 B H2D**; attention'ın ayrıca 147.456 B
+hizalı okuması var. Diğer üç konum/bütçe birleşiminde dağılım ve
+ağırlık trafiği değişmedi. Dar decode'da yalnız 0 ve 4 seçildi:
+417.792 B uzman okuması, 313.944 B uzman H2D. Geniş prefill/decode'da
+uzman okumaları 1.671.168 / 557.056 B, H2D 1.255.776 / 418.592 B.
+
+Özgün sentetik BF16 ağırlığın FP32 hesabına göre dört konumun birleşik
+hidden göreli L2 hatası dar bütçede **0,20874 → 0,20664** (yaklaşık
+%1,00 göreli azalma); geniş bütçede iki kol da **0,20566**. Her kolda
+bağımsız kuantize yoğun referansla top-2 aynı, hidden/router/K/V üzerindeki
+en büyük mutlak fark 1,79×10⁻⁷; özgün kaynağın sıralı top-2'si ise
+yalnız 3/4 konumda korundu. Aktif GPU KV 4.096 B.
+
+Dört kolda toplam **sıfır açılış pack taraması** ve 29.728 B özet tablosu
+okuması görüldü. 1, 3, 5 ve 6 numaralı uzmanlar hiç açılmadı. Bu, gerçek
+I/O ve native hesap kanıtıdır, **eğitilmiş Mixtral'de dil kalitesi,
+gecikme kazanımı veya öngörülü prefetch** kanıtı değil. Küçük L2 farkı
+uzman politikasını genel varsayılan yapmaya yetmez.
+
+Ubuntu `expert-budget/audit.json` SHA-256:
+`58cc7857c459564b0e75ce79162f689a76a7912069fa570b4b27601cb5a2068d`.
+Kaynak `e4cdfed`, aynı deney kopyasında 427 Python testi geçti.
