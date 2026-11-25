@@ -75,11 +75,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--probe', type=Path, required=True)
     parser.add_argument('--gpu', action='store_true')
+    parser.add_argument('--pack-hash',choices=('portable','openssl'),default='portable')
     args = parser.parse_args()
     cases = 0
     with tempfile.TemporaryDirectory(prefix='harpq-v2-native-', dir=os.environ.get('HARPQ_DIRECT_IO_TEST_DIR')) as root:
         root = Path(root)
         if not args.gpu:
+            backend=subprocess.run([str(args.probe.resolve()),'--pack-hash'],capture_output=True,text=True)
+            assert (backend.returncode,backend.stdout.strip())==(0,args.pack_hash), 'unexpected v2 pack verifier'
+            large=root/'large-scan'
+            fixture(large,shapes=[('w',(128,2048))],cap=262144)
+            check=[str(args.probe.resolve()),str(large),'--sample','-','0']
+            assert subprocess.run(check,capture_output=True).returncode==0
+            tail=large/'refine-3.pack'
+            assert tail.stat().st_size>65536
+            with tail.open('r+b') as f:
+                f.seek(-1,2); value=f.read(1)[0]; f.seek(-1,2); f.write(bytes([value^1]))
+            corrupt=subprocess.run(check,capture_output=True,text=True)
+            assert corrupt.returncode==1 and 'SHA-256 mismatch' in corrupt.stderr
             path = root / 'demand'
             fixture(path)
             with ChunkedContainerReader(path) as reader:

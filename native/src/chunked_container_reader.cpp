@@ -3,6 +3,16 @@
 
 namespace harpq::native_runtime {
 using namespace container_internal;
+#if defined(HARPQ_FAST_EAGER_SHA)
+namespace container_internal { void VerifyFastPack(const File& file,const std::string& expected); }
+#endif
+const char* ChunkedContainerReader::EagerPackHashBackend() noexcept {
+#if defined(HARPQ_FAST_EAGER_SHA)
+  return "openssl";
+#else
+  return "portable";
+#endif
+}
 namespace {
 void Fields(const Json& value, std::initializer_list<const char*> names) {
   Object(value);
@@ -202,7 +212,13 @@ ChunkedContainerReader::ChunkedContainerReader(const std::string& directory, Con
       pack.available = file.fd >= 0;
       if (pack.available) {
         Require(file.size() == pack.size, "pack size mismatch");
-        if (!pin) VerifyHash(file, digests[i]);
+        if (!pin) {
+#if defined(HARPQ_FAST_EAGER_SHA)
+          VerifyFastPack(file,digests[i]);
+#else
+          VerifyHash(file,digests[i]);
+#endif
+        }
       }
       impl_->files.push_back(std::move(file));
     }

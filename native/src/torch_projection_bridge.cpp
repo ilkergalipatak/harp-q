@@ -8,6 +8,9 @@
 #include <exception>
 
 using namespace harpq::native_runtime;
+extern "C" const char* hq_eager_pack_hash() noexcept {
+  return ChunkedContainerReader::EagerPackHashBackend();
+}
 extern "C" std::uint32_t hq_crc32c(const unsigned char* bytes, std::size_t size) noexcept {
   return Crc32c(bytes, size);
 }

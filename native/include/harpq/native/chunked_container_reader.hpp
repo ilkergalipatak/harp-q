@@ -34,6 +34,7 @@ class ChunkedContainerReader final {
   const ChunkedMatrix& matrix(const std::string& id) const;
   const std::vector<ContainerPack>& packs() const;
   const std::string& manifest_json() const;
+  static const char* EagerPackHashBackend() noexcept;
   const std::vector<std::string>& record_json() const;
   // No hidden precision fallback; CRC/codec failures are handled by execution.
   std::vector<std::uint8_t> ReadChunk(const std::string& id, std::size_t stage, std::size_t chunk) const;

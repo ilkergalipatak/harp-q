@@ -24,6 +24,10 @@ class CudaPacketRingTestAccess final {
 using namespace harpq::native_runtime;
 using Json = nlohmann::json;
 int main(int argc, char** argv) {
+  if (argc==2 && std::string(argv[1])=="--pack-hash") {
+    std::cout << ChunkedContainerReader::EagerPackHashBackend() << '\n';
+    return 0;
+  }
   if (argc == 5 && std::string(argv[2]) == "--sample") {
     try {
       std::optional<std::string> pin;
