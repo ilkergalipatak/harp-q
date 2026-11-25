@@ -46,9 +46,14 @@ def run(a):
     require(torch.cuda.get_device_name()=='NVIDIA GeForce RTX 4090' and
             sha256_file(a.pilot/'full/receipt.json')==RECEIPT_SHA and sha256_file(a.ids)==CAL_SHA,
             'wrong host, model or calibration windows')
-    if a.mode=='w4':
+    if a.mode in ('original','w4'):
         from read_budget_quality import score_bound_ids
         return score_bound_ids(a,a.ids,CAL_SHA)
+    if a.mode=='q4_k_m':
+        from read_budget_gguf import score_gguf
+        require(sha256_file(a.exe)=='e21a6a6f35624a85a7734f4976e0a2beb774262a113ffad292b6c43e7d789c2c',
+                'unexpected llama.cpp scoring binary')
+        return score_gguf(a,a.ids,CAL_SHA)
     receipt=a.parts/'receipt.json';require(sha256_file(receipt)==a.receipt_sha,'changed W4 receipt')
     info=read(receipt);rows=info['parts'];require(info['method']=='group-sum-one-move-v1' and
             info['model']==RECEIPT_SHA and rows.keys()==names(True)[0],'incomplete candidate')
@@ -80,9 +85,11 @@ def run(a):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('w4','balanced','native'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('original','w4','balanced','native','q4_k_m'))
     p.add_argument('--receipt-sha')
+    p.add_argument('--exe',type=Path);p.add_argument('--gguf',type=Path)
     for k in ('pilot','parts','library','ids','out'):p.add_argument('--'+k,type=Path,required=k!='parts')
     a=p.parse_args()
-    if a.mode!='w4' and (a.parts is None or not a.receipt_sha):p.error('candidate needs --parts and --receipt-sha')
+    if a.mode in ('balanced','native') and (a.parts is None or not a.receipt_sha):p.error('candidate needs --parts and --receipt-sha')
+    if a.mode=='q4_k_m' and (a.exe is None or a.gguf is None):p.error('q4_k_m needs --exe and --gguf')
     run(a)

@@ -95,12 +95,40 @@ def audit(a):
     packs=matrices(a,record);io=r['io']
     require(io['ssd_physical']==packs['aligned'] and io['requests']==io['chunks']==23552 and
             io['gpu_hits']==io['ram_hits']==0 and r['kv_bytes']==32*2*8*4*128*4,'different JIT evidence')
-    return dict(gate=paired_gate(losses['w4'],losses['balanced']),ppl={k:float(np.exp(v.mean())) for k,v in losses.items()},
+    result=dict(gate=paired_gate(losses['w4'],losses['balanced']),ppl={k:float(np.exp(v.mean())) for k,v in losses.items()},
                 nll={k:float(v.mean()) for k,v in losses.items()},receipt=a.receipt_sha,ids=CAL_SHA,library=r['lib'],
                 reports=reports,packs=packs,native_max_abs=float(abs(got-ref).max()),io=io,kv_bytes=r['kv_bytes'])
+    if a.with_controls:
+        from score_llama_control import GGUF
+        data={}
+        for arm in ('original','q4_k_m'):
+            folder=d/arm;rp=folder/'report.json';row=read(rp)
+            require(row['ids']==CAL_SHA and row['mode']==arm,'supplemental input mismatch')
+            if arm=='original':
+                path=folder/'logits.npy'
+                require(row['calls']==224 and row['lib']==result['library'] and row['receipt']==RECEIPT_SHA and
+                        row['device']=='NVIDIA GeForce RTX 4090','wrong original')
+                y=np.load(path,mmap_mode='r',allow_pickle=False)
+            else:
+                path=folder/'logits.f32';log=folder/'stderr'
+                require(row['gguf']==GGUF and row['exe']=='e21a6a6f35624a85a7734f4976e0a2beb774262a113ffad292b6c43e7d789c2c'
+                        and sha256_file(log)==row['stderr'] and 'offloaded 33/33 layers to GPU' in log.read_text()
+                        and path.stat().st_size==32*64*32000*4,'wrong conventional reference')
+                y=np.memmap(path,dtype='<f4',mode='r',shape=(32,64,32000))
+            require(sha256_file(path)==row['logits'] and y.shape==(32,64,32000),'unbound reference logits')
+            v=token_losses(y,labels);avg=float(v.mean());ppl=float(np.exp(avg))
+            if arm=='original':
+                npy=folder/'nll.npy'
+                require(sha256_file(npy)==row['nll'] and np.allclose(np.load(npy,allow_pickle=False),v,atol=2e-5,rtol=2e-5),
+                        'original score mismatch')
+            else:require(row['nll']==avg and row['ppl']==ppl and row['windows']==v.mean(1).tolist(),'GGUF score mismatch')
+            data[arm]=dict(nll=avg,ppl=ppl,report=sha256_file(rp))
+        result['posthoc_calibration_controls']=data
+    return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--receipt-sha',required=True)
+    p.add_argument('--with-controls',action='store_true')
     for k in ('pilot','library','root','ids','out'):p.add_argument('--'+k,type=Path,required=True)
     a=p.parse_args();r=audit(a);save(a.out,r);print(r['ppl'],r['gate']['mean_delta'],r['gate']['wins'],r['gate']['pass'])
