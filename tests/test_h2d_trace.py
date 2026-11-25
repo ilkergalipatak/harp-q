@@ -26,3 +26,22 @@ class H2DTraceTests(unittest.TestCase):
                      [self.events[0],self.events[0]], list(reversed(self.events))):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 h2d_geometry(rows)
+
+    def test_single_slot_replay_refuses_to_serialize_a_pipelined_run(self):
+        from harpq.streamed_transfers import serial_copy_sizes
+        rows = [(1,2,5,128,17,1),(5,8,13,64,17,2)]
+        self.assertEqual(serial_copy_sizes(rows,h2d_geometry(rows)),[128,64])
+        for case in (self.events, [rows[0],(5,8,13,64,18,2)]):
+            with self.assertRaises(ValueError):serial_copy_sizes(case,h2d_geometry(case))
+        with self.assertRaises(ValueError):
+            serial_copy_sizes(rows,dict(h2d_geometry(rows),order_sha256='0'*64))
+
+    def test_gate_uses_equal_bytes_and_reports_all_three_not_the_best(self):
+        from harpq.streamed_transfers import copy_rate_gate
+        r = h2d_geometry([(1,2,12,64,3,1)])
+        runs = [h2d_geometry([(1,2,2+n,64,4,1)]) for n in (7,8,9)]
+        result = copy_rate_gate(r,runs)
+        self.assertEqual(result['meets_80pct'],[False,True,True])
+        self.assertFalse(result['all_meet'])
+        for bad in (runs[:2],runs[:2]+[dict(runs[2],order_sha256='different')]):
+            with self.assertRaises(ValueError):copy_rate_gate(r,bad)

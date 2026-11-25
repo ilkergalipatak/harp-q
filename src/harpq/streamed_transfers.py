@@ -31,6 +31,27 @@ def h2d_geometry(rows):
                 outstanding_at_entry=dict(depth),by_size=profile,order_sha256=order.hexdigest())
 
 
+def serial_copy_sizes(rows,reference):
+    """A single synchronized stream is a valid control only for serial H2D intake."""
+    result=h2d_geometry(rows)
+    if (result!=reference or result['streams']!=1 or result['union_ns']!=result['active_ns']
+            or result['outstanding_at_entry']!={1:result['count']}):
+        raise ValueError('not the original single-stream, one-outstanding H2D order')
+    return [row[3] for row in rows]
+
+
+def copy_rate_gate(runtime,controls):
+    """Equal volumes: runtime rate / isolated rate = isolated time / runtime time."""
+    if len(controls)!=3:raise ValueError('expected exactly three independent controls')
+    keys=('count','bytes','order_sha256','streams','outstanding_at_entry')
+    if any(any(c[k]!=runtime[k] for k in keys) or c['union_ns']!=c['active_ns']
+           for c in [runtime,*controls]) or runtime['streams']!=1 or runtime['active_ns']<=0:
+        raise ValueError('non-identical H2D workloads')
+    tests=[5*c['active_ns']>=4*runtime['active_ns'] for c in controls]
+    return dict(ratios=[c['active_ns']/runtime['active_ns'] for c in controls],meets_80pct=tests,
+                all_meet=all(tests))
+
+
 def capture_rows(path):
     # Read-only URI: never create an empty database when a trace is missing.
     db=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)

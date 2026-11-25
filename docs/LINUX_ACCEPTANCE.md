@@ -66,3 +66,34 @@ azalmalı. Dar bütçede kör seri/çoklu-token sonuçlarını ve bağımsız ka
 birlikte değerlendir. Ayrı bir kernel deneyi için optimize W4 paydasını
 önce sabitle. Router seçtikten sonra uzman açmayı, henüz seçilmemiş bir
 uzmanı doğru öngören prefetch olarak sayma.
+
+### H2D: zamanlama öncesinde sabitlenen izole kontrol
+
+Tüm H2D etkinlikleri için, CPU'daki `cudaMemcpyAsync` girişini cihaz
+kopyasının sonuna bağla. Yalnız GPU'da kopyaların üst üste binmemesi,
+CPU'nun aynı anda kaç iş gönderdiğini göstermez. İki eski W6 izini
+SHA-256 ile bağımsız denetimlerine bağla. Eski paket yolunda tek gönderici,
+tek kopya stream'i ve her API girişinde (kendisi dahil) tek bitmemiş
+H2D yoksa **izole ölçümü başlatma**. Geniş READV yolunun dört tampon
+yuvasını tek yuvalı mikrotest ile eşleşmiş sayma.
+
+Referans manifesti `d59137a9f2fd10fc6998da109501c6245beefc5724f29972910b989615a1acae`:
+224 matrisin üçer aşamasından, GPU'da kalan en büyük 1.024 taban paketini
+çıkarınca boyut/adet: 139.284 B × 29.184, 226.324 B × 3.072,
+261.140 B × 2.048. İzole kontrol **ölçülen sırasıyla** aynı 34.304 aktarımı
+yapar. Önce üç boyutta tam bayt ve tampon sonu doğrulaması (boyut başına
+bir ısınma); sonra üç ayrı süreçte 256 KiB kayıtlı host yuvası → tek
+cihaz yuvası. Arada kernel, SSD veya başka GPU istemcisi yoktur. İzler
+aynı CUPTI uç noktalarını kullanır; zamanları CUDA event veya host duvar
+saatiyle karıştırma. Tekrarlardan yalnız en iyisini seçme: aynı toplam
+baytta üç izole sürenin **her biri** gerçek kopya süresinin en az %80'i
+olmalı. Bir girişin cihazda başlamasını bekleme süresi bu orana dahil değil.
+Saatler kilitli değil ve özgün iz farklı bir oturumdan: olumlu sonuç dahi
+yalnız bu tarihsel tek-yuvalı yolun cihaz-kopya oranı içindir; yeni
+kısıtlandırılmış modelin veya uygulama uçtan uca hızının kabulü değildir.
+
+```sh
+PYTHON=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python \
+  bash scripts/profile_serial_h2d.sh /home/ilkergalipatak/harpq-phases.WZyFpd \
+  /home/ilkergalipatak/harpq-extent-phases.38wWSb YENI_MUTLAK_DIZIN
+```
