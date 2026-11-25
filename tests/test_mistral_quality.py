@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.mistral_quality import select_windows, token_losses
+from harpq.mistral_quality import select_windows, token_losses, compare_stream_rows
 
 
 class MistralQualityTests(unittest.TestCase):
@@ -20,3 +20,13 @@ class MistralQualityTests(unittest.TestCase):
             with self.assertRaises(ValueError): token_losses(logits,wrong)
         logits[0,0,0]=np.nan
         with self.assertRaises(ValueError): token_losses(logits,labels)
+
+    def test_stream_gate_pairs_both_heldout_windows_with_their_actual_positions(self):
+        gold=np.zeros((8,128,32000),dtype='f4')
+        for idx in (0,7):
+            for t in range(4): gold[idx,t,10*idx+t]=1
+        actual=gold[[0,7],:4].copy()
+        self.assertEqual(compare_stream_rows(gold,actual),0)
+        with self.assertRaises(ValueError): compare_stream_rows(gold,actual[::-1])
+        actual[-1,-1,0]=np.nan
+        with self.assertRaises(ValueError): compare_stream_rows(gold,actual)

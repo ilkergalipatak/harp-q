@@ -27,3 +27,15 @@ def token_losses(logits, labels):
         gold = np.take_along_axis(values,labels[i,:,None],axis=-1)[:,0]
         loss[i] = np.log(np.exp(values).sum(axis=-1))-gold
     return loss
+
+
+def compare_stream_rows(full, native):
+    """Frozen spot check: positions 0..3 of the first and last held-out window."""
+    if full.shape!=(8,128,32000) or native.shape!=(2,4,32000) or native.dtype!=np.float32 or full.dtype!=np.float32:
+        raise ValueError('wrong full or native logits')
+    gold=full[[0,7],:4]
+    if (not np.isfinite(native).all() or not np.isfinite(gold).all()
+            or not np.array_equal(native.argmax(-1), gold.argmax(-1))
+            or not np.allclose(native,gold,atol=.002,rtol=.002)):
+        raise ValueError('streamed sample does not match the dense held-out positions')
+    return float(np.abs(native-gold).max())
