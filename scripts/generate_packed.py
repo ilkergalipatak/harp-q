@@ -15,6 +15,7 @@ from harpq.mistral_spec import TOKENIZER_FILES
 from harpq.prompt_windows import prompt_windows
 from harpq.packet_budget import cache_limits
 from harpq.request_stream import serve_prompts
+from harpq.request_cohort import generate_cohort
 from harpq.streamed_tinyllama import PilotModel
 from harpq.torch_projection import ProjectionSession
 from mistral_mixed_inputs import device_settings
@@ -23,7 +24,7 @@ from run_packet_prefill import TINY_RECEIPT
 
 
 @contextmanager
-def open_generator(a):
+def open_generator(a, *, cohort=False):
     mistral=a.model=='mistral'
     root=a.assets/('full' if mistral else 'prepared')
     if sha256_file(root/'receipt.json')!=(RECEIPT_SHA if mistral else TINY_RECEIPT):
@@ -47,6 +48,24 @@ def open_generator(a):
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
         state.prefill=True;state.prefix=a.prefix
+        if cohort:
+            def infer_many(texts,emit):
+                if not 1<=len(texts)<=8 or any(not isinstance(t,str) or not t.strip() for t in texts):
+                    raise ValueError('cohort mode requires one to eight nonempty prompts')
+                ids=[tokenizer.encode(t,add_special_tokens=True,truncation=False) for t in texts]
+                traffic={k:Counter() for k in ('prompt','decode')}
+                def observe(phase,members,position,logits,cache):
+                    traffic[phase].update(state.counts)
+                outputs=generate_cohort(net,state,order,ids,width=a.cohort_width,prompt_rows=a.prompt_rows,
+                                        new_tokens=a.max_new_tokens,limit=limit,eos=tokenizer.eos_token_id,
+                                        emit=emit,observe=observe)
+                return dict(event='cohort_done',model=a.model,prefix=a.prefix,cohort_width=a.cohort_width,
+                            cache_mib=[gpu>>20,ram>>20],traffic={k:dict(c) for k,c in traffic.items()},
+                            requests=[dict(request=i,prompt_tokens=len(ids[i]),token_ids=t,
+                                           continuation=tokenizer.decode(t,skip_special_tokens=True))
+                                      for i,t in enumerate(outputs)])
+            yield infer_many
+            return
         def infer(text,on_token):
             ids=tokenizer.encode(text,add_special_tokens=True,truncation=False)
             spans=prompt_windows(len(ids),a.prompt_rows,a.max_new_tokens,limit)
@@ -93,6 +112,8 @@ if __name__=='__main__':
     parser.add_argument('--library',type=Path,required=True)
     parser.add_argument('--prompt',action='append',required=True,help='repeat for independent prompts in one session')
     parser.add_argument('--stream',action='store_true',help='flush token IDs and request summaries as NDJSON')
+    parser.add_argument('--cohort-width',type=int,choices=range(1,9),
+                        help='opt in: share each weight packet across independent equal-length requests')
     parser.add_argument('--prefix',type=int,choices=range(1,5),default=2,help='number of ordered 2-bit stages')
     parser.add_argument('--prompt-rows',type=int,choices=range(1,9),default=8)
     placement=parser.add_mutually_exclusive_group()
@@ -107,4 +128,11 @@ if __name__=='__main__':
     args=parser.parse_args()
     def publish(event):
         print(json.dumps(event,ensure_ascii=False,allow_nan=False),flush=True)
-    serve_prompts(args.prompt,lambda:open_generator(args),publish,stream=args.stream)
+    if args.cohort_width is None:
+        serve_prompts(args.prompt,lambda:open_generator(args),publish,stream=args.stream)
+    else:
+        positions=Counter()
+        def emit(request,token):
+            positions[request]+=1
+            if args.stream:publish(dict(event='token',request=request,position=positions[request],id=token))
+        with open_generator(args,cohort=True) as infer_many:publish(infer_many(args.prompt,emit))

@@ -7,6 +7,7 @@ from safetensors import safe_open
 from transformers import LlamaConfig, LlamaForCausalLM
 from transformers.models.llama.modeling_llama import LlamaRotaryEmbedding
 from .device_projection_evidence import CATALOG, checked_file
+from .request_cohort import projection_rows
 
 
 class PacketLinear(torch.nn.Module):
@@ -17,13 +18,13 @@ class PacketLinear(torch.nn.Module):
     def forward(self, x):
         state=self.owner
         prefill=getattr(state,'prefill',False)
-        if (x.ndim!=3 or x.shape[0]!=1 or x.shape[2]!=self.cols or not x.is_contiguous()
-                or not 1<=x.shape[1]<=(8 if prefill else 1)):
+        n=projection_rows(x.shape,self.cols,prefill,getattr(state,'cohort_rows',False))
+        if not x.is_contiguous():
             raise ValueError(f'invalid activation view for {self.name}')
-        if x.shape[1]==1:
+        if n==1:
             y,c=state.session.project(self.name,x.view(-1),self.rows,state.prefix)
         else:
-            y,c=state.session.project_rows(self.name,x[0],self.rows,state.prefix)
+            y,c=state.session.project_rows(self.name,x.view(n,self.cols),self.rows,state.prefix)
         nominal=c['effective']==state.prefix and not c['stop'] and not c['discarded']
         fallback=prefill and c['stop'] in (1,2) and 1<=c['effective']<state.prefix
         if (not (nominal or fallback) or c['activation_h2d'] or c['activation_d2h']):
@@ -37,7 +38,7 @@ class PacketLinear(torch.nn.Module):
             state.counts[k]+=c[k]
         for k in ('gpu_reserved','ram_reserved','host_slot','gpu_slot','device_workspace','host_metadata','bookkeeping'):
             state.memory[k]=max(state.memory[k],c[k])
-        return y.view(1,x.shape[1],self.rows)
+        return y.view(x.shape[0],x.shape[1],self.rows)
 
 
 class PilotModel:
