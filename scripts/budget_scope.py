@@ -73,7 +73,15 @@ def run(a):
     from harpq.read_budget_quality import IDS_SHA as TEACHER_IDS_SHA
     teacher=getattr(a,'teacher',None)
     kv=getattr(a,'kv_shift',None)
+    repaired=getattr(a,'repaired_study',False)
     expected=TEACHER_IDS_SHA if teacher else IDS_SHA
+    if repaired:
+        from harpq.repaired_envelope import UPPER_IDS,PACKAGE,CONTROL,case
+        host,ram,is_native=case(a.host_gib,a.arm)
+        expected=UPPER_IDS
+        if (ram!=a.cache_ram_mib or is_native!=a.read_limit_pilot or
+                sha256_file(root/'fixtures/full/receipt.json')!=PACKAGE or
+                sha256_file(root/'prefix-control')!=CONTROL):raise ValueError('wrong repaired envelope')
     if kv:
         from kv_shift_data import CAL
         expected=CAL
@@ -82,6 +90,7 @@ def run(a):
     cohort=getattr(a,'cohort_width',None)
     adaptive=getattr(a,'read_limit_pilot',False)
     ids=source_ids[:2,:16].tolist() if cohort else source_ids[1 if a.sustained or adaptive else 0,:16].tolist()
+    if repaired:ids=source_ids[0,:16].tolist()
     if teacher:ids=source_ids[a.sample_index,:19].tolist()
     if kv:ids=source_ids[0,:64].tolist()
     out=root/a.name;out.mkdir(mode=0o700)
@@ -103,6 +112,7 @@ def run(a):
              [str(control),str(weights),'14' if a.arm=='q4' else '10','16',str(launch)])
         if a.sustained:cmd.append('--sustained')
         if adaptive:cmd.append('--read-limit-pilot')
+        if repaired and native:cmd.append('--repaired-study')
         if teacher:cmd.append('--teacher-'+teacher)
         if kv:
             cmd=[sys.executable,str(Path(__file__).with_name('budget_kv_shift.py')),str(weights),str(a.library),
@@ -130,6 +140,7 @@ def run(a):
     if a.sources:data['sources']=a.sources
     if cohort:data['cohort_width']=cohort
     if adaptive:data['aligned_read_budget_bytes']=4<<30
+    if repaired:data.update(repaired_study=PACKAGE,fixture_control=CONTROL)
     if teacher:data.update(teacher=teacher,sample_index=a.sample_index,aligned_read_budget_bytes=4<<30)
     if kv:data.update(kv_shift=kv,sample_index=0,aligned_read_budget_bytes=4<<30)
     if cohort and not native:data['control_sha256']=sha256_file(control)

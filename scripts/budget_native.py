@@ -22,11 +22,13 @@ def run():
     trace='--uncapped-decode-trace' in flags
     sustained='--sustained' in flags
     adaptive='--read-limit-pilot' in flags
+    repaired='--repaired-study' in flags
     teachers=set(flags)&{'--teacher-w4','--teacher-adaptive'}
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
     if (len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
-            len(set(flags))!=len(flags) or set(flags)-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot'} or (trace and profile) or len(source_modes)>1):
+            (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace or profile or sustained)) or
+            len(set(flags))!=len(flags) or set(flags)-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -35,6 +37,7 @@ def run():
     from transformers.cache_utils import DynamicCache
     from harpq.integrity import sha256_file
     from harpq.mistral_quality import RECEIPT_SHA
+    from harpq.repaired_envelope import PACKAGE
     from harpq.packet_budget import cache_limits
     from harpq.forward_read_limit import ForwardReadLimit
     from harpq.read_budget_quality import teacher_span
@@ -43,7 +46,8 @@ def run():
     from run_mistral_pilot import build,save
 
     ids=list(map(int,sys.stdin.read().split()))
-    if len(ids)!=(19 if teacher else 16) or min(ids)<0 or max(ids)>=32000 or sha256_file(root/'receipt.json')!=RECEIPT_SHA:
+    receipt=PACKAGE if repaired else RECEIPT_SHA
+    if len(ids)!=(19 if teacher else 16) or min(ids)<0 or max(ids)>=32000 or sha256_file(root/'receipt.json')!=receipt:
         raise ValueError('invalid offline package or prompt')
     _,gpu,ram=cache_limits(None,[gpu_mib,ram_mib])
     device_settings()
@@ -104,7 +108,7 @@ def run():
                                               clock='steady-host-ns',steps=phases,library=sha256_file(library)))
         save(out/'native.json',dict(probe=probe,ids=ids,events=events,io=io,steps=steps,
              occupied=session.resident_bytes(),native_peaks=dict(state.memory),kv_bytes=sum(z.nbytes for z in kv),
-             torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
+             torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=receipt,
              **trace_source_metadata(source_modes,sources,trace,library),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
              **({'extent_groups':groups} if groups else {}),
