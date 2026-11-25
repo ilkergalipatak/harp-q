@@ -52,16 +52,33 @@ class ProjectionSession:
         return gpu.value,ram.value
 
     def project(self, name, x, rows, prefix):
+        if x.ndim != 1: raise ValueError('expected one input vector')
+        return self._project(name, x, rows, prefix, False)
+
+    def project_rows(self, name, x, rows, prefix):
+        if x.ndim != 2 or not 2 <= x.shape[0] <= 8:
+            raise ValueError('expected two to eight prompt rows')
+        return self._project(name, x, rows, prefix, True)
+
+    def _project(self, name, x, rows, prefix, prefill):
         import torch
         self.check_owner()
         if not self.handle: raise RuntimeError('closed projection session')
         if (not torch.is_inference_mode_enabled() or not x.is_cuda or x.device.index!=self.device or
             torch.cuda.current_device()!=self.device or x.requires_grad or x.dtype!=torch.float32 or
-            x.ndim!=1 or not x.is_contiguous() or x.is_neg() or x.numel()<1 or
+            not x.is_contiguous() or x.is_neg() or x.numel()<1 or
             (x.storage_offset()+x.numel())*4>x.untyped_storage().nbytes() or rows<=0 or not 1<=prefix<=4):
             raise ValueError('expected contiguous CUDA FP32 inference vector and valid geometry/prefix')
-        y=torch.empty(rows,device=x.device,dtype=x.dtype)
+        shape=(x.shape[0], rows) if prefill else (rows,)
+        y=torch.empty(shape,device=x.device,dtype=x.dtype)
         stats=(ct.c_uint64*len(FIELDS))()
-        checked(self.lib.hq_project(self.handle,name.encode(),x.data_ptr(),x.numel(),
-            y.data_ptr(),rows,prefix,torch.cuda.current_stream(x.device).cuda_stream,stats,len(stats)))
+        fn=self.lib.hq_project
+        extra=()
+        if prefill:
+            fn=self.lib.hq_project_rows
+            fn.argtypes=[*self.lib.hq_project.argtypes[:7], ct.c_uint, *self.lib.hq_project.argtypes[7:]]
+            fn.restype=ct.c_char_p
+            extra=(x.shape[0],)
+        checked(fn(self.handle,name.encode(),x.data_ptr(),x.numel(),y.data_ptr(),y.numel(),
+                   prefix,*extra,torch.cuda.current_stream(x.device).cuda_stream,stats,len(stats)))
         return y,dict(zip(FIELDS,stats,strict=True))

@@ -15,20 +15,29 @@ class PacketLinear(torch.nn.Module):
         self.name,self.rows,self.cols,self.owner=name,rows,cols,owner
 
     def forward(self, x):
-        if tuple(x.shape)!=(1,1,self.cols) or not x.is_contiguous():
-            raise ValueError(f'invalid activation view for {self.name}')
         state=self.owner
-        y,c=state.session.project(self.name,x.view(-1),self.rows,state.prefix)
-        if (c['effective']!=state.prefix or c['stop'] or c['discarded']
-                or c['activation_h2d'] or c['activation_d2h']):
+        prefill=getattr(state,'prefill',False)
+        if (x.ndim!=3 or x.shape[0]!=1 or x.shape[2]!=self.cols or not x.is_contiguous()
+                or not 1<=x.shape[1]<=(8 if prefill else 1)):
+            raise ValueError(f'invalid activation view for {self.name}')
+        if x.shape[1]==1:
+            y,c=state.session.project(self.name,x.view(-1),self.rows,state.prefix)
+        else:
+            y,c=state.session.project_rows(self.name,x[0],self.rows,state.prefix)
+        nominal=c['effective']==state.prefix and not c['stop'] and not c['discarded']
+        fallback=prefill and c['stop'] in (1,2) and 1<=c['effective']<state.prefix
+        if (not (nominal or fallback) or c['activation_h2d'] or c['activation_d2h']):
             raise ValueError(f'failed nominal projection {self.name}: {c}')
+        if fallback:
+            state.counts['fallback_projections']+=1
+            state.counts['discarded_chunks']+=c['discarded']
         state.names.append(self.name)
         for k in ('requests','gpu_hits','ram_hits','ssd_physical','ssd_logical','weight_h2d','status_d2h',
                   'gpu_evictions','ram_evictions','chunks'):
             state.counts[k]+=c[k]
         for k in ('gpu_reserved','ram_reserved','host_slot','gpu_slot','device_workspace','host_metadata','bookkeeping'):
             state.memory[k]=max(state.memory[k],c[k])
-        return y.view(1,1,self.rows)
+        return y.view(1,x.shape[1],self.rows)
 
 
 class PilotModel:

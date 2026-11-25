@@ -40,13 +40,13 @@ extern "C" const char* hq_open_selective_base(const char* directory, std::uint64
     *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,true});
   });
 }
-extern "C" const char* hq_project(void* handle, const char* id, const float* x,
-    std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, cudaStream_t stream,
+static const char* project(void* handle, const char* id, const float* x,
+    std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, unsigned tokens, cudaStream_t stream,
     std::uint64_t* out, std::size_t count) noexcept {
   return guarded([&] {
     if (!handle || !id || !out || count != 22) throw std::invalid_argument("invalid bridge arguments");
-    const auto r = RunDeviceProjection(*static_cast<CachedChunkSession*>(handle), id,
-                                      {x,nx,nullptr,0,y,ny},prefix,stream);
+    const auto r = RunPrefillProjection(*static_cast<CachedChunkSession*>(handle), id,
+                                      {x,nx,nullptr,0,y,ny},prefix,tokens,stream);
     const auto& c=r.counters; const auto& m=r.memory;
     const std::array<std::uint64_t,22> fields={r.effective_prefix,static_cast<unsigned>(r.stop),
       c.requests,c.gpu_hits,c.ram_hits,c.ssd_logical_bytes,c.ssd_physical_bytes,c.weight_h2d_bytes,
@@ -55,4 +55,14 @@ extern "C" const char* hq_project(void* handle, const char* id, const float* x,
       r.activation_h2d_bytes,r.activation_d2h_bytes,c.computed_chunks,c.discarded_chunks,m.bookkeeping_bytes};
     std::copy(fields.begin(),fields.end(),out);
   });
+}
+extern "C" const char* hq_project(void* h, const char* id, const float* x,
+    std::uint64_t nx, float* y, std::uint64_t ny, unsigned p, cudaStream_t s,
+    std::uint64_t* out, std::size_t n) noexcept {
+  return project(h,id,x,nx,y,ny,p,1,s,out,n);
+}
+extern "C" const char* hq_project_rows(void* h, const char* id, const float* x,
+    std::uint64_t nx, float* y, std::uint64_t ny, unsigned p, unsigned tokens, cudaStream_t s,
+    std::uint64_t* out, std::size_t n) noexcept {
+  return project(h,id,x,nx,y,ny,p,tokens,s,out,n);
 }
