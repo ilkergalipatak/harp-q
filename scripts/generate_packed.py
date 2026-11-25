@@ -18,7 +18,7 @@ from harpq.prompt_windows import prompt_windows
 from harpq.packet_budget import cache_limits
 from harpq.request_stream import serve_prompts
 from harpq.request_cohort import generate_cohort
-from harpq.forward_read_limit import ForwardReadLimit
+from harpq.forward_read_limit import ForwardReadLimit,LayerReadLimit,check_layer_profile
 from harpq.history_lookup import stream_verified
 from harpq.streamed_tinyllama import PilotModel
 from harpq.torch_projection import ProjectionSession
@@ -28,6 +28,7 @@ from run_packet_prefill import TINY_RECEIPT
 
 
 def checked_placement(a,cohort):
+    if getattr(a,'spread_w6_layers',False):check_layer_profile(a,cohort=cohort)
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
     if getattr(a,'history_verify',False):
         verify_history_profile(model=a.model,prefix=a.prefix,cohort=cohort,
@@ -63,11 +64,16 @@ def open_generator(a, *, cohort=False, observe_forward=None):
     verify=getattr(a,'history_verify',False)
     if verify and tokenizer.eos_token_id!=2:raise ValueError('history verification requires the pinned EOS')
     def policy():
+        if spread:return LayerReadLimit(io_limit,net.model.layers,stage_bytes)
         return None if io_limit is None else ForwardReadLimit(io_limit,a.eligible_prefixes)
     def precision(p):
         if p is None:return dict(prefix=a.prefix)
         return dict(aligned_read_budget_bytes=p.limit,eligible_prefixes=list(sorted(p.prefixes)),read_steps=p.steps)
     compact=getattr(a,'compact_ram',False)
+    spread=getattr(a,'spread_w6_layers',False)
+    if spread:
+        from harpq.mistral_mixed import stage_costs
+        stage_bytes=stage_costs(read(root/'weights/manifest.json')['matrices'])[0][2]
     with torch.inference_mode(), generator_rows(getattr(a,'embedding_row_index',None),a.model,cohort,root,
                                                 read_limit=io_limit,verify=verify) as store, \
             ProjectionSession(a.library,root/'weights',gpu,ram,
@@ -188,6 +194,8 @@ if __name__=='__main__':
     precision_group.add_argument('--aligned-read-budget-bytes',type=int,help='cap on aligned weight reads per full forward, excluding model open')
     parser.add_argument('--eligible-prefixes',nargs='+',type=int,choices=range(1,5),
                         help='only these prefixes may run under the byte cap; this is not a quality guarantee')
+    parser.add_argument('--spread-w6-layers',action='store_true',
+                        help='experimental: spend remaining W4 read budget on complete W6 Mistral layers')
     parser.add_argument('--prompt-rows',type=int,choices=range(1,9),default=8)
     placement=parser.add_mutually_exclusive_group()
     parser.add_argument('--compact-ram',action='store_true',help='store selected base packets in variable-size RAM slots')
@@ -204,7 +212,7 @@ if __name__=='__main__':
                         help='maximum input positions including decode; active KV stays on GPU')
     args=parser.parse_args()
     if args.prefix is None:args.prefix=2
-    if args.history_verify:
+    if args.history_verify or args.spread_w6_layers:
         try:checked_placement(args,args.cohort_width is not None)
         except ValueError as exc:parser.error(str(exc))
     if (args.aligned_read_budget_bytes is None)!=(args.eligible_prefixes is None):
