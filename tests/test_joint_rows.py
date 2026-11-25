@@ -4,10 +4,18 @@ import sys
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from joint_row_audit import check_step
+from joint_row_audit import check_step,compare_dense
+import numpy as np
 
 
 class JointRowsTests(unittest.TestCase):
+    def test_dense_comparison_checks_all_positions_not_only_emitted_tokens(self):
+        scores=np.zeros((19,32000),dtype='f4');scores[:,7]=4
+        self.assertEqual(compare_dense(scores,scores.copy(),[7]*4),0)
+        broken=scores.copy();broken[0,1]=0.1
+        with self.assertRaises(ValueError):compare_dense(scores,broken,[7]*4)
+        with self.assertRaises(ValueError):compare_dense(scores,scores,[7,7,8,7])
+
     def test_charge_shared_pages_before_highest_fitting_prefix(self):
         ids=[9,8,9]
         record=dict(prefix=2,quotes=[4096,8192,12288,16384],charged=8192,completed=8192,

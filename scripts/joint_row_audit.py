@@ -29,6 +29,15 @@ def check_step(step,direct,cap,phase):
     return physical+quoted
 
 
+def compare_dense(native,gold,tokens):
+    import numpy as np
+    require(native.shape==gold.shape==(19,32000) and native.dtype==gold.dtype=='float32' and
+            np.isfinite(gold).all() and np.isfinite(native).all() and np.allclose(native,gold,atol=.002,rtol=.002)
+            and np.array_equal(native.argmax(-1),gold.argmax(-1)) and gold[15:].argmax(-1).tolist()==tokens,
+            'independent dense scores mismatch')
+    return float(abs(native-gold).max())
+
+
 def audit(out):
     import numpy as np
     require(sha256_file(IDS)==UPPER_IDS and sha256_file(DENSE)==
@@ -64,9 +73,7 @@ def audit(out):
                     prefixes=prefixes,peak=r['peak'],torch_peak=r['torch_peak'],scores=r['scores'],
                     report=sha256_file(d/'run.json'),row_bytes=[s['row_bytes'] for s in steps])
         if gib==2:
-            require(np.allclose(base,w4,atol=.002,rtol=.002) and
-                    np.array_equal(base.argmax(-1),w4.argmax(-1)),'independent W4 scores mismatch')
-            case['dense_max_abs']=float(abs(base-w4).max())
+            case['dense_max_abs']=compare_dense(base,w4,tokens)
         result[str(gib)]=case
     return result
 
