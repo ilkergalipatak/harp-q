@@ -173,6 +173,18 @@ değişmez. İki cache düzeninde seri ve doğrulamalı çıktıları yeni bir
 dizine almak ve kontrol etmek için `scripts/budget_history_cli.sh`
 kullanılır. Komut deneyi kör panelin yerine geçen bir süre ölçümü değildir.
 
+RTX 4090'da dört yeni CLI süreci (seri/doğrulamalı × iki RAM cache'i)
+başarıyla tamamlandı. Dördü de sekiz ID'yi canlı sırayla yayımladı:
+`[1712,28725,624,989,1712,28725,624,989]` (“three, one two three, one two”).
+Dar cache'te tüm geçişler W4; genişte ilk sekiz prompt konumu W4, sonra
+W6. İki doğrulamalı kolda da 4/4 aday kabul edildi, **7 → 3** decode
+geçişi. Yalnız decode'da hizalı SSD paketleri 256 MiB RAM cache'inde
+22,785 → 9,765 GB; 1.280 MiB cache'te 28,336 → 12,144 GB.
+Kaynak `741d729`; Ubuntu `harpq-blind.C4RI7z/budget-history-cli/audit.json`,
+SHA-256 `cbb808195e69de66d4df7bc1ebc72cbbc89b0dad18bbca9b76dc90aa0768a904`.
+441 Ubuntu Python testi, smoke, iki golden ve demo geçti. Bu istem önceki
+işlev kontrolünde kullanılmıştı; yeni bağımsız kalite örneği değildir.
+
 RTX 4090'da bu komutun serbest metin kontrolünde, “Türkiye'nin başkenti”
 girdisinin sekiz çıktısı iki yolda aynıydı; taslak yoktu (7 → 7 decode).
 “one two three, one two three, one two” girdisinde her iki yolun sekiz

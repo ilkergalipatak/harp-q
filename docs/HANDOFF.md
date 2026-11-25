@@ -1,5 +1,13 @@
 # HARP-Q handoff
 
+**Current tested user path:** [budget-aware history verification and command](HISTORY_VERIFY32.md).
+Source `741d729`, Ubuntu study subdirectory `budget-history-cli-src`. All
+four actual CLI processes and the 441-test CPU suite passed; receipt
+`budget-history-cli/audit.json`. Both supported packet-cache splits
+produced the same eight IDs as their serial control with 7 → 3 decode
+passes on the positive control. No default behavior changed. See below
+for the independent cold, memory-capped comparison, not a CLI timing claim.
+
 [Linux kabul durumu ve gerçek SSD okuması](LINUX_ACCEPTANCE.md): hangi
 eşiklerin ölçüldüğü, hangilerinin açık olduğu ve 32 eski Mistral sürecinin
 açılış dahil okuma denetimi. Kör çalışmanın sonuçlarından bağımsızdır.
