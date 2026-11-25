@@ -18,14 +18,19 @@ from run_mistral_pilot import build,save
 FAMILY='6d579de4e98700c512eba2a7fd5fa1a0b95eeb5722d12a44f9c9b38cdcd7bf2f'
 
 
-@torch.inference_mode()
 def run(a):
+    # This entry point stays bound to the historical calibration set.
+    return score_bound(a,CAL_SHA,32,(3,4) if a.mode=='old' else (1,2,3,4))
+
+
+@torch.inference_mode()
+def score_bound(a,ids_sha,rows,prefixes):
     device_settings();root=a.pilot/'full';r=read(bound(root/'receipt.json',RECEIPT_SHA))
     family=read(bound(a.family/'family.json',FAMILY))
     require(family['frozen_w4']==CANDIDATE and family['original']==RECEIPT_SHA and
             torch.cuda.get_device_name()=='NVIDIA GeForce RTX 4090','wrong family or device')
-    ids=torch.from_numpy(np.load(bound(a.ids,CAL_SHA),allow_pickle=False)).cuda()
-    require(ids.shape==(32,65) and ids.dtype==torch.int64,'wrong inputs')
+    ids=torch.from_numpy(np.load(bound(a.ids,ids_sha),allow_pickle=False)).cuda()
+    require(ids.shape==(rows,65) and ids.dtype==torch.int64 and ids.min()>=0 and ids.max()<32000,'wrong inputs')
     old=a.mode=='old';weights=(root if old else a.family)/'weights'
     manifest=read(bound(weights/'manifest.json',r['manifest_sha256'] if old else family['manifest']))
     shapes={v['id']:tuple(v['original_shape']) for v in manifest['matrices']}
@@ -37,13 +42,13 @@ def run(a):
                  if native else None)
         src=None if native else PackedOracleWeights(weights,shapes,checksum=native_checksum(a.library))
         net,st,order=build(root,True,session,a.library,oracle_source=src)
-        for p in ((3,4) if old else (1,2,3,4)):
+        for p in prefixes:
             row={};st.prefix=p;st.names.clear();st.counts.clear()
             if not native:
                 result=net(input_ids=ids[:,:64].contiguous(),use_cache=False);y=result.logits
-                require(result.past_key_values is None and st.names==order and y.shape==(32,64,32000),'bad dense output')
+                require(result.past_key_values is None and st.names==order and y.shape==(rows,64,32000),'bad dense output')
                 loss=torch.nn.functional.cross_entropy(y.flatten(0,1),ids[:,1:].reshape(-1),reduction='none')
-                np.save(a.out/f'p{p}-nll.npy',loss.reshape(32,64).cpu().numpy(),allow_pickle=False)
+                np.save(a.out/f'p{p}-nll.npy',loss.reshape(rows,64).cpu().numpy(),allow_pickle=False)
                 row['nll']=sha256_file(a.out/f'p{p}-nll.npy')
             else:
                 cache=DynamicCache();out=[];steps=[];prev=None
@@ -65,7 +70,7 @@ def run(a):
             f=a.out/f'p{p}-logits.npy';np.save(f,y.cpu().numpy(),allow_pickle=False)
             row.update(calls=len(order),logits=sha256_file(f));data[p]=row
             print(a.mode,2*p,'bit complete',flush=True)
-    save(a.out/'report.json',dict(mode=a.mode,source=RECEIPT_SHA,family=FAMILY,ids=CAL_SHA,torch=torch.__version__,
+    save(a.out/'report.json',dict(mode=a.mode,source=RECEIPT_SHA,family=FAMILY,ids=ids_sha,torch=torch.__version__,
          library=sha256_file(a.library),device=torch.cuda.get_device_name(),data=data))
 
 
