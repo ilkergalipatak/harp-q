@@ -2,6 +2,12 @@ import unittest
 
 
 class CrossEngineTests(unittest.TestCase):
+    def test_incremental_score_wire_contains_only_observed_input_history(self):
+        from harpq.cross_engine import incremental_wire
+        self.assertEqual(incremental_wire([1]*16,[5,6,2]).split(),[b'3']+[b'1']*16+[b'5',b'6'])
+        self.assertEqual(len(incremental_wire([1]*16,[2]).split()),17)
+        with self.assertRaises(ValueError):incremental_wire([1]*16,[2,5])
+
     def test_score_panel_never_feeds_its_own_answer_and_changes_only_future_padding(self):
         from harpq.cross_engine import score_panel
         h=[([1]*16,[9,2]),([4]*16,[2]),([5]*16,[3]*32),([6]*16,[8,7,2])]

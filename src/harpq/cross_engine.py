@@ -45,3 +45,7 @@ def score_panel(histories):
     if len(histories)!=4:raise ValueError('expected exactly four historical requests')
     seqs=[replay_sequence(prompt,tokens) for prompt,tokens in histories]
     return [s+[fill]*(128-len(s)) for fill in (1,13) for s in seqs],[len(s) for s in seqs]
+
+
+def incremental_wire(prompt,tokens):
+    return ' '.join(map(str,[len(tokens),*replay_sequence(prompt,tokens)])).encode('ascii')
