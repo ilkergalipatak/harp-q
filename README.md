@@ -10,6 +10,10 @@ doluluğuna ve SSD okuma bütçesine göre izin verilen blok profilleri arasınd
 Hazır TinyLlama ve Mistral paketleriyle [kendi prompt'undan çevrimdışı üretim](docs/PACKET_PREFILL.md#kendi-metninle-çalıştırma)
 yapılabilir. Aynı ağırlık paketi GPU'dayken en fazla sekiz prompt tokenına
 uygulanır; autoregresif üretimde sonraki tokenlar eskisi gibi sırayla yürür.
+[İsteğe bağlı doğrulamalı açılış](docs/LAZY_OPEN_GATE.md), tüm ağırlık
+dosyalarını baştan taramadan istenen paketleri GPU öncesi doğrular.
+RTX 4090 Mistral testinde ilk token daha erken, sonraki tokenlar daha geç
+geldi. Eski tam tarama varsayılandır.
 Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`
 her token ID'sini hazır olur olmaz gönderir. [Uzun prompt, model açılış maliyeti
 ve llama.cpp karşılaştırma protokolü](docs/PROMPT_SCALING.md).

@@ -1,5 +1,21 @@
 # HARP-Q handoff
 
+## 2026-11-25: demand-authenticated opening tested on RTX 4090
+
+[Results, external pin, CLI, raw evidence and offline replay](LAZY_OPEN_GATE.md).
+Default v2 remains eager. On Mistral-7B the new session read 24.52 MB at
+open instead of 7.61 GB. All eight 2/4 GiB cold runs finished; TTFT
+fell from 40.63–42.41 s to 13.10–15.17 s, but decode became slower.
+Same-budget logits were byte-identical across modes. A separate accelerated
+whole-pack hash took only 5.18–5.45 s; the full TTFT gap is **not** a
+method-only gain. Next: run an accelerated eager end-to-end control,
+then investigate overlap and longer generations. TinyLlama: both
+four-token streams matched quantized dense replay; only one matched the
+original FP32 checkpoint. No new weights, no active KV paging, no default change.
+Ubuntu sources and evidence: `/home/ilkergalipatak/harpq-demand.1x5jS4`;
+private capped fixture: `/home/ilkergalipatak/harpq-budget.rnCWj3`.
+Native implementation `64c7739`, offline CLI/evidence harness `e8fd72b`.
+
 ## 2026-11-25: Mistral upper-prefix holdout and matched envelopes
 
 [Independent Mistral-7B upper-prefix quality](UPPER_HOLDOUT.md): 64 new test
@@ -14,7 +30,7 @@ Its secondary mixed-history quality is 21.85 PPL, not the static W6 value.
 Under the same no-swap host and 2,560 MiB CUDA-client caps, both GGUF
 controls beat HARP-Q on TTFT, decode and PPL in both orderings. HARP-Q
 decode medians: 2.943–2.944 s at 2 GiB, 4.106–4.119 s at 4 GiB. No
-default change. Next: [opt-in demand-verified opening](LAZY_OPEN_GATE.md)
+default change. The next gate at that point was [opt-in demand-verified opening](LAZY_OPEN_GATE.md)
 without weakening the existing eager v2 path. Warm decode needs a separate
 traffic/compute improvement. Trained MoE and another GPU remain open.
 

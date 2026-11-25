@@ -16,9 +16,12 @@ on **4,096 more targets** meets the margin but finds small positive loss
 differences for both W6 and W8. Q6_K is ahead. The [two-envelope comparison](REPAIRED_ENVELOPES.md)
 measures real adaptive precision history at a 4 GiB read limit instead of
 attributing static W6 quality to a W4→W6 run. Both GGUF controls are
-faster and more accurate at both caps. Prioritize [demand-verified cold
-opening](LAZY_OPEN_GATE.md) as a measurable first-token intervention;
-do not claim that it fixes warm decode. No default switch. Prior W4
+faster and more accurate at both caps. [Demand-verified cold
+opening](LAZY_OPEN_GATE.md) passed the no-unused-pack-read and TTFT gates,
+but regressed warm decode. Compare against accelerated eager SHA end to
+end before attributing the difference to demand loading. Then test overlap
+under unchanged integrity guarantees and at longer request lengths.
+No default switch. Prior W4
 results below refer to the old encoding unless stated.
 
 The [fresh paired Mistral study](READ_BUDGET_QUALITY.md) passed its W4
