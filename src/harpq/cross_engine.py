@@ -2,7 +2,7 @@
 from statistics import median
 import re
 
-from .memory_envelope import sustained_stop
+from .memory_envelope import replay_sequence, sustained_stop
 
 MEASURED='521bdb2ab382b3ed8cccd7fb7f27a1dba1471985cbc6abdcfe95963667583c51'
 DRIVER='cef429d222b2e2ab75e6f35caee3cddf32d13cbb6252dbffd447ba2a54cc9b31'
@@ -38,3 +38,10 @@ def horizons(rows):
         out[k]=dict(count=len(tokens),stop=stop,first_ns=first,matched_ns=first+sum(dt[:length-1]),
                     finish_ns=first+sum(dt),median_decode_ns=median(dt) if dt else None)
     return dict(length=length,arms=out)
+
+
+def score_panel(histories):
+    """Two native and two control histories; score only positions before either future filler."""
+    if len(histories)!=4:raise ValueError('expected exactly four historical requests')
+    seqs=[replay_sequence(prompt,tokens) for prompt,tokens in histories]
+    return [s+[fill]*(128-len(s)) for fill in (1,13) for s in seqs],[len(s) for s in seqs]

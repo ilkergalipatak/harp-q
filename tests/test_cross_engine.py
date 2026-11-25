@@ -2,6 +2,19 @@ import unittest
 
 
 class CrossEngineTests(unittest.TestCase):
+    def test_score_panel_never_feeds_its_own_answer_and_changes_only_future_padding(self):
+        from harpq.cross_engine import score_panel
+        h=[([1]*16,[9,2]),([4]*16,[2]),([5]*16,[3]*32),([6]*16,[8,7,2])]
+        panel,lengths=score_panel(h)
+        self.assertEqual((len(panel),lengths),(8,[17,16,47,18]))
+        for i,(prompt,tokens) in enumerate(h):
+            n=lengths[i]
+            self.assertEqual(panel[i][:n],prompt+tokens[:-1])
+            self.assertEqual(panel[i][:n],panel[i+4][:n])
+            self.assertEqual(len(panel[i]),128)
+            self.assertNotEqual(panel[i][n:],panel[i+4][n:])
+        with self.assertRaises(ValueError):score_panel(h[:3])
+
     def test_transfer_probes_and_hybrid_placement_are_required(self):
         from harpq.cross_engine import control_witness
         err=('NVIDIA GeForce RTX 4090\noffloaded 14/33 layers to GPU\nCPU_Mapped model buffer\nCUDA0 model buffer\n'
