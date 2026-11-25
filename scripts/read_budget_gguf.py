@@ -12,7 +12,11 @@ from score_llama_control import GGUF,Q6
 
 
 def run(a):
-    ids=np.load(bound(a.inputs/'ids.npy',IDS_SHA),allow_pickle=False)
+    score_gguf(a,a.inputs/'ids.npy',IDS_SHA)
+
+
+def score_gguf(a,path,ids_sha):
+    ids=np.load(bound(path,ids_sha),allow_pickle=False)
     require(ids.shape==(32,65) and ids.dtype==np.int64,'wrong frozen input')
     digest={'q4_k_m':GGUF,'q6_k':Q6}[a.mode];bound(a.gguf,digest);a.out.mkdir(mode=0o700)
     raw=a.out/'logits.f32';log=a.out/'stderr'
@@ -24,7 +28,7 @@ def run(a):
     y=np.memmap(raw,dtype='<f4',mode='r',shape=(32,64,32000))
     loss=token_losses(y,ids[:,1:])
     with (a.out/'report.json').open('x') as f:
-        json.dump(dict(mode=a.mode,gguf=digest,exe=sha256_file(a.exe),ids=IDS_SHA,
+        json.dump(dict(mode=a.mode,gguf=digest,exe=sha256_file(a.exe),ids=ids_sha,
                logits=sha256_file(raw),stderr=sha256_file(log),nll=float(loss.mean()),
                ppl=float(np.exp(loss.mean())),windows=loss.mean(axis=1).tolist()),f,sort_keys=True,allow_nan=False)
 

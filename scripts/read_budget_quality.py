@@ -42,6 +42,13 @@ def score(a):
     if (protocol['ids']!=sha256_file(p) or protocol['receipt']!=sha256_file(root/'receipt.json') or
             protocol['receipt']!=RECEIPT_SHA or protocol['data']!=DATA_SHA or protocol['old_ids']!=IDS_SHA or
             protocol['starts']!=fresh_starts(protocol['count'],protocol['old_starts'])):raise ValueError('changed protocol')
+    score_bound_ids(a,p,protocol['ids'])
+
+
+@torch.inference_mode()
+def score_bound_ids(a,p,ids_sha):
+    root=a.pilot/'full'
+    if sha256_file(p)!=ids_sha or sha256_file(root/'receipt.json')!=RECEIPT_SHA:raise ValueError('wrong inputs')
     ids=torch.from_numpy(np.load(p,allow_pickle=False)).cuda()
     if ids.shape!=(32,65) or ids.dtype!=torch.int64 or ids.min()<0 or ids.max()>=32000:raise ValueError('invalid ids')
     device_settings();a.out.mkdir(mode=0o700)
@@ -59,7 +66,7 @@ def score(a):
                 y.shape!=(32,64,32000) or y.dtype!=torch.float32 or not y.isfinite().all()):raise ValueError('incomplete oracle')
         nll=torch.nn.functional.cross_entropy(y.flatten(0,1),ids[:,1:].reshape(-1),reduction='none').reshape(32,64)
         for name,t in [('logits',y),('nll',nll)]:np.save(a.out/(name+'.npy'),t.cpu().numpy(),allow_pickle=False)
-        save(a.out/'report.json',dict(mode=a.mode,receipt=RECEIPT_SHA,ids=protocol['ids'],
+        save(a.out/'report.json',dict(mode=a.mode,receipt=RECEIPT_SHA,ids=ids_sha,
              device=torch.cuda.get_device_name(),lib=sha256_file(a.library),calls=len(order),
              logits=sha256_file(a.out/'logits.npy'),nll=sha256_file(a.out/'nll.npy')))
 
