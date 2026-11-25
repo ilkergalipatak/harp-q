@@ -7,6 +7,14 @@ from pathlib import Path
 from budget_scope import witness, read_bytes
 
 
+def trace_source_metadata(source_modes,sources,trace,library):
+    from harpq.integrity import sha256_file
+    meta={'library':sha256_file(library)} if source_modes or trace else {}
+    if source_modes:meta.update(source_opens=sources,source_mode=next(iter(source_modes)))
+    if trace:meta['capture']='uncapped-first-decode-forward'
+    return meta
+
+
 def run():
     root,library,out=map(Path,sys.argv[1:4])
     gpu_mib,ram_mib,launch=map(int,sys.argv[4:7])
@@ -92,16 +100,16 @@ def run():
         if len(kv)!=64 or any(z.shape!=(1,8,15+len(events),128) or not z.is_cuda for z in kv):
             raise ValueError('nonresident KV')
         np.save(out/'logits.npy',torch.cat(raw).cpu().numpy(),allow_pickle=False)
-        if profile:save(out/'phases.json',dict(schema=1,clock='steady-host-ns',steps=phases,library=sha256_file(library)))
+        if profile:save(out/'phases.json',dict(schema=2 if '--extent-sources' in flags else 1,
+                                              clock='steady-host-ns',steps=phases,library=sha256_file(library)))
         save(out/'native.json',dict(probe=probe,ids=ids,events=events,io=io,steps=steps,
              occupied=session.resident_bytes(),native_peaks=dict(state.memory),kv_bytes=sum(z.nbytes for z in kv),
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
-             **({'source_opens':sources,'source_mode':next(iter(source_modes)),'library':sha256_file(library)} if source_modes else {}),
+             **trace_source_metadata(source_modes,sources,trace,library),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
              **({'extent_groups':groups} if groups else {}),
              **({'teacher':teacher} if teacher else {}),
-             **({'read_steps':policy.steps,'block_reads':block_reads} if policy else {}),
-             **({'capture':'uncapped-first-decode-forward','library':sha256_file(library)} if trace else {})))
+             **({'read_steps':policy.steps,'block_reads':block_reads} if policy else {})))
 
 
 if __name__=='__main__':run()

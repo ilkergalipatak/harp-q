@@ -14,7 +14,7 @@ from harpq.stage_source import opening_count,matched_decode
 from harpq.streamed_protocol import PROMPTS
 
 
-def model_arms(a, cases):
+def model_arms(a, cases, *, phase_cases=frozenset()):
     prior=read(bound(a.prior,PRIOR))['mistral']['compactA']
     ids=np.load(bound(a.ids,IDS_SHA),allow_pickle=False)[0,:16].tolist()
     full=a.root/'fixtures/full';r=read(bound(full/'receipt.json',RECEIPT_SHA))
@@ -29,7 +29,9 @@ def model_arms(a, cases):
                  s['ram_layout'],s['sources'],s['ids'])==('harp',0,4,4<<30,0,2560,[256,1280],'compact',mode,ids)
                 and s['file_pages']>0 and s['cold_resident_pages']==s['events']['oom_kill']==0
                 and 0<s['peak']<=s['limit'] and s['launch']>last and s['cgroup'].endswith('.service')
-                and s['cgroup'] not in scopes and not s.get('phases') and not (d/'phases.json').exists(),'wrong envelope')
+                and s['cgroup'] not in scopes and s.get('phases',False)==(name in phase_cases)
+                and ((d/'phases.json').is_file() if name in phase_cases else not (d/'phases.json').exists()),
+                'wrong envelope')
         scopes.add(s['cgroup']);bound(d/'stderr',s['stderr'])
         require(len(set(re.findall(r'Client \{PID: (\d+), Context ID: \d+\} connected',
                                     (d/'logs/server.log').read_text())))==1,'wrong MPS client count')

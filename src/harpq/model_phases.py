@@ -22,6 +22,26 @@ def decode_phases(raw,ledger,prefix):
     return dict(native_ns=total,ns=ns,counts=counts)
 
 
+def extent_partition(rows,expected_groups,wall_ns):
+    """Replace the *inclusive* SSD wait bucket with three disjoint host intervals."""
+    parts=Counter()
+    groups=0
+    for row in rows:
+        ns=row['ns']; ext=row['extent']
+        g,read,crc=(ext[k] for k in ('groups','direct_readv_ns','crc_account_ns'))
+        if (any(type(v) is not int or v<0 for v in (g,read,crc)) or
+                2*g>row['counts']['ssd_submit_wait'] or (not g and (read or crc)) or
+                read+crc>ns['ssd_submit_wait'] or sum(ns.values())!=row['native_ns']):
+            raise ValueError('extent clocks inconsistent with parent projection')
+        groups+=g
+        parts.update({k:v for k,v in ns.items() if k!='ssd_submit_wait'})
+        parts.update(direct_readv=read,crc_account=crc,ssd_wait_other=ns['ssd_submit_wait']-read-crc)
+    if not rows or groups!=expected_groups or wall_ns<sum(parts.values()):
+        raise ValueError('extent counts or wall envelope inconsistent')
+    parts['outside_native']=wall_ns-sum(parts.values())
+    return dict(parts)
+
+
 def activity_stats(events,ledger,projections):
     """Union is busy time for *recorded* copies, kernels and memsets, not device utilization."""
     sums=Counter();counts=Counter();volume=Counter()

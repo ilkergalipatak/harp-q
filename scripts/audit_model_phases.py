@@ -32,9 +32,9 @@ def inventory(catalog,ram_mib=1280):
     return n,gpu,ram
 
 
-def host_report(path,order,inv,cold,digest):
+def host_report(path,order,inv,cold,digest,*,schema=1):
     d=read(path)
-    require((d['schema'],d['clock'],d['library'],len(d['steps']))==(1,'steady-host-ns',digest,5),'wrong phase capture')
+    require((d['schema'],d['clock'],d['library'],len(d['steps']))==(schema,'steady-host-ns',digest,5),'wrong phase capture')
     n,gpu,ram=inv;series=[]
     for i,rows in enumerate(d['steps']):
         require([r['matrix'] for r in rows]==order,'missing or reordered projections')
