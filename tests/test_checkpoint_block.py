@@ -1,0 +1,41 @@
+import unittest
+import numpy as np
+from harpq.checkpoint_block import block_layout, checkpoint_calls, compare_block, export_sizes, TOKEN_IDS
+from harpq.mixtral_plan import block_tensors
+
+
+class CheckpointBlockTests(unittest.TestCase):
+    def test_complete_real_checkpoint_namespace_and_gqa_geometry(self):
+        s=block_layout(4096,14336,32,8)
+        self.assertEqual({n+'.weight' for n in s},block_tensors(0))
+        pre='model.layers.0.'
+        self.assertEqual(s[pre+'self_attn.k_proj'],(1024,4096))
+        self.assertEqual(s[pre+'block_sparse_moe.experts.7.w2'],(4096,14336))
+        self.assertEqual(s[pre+'block_sparse_moe.gate'],(8,4096))
+        self.assertEqual(s[pre+'input_layernorm'],(4096,))
+        self.assertEqual(len(TOKEN_IDS),4)
+
+    def test_preparation_budget_uses_aligned_four_stage_packs_and_only_four_input_rows(self):
+        s=export_sizes(block_layout(256,512,4,2))
+        self.assertEqual(s['matrices'],28)
+        self.assertEqual(s['shared_fp32_bytes'],4*(256*4+2*256+8*256))
+        self.assertGreater(s['aligned_pack_bytes'],s['logical_packet_bytes'])
+        self.assertEqual(s['aligned_pack_bytes']%4096,0)
+
+    def test_only_checkpoint_named_projections_requested_in_hf_order(self):
+        calls=checkpoint_calls([(7,3),(3,0),(7,0)])
+        self.assertEqual([(n.split('.')[-1],rows) for n,rows in calls[:4]],
+                         [(w+'_proj',3) for w in ('q','k','v','o')])
+        self.assertEqual(calls[4:],[(f'model.layers.0.block_sparse_moe.experts.{e}.{w}',2)
+                         for e in (0,3,7) for w in ('w1','w3','w2')])
+        for bad in ((255,512,4,2),(256,512,0,2),(256,512,4,3)):
+            with self.assertRaises(ValueError):block_layout(*bad)
+
+    def test_hidden_match_cannot_mask_wrong_router_order_or_corrupt_kv(self):
+        r=np.tile(np.arange(8,dtype='f4'),(4,1))
+        v={'hidden':np.ones((4,256),'f4'),'key':np.ones((1,2,4,64),'f4'),
+           'value':np.ones((1,2,4,64),'f4'),'router':r,'top2':np.tile([7,6],(4,1))}
+        self.assertEqual(compare_block(v,v,v,256,4,2)['source_ordered_top2_rows'],4)
+        for key in ('hidden','key','value','router','top2'):
+            bad={**v,key:v[key].copy()};bad[key].flat[0]+=1
+            with self.assertRaises(ValueError):compare_block(bad,v,v,256,4,2)

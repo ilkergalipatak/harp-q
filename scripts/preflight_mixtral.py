@@ -7,6 +7,7 @@ import torch
 import transformers
 from transformers import MixtralConfig,MixtralForCausalLM
 from harpq.integrity import sha256_file
+from harpq.checkpoint_block import block_layout,export_sizes
 from harpq.mixtral_plan import REVISION,INDEX_SHA,CONFIG_SHA,FIRST,FIRST_SIZE,FIRST_SHA,block_shards,block_tensors
 
 
@@ -22,6 +23,11 @@ def inspect(root):
     params=dict(net.named_parameters())
     if len(params)!=995 or set(weights)!=set(params) or not all(v.is_meta for v in params.values()):
         raise ValueError('architecture differs from checkpoint')
+    layout=block_layout(cfg.hidden_size,cfg.intermediate_size,cfg.num_attention_heads,cfg.num_key_value_heads)
+    if ({n+'.weight' for n in layout}!=block_tensors(0) or
+            any(tuple(params[n+'.weight'].shape)!=shape for n,shape in layout.items()) or
+            weights['model.embed_tokens.weight']!=FIRST):
+        raise ValueError('block exporter geometry or embedding source disagrees with checkpoint')
     sources={v['rfilename']:v for v in api['siblings']};shards={}
     if set(weights.values())!={f'model-{i:05}-of-00019.safetensors' for i in range(1,20)}:
         raise ValueError('unexpected shard names')
@@ -36,6 +42,7 @@ def inspect(root):
     return dict(revision=REVISION,config_sha256=CONFIG_SHA,index_sha256=INDEX_SHA,transformers=transformers.__version__,
                 storage_assumption='two bytes per checkpoint element, verified against index payload total',
                 parameters=n,weight_names=len(params),all_meta=True,shards=shards,all_file_bytes=total,
+                block0_prepared_payload=export_sizes(layout),
                 first_shard=FIRST,block0_payload_bytes=2*sum(params[k].numel() for k in block_tensors(0)),
                 expert_payload_bytes=2*sum(params[k].numel() for k in block_tensors(0) if '.experts.0.' in k))
 

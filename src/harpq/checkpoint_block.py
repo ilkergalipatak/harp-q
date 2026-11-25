@@ -1,0 +1,70 @@
+"""Geometry and independent call expectations for the first Mixtral decoder layer."""
+from .routed_experts import expected_calls
+
+BASE='model.layers.0.'
+MOE=BASE+'block_sparse_moe.'
+ATTN=tuple(BASE+'self_attn.'+c+'_proj' for c in 'qkvo')
+SHARED=(BASE+'input_layernorm',BASE+'post_attention_layernorm',MOE+'gate')
+TOKEN_IDS=(1,415,7212,349)  # Fixed IDs, not a claim about an unverified tokenizer.
+
+
+def expert_names(e):
+    if type(e) is not int or not 0<=e<8:raise ValueError('invalid expert')
+    return tuple(MOE+f'experts.{e}.w{w}' for w in (1,2,3))
+
+
+def block_layout(h,f,n,k):
+    if (any(type(v) is not int or v<=0 for v in (h,f,n,k)) or h%n or n%k
+            or (h*k//n)%128 or h%128 or f%128 or (h//n)%2):
+        raise ValueError('unaligned or invalid GQA geometry')
+    s=dict(zip(ATTN,[(h,h),(h*k//n,h),(h*k//n,h),(h,h)],strict=True))
+    s.update(zip(SHARED,[(h,),(h,),(8,h)],strict=True))
+    for e in range(8):s.update(zip(expert_names(e),[(f,h),(h,f),(f,h)],strict=True))
+    return s
+
+
+def checkpoint_calls(routes):
+    if not 1<=len(routes)<=8:raise ValueError('expected 1..8 routed positions')
+    return [(n,len(routes)) for n in ATTN]+[(MOE+f'experts.{e}.{w}',rows)
+                                           for e,w,rows in expected_calls(routes)]
+
+
+def export_sizes(layout):
+    """Exact payload forecast; excludes per-container JSON/index and OS allocation metadata."""
+    from math import prod
+    from .chunk_codec import plan_chunks
+    packets=physical=logical=0
+    for name,shape in layout.items():
+        if name in SHARED:continue
+        plan=plan_chunks(shape)
+        for c in plan.chunks():
+            packets+=4;physical+=4*c.physical_bytes;logical+=4*c.logical_bytes
+    return dict(matrices=len(layout)-len(SHARED),packets=packets,aligned_pack_bytes=physical,
+                logical_packet_bytes=logical,shared_fp32_bytes=4*(sum(prod(layout[n]) for n in SHARED)+
+                                                                 len(TOKEN_IDS)*layout[SHARED[0]][0]))
+
+
+def compare_block(stream,oracle,source,h,n,k):
+    """Kernel parity is a gate. Distance to the unquantized source is descriptive, not parity."""
+    import numpy as np
+    shapes={'hidden':(4,h),'router':(4,8),'top2':(4,2),'key':(1,k,4,h//n),'value':(1,k,4,h//n)}
+    for arm in (stream,oracle,source):
+        if (set(arm)!=set(shapes) or any(v.shape!=shapes[name] or not np.isfinite(v).all()
+                or v.dtype!=(np.int64 if name=='top2' else np.float32) for name,v in arm.items())):
+            raise ValueError('bad hidden, router or KV shapes, dtype or values')
+        ranking=np.argsort(-arm['router'],axis=-1,kind='stable')
+        chosen=np.take_along_axis(arm['router'],ranking[:,:3],axis=-1)
+        if np.any(np.diff(chosen,axis=-1)>=0) or not np.array_equal(arm['top2'],ranking[:,:2]):
+            raise ValueError('ambiguous or incorrect routing evidence')
+    if not np.array_equal(stream['top2'],oracle['top2']):raise ValueError('router parity failure')
+    errors={}
+    for name in ('hidden','router','key','value'):
+        a,b=stream[name],oracle[name]
+        if not np.allclose(a,b,rtol=.002,atol=.002):raise ValueError(name+' parity failure')
+        errors[name]=float(np.abs(a-b).max())
+    original=source['hidden'].astype('f8');norm=float(np.linalg.norm(original))
+    if not norm>0:raise ValueError('degenerate raw reference')
+    return dict(max_abs_vs_packed=errors,source_hidden_relative_l2=float(np.linalg.norm(
+                oracle['hidden'].astype('f8')-original)/norm),
+                source_ordered_top2_rows=int(np.all(oracle['top2']==source['top2'],axis=1).sum()),
+                kv_bytes=stream['key'].nbytes+stream['value'].nbytes)
