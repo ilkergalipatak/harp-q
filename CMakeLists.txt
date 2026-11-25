@@ -5,6 +5,7 @@ project(HARPQ VERSION 0.1.0 LANGUAGES CXX)
 option(HARPQ_FORCE_PORTABLE_CRC32C "Disable CRC32C ISA dispatch for differential testing" OFF)
 option(HARPQ_SCALE_TABLE "Use an exact process-local FP16 scale conversion table" OFF)
 option(HARPQ_ENABLE_CACHE_DIAGNOSTICS "Private bounded host-clock cache diagnostics" OFF)
+option(HARPQ_TRACE_PACK_SUBMITS "Research bridge only: log direct read extents to stderr" OFF)
 if(HARPQ_ENABLE_BORROWED_VALIDATION)
   message(FATAL_ERROR "Borrowed validation experiment was rejected; reproduce source 9d384fd, see docs/HOST_BASELINE.md")
 endif()
@@ -117,6 +118,9 @@ if(NOT HARPQ_ENABLE_CUDA STREQUAL "OFF")
   endif()
 endif()
 
+if(HARPQ_TRACE_PACK_SUBMITS AND NOT (HARPQ_HAS_CUDA AND HARPQ_HAS_IO_URING))
+  message(FATAL_ERROR "HARPQ_TRACE_PACK_SUBMITS needs the Linux CUDA and io_uring projection bridge")
+endif()
 message(STATUS "HARP-Q CUDA targets: ${HARPQ_HAS_CUDA} (requested ${HARPQ_ENABLE_CUDA})")
 message(STATUS
   "HARP-Q io_uring targets: ${HARPQ_HAS_IO_URING} "
