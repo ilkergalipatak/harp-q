@@ -5,6 +5,22 @@ from harpq.history_lookup import confirmation_cases
 
 
 class ConfirmationTests(unittest.TestCase):
+    def test_original_free_history_is_not_its_argmax_on_the_quantized_history(self):
+        from harpq.confirmation import quality_row
+        def scores(ids,extra=0):
+            x=np.zeros((extra+len(ids),32000),np.float32)
+            for i,t in enumerate(ids,extra):x[i,t]=1
+            return x
+        # At output 1 the original chooses a different token. Its second choice on
+        # HARP's history is not what it chose on its own history.
+        w4=[7,2];org=[8,9,2];native=scores(w4,15);free=scores(org)
+        r=quality_row([5]*16,w4,org,native,native,scores([8,2]),free,scores([8,4,2]))
+        self.assertEqual(r['conditional']['matches'],1);self.assertEqual(r['first_free_difference'],1)
+        self.assertEqual(r['original_replay_argmax'],2)
+        self.assertEqual((r['packed_argmax'],r['packed_positions']),(17,17))
+        with self.assertRaises(ValueError):
+            quality_row([5]*16,w4,org,native,native,scores([8,2]),scores([8,4,2]),free)
+
     def test_score_comparison_stops_at_first_different_history_not_before_decision(self):
         from harpq.confirmation import paired_scores
         def logits(tokens):

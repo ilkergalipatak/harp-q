@@ -38,3 +38,26 @@ def gate(rows):
     same=all(v['equal'] is True for v in rows.values())
     return dict(serial_ns=a,verify_ns=b,reduction_pct=100*(a-b)/a,
                 aggregate_gate=aggregate,worst_gate=worst,quality_gate=same,passed=aggregate and worst and same)
+
+
+def quality_row(prompt,w4,original,native,dense,original_on_w4,free,original_on_free):
+    from .generation_quality import conditional_choices
+    from .history_lookup import replay_lookup
+    from .memory_envelope import replay_sequence
+    nq=len(replay_sequence(prompt,w4));replay_sequence(prompt,original)
+    for x,n in ((native,nq),(dense,nq),(original_on_w4,len(w4)),(free,len(original)),(original_on_free,len(original))):
+        if x.dtype!=np.float32 or x.shape!=(n,32000) or not np.isfinite(x).all():
+            raise ValueError('incomplete or nonfinite score matrix')
+    if free.argmax(-1).tolist()!=original:
+        raise ValueError('original on-policy stream has no matching incremental decisions')
+    def opportunity(tokens):
+        r=replay_lookup(prompt,tokens,limit=32)
+        return dict(proposed=r['proposed'],accepted=r['accepted'],saved=r['serial_passes']-r['predicted_passes'],
+                    serial=r['serial_passes'])
+    return dict(first_free_difference=first_difference(w4,original),w4=opportunity(w4),original=opportunity(original),
+                conditional=conditional_choices(native[15:],original_on_w4,w4),
+                packed_positions=nq,packed_argmax=int((dense.argmax(-1)==native.argmax(-1)).sum()),
+                packed_max_abs=float(np.abs(dense-native).max()),packed_close=bool(np.allclose(native,dense,rtol=.002,atol=.002)),
+                original_positions=len(original),original_replay_argmax=int((original_on_free.argmax(-1)==original).sum()),
+                original_replay_max_abs=float(np.abs(original_on_free-free).max()),
+                original_replay_close=bool(np.allclose(original_on_free,free,atol=.002,rtol=.002)))
