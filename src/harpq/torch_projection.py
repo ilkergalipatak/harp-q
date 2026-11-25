@@ -13,14 +13,16 @@ def checked(error):
 
 
 class ProjectionSession:
-    def __init__(self, library, root, gpu, ram, *, selective_base=False):
+    def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False):
+        if compact_ram and (not selective_base or ram<=0):
+            raise ValueError('compact RAM needs selective base and nonzero RAM retention')
         import torch
         self.device = torch.cuda.current_device()
         torch.empty(1,device=f'cuda:{self.device}')  # Make the primary context current.
         self.owner = get_ident()
         self.lib = ct.CDLL(str(Path(library).resolve()))
         ptr, u64, string = ct.c_void_p, ct.c_uint64, ct.c_char_p
-        open_name='hq_open_selective_base' if selective_base else 'hq_open'
+        open_name='hq_open_compact_base' if compact_ram else ('hq_open_selective_base' if selective_base else 'hq_open')
         for name, result, args in (
             (open_name,string,[string,u64,u64,ct.POINTER(ptr)]),('hq_close',None,[ptr]),
             ('hq_project',string,[ptr,string,ptr,u64,ptr,u64,ct.c_uint,ptr,ct.POINTER(u64),ct.c_size_t])):

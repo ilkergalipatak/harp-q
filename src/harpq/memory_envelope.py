@@ -1,5 +1,18 @@
 """Replay per-token observations, keeping Linux block I/O distinct from packet counters."""
 
+def base_hits(ranked,gpu_slots,ram_slots,ram_bytes,compact):
+    """Predict immutable base hits from descending manifest lengths, independently of C++."""
+    gpu=ranked[:gpu_slots]
+    candidates=ranked[gpu_slots:]
+    if not compact:return gpu,candidates[:ram_slots],0
+    used=0;ram=[]
+    for packet in candidates:
+        span=(packet[0]+63)//64*64
+        if span<=ram_bytes-used:
+            ram.append(packet)
+            used+=span
+    return gpu,ram,used
+
 
 def measured_intervals(events,reads,probe,launch):
     if (probe!=[0,2,0] or len(events)!=4 or len(reads)!=5 or

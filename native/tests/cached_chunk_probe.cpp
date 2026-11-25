@@ -382,7 +382,8 @@ void Gemv(const std::string& path) {
   ChunkedContainerReader serial_reader(path);
   const auto gpu_budget = request.value("gpu_budget", std::size_t{0});
   const auto ram_budget = request.value("ram_budget", std::size_t{0});
-  CachedChunkSession session(path, {cap, gpu_budget, ram_budget});
+  const bool compact = request.value("compact_ram", false);
+  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact});
   auto& state = CachedChunkSessionTestAccess::State(session);
   const auto session_fds = FileCount();
   std::size_t observed_vector_high_water = 0;
@@ -473,14 +474,22 @@ void Gemv(const std::string& path) {
         if (operation.contains("corrupt_ram")) {
           const CacheKey key{id, operation.value("corrupt_chunk", std::uint64_t{0}),
                              operation.value("corrupt_stage", std::uint64_t{0})};
-          Require(state.ram_policy && state.ram_policy->Contains(key), "RAM corruption needs resident packet");
-          const auto slot = *state.ram_policy->Plan(key).slot();
-          auto* bytes = state.ram_payload.get() + slot * cap;
+          const auto& chunk = state.reader.matrix(id).chunks.at(key.chunk_index);
+          std::size_t offset;
+          if (compact) {
+            auto* slot = state.base_plan->Compact(chunk);
+            Require(key.stage == 0 && slot && slot->resident, "compact corruption needs resident base");
+            offset = slot->offset;
+          } else {
+            Require(state.ram_policy && state.ram_policy->Contains(key), "RAM corruption needs resident packet");
+            offset = *state.ram_policy->Plan(key).slot() * cap;
+          }
+          auto* bytes = state.ram_payload.get() + offset;
           // CRC case changes valid packed codes; codec case damages the header.
           bytes[operation["corrupt_ram"] == "codec" ? 0 : 20] ^= 1;
           if (operation["corrupt_ram"] == "codec") {
             // Test-only: bypass CRC to prove the independent codec check is fatal too.
-            auto& descriptor = const_cast<ContainerStage&>(*state.ram_entries.at(slot).stage);
+            auto& descriptor = const_cast<ContainerStage&>(*chunk.stages.at(key.stage));
             descriptor.request.expected_crc32c = Crc32c(bytes, descriptor.request.logical_bytes);
           }
         }

@@ -13,6 +13,7 @@ struct WeightCacheConfig {
   std::uint64_t packet_capacity_bytes = 256 * 1024;
   std::uint64_t gpu_cache_bytes = 0, ram_cache_bytes = 0;
   bool selective_base = false;  // Opt-in immutable catalog plan, not a new packet format.
+  bool compact_ram = false;     // Variable-length slots only for statically selected bases.
   void Validate() const;
 };
 

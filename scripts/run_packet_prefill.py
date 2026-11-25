@@ -31,7 +31,8 @@ def run(a):
     device_settings()
     cap = 256 << 20 if a.budget == 'split' else 0
     a.output.mkdir(mode=0o700)
-    with ProjectionSession(a.library, root/'weights', cap, cap, selective_base=bool(cap)) as session:
+    compact=getattr(a,'compact_ram',False)
+    with ProjectionSession(a.library, root/'weights', cap, cap, selective_base=bool(cap),compact_ram=compact) as session:
         if mistral:
             net, state, order = build(root, True, session, a.library)
         else:
@@ -82,6 +83,7 @@ def run(a):
                    occupied=session.resident_bytes(), receipt=receipt, library=sha256_file(a.library),
                    cuda=torch.version.cuda, torch=torch.__version__, device=torch.cuda.get_device_name(),
                    ttft_s=ttft if a.timing else None, logits=None if a.timing else sha256_file(a.output/'logits.npy'))
+        if compact:out['ram_layout']='compact'
         save(a.output/'report.json',out)
         print(a.model,a.mode,a.budget,tokens, out['ttft_s'], flush=True)
 
@@ -94,4 +96,5 @@ if __name__ == '__main__':
     for k in ('assets','library','output'):
         p.add_argument('--'+k,type=Path,required=True)
     p.add_argument('--timing',action='store_true')
+    p.add_argument('--compact-ram',action='store_true')
     run(p.parse_args())

@@ -159,6 +159,9 @@ if(HARPQ_HAS_IO_URING)
     add_test(NAME native.cached_chunk_gemv COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/scripts/check_native_cached_gemv.py --probe $<TARGET_FILE:harpq_cached_chunk_probe>)
     set_tests_properties(native.cached_chunk_gemv PROPERTIES TIMEOUT 240)
+    add_test(NAME native.compact_ram COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_compact_ram.py $<TARGET_FILE:harpq_cached_chunk_probe>)
+    set_tests_properties(native.compact_ram PROPERTIES TIMEOUT 90)
     add_executable(harpq_chunked_container_gemv_probe ../tests/chunked_container_probe.cpp)
     target_link_libraries(harpq_chunked_container_gemv_probe PRIVATE harpq_cache_diagnostics)
     target_link_libraries(harpq_chunked_container_gemv_probe PRIVATE HARPQ::chunked_container_gemv)

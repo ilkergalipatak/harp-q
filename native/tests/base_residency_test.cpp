@@ -29,4 +29,17 @@ int main() {
   auto ram_only = detail::SelectBaseResidency(matrices, 0, 20);
   if (!ram_only.gpu.empty() || ram_only.ram.size()!=5 || ram_only.ram.count(&a[2]))
     throw std::runtime_error("admitted unavailable base");
+  // GPU wins the longest available base. RAM offsets are independent of matrix traversal.
+  auto compact = detail::SelectBaseResidency(matrices, 1, 0, 2*6016);
+  if (!compact.gpu.count(&z[2]) || !compact.ram.empty() || compact.compact.size()!=2 ||
+      compact.compact.at(&a[0]).offset!=0 || compact.compact.at(&a[1]).offset!=6016 ||
+      compact.compact.at(&a[1]).span!=6016 || compact.compact.at(&a[1]).resident)
+    throw std::runtime_error("compact exact boundary, stable ties or cold state");
+  matrices[0].chunks[0].stages[0]->request.logical_bytes=128;
+  auto tail = detail::SelectBaseResidency(matrices,1,0,6016+129);
+  if (tail.compact.size()!=2 || tail.compact.at(&z[0]).offset!=6016 ||
+      tail.compact.at(&z[0]).span!=128 || tail.compact.count(&a[2]))
+    throw std::runtime_error("compact gap must fit smaller available tail, not an unavailable packet");
+  if (!detail::SelectBaseResidency(matrices,0,0,127).compact.empty())
+    throw std::runtime_error("over-budget compact admission");
 }

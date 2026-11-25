@@ -95,7 +95,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
     headroom(state.counters.ssd_physical_bytes, physical);
     headroom(state.counters.discarded_physical_bytes, physical);
     for (const auto* tier : {state.gpu_policy ? &state.counters.gpu : nullptr,
-                             state.ram_policy ? &state.counters.ram : nullptr}) {
+                             state.ram_payload ? &state.counters.ram : nullptr}) {
       if (!tier) { continue; }
       if (packets > std::numeric_limits<std::uint64_t>::max() / 4) { throw std::overflow_error("policy work overflow"); }
       for (auto field : {&CachePolicyCounters::admissions, &CachePolicyCounters::dependency_bypasses,
@@ -130,6 +130,12 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             (stage == 0 && state.base_plan->gpu.count(&chunk)));
         const bool allow_ram = state.ram_policy && (!state.base_plan ||
             (stage == 0 && state.base_plan->ram.count(&chunk)));
+        auto* compact = stage == 0 && state.config.compact_ram ? state.base_plan->Compact(chunk) : nullptr;
+        if (compact && (compact->span > state.config.ram_cache_bytes ||
+            compact->offset > state.config.ram_cache_bytes - compact->span ||
+            descriptor.request.logical_bytes > compact->span)) {
+          throw ContainerError("compact RAM descriptor outside reservation");
+        }
         const bool hit = allow_gpu && state.gpu_policy->Contains(key);
         std::optional<CacheAdmission> plan;
         std::optional<CudaPacketTransfer> transfer;
@@ -150,18 +156,25 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
           transfer.emplace(std::move(*entry.transfer));
           entry.transfer.reset();
         } else {
-          const bool ram_hit = allow_ram && state.ram_policy->Contains(key);
+          const bool ram_hit = compact ? compact->resident : allow_ram && state.ram_policy->Contains(key);
           std::optional<CudaReadySlotLease> ram_ready;
           CudaDirectPacketLoadResult loaded;
           if (ram_hit) {
             record(&WeightCacheCounters::ram_hits, 1);
             record(&WeightCacheCounters::ram_hit_logical_bytes, descriptor.request.logical_bytes);
             state.reader.CheckPackUnchanged(descriptor.pack_index);
-            const auto ram_plan = state.ram_policy->Plan(key);
-            const auto slot = *ram_plan.slot();
-            const auto& entry = state.ram_entries.at(slot);
-            if (entry.chunk != &chunk || entry.stage != &descriptor) { throw ContainerError("RAM policy/payload mismatch"); }
-            const auto* bytes = state.ram_payload.get() + slot * state.config.packet_capacity_bytes;
+            std::optional<CacheAdmission> ram_plan;
+            std::size_t offset = 0;
+            if (compact) {
+              offset = compact->offset;
+            } else {
+              ram_plan = state.ram_policy->Plan(key);
+              const auto slot = *ram_plan->slot();
+              const auto& entry = state.ram_entries.at(slot);
+              if (entry.chunk != &chunk || entry.stage != &descriptor) { throw ContainerError("RAM policy/payload mismatch"); }
+              offset = slot * state.config.packet_capacity_bytes;
+            }
+            const auto* bytes = state.ram_payload.get() + offset;
             HARPQ_DIAG_SET(packet_phase, Validate);
             if (Crc32c(bytes, descriptor.request.logical_bytes) != descriptor.request.expected_crc32c) {
               throw ContainerError("cached RAM CRC mismatch");
@@ -182,7 +195,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             ram_ready.emplace(std::move(*filling).Publish({descriptor.request.packet_id, payload.size(),
                 descriptor.request.physical_bytes, descriptor.request.expected_crc32c}));
             HARPQ_DIAG_SET(packet_phase, Policy);
-            state.ram_policy->Commit(ram_plan, state.counters.requests, descriptor.request.logical_bytes);
+            if (ram_plan) state.ram_policy->Commit(*ram_plan, state.counters.requests, descriptor.request.logical_bytes);
           } else {
             record(&WeightCacheCounters::ssd_attempts, 1);
             HARPQ_DIAG_SET(packet_phase, SourceSetup);
@@ -221,7 +234,15 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
                   payload.capacity() + decoded.packed_codes.capacity() + decoded.scales.capacity() * sizeof(float));
               state.memory.host_validation_peak_bytes = std::max(state.memory.host_validation_peak_bytes, r.host_validation_peak_bytes);
               if (decoded.packed_codes.size() != chunk.code_bytes) { throw StageCodecError("chunk code geometry mismatch"); }
-              if (allow_ram) {
+              if (compact) {
+                HARPQ_DIAG_SET(packet_phase, RamCopy);
+                std::copy(payload.begin(), payload.end(), state.ram_payload.get() + compact->offset);
+                compact->resident = true;  // Publish only after the same SSD CRC and codec gates as fixed slots.
+                state.base_plan->occupied += compact->span;
+                state.memory.ram_high_water_bytes = std::max<std::uint64_t>(
+                    state.memory.ram_high_water_bytes, state.base_plan->occupied);
+                record_ram(&CachePolicyCounters::admissions, 1);
+              } else if (allow_ram) {
                 HARPQ_DIAG_SET(packet_phase, Policy);
                 const auto ram_plan = state.ram_policy->Plan(key);
                 // RAM admission precedes GPU admission and cannot depend on GPU residency.

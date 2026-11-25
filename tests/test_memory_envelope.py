@@ -3,6 +3,21 @@ from harpq.memory_envelope import measured_intervals
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_compact_prediction_uses_padded_lengths_gpu_first_and_fits_tail(self):
+        from harpq.memory_envelope import base_hits
+        shapes=[(130,4096),(129,4096),(100,4096),(63,4096)]
+        self.assertEqual(base_hits(shapes,1,2,192,False),(shapes[:1],shapes[1:3],0))
+        self.assertEqual(base_hits(shapes,1,2,192,True),(shapes[:1],shapes[1:2],192))
+        self.assertEqual(base_hits(shapes,1,2,190,True),(shapes[:1],shapes[2:3],128))
+        self.assertEqual(base_hits(shapes,1,2,128+64,True)[1],shapes[1:2])
+        self.assertEqual(base_hits(shapes,2,0,192,True),(shapes[:2],shapes[2:],192))
+
+    def test_reject_compact_without_selective_base_or_ram(self):
+        from harpq.torch_projection import ProjectionSession
+        for selective,ram in ((False,512),(True,0)):
+            with self.assertRaisesRegex(ValueError,'compact RAM'):
+                ProjectionSession(None,None,0,ram,selective_base=selective,compact_ram=True)
+
     def test_actual_io_and_each_decode_separated(self):
         events=[[i,t,10,20,30+5*i] for i,t in enumerate([4,2,0,1])]
         r=measured_intervals(events,[100,200,240,320,320],[0,2,0],10)

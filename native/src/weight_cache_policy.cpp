@@ -26,6 +26,9 @@ bool VictimLess(const CachePolicyEntry& a, const CachePolicyEntry& b) noexcept {
 }  // namespace
 
 void WeightCacheConfig::Validate() const {
+  if (compact_ram && (!selective_base || !ram_cache_bytes)) {
+    throw std::invalid_argument("compact RAM requires selective base retention and a RAM budget");
+  }
   const auto cap = packet_capacity_bytes;
   if (!cap || cap % 4096 || gpu_cache_bytes % cap || ram_cache_bytes % cap) {
     throw std::invalid_argument("invalid packet alignment or nonintegral cache slots");

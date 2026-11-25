@@ -7,7 +7,7 @@ import numpy as np
 from audit_mistral_quality import IDS_SHA
 from harpq.chunk_codec import ChunkLayout
 from harpq.integrity import sha256_file
-from harpq.memory_envelope import measured_intervals
+from harpq.memory_envelope import base_hits, measured_intervals
 from harpq.mistral_quality import RECEIPT_SHA
 from score_llama_control import GGUF,Q6,PREVIOUS
 
@@ -20,19 +20,24 @@ def bound(p,h):
     return p
 
 
-def packets(catalog,gpu,ram,warm):
+def packet_plan(catalog,gpu,ram,warm,compact=False,projections=224,stages=3):
     entries=catalog['matrices']
-    if len(entries)!=224:raise ValueError('wrong projection inventory')
+    if len(entries)!=projections or len({e['id'] for e in entries})!=projections:raise ValueError('wrong projection inventory')
     chunks=[]
     for e in entries:
         layout=ChunkLayout(tuple(e['original_shape']),e['group_size'],e['total_stage_count'],e['chunk_tile_columns'])
         chunks.extend((c.logical_bytes,c.physical_bytes) for c in layout.chunks())
-    chunks.sort(reverse=True);n=3*len(chunks)
-    gs=chunks[:gpu*4] if warm else [];hits=chunks[:(gpu+ram)*4] if warm else []
-    logical=3*sum(c[0] for c in chunks);physical=3*sum(c[1] for c in chunks)
+    chunks.sort(reverse=True);n=stages*len(chunks)
+    gs,rs,occupied=base_hits(chunks if warm else [],gpu*4,ram*4,ram<<20,compact)
+    hits=gs+rs
+    logical=stages*sum(c[0] for c in chunks);physical=stages*sum(c[1] for c in chunks)
     return dict(chunks=n,requests=n,gpu_hits=len(gs),ram_hits=len(hits)-len(gs),gpu_evictions=0,ram_evictions=0,
                 ssd_logical=logical-sum(c[0] for c in hits),ssd_physical=physical-sum(c[1] for c in hits),
-                weight_h2d=logical-sum(c[0] for c in gs),status_d2h=4*(224+n))
+                weight_h2d=logical-sum(c[0] for c in gs),status_d2h=4*(projections+n)),occupied
+
+
+def packets(catalog,gpu,ram,warm):
+    return packet_plan(catalog,gpu,ram,warm)[0]
 
 
 def run(a):

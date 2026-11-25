@@ -9,7 +9,9 @@ from budget_scope import witness, read_bytes
 
 def run():
     root,library,out=map(Path,sys.argv[1:4])
-    gpu_mib,ram_mib,launch=map(int,sys.argv[4:])
+    gpu_mib,ram_mib,launch=map(int,sys.argv[4:7])
+    compact=sys.argv[7:]==['--compact-ram']
+    if sys.argv[7:] and not compact:raise ValueError('unknown RAM layout')
     probe=witness()
     import numpy as np
     import torch
@@ -26,7 +28,7 @@ def run():
         raise ValueError('invalid offline package or prompt')
     _,gpu,ram=cache_limits(None,[gpu_mib,ram_mib])
     device_settings()
-    with torch.inference_mode(), ProjectionSession(library,root/'weights',gpu,ram,selective_base=True) as session:
+    with torch.inference_mode(), ProjectionSession(library,root/'weights',gpu,ram,selective_base=True,compact_ram=compact) as session:
         net,state,order=build(root,True,session,library)
         state.prefix=3;state.prefill=True
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]

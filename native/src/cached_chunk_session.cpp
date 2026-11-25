@@ -58,7 +58,7 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
   const auto cap = static_cast<std::size_t>(config.packet_capacity_bytes);
   if (config.selective_base) {
     base_plan = detail::SelectBaseResidency(reader.matrices(), config.gpu_cache_bytes / cap,
-                                            config.ram_cache_bytes / cap);
+        config.compact_ram ? 0 : config.ram_cache_bytes / cap, config.compact_ram ? config.ram_cache_bytes : 0);
   }
   ring = std::make_unique<CudaPacketRing>(PacketRingConfig{1, cap, 4096});
   streaming_pool = std::make_unique<CudaPacketDevicePool>(1, cap);
@@ -69,11 +69,11 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
     retention_pool = std::make_unique<CudaPacketDevicePool>(config.gpu_cache_bytes / cap, cap);
   }
   if (config.ram_cache_bytes) {
-    ram_policy = std::make_unique<WeightCacheTier>(config.ram_cache_bytes, cap);
+    if (!config.compact_ram) ram_policy = std::make_unique<WeightCacheTier>(config.ram_cache_bytes, cap);
     if (fail_ram_allocation) { fail_ram_allocation = false; throw std::bad_alloc(); }
     ram_payload.reset(new std::uint8_t[static_cast<std::size_t>(config.ram_cache_bytes)]);
   }
-  ram_entries.resize(config.ram_cache_bytes / cap);
+  if (!config.compact_ram) ram_entries.resize(config.ram_cache_bytes / cap);
   gpu_entries.resize(config.gpu_cache_bytes / cap);
   memory.registered_host_bytes = ring->slot_count() * ring->slot_stride();
   memory.streaming_device_bytes = streaming_pool->slot_count() * streaming_pool->slot_capacity();
@@ -81,6 +81,11 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
   memory.ram_reserved_bytes = ram_payload ? config.ram_cache_bytes : 0;
   memory.bookkeeping_bytes = Add(sizeof(CachedChunkSession), Add(sizeof(Impl),
       Add(Bytes(gpu_entries.capacity(), sizeof(GpuEntry)), Bytes(ram_entries.capacity(), sizeof(RamEntry)))));
+  if (config.compact_ram) {
+    // Account for plan records; allocator/hash-node overhead is not an exact RSS measure.
+    memory.bookkeeping_bytes = Add(memory.bookkeeping_bytes,
+        Bytes(base_plan->compact.size(), sizeof(decltype(base_plan->compact)::value_type)));
+  }
   if (memory.registered_host_bytes != cap || memory.streaming_device_bytes != cap ||
       memory.gpu_reserved_bytes != config.gpu_cache_bytes || memory.ram_reserved_bytes != config.ram_cache_bytes) {
     throw ContainerError("session reservation differs from requested budget");
@@ -97,6 +102,7 @@ void CachedChunkSession::Impl::CheckAccess(bool allow_poisoned) const {
 }
 WeightCacheStats CachedChunkSession::Impl::Snapshot() const {
   WeightCacheStats result{counters, memory, poisoned};
+  if (config.compact_ram) result.memory.ram_occupied_bytes = base_plan->occupied;
   for (const auto& entry : gpu_entries) {
     if (entry.transfer) { result.memory.gpu_occupied_bytes += config.packet_capacity_bytes; }
   }
@@ -123,6 +129,7 @@ void CachedChunkSession::ClearWeights() {
   if (impl_->ram_policy) { impl_->ram_policy->ValidateClear(); }
   if (impl_->gpu_policy) { impl_->gpu_policy->Clear(); }
   if (impl_->ram_policy) { impl_->ram_policy->Clear(); }
+  if (impl_->config.compact_ram) impl_->base_plan->ClearCompact();
   for (auto& entry : impl_->gpu_entries) { entry = Impl::GpuEntry{}; }
   for (auto& entry : impl_->ram_entries) { entry = Impl::RamEntry{}; }
 }

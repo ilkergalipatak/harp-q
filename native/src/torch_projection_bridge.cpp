@@ -40,6 +40,12 @@ extern "C" const char* hq_open_selective_base(const char* directory, std::uint64
     *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,true});
   });
 }
+extern "C" const char* hq_open_compact_base(const char* directory, std::uint64_t gpu,
+                                            std::uint64_t ram, void** handle) noexcept {
+  return guarded([&] {
+    *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,true,true});
+  });
+}
 static const char* project(void* handle, const char* id, const float* x,
     std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, unsigned tokens, cudaStream_t stream,
     std::uint64_t* out, std::size_t count) noexcept {
