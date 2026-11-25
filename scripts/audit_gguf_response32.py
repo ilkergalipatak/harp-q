@@ -7,6 +7,7 @@ import numpy as np
 from audit_compact_budget import bound,read,require
 from harpq.cross_engine import cases,name,horizons,control_witness,MEASURED,DRIVER
 from harpq.integrity import sha256_file
+from harpq.history_lookup import replay_lookup
 from harpq.memory_envelope import measured_intervals
 from harpq.repaired_envelope import CONTROL,PACKAGE,UPPER_IDS,auth32_name
 from run_mistral_pilot import save
@@ -37,13 +38,15 @@ def audit(a):
         t=measured_intervals(e,io,probe,s['launch'],sustained=True);last=e[-1][-1]
         require(t['tokens']==sequences.setdefault((row,arm),t['tokens']),'unstable greedy repeat')
         rows[label]=dict(**t,scope=sha256_file(d/'scope.json'),peak=s['peak'],source=sha256_file(log))
-    pairs={}
+    pairs={};lookup={}
     for row in (7,31):
+        lookup[row]=replay_lookup(ids[row,:16].tolist(),old['rows'][auth32_name(row,'helper','A')]['tokens'])
         for rep in ('A','B'):
             arms={k:old['rows'][auth32_name(row,k,rep)] for k in ('fast','serial','helper')}
             arms.update({k:rows[name(row,k,rep)] for k in files})
             pairs[f'{row}{rep}']=horizons(arms)
-    return dict(harp=MEASURED,driver=DRIVER,gguf=dict(q4=GGUF,q6=Q6),ids=UPPER_IDS,rows=rows,pairs=pairs)
+    return dict(harp=MEASURED,driver=DRIVER,gguf=dict(q4=GGUF,q6=Q6),ids=UPPER_IDS,rows=rows,pairs=pairs,
+                offline_harp_lookup=lookup)
 
 
 if __name__=='__main__':
