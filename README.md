@@ -18,6 +18,7 @@ GPU ve RAM paket saklama alanını bağımsız seçmek için örneğin
 [Gerçek RAM/CUDA sınırları altında Mistral W6, Q6_K ve Q4_K_M karşılaştırması](docs/CONSTRAINED_W6.md).
 İsteğe bağlı `--compact-ram`, aynı RAM alanında daha fazla temel paket tutar.
 [TinyLlama doğruluk testi ve Mistral'da token başına ölçülen %12,06 daha az disk okuması](docs/COMPACT_RAM.md).
+[Mistral W6'da token süresi: disk beklemesi, doğrulama ve gerçek GPU kopyaları](docs/MISTRAL_DECODE_PHASES.md).
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve

@@ -25,8 +25,11 @@ Q6_K vs progressive W6. At fixed 4 GiB host / 2.5 GiB CUDA-client ceilings, an e
 1 GiB of dedicated HARP-Q RAM retention saved exactly 560 MiB per generated token;
 weight H2D remained unchanged. [Compact storage at that same envelope](COMPACT_RAM.md)
 now saves a further 555,233,280 B/decode token with identical W6 logits; weight H2D
-is still 5,294,946,304 B/token and conventional Q6_K remains faster. Next separate
-per-packet validation/source setup, H2D and compute costs before changing the pipeline.
+is still 5,294,946,304 B/token and conventional Q6_K remains faster. The
+[full-model host/device breakdown](MISTRAL_DECODE_PHASES.md) measures ~2.16 s
+in submit/wait (includes direct-path CRC), 1.55 s in host validation, and
+0.51 s in source setup per decode. Next test stage-bounded direct-source
+reuse at fixed bytes and logits; no pipeline/overlap gain has yet been shown.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope.

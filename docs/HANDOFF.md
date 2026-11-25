@@ -1,5 +1,34 @@
 # HARP-Q handoff
 
+## 2026-11-25: where a warm Mistral W6 token waits
+
+Source `907c19f`; Ubuntu evidence, clean checkout and bundle:
+`/home/ilkergalipatak/harpq-phases.WZyFpd`. See [phase definitions, hardware,
+individual device activities and replay](MISTRAL_DECODE_PHASES.md). No new weights.
+
+- Two matched clean ON/OFF pairs, plus a retained but timing-excluded pair
+  whose last sample overlapped CPU tests. All use the prior validated
+  compact pack, private cold model files, 4 GiB no-swap / 2,560 MiB MPS cap;
+  all preserve the four IDs, complete 19×32,000 logits, GPU KV and traffic.
+- Exclusive HOST phase medians: 2.161 s SSD submit/wait including direct CRC,
+  1.553 s host validation, 1.195 s compute/wait/finite and 0.505 s setting up
+  25,311 direct reads. These are not measurements of pure disk or kernel service.
+- Separate uncapped process, first warm decode only, Nsight/CUPTI, same logits:
+  34,304 physical H2D copies (5,294,946,304 B, 235.631 ms total) and 35,328
+  packet GEMV kernels (398.256 ms). Do not add these to the host times.
+- Clean replay reproduced `bdebcd634cd8132d024ff76937dcd2c4c0c8af79d22c7a2958895b858a2b666a`.
+  Mac and Linux: 296 Python tests, smoke and both goldens; Mac CPU build
+  10 native passes/17 explicit skips; RTX 4090 diagnostic CUDA build 27/27,
+  plus the dedicated four-prefix ownership/one-shot/invalid-call test.
+  Rebuilt normal .so differs in binary SHA from the prior normal .so but
+  its separate capped `phaseRelease` run reproduced the full logit file,
+  five packet ledgers, occupancy, KV and all three observed block-read deltas.
+
+Next bounded engineering experiment: reuse the direct file/queue for consecutive
+misses within one projection stage; verify error paths, immutable-file checks,
+FD lifetime and unchanged bytes/logits before evaluating the prespecified ≥5%
+decode gate. No asynchronous overlap or larger MoE inference claim.
+
 ## 2026-11-25: compact on-demand RAM bases, tested on both models
 
 Measured source `c26ed65`, recovery bundle and verified clean checkout in

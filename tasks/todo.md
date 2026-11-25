@@ -37,8 +37,11 @@
   the same 4 GiB host / 2.5 GiB CUDA budget; retain complete dependency, rollback
   and checksum behavior, compare real token traffic and report actual H2D.
   [Two model checks and measured AB/BA pairs](../docs/COMPACT_RAM.md).
-- [ ] Attribute remaining warm W6 decode time to source setup, read wait,
-  validation, H2D and compute; keep diagnostics separate from timing runs.
+- [x] Attribute remaining warm W6 decode time to source setup, read wait,
+  validation, H2D and compute; [exclusive host phases and independent device activities](../docs/MISTRAL_DECODE_PHASES.md).
+- [ ] Test single-source reuse within one matrix stage; keep per-read identity
+  and CRC checks, bounded FDs and no speculative requests. Require ≥5% matched
+  warm decode improvement in both fresh pairs at unchanged logits and traffic.
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 
