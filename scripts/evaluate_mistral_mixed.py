@@ -24,9 +24,9 @@ def grouped_linear(x,prefixes,linear):
 
 
 class MultiPrefixLinear(torch.nn.Module):
-    def __init__(self,name,state,modes):
+    def __init__(self,name,state,modes,*,arms=MODES):
         super().__init__()
-        self.name=name;self.state=state;self.prefixes=tuple(precision(name,modes[m]) for m in MODES)
+        self.name=name;self.state=state;self.prefixes=tuple(precision(name,modes[m]) for m in arms)
 
     def forward(self,x):
         self.state.names.append(self.name)
