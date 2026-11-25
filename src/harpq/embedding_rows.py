@@ -54,7 +54,7 @@ class RowStore:
         if ((magic,rows,cols,sha.hex())!=(_MAGIC,self.rows,self.cols,source_sha)
                 or not 8<offset<=65544):raise ValueError('wrong row index binding')
         self.source_sha=source_sha; self.hashes=memoryview(data)[_HEADER.size:]; self.offset=offset
-        self.f=source.open('rb',buffering=0)
+        self.f=self._open(source)
         try:
             if os.fstat(self.f.fileno()).st_size!=offset+rows*cols*4:raise ValueError('wrong embedding size')
             if hasattr(os,'posix_fadvise'):os.posix_fadvise(self.f.fileno(),0,0,os.POSIX_FADV_RANDOM)
@@ -65,16 +65,26 @@ class RowStore:
     def __enter__(self):return self
     def __exit__(self,*exc):self.f.close()
 
-    def gather(self,ids):
+    @staticmethod
+    def _open(source):return source.open('rb',buffering=0)
+
+    def _ids(self,ids):
         if not 1<=len(ids)<=64 or any(type(i) is not int or not 0<=i<self.rows for i in ids):
             raise ValueError('expected 1..64 valid embedding IDs')
+        return tuple(ids)
+
+    def _verified(self,i,row):
+        if len(row)!=self.cols*4 or sha256(row).digest()!=self.hashes[32*i:32*(i+1)]:
+            raise ValueError('embedding row integrity failure')
+        return row
+
+    def gather(self,ids):
+        ids=self._ids(ids)
         width=self.cols*4;batch={}
         for i in dict.fromkeys(ids):
             row=os.pread(self.f.fileno(),width,self.offset+i*width)
             self.payload_bytes+=len(row)
-            if len(row)!=width or sha256(row).digest()!=self.hashes[32*i:32*(i+1)]:
-                raise ValueError('embedding row integrity failure')
-            batch[i]=row
+            batch[i]=self._verified(i,row)
         return b''.join(batch[i] for i in ids)
 
 
