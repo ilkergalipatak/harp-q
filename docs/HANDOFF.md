@@ -6,6 +6,18 @@ the joint read cap. Native 4-token validation and independent position-
 and layer-aware dense replay must run **after** the two clock-related
 units and the resident-W4 experiment; never alongside a timed GPU worker.
 Use the existing repaired package and row index, not new model weights.
+Frozen runner `c428a1b`; 474 Mac reference tests plus smoke/goldens passed.
+Mac native CPU: 13 passed, 20 explicit Linux/CUDA skips. Mac terminal
+session `38381` will transfer its 28 KiB source-only bundle only after the
+resident-W4 audit exists and its unit is inactive. Expected Ubuntu sibling
+`layer-spread-c428a1b`, unit `harpq-layer-spread-psnrkq.service`. Check
+`cpu.log`, `job.log`, both `panel/h*/run.json` and `panel/audit.json`.
+Do not conflate this waiting state with GPU verification of layer spread.
+
+The portable `doctor` previously declared NVIDIA tests unavailable even on
+the Ubuntu machine. Source `27fae4d` separates device visibility, explicit
+native build inspection and actually executing benchmarks. `--native-build`
+is read-only. This correction is not needed to reproduce frozen experiments.
 
 [Production static W4 comparison](RESIDENT_W4.md): source `2ff7a29`
 is prepared locally. The Mistral clock panel retains sole GPU use until

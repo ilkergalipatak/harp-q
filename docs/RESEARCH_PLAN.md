@@ -60,11 +60,10 @@ not blind test prompts or a win against GGUF. Independent packed-dense
 replay matched 376/376 decisions; original-checkpoint agreement on W4
 histories was only 213/256. On its own continuations the original offered
 22 rather than 30 avoidable weight passes (offline, not a timed FP32 result).
-The [blind dense comparison](BLIND_DENSE.md) is now registered and running:
-six new prompts, matched RAM/GPU ceilings, both HARP-Q paths and the existing
-Q4_K_M. The 192 future corpus labels are sealed separately from timed inputs.
+The [blind dense comparison](BLIND_DENSE.md) completed on six prompts with
+matched RAM/GPU ceilings and independent scoring on 192 corpus targets.
+Q4_K_M was faster and had lower loss than both HARP-Q paths at both caps.
 Keep short, nonrepeating or divergent responses; do not tune on this split.
-The outcome needs both the timing audit and independent quality replay.
 The [transport floor](DENSE_LINK_FLOOR.md) rules out targeting the
 4 GiB Q4_K_M warm interval with unchanged W6 bytes and single-token GPU
 passes, even with zero compute cost. Prioritize fewer actual bytes per
