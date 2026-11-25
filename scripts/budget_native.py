@@ -14,8 +14,11 @@ def run():
     trace='--uncapped-decode-trace' in flags
     sustained='--sustained' in flags
     adaptive='--read-limit-pilot' in flags
+    teachers=set(flags)&{'--teacher-w4','--teacher-adaptive'}
+    teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources'}
-    if len(set(flags))!=len(flags) or set(flags)-source_modes-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot'} or (trace and profile) or len(source_modes)>1:
+    if (len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
+            len(set(flags))!=len(flags) or set(flags)-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -26,12 +29,13 @@ def run():
     from harpq.mistral_quality import RECEIPT_SHA
     from harpq.packet_budget import cache_limits
     from harpq.forward_read_limit import ForwardReadLimit
+    from harpq.read_budget_quality import teacher_span
     from harpq.torch_projection import ProjectionSession
     from mistral_mixed_inputs import device_settings
     from run_mistral_pilot import build,save
 
     ids=list(map(int,sys.stdin.read().split()))
-    if len(ids)!=16 or min(ids)<0 or max(ids)>=32000 or sha256_file(root/'receipt.json')!=RECEIPT_SHA:
+    if len(ids)!=(19 if teacher else 16) or min(ids)<0 or max(ids)>=32000 or sha256_file(root/'receipt.json')!=RECEIPT_SHA:
         raise ValueError('invalid offline package or prompt')
     _,gpu,ram=cache_limits(None,[gpu_mib,ram_mib])
     device_settings()
@@ -46,11 +50,11 @@ def run():
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
         sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
         kv_trace=[];occupancy=[]
-        policy=ForwardReadLimit(4<<30,[2,3]) if adaptive else None
+        policy=ForwardReadLimit(4<<30,[2] if teacher=='--teacher-w4' else [2,3]) if adaptive or teacher else None
         block_reads=[]
         if sustained and net.config.eos_token_id!=2:raise ValueError('unexpected Mistral EOS')
         for i in range(33 if sustained else 5):
-            z=x[:,8*i:8*(i+1)] if i<2 else nxt
+            z=x[:,teacher_span(i)] if teacher else (x[:,8*i:8*(i+1)] if i<2 else nxt)
             state.names.clear();state.counts.clear()
             if trace and i==2:
                 torch.cuda.synchronize()
@@ -92,7 +96,8 @@ def run():
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
              **({'source_opens':sources,'source_mode':next(iter(source_modes)),'library':sha256_file(library)} if source_modes else {}),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
-             **({'read_steps':policy.steps,'block_reads':block_reads} if adaptive else {}),
+             **({'teacher':teacher} if teacher else {}),
+             **({'read_steps':policy.steps,'block_reads':block_reads} if policy else {}),
              **({'capture':'uncapped-first-decode-forward','library':sha256_file(library)} if trace else {})))
 
 
