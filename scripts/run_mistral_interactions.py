@@ -7,7 +7,7 @@ import torch
 from evaluate_mistral_mixed import MultiPrefixLinear
 from freeze_mistral_interactions import OLD_PLAN
 from harpq.integrity import sha256_file
-from harpq.mistral_interactions import arms
+from harpq.mistral_interactions import arms,old_profile_ablation
 from harpq.mistral_quality import RECEIPT_SHA
 from mistral_mixed_inputs import device_settings
 from run_mistral_pilot import build,read,save
@@ -19,11 +19,13 @@ PROTOCOL='e096efaaeac2a09bcdc5e28c28aceff10fc8572af516fcd7005de9e6cab47d9b'
 def setup(root,prior,phase):
     if sha256_file(root/'inputs/protocol.json')!=PROTOCOL or sha256_file(prior/'plan.json')!=OLD_PLAN:
         raise ValueError('unrecognized protocol or prior plan')
-    manifest=read(root/'inputs/protocol.json')['phases'][phase]
-    file=root/'inputs'/(phase+'.npy')
+    split='search' if phase=='diagnose' else phase
+    manifest=read(root/'inputs/protocol.json')['phases'][split]
+    file=root/'inputs'/(split+'.npy')
     if sha256_file(file)!=manifest['ids_sha256']:raise ValueError('changed text')
     ids=np.load(file,allow_pickle=False)
     if phase=='search':return ids,arms()
+    if phase=='diagnose':return ids,old_profile_ablation(read(prior/'plan.json')['blocks']['cal8'])
     selected=read(root/'search.json')
     if selected['protocol']!=PROTOCOL:raise ValueError('wrong selection protocol')
     if phase=='confirm':
@@ -75,6 +77,6 @@ def evaluate(root,pilot,prior,lib,phase,wave):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('root','prior','pilot','library'):p.add_argument('--'+n,type=Path,required=True)
-    p.add_argument('--phase',choices=('search','gate','confirm'),required=True)
+    p.add_argument('--phase',choices=('search','gate','confirm','diagnose'),required=True)
     p.add_argument('--wave',type=int,required=True)
     a=p.parse_args();evaluate(a.root,a.pilot,a.prior,a.library,a.phase,a.wave)

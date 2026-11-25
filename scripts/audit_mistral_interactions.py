@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 from harpq.integrity import sha256_file
-from harpq.mistral_interactions import arms,select,gate
+from harpq.mistral_interactions import arms,select,gate,old_profile_ablation,decompose
 from harpq.mistral_quality import RECEIPT_SHA,token_losses
 
 PROTOCOL='e096efaaeac2a09bcdc5e28c28aceff10fc8572af516fcd7005de9e6cab47d9b'
@@ -18,14 +18,16 @@ def audit(root,prior,phase):
     if sha256_file(root/'inputs/protocol.json')!=PROTOCOL or sha256_file(prior/'plan.json')!=OLD_PLAN:
         raise ValueError('changed calibration plan or protocol')
     protocol=read(root/'inputs/protocol.json')
-    file=root/'inputs'/(phase+'.npy')
-    if sha256_file(file)!=protocol['phases'][phase]['ids_sha256']:raise ValueError('changed IDs')
+    split='search' if phase=='diagnose' else phase
+    file=root/'inputs'/(split+'.npy')
+    if sha256_file(file)!=protocol['phases'][split]['ids_sha256']:raise ValueError('changed IDs')
     ids=np.load(file,allow_pickle=False)
-    n={'search':8,'gate':16,'confirm':32}[phase]
+    n={'search':8,'gate':16,'confirm':32}[split]
     if ids.shape!=(n,129) or ids.dtype!=np.int64:raise ValueError('wrong windows')
     result=dict(protocol=PROTOCOL,prior_plan=OLD_PLAN,phase=phase,rows={})
     modes=arms()
-    if phase!='search':
+    if phase=='diagnose':modes=old_profile_ablation(read(prior/'plan.json')['blocks']['cal8'])
+    elif phase!='search':
         s=read(root/'search.json');p=read(prior/'plan.json')['blocks']
         if phase=='gate' and s!=audit(root,prior,'search'):raise ValueError('changed search decision')
         modes={'joint':modes[s['selection']['joint']],'additive':modes[s['selection']['additive']],
@@ -51,6 +53,7 @@ def audit(root,prior,phase):
                 window_nll=loss.mean(axis=1).tolist(),targets=loss.size,blocks=blocks,
                 correct=int((y.argmax(-1)==ids[:,1:]).sum()),report_sha256=sha256_file(d/'report.json'))
     if phase=='search':result['selection']=select(losses)
+    elif phase=='diagnose':result['factorial']=decompose(losses)
     else:
         result['gate']=gate(*(losses[k] for k in ('joint','w4','stride','local')))
         result['joint_minus_additive']=float((losses['joint']-losses['additive']).mean())
@@ -58,8 +61,9 @@ def audit(root,prior,phase):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('phase',choices=('search','gate','confirm'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('phase',choices=('search','gate','confirm','diagnose'))
     for n in ('root','prior','output'):p.add_argument('--'+n,type=Path,required=True)
     a=p.parse_args();result=audit(a.root,a.prior,a.phase)
     with a.output.open('x') as f:json.dump(result,f,sort_keys=True,allow_nan=False)
-    print(a.phase, result.get('gate') or (result['selection']['joint'],result['selection']['additive']),flush=True)
+    print(a.phase, result.get('gate') or result.get('factorial') or
+          (result['selection']['joint'],result['selection']['additive']),flush=True)

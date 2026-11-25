@@ -38,3 +38,10 @@ GPU KV (her pencerede sıfırlanır), aynı 256/256 MiB selektif base oturumu.
 Sekiz argmax ve 256.000 logit `atol=rtol=0.002` içinde eşleşmeli.
 Sekiz W6 bloklu gerçek yol soğuk adımda tam 4.270.325.760, sıcak adımda
 3.767.009.280 B hizalı ağırlık okuması yapmalı. Bu bir hız deneyi değildir.
+
+Ek **keşifsel** tanı: ilk dörtlünün eğitim NLL'si görüldükten sonra, eski
+başarısız profili doğrudan sınamak için yalnız sekiz seçim penceresinde
+2×2 müdahale tanımlandı: W4, yalnız 0–1, yalnız 26–31 ve ikisi birlikte.
+Hangi bileşenin kaybı artırdığını ve toplamın basit toplama ne kadar uyduğunu
+ölçer. Bu dört kol, 28 çiftin sırasını, kabul eşiğini veya doğrulama
+seçimini değiştiremez; bağımsız doğrulama ya da eşit-maliyet yarışması değildir.

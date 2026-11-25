@@ -42,3 +42,14 @@ class InteractionTests(unittest.TestCase):
         for bad in ({**g,'gate':{'passed':False}},{**g,'gate':{'passed':1}}):
             with self.assertRaises(ValueError): native_blocks('p26',bad,g)
             with self.assertRaises(ValueError): native_blocks('p26',g,bad)
+
+    def test_factorial_decomposes_actual_failed_profile_and_never_changes_it(self):
+        from harpq.mistral_interactions import old_profile_ablation, decompose
+        frozen=[0,1,26,27,28,29,30,31]
+        self.assertEqual(old_profile_ablation(frozen),
+                         dict(w4=[],head=[0,1],tail=list(range(26,32)),both=frozen))
+        with self.assertRaises(ValueError): old_profile_ablation(list(range(8)))
+        loss={k:np.full((8,128),v) for k,v in dict(w4=4,head=7,tail=3,both=5).items()}
+        result=decompose(loss)
+        self.assertEqual(result['head_on_w4'],3);self.assertEqual(result['tail_on_w4'],-1)
+        self.assertEqual(result['interaction'],-1);self.assertEqual(result['total'],1)

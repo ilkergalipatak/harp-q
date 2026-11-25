@@ -55,3 +55,15 @@ def native_blocks(pair,calibration,confirmation):
             r['rows']['joint']['blocks']!=selected for r in (calibration,confirmation)):
         raise ValueError('expected the same eight-block winner accepted at both gates')
     return selected
+
+
+def old_profile_ablation(blocks):
+    if blocks!=[0,1,26,27,28,29,30,31]:raise ValueError('not the frozen failed profile')
+    return dict(w4=[],head=blocks[:2],tail=blocks[2:],both=blocks)
+
+
+def decompose(scores):
+    if set(scores)!={'w4','head','tail','both'}:raise ValueError('incomplete factorial')
+    b,h,t,ht=[checked(scores[k],8) for k in ('w4','head','tail','both')]
+    return {k:float(a.mean()) for k,a in dict(head_on_w4=h-b,tail_on_w4=t-b,
+            head_on_tail=ht-t,tail_on_head=ht-h,interaction=ht-h-t+b,total=ht-b).items()}
