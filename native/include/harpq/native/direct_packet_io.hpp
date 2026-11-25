@@ -2,6 +2,7 @@
 #define HARPQ_NATIVE_DIRECT_PACKET_IO_HPP_
 
 #include <chrono>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -163,6 +164,11 @@ class DirectPackFile final {
   [[nodiscard]] DirectPacketLoadResult Wait();
 
  private:
+  friend class CudaDirectPackFile;
+  // Synchronous, exclusive SQ/CQ ownership. The CUDA owner holds every
+  // destination lease until this returns (or a fail-stop on ambiguous DMA).
+  std::size_t ReadExtentInto(const std::array<const PacketReadRequest*,4>& requests,
+                            const std::array<MutablePacketBytes,4>& slots, std::size_t count);
   friend class DirectPacketIoTestAccess;
   // Replaces successive read CQE results after the real kernel completion.
   // It is private so deterministic short/error injection cannot accidentally

@@ -213,6 +213,58 @@ class DirectPackFileImpl final {
     return ring_slot_count_;
   }
 
+  std::size_t ReadExtentInto(const std::array<const PacketReadRequest*,4>& requests,
+                             const std::array<MutablePacketBytes,4>& slots, std::size_t count) {
+    RequireOwnerProcess();
+    if (!direct_supported_ || !readv_supported_ || !pending_.empty() || count < 2 || count > 4)
+      throw std::logic_error("direct READV unsupported or invalid exclusive extent");
+    std::array<iovec,4> iov{};
+    std::size_t total = 0;
+    const auto offset = requests[0]->file_offset;
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto& r = *requests[i];
+      ValidateRequestShape(r);
+      ValidateDirectGeometry(r);
+      ValidateDestination(slots[i], r.physical_bytes);
+      if (r.file_offset != CheckedAdd(offset,total,"extent offset") ||
+          r.physical_bytes > (1u<<20)-total ||
+          CheckedAdd(r.file_offset,r.physical_bytes,"extent end") > declared_pack_size_)
+        throw std::invalid_argument("noncontiguous or oversized direct extent");
+      iov[i] = {slots[i].data,r.physical_bytes};
+      total += r.physical_bytes;
+    }
+    const auto id = NextOperationId();
+    std::size_t first = 0, done = 0;
+    while (done < total) {
+      auto* sqe = io_uring_get_sqe(&uring_);
+      if (!sqe) throw std::logic_error("no SQE on idle direct source");
+      io_uring_prep_readv(sqe,file_descriptor_,iov.data()+first,count-first,offset+done);
+      io_uring_sqe_set_data64(sqe,id);
+      if (io_uring_submit(&uring_) != 1) AbortForUnprovenDirectIoSafety();
+      io_uring_cqe* cqe = nullptr;
+      int rc;
+      do { rc=io_uring_wait_cqe(&uring_,&cqe); } while (rc == -EINTR);
+      if (rc || !cqe || io_uring_cqe_get_data64(cqe)!=id || (cqe->flags & IORING_CQE_F_MORE))
+        AbortForUnprovenDirectIoSafety();
+      const auto n=InjectedCompletionResult(cqe->res);
+      io_uring_cqe_seen(&uring_,cqe);
+      if (n == -EINTR) continue;
+      if (n <= 0) break; // terminal short/failed group, never publish it
+      auto used=static_cast<std::size_t>(n);
+      if (used > total-done) AbortForUnprovenDirectIoSafety();
+      done+=used;
+      while (first<count && used>=iov[first].iov_len) { used-=iov[first].iov_len; ++first; }
+      if (used) {
+        iov[first].iov_base=static_cast<char*>(iov[first].iov_base)+used;
+        iov[first].iov_len-=used;
+      }
+      if (first<count && ((offset+done)%alignment_.offset_alignment ||
+          iov[first].iov_len%alignment_.offset_alignment ||
+          reinterpret_cast<std::uintptr_t>(iov[first].iov_base)%alignment_.memory_alignment)) break;
+    }
+    return done;
+  }
+
   [[nodiscard]] DirectPacketLoadResult Submit(
       const PacketReadRequest& request,
       const CancellationToken& cancellation) {
@@ -562,6 +614,7 @@ class DirectPackFileImpl final {
     }
     const bool read_supported =
         io_uring_opcode_supported(probe, IORING_OP_READ) != 0;
+    readv_supported_=io_uring_opcode_supported(probe, IORING_OP_READV)!=0;
     io_uring_free_probe(probe);
     if (!read_supported) {
       capability_.unsupported_reason =
@@ -976,6 +1029,7 @@ class DirectPackFileImpl final {
   io_uring uring_{};
   bool queue_initialized_ = false;
   bool direct_supported_ = false;
+  bool readv_supported_ = false;
   DirectIoAlignment alignment_{};
   DirectIoCapability capability_{};
   std::size_t ring_slot_count_ = 0;
@@ -1033,6 +1087,10 @@ std::size_t DirectPackFile::ring_slot_count() const noexcept {
   return impl_->ring_slot_count();
 }
 
+std::size_t DirectPackFile::ReadExtentInto(const std::array<const PacketReadRequest*,4>& requests,
+                                           const std::array<MutablePacketBytes,4>& slots, std::size_t count) {
+  return impl_->ReadExtentInto(requests,slots,count);
+}
 DirectPacketLoadResult DirectPackFile::Submit(
     const PacketReadRequest& request,
     const CancellationToken& cancellation) {

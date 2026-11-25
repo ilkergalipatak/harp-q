@@ -93,6 +93,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
                        &WeightCacheCounters::committed_logical_bytes, &WeightCacheCounters::discarded_logical_bytes,
                        &WeightCacheCounters::discarded_h2d_bytes}) { headroom(state.counters.*field, logical); }
     headroom(state.counters.ssd_physical_bytes, physical);
+    headroom(state.counters.direct_extent_groups, packets);
     headroom(state.counters.discarded_physical_bytes, physical);
     for (const auto* tier : {state.gpu_policy ? &state.counters.gpu : nullptr,
                              state.ram_payload ? &state.counters.ram : nullptr}) {
@@ -124,6 +125,8 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
       HARPQ_DIAG_SET(call_phase, Other);
       // The v2 reader enforces one canonical pack per stage. An all-hit stage never opens a source.
       std::optional<CudaDirectPackFile> stage_source;
+      CudaDirectExtent extent;
+      std::size_t next_ready=0, ready_count=0;
       for (const auto& chunk : matrix.chunks) {
         HARPQ_DIAG_SCOPE(packet_phase, Policy);
         const auto& descriptor = *chunk.stages[stage];
@@ -199,8 +202,32 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             HARPQ_DIAG_SET(packet_phase, Policy);
             if (ram_plan) state.ram_policy->Commit(*ram_plan, state.counters.requests, descriptor.request.logical_bytes);
           } else {
-            state.read_allowance.Charge(descriptor.request.physical_bytes);
-            record(&WeightCacheCounters::ssd_attempts, 1);
+            std::array<const PacketReadRequest*,4> group{&descriptor.request};
+            std::size_t group_count=1, group_bytes=descriptor.request.physical_bytes;
+            const bool buffered=next_ready<ready_count;
+            if (state.config.extent_reads && !buffered) {
+              while (group_count<group.size() && chunk.index+group_count<matrix.chunks.size()) {
+                const auto& next=matrix.chunks[chunk.index+group_count];
+                const auto& desc=*next.stages[stage];
+                if (desc.pack_index!=descriptor.pack_index ||
+                    desc.request.file_offset!=descriptor.request.file_offset+group_bytes ||
+                    desc.request.physical_bytes>(1u<<20)-group_bytes) break;
+                // Only disjoint, static base placements are admitted in this mode:
+                // consuming one miss cannot change another chunk's residency.
+                if (stage==0 && state.base_plan) {
+                  const CacheKey nk{id,next.index,stage};
+                  const auto* entry=state.config.compact_ram ? state.base_plan->Compact(next) : nullptr;
+                  if ((state.gpu_policy && state.gpu_policy->Contains(nk)) || (entry && entry->resident) ||
+                      (state.ram_policy && state.ram_policy->Contains(nk))) break;
+                }
+                group[group_count++]=&desc.request;
+                group_bytes+=desc.request.physical_bytes;
+              }
+            }
+            if (!buffered) {
+              state.read_allowance.Charge(group_bytes);
+              record(&WeightCacheCounters::ssd_attempts, group_count);
+            }
             HARPQ_DIAG_SET(packet_phase, SourceSetup);
             std::optional<CudaDirectPackFile> packet_source;
             auto& holder = state.config.reuse_stage_source ? stage_source : packet_source;
@@ -215,27 +242,46 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             }
             auto& source = *holder;
             HARPQ_DIAG_SET(packet_phase, SsdWait);
-            const auto submitted = source.Submit(descriptor.request);
-            if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
-            try { loaded = source.Wait(); }
-            catch (const RequiredPacketLoadError& error) {
-              record(&WeightCacheCounters::ssd_physical_bytes, error.failure().bytes_completed);
+            if (buffered || group_count>1) {
+              if (!buffered) {
+                extent=source.ReadExtent(group,group_count);
+                record(&WeightCacheCounters::direct_extent_groups,1);
+                record(&WeightCacheCounters::ssd_physical_bytes,extent.physical);
+                record(&WeightCacheCounters::ssd_logical_bytes,extent.logical);
+                state.reader.CheckPackUnchanged(descriptor.pack_index);
+                if (!extent.valid) {
+                  if (!stage) throw ContainerError("required base extent failed read or CRC");
+                  r.stop=ContainerGemvStop::kInvalidResidual; break;
+                }
+                next_ready=0; ready_count=group_count;
+              }
+              loaded.ready=std::move(extent.packets[next_ready++]);
+              if (!loaded.ready || loaded.ready->view().packet_id!=descriptor.request.packet_id)
+                throw ContainerError("wrong extent packet");
+              HARPQ_DIAG_SET(packet_phase, Validate);
+            } else {
+              const auto submitted = source.Submit(descriptor.request);
+              if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
+              try { loaded = source.Wait(); }
+              catch (const RequiredPacketLoadError& error) {
+                record(&WeightCacheCounters::ssd_physical_bytes, error.failure().bytes_completed);
+                record(&WeightCacheCounters::ssd_logical_bytes,
+                       std::min(error.failure().bytes_completed, descriptor.request.logical_bytes));
+                throw;
+              }
+              HARPQ_DIAG_SET(packet_phase, Validate);
+              record(&WeightCacheCounters::ssd_physical_bytes, loaded.stats.file_bytes_returned);
               record(&WeightCacheCounters::ssd_logical_bytes,
-                     std::min(error.failure().bytes_completed, descriptor.request.logical_bytes));
-              throw;
-            }
-            HARPQ_DIAG_SET(packet_phase, Validate);
-            record(&WeightCacheCounters::ssd_physical_bytes, loaded.stats.file_bytes_returned);
-            record(&WeightCacheCounters::ssd_logical_bytes,
-                   std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes));
-            state.reader.CheckPackUnchanged(descriptor.pack_index);
-            if (loaded.status == DirectPacketLoadStatus::kOptionalUnavailable && stage > 0) {
-              r.stop = ContainerGemvStop::kInvalidResidual; break;
-            }
-            if (loaded.status != DirectPacketLoadStatus::kReady || !loaded.ready ||
-                loaded.operation_id != submitted.operation_id || !loaded.stats.used_ring_slot_buffer ||
-                loaded.stats.file_bytes_returned != descriptor.request.physical_bytes) {
-              throw ContainerError("unexpected session read completion");
+                     std::min(loaded.stats.file_bytes_returned, descriptor.request.logical_bytes));
+              state.reader.CheckPackUnchanged(descriptor.pack_index);
+              if (loaded.status == DirectPacketLoadStatus::kOptionalUnavailable && stage > 0) {
+                r.stop = ContainerGemvStop::kInvalidResidual; break;
+              }
+              if (loaded.status != DirectPacketLoadStatus::kReady || !loaded.ready ||
+                  loaded.operation_id != submitted.operation_id || !loaded.stats.used_ring_slot_buffer ||
+                  loaded.stats.file_bytes_returned != descriptor.request.physical_bytes) {
+                throw ContainerError("unexpected session read completion");
+              }
             }
             try {
               const auto host = loaded.ready->view();

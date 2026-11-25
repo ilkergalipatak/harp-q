@@ -15,6 +15,7 @@ struct WeightCacheConfig {
   bool selective_base = false;  // Opt-in immutable catalog plan, not a new packet format.
   bool compact_ram = false;     // Variable-length slots only for statically selected bases.
   bool reuse_stage_source = false;  // No speculative reads; close at each matrix-stage boundary.
+  bool extent_reads = false;        // Four pinned slots; only zero-cache or static base admission.
   void Validate() const;
 };
 

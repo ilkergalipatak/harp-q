@@ -138,6 +138,12 @@ struct CudaDirectPacketLoadResult {
   PacketIoFailure failure{};
 };
 
+struct CudaDirectExtent {
+  std::array<std::optional<CudaDirectReadyPacket>,4> packets;
+  std::size_t physical = 0, logical = 0;
+  bool valid = false;
+};
+
 // Linux + CUDA, owner-thread confined, no fork while alive. Shares the ring's
 // registration owner, so the original ring facade may be moved or destroyed.
 // Destruction drains original read CQEs before releasing that owner. Ready/H2D
@@ -158,6 +164,7 @@ class CudaDirectPackFile final {
       const PacketReadRequest&, const CancellationToken& = CancellationToken{});
   [[nodiscard]] std::optional<CudaDirectPacketLoadResult> Poll();
   [[nodiscard]] CudaDirectPacketLoadResult Wait();
+  [[nodiscard]] CudaDirectExtent ReadExtent(const std::array<const PacketReadRequest*,4>&,std::size_t);
 
  private:
   [[nodiscard]] CudaDirectPacketLoadResult Wrap(DirectPacketLoadResult);

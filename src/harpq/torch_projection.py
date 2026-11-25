@@ -13,7 +13,10 @@ def checked(error):
 
 
 class ProjectionSession:
-    def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False,reuse_stage_source=False):
+    def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False,reuse_stage_source=False,
+                 extent_reads=False):
+        if extent_reads and (not reuse_stage_source or (not selective_base and (gpu or ram))):
+            raise ValueError('extent reads need a reused stage source and static or zero cache')
         if compact_ram and (not selective_base or ram<=0):
             raise ValueError('compact RAM needs selective base and nonzero RAM retention')
         import torch
@@ -25,7 +28,7 @@ class ProjectionSession:
         open_name='hq_open_compact_base' if compact_ram else ('hq_open_selective_base' if selective_base else 'hq_open')
         extras=()
         if reuse_stage_source:
-            open_name='hq_open_stage_source'
+            open_name='hq_open_extent_source' if extent_reads else 'hq_open_stage_source'
             extras=(2 if compact_ram else int(selective_base),)
         for name, result, args in (
             (open_name,string,[string,u64,u64,*([ct.c_uint] if extras else []),ct.POINTER(ptr)]),('hq_close',None,[ptr]),
@@ -58,9 +61,15 @@ class ProjectionSession:
         return gpu.value,ram.value
 
     def direct_source_opens(self):
+        return self._source_counter('hq_direct_sources')
+
+    def extent_groups(self):
+        return self._source_counter('hq_extent_groups')
+
+    def _source_counter(self, name):
         self.check_owner()
         if not self.handle:raise RuntimeError('closed projection session')
-        fn=self.lib.hq_direct_sources
+        fn=getattr(self.lib,name)
         fn.argtypes=[ct.c_void_p,ct.POINTER(ct.c_uint64)];fn.restype=ct.c_char_p
         count=ct.c_uint64()
         checked(fn(self.handle,ct.byref(count)))

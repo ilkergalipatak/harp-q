@@ -26,6 +26,8 @@ bool VictimLess(const CachePolicyEntry& a, const CachePolicyEntry& b) noexcept {
 }  // namespace
 
 void WeightCacheConfig::Validate() const {
+  if (extent_reads && (!reuse_stage_source || (!selective_base && (gpu_cache_bytes || ram_cache_bytes)) ||
+      packet_capacity_bytes > 262144)) throw std::invalid_argument("extent reads require bounded slots and stable cache membership");
   if (compact_ram && (!selective_base || !ram_cache_bytes)) {
     throw std::invalid_argument("compact RAM requires selective base retention and a RAM budget");
   }
@@ -34,8 +36,9 @@ void WeightCacheConfig::Validate() const {
     throw std::invalid_argument("invalid packet alignment or nonintegral cache slots");
   }
   const auto maximum = std::numeric_limits<std::uint64_t>::max();
-  if (cap > maximum / 2 || gpu_cache_bytes > maximum - 2 * cap ||
-      ram_cache_bytes > maximum - 2 * cap - gpu_cache_bytes) {
+  const auto slots = extent_reads ? 5u : 2u; // registered host slots + streaming device slot
+  if (cap > maximum / slots || gpu_cache_bytes > maximum - slots * cap ||
+      ram_cache_bytes > maximum - slots * cap - gpu_cache_bytes) {
     throw std::invalid_argument("combined payload reservation overflow");
   }
 }

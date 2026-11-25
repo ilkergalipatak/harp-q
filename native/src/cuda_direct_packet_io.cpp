@@ -1,4 +1,6 @@
 #include "harpq/cuda_direct_packet_io.hpp"
+#include "harpq/native/stage_codec.hpp"
+#include <algorithm>
 
 #include <cstdlib>
 #include <limits>
@@ -320,6 +322,38 @@ CudaDirectPacketLoadResult CudaDirectPackFile::Wrap(DirectPacketLoadResult core)
     result.ready.emplace(std::move(ready));
   }
   return result;
+}
+CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketReadRequest*,4>& req,
+                                                std::size_t count) {
+  if (count<2 || count>4) throw std::invalid_argument("invalid extent packet count");
+  std::array<std::optional<CudaFillingSlotLease>,4> filling;
+  std::array<MutablePacketBytes,4> slots{};
+  for (std::size_t i=0;i<count;++i) {
+    if (!req[i]) throw std::invalid_argument("missing extent descriptor");
+    filling[i]=ring_.TryAcquireFilling();
+    if (!filling[i]) throw std::logic_error("extent staging slot unavailable");
+    slots[i]=filling[i]->bytes();
+  }
+  const auto start=Clock::now();
+  CudaDirectExtent out;
+  out.physical=source_.ReadExtentInto(req,slots,count);
+  std::size_t left=out.physical;
+  out.valid=true;
+  for (std::size_t i=0;i<count;++i) {
+    const auto& r=*req[i];
+    const auto n=std::min(left,r.physical_bytes);
+    left-=n;
+    out.logical+=std::min(n,r.logical_bytes);
+    if (n!=r.physical_bytes || Crc32c(slots[i].data,r.logical_bytes)!=r.expected_crc32c) out.valid=false;
+  }
+  if (out.valid) for (std::size_t i=0;i<count;++i) {
+    const auto& r=*req[i];
+    auto ready=std::move(*filling[i]).Publish({r.packet_id,r.logical_bytes,r.physical_bytes,r.expected_crc32c});
+    DirectPacketReadStats stats;
+    stats.logical_bytes=r.logical_bytes; stats.file_bytes_returned=r.physical_bytes;
+    out.packets[i]=CudaDirectReadyPacket(std::move(ready),stats,start);
+  }
+  return out;
 }
 CudaDirectPacketLoadResult CudaDirectPackFile::Submit(
     const PacketReadRequest& request, const CancellationToken& cancellation) {

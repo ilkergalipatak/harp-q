@@ -71,6 +71,9 @@ void SelfTest() {
   Reject([&] { first.Commit(first.Plan(a), 1, c + 1); });
   Require(first.Snapshot().occupied_bytes == 0);
   Reject([] { WeightCacheConfig{0, 0, 0}.Validate(); });
+  Reject([] { WeightCacheConfig{262144,0,0,false,false,false,true}.Validate(); });
+  Reject([] { WeightCacheConfig{262144,262144,0,false,false,true,true}.Validate(); });
+  Reject([] { WeightCacheConfig{524288,0,0,false,false,true,true}.Validate(); });
   Reject([] { WeightCacheConfig{4096, 4097, 0}.Validate(); });
   Reject([] { WeightCacheConfig{std::uint64_t{1} << 63, 0, 0}.Validate(); });
   WeightCacheTier tied(3 * c, c);

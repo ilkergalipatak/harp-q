@@ -60,7 +60,8 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
     base_plan = detail::SelectBaseResidency(reader.matrices(), config.gpu_cache_bytes / cap,
         config.compact_ram ? 0 : config.ram_cache_bytes / cap, config.compact_ram ? config.ram_cache_bytes : 0);
   }
-  ring = std::make_unique<CudaPacketRing>(PacketRingConfig{1, cap, 4096});
+  const std::size_t slots = config.extent_reads ? 4 : 1;
+  ring = std::make_unique<CudaPacketRing>(PacketRingConfig{slots, cap, 4096});
   streaming_pool = std::make_unique<CudaPacketDevicePool>(1, cap);
   if (cuCtxGetCurrent(&creation_context) != CUDA_SUCCESS || !creation_context)
     throw ContainerError("cannot identify session CUDA context");
@@ -86,7 +87,7 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
     memory.bookkeeping_bytes = Add(memory.bookkeeping_bytes,
         Bytes(base_plan->compact.size(), sizeof(decltype(base_plan->compact)::value_type)));
   }
-  if (memory.registered_host_bytes != cap || memory.streaming_device_bytes != cap ||
+  if (memory.registered_host_bytes != cap * slots || memory.streaming_device_bytes != cap ||
       memory.gpu_reserved_bytes != config.gpu_cache_bytes || memory.ram_reserved_bytes != config.ram_cache_bytes) {
     throw ContainerError("session reservation differs from requested budget");
   }

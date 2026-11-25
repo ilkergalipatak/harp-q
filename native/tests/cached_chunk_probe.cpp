@@ -18,7 +18,16 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 extern char** environ;
-struct io_uring;
+#include <liburing.h>
+extern "C" int __real_io_uring_submit(io_uring*);
+static std::size_t readv_calls=0;
+extern "C" int __wrap_io_uring_submit(io_uring* ring) {
+  const auto& sq=ring->sq;
+  const bool readv=sq.sqe_tail-sq.sqe_head==1 && sq.sqes[sq.sqe_head & sq.ring_mask].opcode==IORING_OP_READV;
+  const int n=__real_io_uring_submit(ring);
+  if (readv && n==1) ++readv_calls;
+  return n;
+}
 extern "C" int __real_io_uring_queue_init(unsigned, io_uring*, unsigned);
 extern "C" void __real_io_uring_queue_exit(io_uring*);
 static std::size_t opened_queues = 0, live_queues = 0, peak_queues = 0;
@@ -401,12 +410,14 @@ void Gemv(const std::string& path) {
   const auto gpu_budget = request.value("gpu_budget", std::size_t{0});
   const auto ram_budget = request.value("ram_budget", std::size_t{0});
   const bool compact = request.value("compact_ram", false);
-  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false)});
+  const bool ext=request.value("extent_reads",false);
+  const auto pinned=cap*(ext?4:1);
+  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false),ext});
   auto& state = CachedChunkSessionTestAccess::State(session);
   const auto session_fds = FileCount();
   std::size_t observed_vector_high_water = 0;
   const auto observe_run_peak = [&] {
-    Require(device_allocations.peak >= cap + gpu_budget && host_registrations.peak == cap,
+    Require(device_allocations.peak >= cap + gpu_budget && host_registrations.peak == pinned,
             "Run changed pinned registration or device reservation");
     observed_vector_high_water = std::max(observed_vector_high_water, device_allocations.peak - cap - gpu_budget);
   };
@@ -522,6 +533,8 @@ void Gemv(const std::string& path) {
         host_registrations.peak = host_registrations.live;
         const auto guards_before = eviction_guards;
         const auto queues_before = opened_queues;
+        const auto vectors_before=readv_calls;
+        if (operation.contains("limit")) session.BeginReadLimit(operation.at("limit").get<std::uint64_t>());
         peak_queues = 0;
         const auto run = ObservedRun([&] { return session.Run(id, input, prefix, bias); });
         const auto actual_opens = opened_queues - queues_before;
@@ -549,7 +562,9 @@ void Gemv(const std::string& path) {
         Require(run.memory.gpu_occupied_bytes <= gpu_budget && run.memory.ram_occupied_bytes <= ram_budget,
                 "Run exceeded retention budget");
         response = {{"result", Computation(run.computation)}, {"call", Counters(run.counters)}};
+        if (operation.contains("limit")) response["charged"]=session.EndReadLimit();
         response["gpu_call"] = PolicyCounters(run.counters.gpu);
+        if (ext) response["readv_calls"]=readv_calls-vectors_before;
         response["ram_call"] = PolicyCounters(run.counters.ram);
         response["call_ratios"] = Ratios(run.counters);
         response["actual_weight_h2d"] = actual_upload;
@@ -580,7 +595,7 @@ void Gemv(const std::string& path) {
             "interrupted consumer outlived call vectors");
     response["interrupted_consumers"] = interrupted_consumers - interrupted_before;
     DirectPacketIoTestAccess::Clear();
-    Require(device_allocations.live == cap + gpu_budget && host_registrations.live == cap,
+    Require(device_allocations.live == cap + gpu_budget && host_registrations.live == pinned,
             "Run leaked per-call storage or changed persistent slots");
     Require(state.streaming_pool->in_use() == 0 && state.ring->TryAcquireFilling().has_value(),
             "Run leaked an active streaming lease");

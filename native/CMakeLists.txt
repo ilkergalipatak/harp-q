@@ -71,6 +71,8 @@ if(BUILD_TESTING AND NOT (HARPQ_HAS_CUDA AND HARPQ_HAS_IO_URING))
   set_tests_properties(native.compact_ram PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME native.stage_source COMMAND harpq_direct_h2d_unavailable)
   set_tests_properties(native.stage_source PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME native.extent_reads COMMAND harpq_direct_h2d_unavailable)
+  set_tests_properties(native.extent_reads PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 if(NOT (HARPQ_HAS_CUDA AND HARPQ_HAS_IO_URING))

@@ -156,7 +156,7 @@ if(HARPQ_HAS_IO_URING)
     target_compile_options(harpq_cached_chunk_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_options(harpq_cached_chunk_probe PRIVATE -Wl,--wrap=cudaMalloc -Wl,--wrap=cudaFree
       -Wl,--wrap=cudaMemcpyAsync -Wl,--wrap=cudaMemcpy
-      -Wl,--wrap=io_uring_queue_init -Wl,--wrap=io_uring_queue_exit
+      -Wl,--wrap=io_uring_queue_init -Wl,--wrap=io_uring_queue_exit -Wl,--wrap=io_uring_submit
       -Wl,--wrap=cudaHostRegister -Wl,--wrap=cudaHostUnregister)
     add_test(NAME native.cached_chunk_lifetime COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/scripts/check_native_cached_lifetime.py --probe $<TARGET_FILE:harpq_cached_chunk_probe>)
@@ -170,6 +170,9 @@ if(HARPQ_HAS_IO_URING)
     add_test(NAME native.stage_source COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/scripts/check_stage_source.py $<TARGET_FILE:harpq_cached_chunk_probe>)
     set_tests_properties(native.stage_source PROPERTIES TIMEOUT 90)
+    add_test(NAME native.extent_reads COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_extents.py $<TARGET_FILE:harpq_cached_chunk_probe>)
+    set_tests_properties(native.extent_reads PROPERTIES TIMEOUT 90)
     add_executable(harpq_chunked_container_gemv_probe ../tests/chunked_container_probe.cpp)
     target_link_libraries(harpq_chunked_container_gemv_probe PRIVATE harpq_cache_diagnostics)
     target_link_libraries(harpq_chunked_container_gemv_probe PRIVATE HARPQ::chunked_container_gemv)
