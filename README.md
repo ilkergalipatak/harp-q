@@ -24,6 +24,9 @@ isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırd
 [İki başka istemde 32 tokenlık karşılaştırma](docs/AUTH32.md): ilk tokenı
 yardımcılı talep, 32. tokenı hızlandırılmış tam tarama daha erken verdi.
 Bu iki açılış biçimi de ağırlıkları GPU'ya gerektiğinde taşır.
+[Aynı 16 girdi ve 32 çıktı tokenında llama.cpp karşılaştırması](docs/GGUF_RESPONSE32.md):
+iki istemde de Q4_K_M ve Q6_K daha erken bitirdi. Aynı geçmişte özgün
+modelin kararlarını da HARP-Q W4'ten daha sık korudular.
 Kalibre edilmiş paketi açıkça seçmek için `--model mistral-repaired`
 kullanılabilir.
 Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`

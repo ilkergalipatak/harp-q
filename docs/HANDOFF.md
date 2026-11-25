@@ -1,5 +1,20 @@
 # HARP-Q handoff
 
+## 2026-11-25: frozen 32-token conventional controls and incremental quality
+
+All eight [matched-envelope GGUF runs](GGUF_RESPONSE32.md) reached 32 on
+Ubuntu/RTX 4090. Q4_K_M 23.10–52.61 s and Q6_K 35.96–60.41 s; previous
+fast HARP-Q 107.19–107.46 s, **non-interleaved**. On the two common HARP
+histories, original-choice matches out of 64: HARP-Q 44, Q4 62, Q6 60.
+Incremental GGUF replay reproduced all 128 of its own streaming choices;
+bulk scoring missed three. Lower KL for Q6 does not require more argmax
+matches. New runs and raw score matrices: `/home/ilkergalipatak/harpq-cross32.uzZwnC`
+and `cross32-*` in `/home/ilkergalipatak/harpq-budget.RfLvEi`. Tested
+source `fc8d6b9`. Offline, unchanged history lookup predicted 31→31
+and 31→23 verification passes on these two HARP trajectories. Next test
+GPU verification and KV rollback on **both**; this is not a measured speedup.
+Trained MoE and independent hardware remain separate open gates.
+
 ## 2026-11-25: two frozen 32-token Mistral requests
 
 [Protocol, memory limits and offline replay](AUTH32.md). Worker `499fd3f`,

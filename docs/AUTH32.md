@@ -116,6 +116,8 @@ MoE bloğunda kullanılmayan uzmanlara ait trafiğin ölçülmesi var.
 
 ### Bir sonraki karşılaştırmanın önceden belirlenen sınırları
 
+[Bu protokolün gerçekleşen sonuçları ve artımlı kalite kontrolü](GGUF_RESPONSE32.md).
+
 Eldeki ayrı, tek bağlantılı GGUF dosyaları Ubuntu'da
 `/home/ilkergalipatak/harpq-budget.RfLvEi/fixtures/q4.gguf` (4.368.439.488 B)
 ve aynı kökte `mistral-q6_k.gguf` (5.942.065.344 B). Her dosyayı

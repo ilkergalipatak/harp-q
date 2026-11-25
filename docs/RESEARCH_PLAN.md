@@ -26,11 +26,13 @@ under the 2 GiB cap. [One helper sharing authenticated extents](AUTH_WORKER.md)
 improved warm median by 14.80–16.60% over **serial demand**, with the same
 checks, aligned packet/H2D bytes and logits. The [two-prompt EOS/32
 experiment](AUTH32.md) timed all three policies in forward and reverse order
-under the 2 GiB cap. Choose no automatic policy from two prompts. For the
-next cross-engine check, keep both prompt IDs, host/device limits and
-EOS/32 rule fixed; report TTFT, matched output horizons and true finish
-separately if output lengths differ. Use the existing Q4_K_M/Q6_K files;
-no new download is required. For a second model architecture, prioritize
+under the 2 GiB cap. Choose no automatic policy from two prompts. The
+[same-input GGUF follow-up](GGUF_RESPONSE32.md) favored both conventional
+controls on latency and conditional quality; incremental, not bulk, GGUF
+scoring reproduced the timed choices. The next dense candidate is causal
+multi-token verification with GPU KV rollback: retain both a no-savings
+and a potential-savings case; verify identical token IDs and actual loaded
+bytes before any speed claim. For a second model architecture, prioritize
 [actual trained expert selection](MIXTRAL_CHECKPOINT_BLOCK.md) rather
 than reporting the small synthetic block as a pretrained Mixtral.
 No default switch. Prior W4

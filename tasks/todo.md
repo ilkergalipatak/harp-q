@@ -5,8 +5,11 @@
 - [x] [Two frozen 32-token requests](../docs/AUTH32.md) at 2 GiB host
   across three opening policies in both orders; audit all logits, compare
   conditional original choices and quantify remaining fixed-cache byte savings.
-- [ ] Run existing Q4_K_M and Q6_K on the same two prompt IDs at the same
-  host/device limits; report matched output horizons even if an engine stops early.
+- [x] Run existing Q4_K_M and Q6_K on the same two prompt IDs at the same
+  host/device limits; [all reached 32; both controls won](../docs/GGUF_RESPONSE32.md).
+- [ ] Test history-based draft verification on the native packet path:
+  reject stale KV tails, measure real traversals/bytes and compare all greedy
+  decisions against serial on both prompts. No deployment or speed claim from replay alone.
 - [x] Compare live W4/W6 vs fixed W4 under the same ceiling on fresh text,
   with opposite-order native timings and original, all-W6, Q4_K_M and Q6_K
   quality controls. [Quality gain vs W4; no Pareto win](../docs/READ_BUDGET_QUALITY.md).
