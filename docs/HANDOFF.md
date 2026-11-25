@@ -1,5 +1,23 @@
 # HARP-Q handoff
 
+## 2026-11-25: checkpoint-named Mixtral decoder block, offline pilot ready
+
+Source `dda800b`, Ubuntu `/home/ilkergalipatak/harpq-mixblock.lzQO1n`.
+[Single-command protocol, disk budget and exact evidence boundary](MIXTRAL_CHECKPOINT_BLOCK.md).
+All four prefixes pass hidden, top-2 router and GPU KV parity on the **reduced
+synthetic shard**. Clean export + three-process replay reproduces the
+identical audit. Max absolute kernel-vs-packed-dense error 2.385e-7 or less.
+Mac/Linux 312 Python tests, smoke and both goldens; unchanged native Mac suite
+10 passes / 18 explicit platform skips. Real metadata confirms one shard
+has the embedding rows and 31 block parameters; no real Mixtral weight,
+quality result or full decode is claimed.
+
+The numerical pretrained gate still needs the actual pinned first shard.
+Source choice (existing file or scoped 4.89 GB public download) has been
+requested; do not repeat routine confirmations, silently fetch the whole
+checkpoint or use credentials from conversation. Start from the offline
+command above when that choice arrives.
+
 ## 2026-11-25: cold expert-local verification on the 4090
 
 Source `88adce2`, Ubuntu `/home/ilkergalipatak/harpq-lazy.6CbcVf`. See

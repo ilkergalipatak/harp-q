@@ -27,6 +27,9 @@ eğitilmiş Mixtral ile dil kalitesi ölçümü değildir.
 [Ayrı doğrulanan uzman paketleri](docs/LAZY_EXPERT_PACKS.md), aynı 24 matrisli
 kontrole göre ilk sonuç için soğuk disk okumasını %63,19 azalttı; ikinci
 geçişin trafiği değişmedi.
+[Mixtral ilk decoder bloğu için çevrimdışı pilot](docs/MIXTRAL_CHECKPOINT_BLOCK.md):
+attention, yönlendirilmiş uzmanlar ve GPU KV yolu sentetik kaynakta doğrulandı;
+eğitilmiş ilk shard için ayrı deney gerekiyor.
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve

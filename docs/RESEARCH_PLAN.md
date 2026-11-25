@@ -40,8 +40,10 @@ and no unselected expert requests during forward. Global pack verification
 still reads across expert boundaries at open. [Independently verified expert
 packages](LAZY_EXPERT_PACKS.md) avoid that in the opt-in route: cold first-result
 process block bytes fell 63.19% vs the identical 24-matrix flat pack; repeat
-traffic did not change. Next use the actual checkpoint expert namespace and
-learned gate; do not extrapolate the controlled gate to pretrained quality.
+traffic did not change. The [complete checkpoint-named decoder pilot](MIXTRAL_CHECKPOINT_BLOCK.md)
+now accepts a router from the supplied shard and validates attention, GPU KV
+and routed outputs at all prefixes. Reduced fixture passes; the real pinned
+first-shard numerical comparison is outstanding.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
 hardware is available for later external validation, not required for this initial pilot.

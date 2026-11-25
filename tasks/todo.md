@@ -50,8 +50,10 @@
   RTX 4090. [Controlled fixture; not a pretrained Mixtral result](../docs/MOE_ROUTING_PILOT.md).
 - [x] Avoid the single global pack integrity scan for unselected experts at
   open, without weakening SHA/CRC coverage; [cold matched pairs and fault controls](../docs/LAZY_EXPERT_PACKS.md).
-- [ ] Bind checkpoint-named Mixtral experts and the learned block-0 router;
-  compare true pretrained outputs when the separately scoped shard is available.
+- [x] Bind checkpoint-named experts, router/norms from source and attention/KV
+  in the first decoder layer. [Reduced-size four-prefix integration gate](../docs/MIXTRAL_CHECKPOINT_BLOCK.md).
+- [ ] Run the separately scoped real first shard and compare learned routing,
+  hidden and KV against packed-dense and original-checkpoint references.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

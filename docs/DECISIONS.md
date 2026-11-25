@@ -752,6 +752,16 @@ weight retention in this pilot. Eviction can therefore require another
 full expert hash scan. The [cold first-use comparison](LAZY_EXPERT_PACKS.md)
 measures both the deferred scan and actual weight reads, not merely boot.
 
+## D-044 — Distinguish block correctness from quantization-induced expert changes
+
+Run three offline processes on the same four embedding rows: native progressive
+3+1 with GPU KV, dense decoded four-position causal attention, and an original
+unquantized checkpoint block. Exact ordered top-2 plus hidden/router/KV tolerance
+gate the native vs packed comparison. Changed expert choices vs the original are
+reported rather than treated as a kernel bug. Require pinned official weights
+for any pretrained label; a reduced-size full-block fixture tests the path
+but cannot establish Mixtral quality. [Protocol](MIXTRAL_CHECKPOINT_BLOCK.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;
