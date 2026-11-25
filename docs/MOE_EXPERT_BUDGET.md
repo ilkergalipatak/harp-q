@@ -107,3 +107,27 @@ uzman politikasını genel varsayılan yapmaya yetmez.
 Ubuntu `expert-budget/audit.json` SHA-256:
 `58cc7857c459564b0e75ce79162f689a76a7912069fa570b4b27601cb5a2068d`.
 Kaynak `e4cdfed`, aynı deney kopyasında 427 Python testi geçti.
+
+## Tek pakette kaynak → sabit prefix → bütçe denetimi
+
+Ubuntu'da kaynak `4a1c18a`; `/home/ilkergalipatak/harpq-expert-source.xj8Q1m/control`.
+Yeni giriş noktası internet kullanmaz ve yalnız yeni bir dizine yazar:
+
+```sh
+bash scripts/expert_budget_block.sh fixture "$METADATA" "$FIRST_SHARD" "$TRACE_LIB" "$DEMAND_LIB" "$NEW_OUT"
+```
+
+Sabit dört prefix, özgün ağırlık, bağımsız yoğun hesap ve seçili/tüm uzman
+I/O izi geçince **aynı** özel pakete doğrulama tabloları eklenir. İki
+politika iki bütçede ayrı süreçlerde sınanır. Son denetim sabit-prefix
+karşılaştırmasını yeniden hesaplar; başka paketten veya deneyden gelen
+özgün rapor kabul edilmez. `pretrained` modu resmî sabit revizyonun ilk
+shard, indeks, config ve geometri denetimlerinden geçmelidir; tüm Mixtral'ı
+veya sonraki 31 bloğu çalıştırdığı anlamına gelmez.
+
+Bu yeni komut **fixture** ile RTX 4090'da sınandı. Önceki dar/geniş
+trafik ve hidden-hata değerleri tekrarlandı. Açılışta 0 pack baytı,
+29.728 B doğrulama tablosu; 1, 3, 5 ve 6 numaralı uzmanlar açılmadı.
+Bağımsız sabit-prefix denetimi `1c988c9a56bd0c9cd3171fade98a84a1ddc00cb7456ed33f78900c81633816ff`,
+trafik denetimi `fbd2e16a103361b85415f216dcda128dfc5661185fca8f698d9b22d65644de2f`,
+bütçe denetimi `908446b5e538fe6733cd2565affc3245a55ad3eaa36ea6952632b9ac4a7308cd`.

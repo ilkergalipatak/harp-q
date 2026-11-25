@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+The offline [single-export MoE check](MOE_EXPERT_BUDGET.md#tek-pakette-kaynak--sabit-prefix--bütçe-denetimi)
+ran on the RTX 4090 at `4a1c18a`, study `harpq-expert-source.xj8Q1m`.
+All 446 Python tests passed on Mac and Ubuntu; the four adaptive arms
+reproduced the reduced fixture, with no new checkpoint or model-quality claim.
+
 **Current tested user path:** [budget-aware history verification and command](HISTORY_VERIFY32.md).
 Source `741d729`, Ubuntu study subdirectory `budget-history-cli-src`. All
 four actual CLI processes and the 441-test CPU suite passed; receipt
