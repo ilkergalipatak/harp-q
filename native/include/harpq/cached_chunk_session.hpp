@@ -13,6 +13,7 @@ struct WeightCacheCounters {
   CachePolicyCounters gpu, ram;
   std::uint64_t direct_source_opens = 0;
   std::uint64_t direct_extent_groups = 0;
+  std::uint64_t parallel_auth_groups = 0;
 };
 struct WeightCacheMemory {
   std::uint64_t gpu_reserved_bytes = 0, gpu_occupied_bytes = 0, gpu_high_water_bytes = 0;

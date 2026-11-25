@@ -28,6 +28,7 @@ struct PacketServiceObservation {
 };
 
 namespace detail {
+class ExtentAuthWorker;
 class CudaPacketTransferState;
 class CudaPacketDevicePoolControl;
 }
@@ -142,6 +143,7 @@ struct CudaDirectExtent {
   std::array<std::optional<CudaDirectReadyPacket>,4> packets;
   std::size_t physical = 0, logical = 0;
   bool valid = false;
+  bool parallel_auth = false;
 };
 
 // Linux + CUDA, owner-thread confined, no fork while alive. Shares the ring's
@@ -165,6 +167,8 @@ class CudaDirectPackFile final {
   [[nodiscard]] std::optional<CudaDirectPacketLoadResult> Poll();
   [[nodiscard]] CudaDirectPacketLoadResult Wait();
   [[nodiscard]] CudaDirectExtent ReadExtent(const std::array<const PacketReadRequest*,4>&,std::size_t);
+  [[nodiscard]] CudaDirectExtent ReadExtent(const std::array<const PacketReadRequest*,4>&,std::size_t,
+                                            std::unique_ptr<detail::ExtentAuthWorker>*);
 
  private:
   [[nodiscard]] CudaDirectPacketLoadResult Wrap(DirectPacketLoadResult);

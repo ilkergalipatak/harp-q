@@ -610,6 +610,7 @@ void Gemv(const std::string& path) {
     response["total"] = Counters(stats.counters);
     response["total_ratios"] = Ratios(stats.counters);
     response["poisoned"] = stats.poisoned;
+    response["parallel_auth_groups"] = stats.counters.parallel_auth_groups;
     response["gpu_total"] = PolicyCounters(stats.counters.gpu);
     response["ram_total"] = PolicyCounters(stats.counters.ram);
     if (!stats.poisoned) {

@@ -94,6 +94,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
                        &WeightCacheCounters::discarded_h2d_bytes}) { headroom(state.counters.*field, logical); }
     headroom(state.counters.ssd_physical_bytes, physical);
     headroom(state.counters.direct_extent_groups, packets);
+    headroom(state.counters.parallel_auth_groups, packets);
     headroom(state.counters.discarded_physical_bytes, physical);
     for (const auto* tier : {state.gpu_policy ? &state.counters.gpu : nullptr,
                              state.ram_payload ? &state.counters.ram : nullptr}) {
@@ -244,8 +245,13 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             HARPQ_DIAG_SET(packet_phase, SsdWait);
             if (buffered || group_count>1) {
               if (!buffered) {
+#if HARPQ_PARALLEL_EXTENT_AUTH
+                extent=source.ReadExtent(group,group_count,&state.auth_helper);
+#else
                 extent=source.ReadExtent(group,group_count);
+#endif
                 record(&WeightCacheCounters::direct_extent_groups,1);
+                if (extent.parallel_auth) record(&WeightCacheCounters::parallel_auth_groups,1);
                 record(&WeightCacheCounters::ssd_physical_bytes,extent.physical);
                 record(&WeightCacheCounters::ssd_logical_bytes,extent.logical);
                 state.reader.CheckPackUnchanged(descriptor.pack_index);

@@ -92,6 +92,12 @@ extern "C" const char* hq_extent_groups(void* session,std::uint64_t* count) noex
     *count=static_cast<CachedChunkSession*>(session)->Stats().counters.direct_extent_groups;
   });
 }
+extern "C" const char* hq_parallel_auth_groups(void* session,std::uint64_t* count) noexcept {
+  return guarded([&] {
+    if (!session || !count) throw std::invalid_argument("invalid parallel authentication query");
+    *count=static_cast<CachedChunkSession*>(session)->Stats().counters.parallel_auth_groups;
+  });
+}
 extern "C" const char* hq_read_quotes(void* handle,std::uint64_t* out,std::size_t cap,std::size_t* count) noexcept {
   return guarded([&]{
     if (!handle || !out || cap!=4 || !count) throw std::invalid_argument("invalid read quote arguments");

@@ -4,6 +4,7 @@
 #include "harpq/cuda_direct_packet_io.hpp"
 #include "base_residency.hpp"
 #include "read_allowance.hpp"
+#include "extent_auth_worker.hpp"
 #include <cuda.h>
 #include <thread>
 
@@ -45,5 +46,6 @@ struct CachedChunkSession::Impl {
   std::unique_ptr<std::uint8_t[]> ram_payload;
   std::vector<RamEntry> ram_entries;
   std::vector<GpuEntry> gpu_entries;
+  std::unique_ptr<detail::ExtentAuthWorker> auth_helper;
 };
 }  // namespace harpq::native_runtime

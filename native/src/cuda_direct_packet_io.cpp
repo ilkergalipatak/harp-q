@@ -1,6 +1,7 @@
 #include "harpq/cuda_direct_packet_io.hpp"
 #include "harpq/native/stage_codec.hpp"
 #include "cache_diagnostics_internal.hpp"
+#include "extent_auth_worker.hpp"
 #include <algorithm>
 
 #include <cstdlib>
@@ -326,6 +327,10 @@ CudaDirectPacketLoadResult CudaDirectPackFile::Wrap(DirectPacketLoadResult core)
 }
 CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketReadRequest*,4>& req,
                                                 std::size_t count) {
+  return ReadExtent(req,count,nullptr);
+}
+CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketReadRequest*,4>& req,
+                                                std::size_t count,std::unique_ptr<detail::ExtentAuthWorker>* helper) {
   if (count<2 || count>4) throw std::invalid_argument("invalid extent packet count");
   std::array<std::optional<CudaFillingSlotLease>,4> filling;
   std::array<MutablePacketBytes,4> slots{};
@@ -346,13 +351,39 @@ CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketRea
 #endif
   std::size_t left=out.physical;
   out.valid=true;
+  bool split=helper && out.physical>=(128u<<10);
   for (std::size_t i=0;i<count;++i) {
     const auto& r=*req[i];
     const auto n=std::min(left,r.physical_bytes);
     left-=n;
     out.logical+=std::min(n,r.logical_bytes);
-    if (n!=r.physical_bytes || Crc32c(slots[i].data,r.logical_bytes)!=r.expected_crc32c ||
-        !PhysicalHashMatches(r,slots[i].data,n)) out.valid=false;
+    if (n!=r.physical_bytes) out.valid=false;
+    split=split && r.physical_sha256.has_value();
+  }
+  if (out.valid) {
+    struct Batch {
+      const std::array<const PacketReadRequest*,4>& req;
+      const std::array<MutablePacketBytes,4>& slots;
+      std::size_t count,mid;
+      bool Check(std::size_t first,std::size_t end) const {
+        for (auto i=first;i<end;++i) {
+          const auto& r=*req[i];
+          if (Crc32c(slots[i].data,r.logical_bytes)!=r.expected_crc32c ||
+              !PhysicalHashMatches(r,slots[i].data,r.physical_bytes)) return false;
+        }
+        return true;
+      }
+    } batch{req,slots,count,(count+1)/2};
+    if (split) {
+      out.parallel_auth=true;
+      if (!*helper) *helper=std::make_unique<detail::ExtentAuthWorker>();
+      out.valid=(*helper)->Both(&batch,[](void* context,bool second) {
+        const auto& b=*static_cast<const Batch*>(context);
+        return second ? b.Check(b.mid,b.count) : b.Check(0,b.mid);
+      });
+    } else {
+      out.valid=batch.Check(0,count);
+    }
   }
 #if HARPQ_ENABLE_CACHE_DIAGNOSTICS
   if (diagnostics::active) diagnostics::active->extent(before_read,before_crc,diagnostics::ClockNow());
