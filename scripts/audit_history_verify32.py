@@ -20,9 +20,7 @@ MEASURED='521bdb2ab382b3ed8cccd7fb7f27a1dba1471985cbc6abdcfe95963667583c51'
 DENSE='2fe5fca66a1364402b447f65271e6521c67d96fc2022b0c8b778967f484e9782'
 
 
-def audit(a):
-    frozen=read(bound(a.proof/'measured.json',MEASURED))['rows']
-    oracle=read(bound(a.proof/'dense/report.json',DENSE))['reports']
+def observations(a,schedule,prior,*,retain_failures=False):
     ids=np.load(bound(a.ids,UPPER_IDS),allow_pickle=False)
     full=a.root/'fixtures/full';w=full/'weights';meta=read(bound(full/'receipt.json',PACKAGE))
     catalog=read(bound(w/'manifest.json',meta['manifest_sha256']))
@@ -30,11 +28,18 @@ def audit(a):
     pages=sum((f.stat().st_size+4095)//4096 for f in full.rglob('*') if f.is_file())
     @lru_cache(maxsize=8)
     def plan(warm,p):return packet_plan(catalog,256,256,warm,True,stages=p)[0]
-    hashes={};rows={};pairs={};seen=set();last=0
-    for row,lane,rep in cases():
-        k=name(row,lane,rep);d=a.root/k;s=read(d/'scope.json');u=read(d/'native.json')
-        checked=frozen[auth32_name(row,'helper','A')]
-        prior=read(bound(a.root/auth32_name(row,'helper','A')/'native.json',checked['native']))
+    seen=set();last=0
+    for row,lane,rep in schedule:
+        k=name(row,lane,rep);d=a.root/k
+        if retain_failures and not (d/'scope.json').is_file():
+            yield row,lane,k,dict(failure='missing scope'),None,None
+            continue
+        s=read(d/'scope.json')
+        if retain_failures and s['rc']!=0:
+            bound(d/'stderr',s['stderr']);bound(d/'stdout',s['stdout'])
+            yield row,lane,k,dict(failure='worker failed',rc=s['rc'],scope=sha256_file(d/'scope.json')),None,None
+            continue
+        u=read(d/'native.json')
         prompt=ids[row,:16].tolist()
         expected=dict(arm='harp',auth32_row=row,ids=prompt,limit=2<<30,host_gib=2,gpu_mib=2560,
                       cache_mib=[256,256],swap=0,rc=0,repaired_study=PACKAGE,fixture_control=CONTROL,
@@ -48,7 +53,7 @@ def audit(a):
         e=[list(map(int,l.split())) for l in bound(d/'stdout',s['stdout']).read_text().splitlines()]
         t=measured_intervals(e,u['io'],u['probe'],s['launch'],sustained=True);last=e[-1][-1]
         clients=set(re.findall(r'Client \{PID: (\d+), Context ID: \d+\} connected',(d/'logs/server.log').read_text()))
-        require(len(clients)==1 and u['events']==e and u['ids']==prompt and t['tokens']==checked['tokens']
+        require(len(clients)==1 and u['events']==e and u['ids']==prompt
                 and u['receipt']==PACKAGE and u['library']==LIBS['helper'] and u['source_mode']=='--extent-sources'
                 and u['sustained'] and u['opening']=='demand' and u['pack_hash_backend']=='openssl'
                 and 0<u['session_ns']<=t['setup_ns'] and 0<=u['session_read_bytes']<75916903,
@@ -73,18 +78,35 @@ def audit(a):
                     step==dict(columns=width,charged=qs[1],completed=qs[1],prefix=2,quotes=qs,members=[0],
                                phase='prompt' if i<2 else 'decode',fallback_projections=0),'changed weight ledger')
         native=np.load(bound(d/'logits.npy',u['logits']),allow_pickle=False)
-        ref=np.load(bound(a.proof/f'dense/row{row}.npy',oracle[str(row)]['logits']),allow_pickle=False)
-        serial=np.load(bound(a.root/auth32_name(row,'helper','A')/'logits.npy',checked['logits']),allow_pickle=False)
-        scores=[check_sustained_logits(native,other,prompt,t['tokens']) for other in (ref[0],serial)]
-        require(all(sc['all_position_argmax_matches']==pos for sc in scores) and
-                hashes.setdefault((row,lane),u['logits'])==u['logits'] and
-                (lane!='serial' or u['logits']==checked['logits']),'logits not repeatable or equal to target')
-        rows[k]=dict(decode_passes=len(widths),proposed=proposed,accepted=accepted,emitted=n,
+        record=dict(decode_passes=len(widths),proposed=proposed,accepted=accepted,emitted=n,
                      completion_ns=last-s['launch'],first_ns=t['launch_to_token_ns'],traffic=weight_traffic(u['steps']),
                      process_forward_bytes=sum(u['block_reads']),cgroup_peak=s['peak'],torch_peak=u['torch_peak'],
                      logical_kv_final=u['kv_bytes'],peak_trial_positions=max([pos,*[g['trial'] for g in trace or []]]),
-                     scores=dict(dense=scores[0],serial=scores[1]),scope=sha256_file(d/'scope.json'),
+                     scope=sha256_file(d/'scope.json'),
                      native=sha256_file(d/'native.json'),logits=u['logits'])
+        yield row,lane,k,record,t['tokens'],native
+
+
+def anchor(a,frozen):
+    key=auth32_name(7,'helper','A')
+    return read(bound(a.root/key/'native.json',frozen[key]['native']))
+
+
+def audit(a):
+    frozen=read(bound(a.proof/'measured.json',MEASURED))['rows']
+    oracle=read(bound(a.proof/'dense/report.json',DENSE))['reports']
+    ids=np.load(bound(a.ids,UPPER_IDS),allow_pickle=False)
+    hashes={};rows={};pairs={}
+    for row,lane,k,rec,tokens,native in observations(a,cases(),anchor(a,frozen)):
+        key=auth32_name(row,'helper','A');checked=frozen[key]
+        require(tokens==checked['tokens'],'wrong greedy history')
+        ref=np.load(bound(a.proof/f'dense/row{row}.npy',oracle[str(row)]['logits']),allow_pickle=False)
+        serial=np.load(bound(a.root/key/'logits.npy',checked['logits']),allow_pickle=False)
+        scores=[check_sustained_logits(native,other,ids[row,:16].tolist(),tokens) for other in (ref[0],serial)]
+        require(all(sc['all_position_argmax_matches']==15+len(tokens) for sc in scores) and
+                hashes.setdefault((row,lane),rec['logits'])==rec['logits'] and
+                (lane!='serial' or rec['logits']==checked['logits']),'logits not repeatable or equal to target')
+        rows[k]=dict(rec,scores=dict(dense=scores[0],serial=scores[1]))
     for row in (7,31):
         for rep in ('A','B'):
             serial,ver=[rows[name(row,l,rep)] for l in ('serial','verify')]
