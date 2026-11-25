@@ -30,7 +30,7 @@ def save(p,v):
     with p.open('x') as f: json.dump(v,f,sort_keys=True,allow_nan=False)
 
 
-def build(root,full,session,library):
+def build(root,full,session,library,*,oracle_source=None):
     r=read(root/'receipt.json')
     if r['revision']!=REVISION or r['full']!=full: raise ValueError('wrong receipt')
     m=read(checked_file(root/'weights'/'manifest.json',r['manifest_sha256']))
@@ -49,7 +49,11 @@ def build(root,full,session,library):
         from harpq.mistral_packing import native_checksum
         from harpq.oracle_weights import PackedOracleWeights
         from harpq.oracle_linear import OneMatrixOracle,OracleLinear
-        state.one_matrix=OneMatrixOracle(PackedOracleWeights(root/'weights',shapes,checksum=native_checksum(library)))
+        source=(PackedOracleWeights(root/'weights',shapes,checksum=native_checksum(library))
+                if oracle_source is None else oracle_source)
+        state.one_matrix=OneMatrixOracle(source)
+    elif oracle_source is not None:
+        raise ValueError('dense oracle source forbidden in streaming mode')
     order=[n for n,_ in net.named_modules() if n in projections]
     if len(order)!=len(projections): raise ValueError('incomplete model')
     for n in order:
