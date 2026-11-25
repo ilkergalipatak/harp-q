@@ -789,6 +789,15 @@ wrong. Do not attribute startup scans or all device traffic to this ledger,
 or count one shared group forward multiple times. The calibrated mixed-block
 research controller is a separate experiment. [Contract and evidence](ALIGNED_READ_LIMIT.md).
 
+## D-048 — Group contiguous misses, never stage or cache boundaries
+
+Offer opt-in four-slot direct READV only under zero or static base retention.
+Cap a submission at four packets/1 MiB, precharge its entire physical extent,
+retain per-packet CRC/codec checks and stage-atomic output. No new pack
+format or GPU payload reservation. Missing/corrupt residuals still permit a
+lower precision result. Do not read across cache hits to manufacture larger
+requests. Keep single reads as default. [Evidence and limits](NATIVE_EXTENTS.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

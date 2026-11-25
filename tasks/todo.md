@@ -9,8 +9,10 @@
   [Calibration passed; independent confirmation missed the consistency gate](../docs/KV_SHIFT.md).
 - [x] Count adjacent already-needed in-stage reads on the real Mistral trace
   and [replay identical extents on NVMe](../docs/EXTENT_REPLAY.md).
-- [ ] Integrate bounded gapless reads; prove full precharge, per-packet validation,
-  error rollback and dense parity before measuring end-to-end latency.
+- [x] Integrate [bounded gapless reads](../docs/NATIVE_EXTENTS.md); check precharge,
+  actual SQEs, per-packet validation, rollback, parity and end-to-end latency.
+- [ ] Profile the remaining Mistral decode time with READV enabled; isolate
+  SSD wait versus validation, H2D and compute before changing the pipeline.
 
 - [x] Put the [per-forward aligned weight-read limit](../docs/ALIGNED_READ_LIMIT.md)
   in the generation path, pricing actual GPU/RAM residents before precision

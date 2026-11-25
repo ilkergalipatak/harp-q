@@ -10,9 +10,10 @@ quality threshold but not competitive quality or latency. Reallocating
 Calibration passed; separate confirmation missed the consistency gate by
 one window. Keep it experimental; no retuning on the confirmation set.
 The [real direct-read trace and ordered fio replay](EXTENT_REPLAY.md)
-passed the storage-only gate at equal bytes. Before another dense quality
-sweep, prototype bounded same-stage reads; verify faults, budget, memory
-and model latency with real computations before adopting them.
+passed the storage-only gate at equal bytes. [Bounded native READV](NATIVE_EXTENTS.md)
+now also passed the Mistral end-to-end gate without changing scores. Keep it
+opt-in. Next profile the remaining model time with this transport enabled
+before choosing between overlap, CPU validation and GPU kernel work.
 
 The [native aligned weight-read limit](ALIGNED_READ_LIMIT.md) now enforces
 an explicit per-forward budget before direct I/O. Real Mistral-7B runs at two

@@ -1,5 +1,20 @@
 # HARP-Q handoff
 
+## 2026-11-25: bounded READV in the actual Mistral/TinyLlama GPU path
+
+[Design, timings, faults, CLI and replay](NATIVE_EXTENTS.md). Native `e782a90`,
+CLI/audits `45fd069`, Ubuntu `/home/ilkergalipatak/harpq-native-extent.psIVkZ`.
+Opt-in `--extent-reads`: up to four already-needed packets directly into
+four registered slots. On this capped 4090, AB/BA Mistral W6 warm decode
+medians 4.678→4.108 and 5.612→4.124 s/token; same 19-position logits,
+SSD/H2D bytes, active GPU KV, no OOM. Baseline B was slower; don't generalize
+the effect size. Independent 64-position trace reproduces every expected
+SQE without crossing a cache hit. TinyLlama at the exact W4/W6 byte cap
+matched dense quantized replay for both four-token streams. Retain as an
+option; do not change defaults. Next: profile the remaining end-to-end
+time with READV enabled before scheduling additional overlap or kernel work.
+Independent pretrained MoE source remains outstanding.
+
 ## 2026-11-25: Mistral SSD replay justifies testing bounded native reads
 
 [Protocol, actual request geometry, all four pairs and reproduction](EXTENT_REPLAY.md).
