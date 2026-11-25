@@ -13,7 +13,7 @@ def checked(error):
 
 
 class ProjectionSession:
-    def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False):
+    def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False,reuse_stage_source=False):
         if compact_ram and (not selective_base or ram<=0):
             raise ValueError('compact RAM needs selective base and nonzero RAM retention')
         import torch
@@ -23,13 +23,17 @@ class ProjectionSession:
         self.lib = ct.CDLL(str(Path(library).resolve()))
         ptr, u64, string = ct.c_void_p, ct.c_uint64, ct.c_char_p
         open_name='hq_open_compact_base' if compact_ram else ('hq_open_selective_base' if selective_base else 'hq_open')
+        extras=()
+        if reuse_stage_source:
+            open_name='hq_open_stage_source'
+            extras=(2 if compact_ram else int(selective_base),)
         for name, result, args in (
-            (open_name,string,[string,u64,u64,ct.POINTER(ptr)]),('hq_close',None,[ptr]),
+            (open_name,string,[string,u64,u64,*([ct.c_uint] if extras else []),ct.POINTER(ptr)]),('hq_close',None,[ptr]),
             ('hq_project',string,[ptr,string,ptr,u64,ptr,u64,ct.c_uint,ptr,ct.POINTER(u64),ct.c_size_t])):
             fn=getattr(self.lib,name); fn.argtypes=args; fn.restype=result
         self.handle=ptr()
         if min(gpu,ram)<0: raise ValueError('negative cache budget')
-        checked(getattr(self.lib,open_name)(bytes(Path(root)),gpu,ram,ct.byref(self.handle)))
+        checked(getattr(self.lib,open_name)(bytes(Path(root)),gpu,ram,*extras,ct.byref(self.handle)))
 
     def check_owner(self):
         if get_ident()!=self.owner: raise RuntimeError('foreign projection thread')
@@ -52,6 +56,15 @@ class ProjectionSession:
         gpu,ram=ct.c_uint64(),ct.c_uint64()
         checked(fn(self.handle,ct.byref(gpu),ct.byref(ram)))
         return gpu.value,ram.value
+
+    def direct_source_opens(self):
+        self.check_owner()
+        if not self.handle:raise RuntimeError('closed projection session')
+        fn=self.lib.hq_direct_sources
+        fn.argtypes=[ct.c_void_p,ct.POINTER(ct.c_uint64)];fn.restype=ct.c_char_p
+        count=ct.c_uint64()
+        checked(fn(self.handle,ct.byref(count)))
+        return count.value
 
     def project(self, name, x, rows, prefix):
         if x.ndim != 1: raise ValueError('expected one input vector')

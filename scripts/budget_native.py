@@ -12,7 +12,8 @@ def run():
     gpu_mib,ram_mib,launch=map(int,sys.argv[4:7])
     flags=sys.argv[7:];compact='--compact-ram' in flags;profile='--phases' in flags
     trace='--uncapped-decode-trace' in flags
-    if len(set(flags))!=len(flags) or set(flags)-{'--compact-ram','--phases','--uncapped-decode-trace'} or (trace and profile):
+    source_modes=set(flags)&{'--packet-sources','--stage-sources'}
+    if len(set(flags))!=len(flags) or set(flags)-source_modes-{'--compact-ram','--phases','--uncapped-decode-trace'} or (trace and profile) or len(source_modes)>1:
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.
     probe=None if trace else witness()
@@ -35,11 +36,12 @@ def run():
     if profile:
         from phase_session import PhaseSession
         session_type=PhaseSession
-    with torch.inference_mode(), session_type(library,root/'weights',gpu,ram,selective_base=True,compact_ram=compact) as session:
+    with torch.inference_mode(), session_type(library,root/'weights',gpu,ram,selective_base=True,compact_ram=compact,
+                                             reuse_stage_source='--stage-sources' in flags) as session:
         net,state,order=build(root,True,session,library)
         state.prefix=3;state.prefill=True
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
-        phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
+        sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
         for i in range(5):
             z=x[:,8*i:8*(i+1)] if i<2 else nxt
             state.names.clear();state.counts.clear()
@@ -59,6 +61,7 @@ def run():
                 events.append([i-1,token,launch,ready,end]);io.append(read_bytes())
                 print(*events[-1],flush=True)
             if profile:phases.append(session.finish_step(order))
+            if source_modes:sources.append(session.direct_source_opens())
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if len(kv)!=64 or any(z.shape!=(1,8,19,128) or not z.is_cuda for z in kv):
             raise ValueError('nonresident KV')
@@ -67,6 +70,7 @@ def run():
         save(out/'native.json',dict(probe=probe,ids=ids,events=events,io=io,steps=steps,
              occupied=session.resident_bytes(),native_peaks=dict(state.memory),kv_bytes=sum(z.nbytes for z in kv),
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
+             **({'source_opens':sources,'source_mode':next(iter(source_modes)),'library':sha256_file(library)} if source_modes else {}),
              **({'capture':'uncapped-first-decode-forward','library':sha256_file(library)} if trace else {})))
 
 

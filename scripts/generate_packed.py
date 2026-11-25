@@ -41,7 +41,8 @@ def open_generator(a):
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
     compact=getattr(a,'compact_ram',False)
     with torch.inference_mode(), ProjectionSession(a.library,root/'weights',gpu,ram,
-                                                   selective_base=bool(gpu or ram),compact_ram=compact) as session:
+                                                   selective_base=bool(gpu or ram),compact_ram=compact,
+                                                   reuse_stage_source=getattr(a,'reuse_stage_source',False)) as session:
         if mistral: net,state,order=build(root,True,session,a.library)
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
@@ -71,6 +72,7 @@ def open_generator(a):
             return dict(model=a.model,prefix=a.prefix,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
+                        **({'direct_source':'stage'} if getattr(a,'reuse_stage_source',False) else {}),
                         prompt_groups=[hi-lo for lo,hi in spans],token_ids=tokens,
                         continuation=tokenizer.decode(tokens,skip_special_tokens=True),
                         traffic={k:dict(v) for k,v in totals.items()})
@@ -95,6 +97,7 @@ if __name__=='__main__':
     parser.add_argument('--prompt-rows',type=int,choices=range(1,9),default=8)
     placement=parser.add_mutually_exclusive_group()
     parser.add_argument('--compact-ram',action='store_true',help='store selected base packets in variable-size RAM slots')
+    parser.add_argument('--reuse-stage-source',action='store_true',help='reuse the direct file/queue on misses within a projection stage')
     placement.add_argument('--budget',choices=('zero','split'),help='packet-cache preset (default: split)')
     placement.add_argument('--cache-mib',nargs=2,type=int,metavar=('GPU','RAM'),
                            help='independent packet retention in MiB per tier (0..4096), not whole-process memory')

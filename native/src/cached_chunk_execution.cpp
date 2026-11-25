@@ -83,7 +83,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
       }
     };
     for (auto field : {&WeightCacheCounters::requests, &WeightCacheCounters::ssd_attempts, &WeightCacheCounters::gpu_hits,
-                       &WeightCacheCounters::ram_hits,
+                       &WeightCacheCounters::ram_hits, &WeightCacheCounters::direct_source_opens,
                        &WeightCacheCounters::computed_chunks, &WeightCacheCounters::discarded_chunks}) {
       headroom(state.counters.*field, packets);
     }
@@ -122,6 +122,8 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
       HARPQ_DIAG_SET(call_phase, Seed);
       projection.SeedStage();
       HARPQ_DIAG_SET(call_phase, Other);
+      // The v2 reader enforces one canonical pack per stage. An all-hit stage never opens a source.
+      std::optional<CudaDirectPackFile> stage_source;
       for (const auto& chunk : matrix.chunks) {
         HARPQ_DIAG_SCOPE(packet_phase, Policy);
         const auto& descriptor = *chunk.stages[stage];
@@ -199,9 +201,18 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
           } else {
             record(&WeightCacheCounters::ssd_attempts, 1);
             HARPQ_DIAG_SET(packet_phase, SourceSetup);
-            CudaDirectPackFile source(*state.ring, state.reader.DirectPackPath(descriptor.pack_index),
-                                     state.reader.packs()[descriptor.pack_index].size);
-            if (!source.direct_capability().supported) { throw ContainerDirectUnavailable("session requires direct IO"); }
+            std::optional<CudaDirectPackFile> packet_source;
+            auto& holder = state.config.reuse_stage_source ? stage_source : packet_source;
+            if (!holder) {
+              holder.emplace(*state.ring, state.reader.DirectPackPath(descriptor.pack_index),
+                             state.reader.packs()[descriptor.pack_index].size);
+              if (!holder->direct_capability().supported) { throw ContainerDirectUnavailable("session requires direct IO"); }
+              record(&WeightCacheCounters::direct_source_opens, 1);
+            } else {
+              // Opening through DirectPackPath checked identity on the first miss; keep that gate on every reuse.
+              state.reader.CheckPackUnchanged(descriptor.pack_index);
+            }
+            auto& source = *holder;
             HARPQ_DIAG_SET(packet_phase, SsdWait);
             const auto submitted = source.Submit(descriptor.request);
             if (submitted.status != DirectPacketLoadStatus::kSubmitted) { throw ContainerError("session read not submitted"); }
@@ -275,7 +286,7 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
               if (stage == 0) { throw; }
               r.stop = ContainerGemvStop::kInvalidResidual; break;
             }
-            HARPQ_DIAG_SET(packet_phase, Other);  // Existing direct-source cleanup stays in place.
+            HARPQ_DIAG_SET(packet_phase, Other);
           }
           HARPQ_DIAG_SET(packet_phase, Policy);
           if (allow_gpu) {

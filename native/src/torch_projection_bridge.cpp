@@ -55,6 +55,19 @@ extern "C" const char* hq_open_compact_base(const char* directory, std::uint64_t
     *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,true,true});
   });
 }
+extern "C" const char* hq_open_stage_source(const char* directory, std::uint64_t gpu, std::uint64_t ram,
+                                            unsigned layout, void** handle) noexcept {
+  return guarded([&] {
+    if (!directory || !handle || layout > 2) throw std::invalid_argument("invalid stage source configuration");
+    *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,layout!=0,layout==2,true});
+  });
+}
+extern "C" const char* hq_direct_sources(void* session, std::uint64_t* count) noexcept {
+  return guarded([&] {
+    if (!session || !count) throw std::invalid_argument("invalid source count query");
+    *count=static_cast<CachedChunkSession*>(session)->Stats().counters.direct_source_opens;
+  });
+}
 static const char* project(void* handle, const char* id, const float* x,
     std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, unsigned tokens, cudaStream_t stream,
     std::uint64_t* out, std::size_t count) noexcept {

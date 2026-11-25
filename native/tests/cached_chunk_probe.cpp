@@ -18,6 +18,21 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 extern char** environ;
+struct io_uring;
+extern "C" int __real_io_uring_queue_init(unsigned, io_uring*, unsigned);
+extern "C" void __real_io_uring_queue_exit(io_uring*);
+static std::size_t opened_queues = 0, live_queues = 0, peak_queues = 0;
+static std::function<void()> after_upload;
+extern "C" int __wrap_io_uring_queue_init(unsigned entries, io_uring* q, unsigned flags) {
+  const auto status = __real_io_uring_queue_init(entries, q, flags);
+  if (!status) { ++opened_queues; peak_queues = std::max(peak_queues, ++live_queues); }
+  return status;
+}
+extern "C" void __wrap_io_uring_queue_exit(io_uring* q) {
+  __real_io_uring_queue_exit(q);
+  if (!live_queues) std::abort();
+  --live_queues;
+}
 
 // Test-only link wrappers count actual successful CUDA payload allocations and
 // registrations, not requested budgets or cudaMemGetInfo (other processes vary).
@@ -82,7 +97,10 @@ extern "C" cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void* src, std::s
     return cudaErrorNotReady;  // Fail safely rather than overwrite a guarded consumer's payload.
   }
   const auto status = __real_cudaMemcpyAsync(dst, src, bytes, kind, stream);
-  if (status == cudaSuccess && kind == cudaMemcpyHostToDevice) { weight_upload_bytes += bytes; }
+  if (status == cudaSuccess && kind == cudaMemcpyHostToDevice) {
+    weight_upload_bytes += bytes;
+    if (after_upload && bytes >= 4096) { auto once=std::move(after_upload); after_upload=nullptr; once(); }
+  }
   return status;
 }
 extern "C" cudaError_t __wrap_cudaMalloc(void** pointer, std::size_t bytes) {
@@ -383,7 +401,7 @@ void Gemv(const std::string& path) {
   const auto gpu_budget = request.value("gpu_budget", std::size_t{0});
   const auto ram_budget = request.value("ram_budget", std::size_t{0});
   const bool compact = request.value("compact_ram", false);
-  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact});
+  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false)});
   auto& state = CachedChunkSessionTestAccess::State(session);
   const auto session_fds = FileCount();
   std::size_t observed_vector_high_water = 0;
@@ -471,6 +489,7 @@ void Gemv(const std::string& path) {
           Require(bool(file), "fixture mutation failed");
         };
         if (operation.value("mutate_before", false)) { mutate_pack(); }
+        if (operation.value("mutate_after_upload", false)) { after_upload=mutate_pack; }
         if (operation.contains("corrupt_ram")) {
           const CacheKey key{id, operation.value("corrupt_chunk", std::uint64_t{0}),
                              operation.value("corrupt_stage", std::uint64_t{0})};
@@ -502,7 +521,12 @@ void Gemv(const std::string& path) {
         device_allocations.peak = device_allocations.live;
         host_registrations.peak = host_registrations.live;
         const auto guards_before = eviction_guards;
+        const auto queues_before = opened_queues;
+        peak_queues = 0;
         const auto run = ObservedRun([&] { return session.Run(id, input, prefix, bias); });
+        const auto actual_opens = opened_queues - queues_before;
+        const auto actual_queue_peak = peak_queues;
+        Require(actual_opens == run.counters.direct_source_opens, "reported/actual direct source count mismatch");
         const auto actual_upload = weight_upload_bytes - upload_before;
         observe_run_peak();
         run_upload_start.reset();  // Exclude the independent serial control below.
@@ -529,6 +553,8 @@ void Gemv(const std::string& path) {
         response["ram_call"] = PolicyCounters(run.counters.ram);
         response["call_ratios"] = Ratios(run.counters);
         response["actual_weight_h2d"] = actual_upload;
+        response["opened_queues"] = actual_opens;
+        response["peak_queues"] = actual_queue_peak;
         response["guarded_evictions"] = eviction_guards - guards_before;
       }
     } catch (const std::exception& error) {
@@ -538,6 +564,8 @@ void Gemv(const std::string& path) {
         response["actual_weight_h2d"] = weight_upload_bytes - *run_upload_start;
       }
     }
+    after_upload = nullptr;
+    Require(live_queues == 0, "I/O queue escaped Run/failure");
     state.before_return_for_test = nullptr; before_return = {};
     state.before_eviction_for_test = nullptr;
     if (guard_eviction_upload) {
