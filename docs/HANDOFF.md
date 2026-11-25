@@ -1,5 +1,25 @@
 # HARP-Q handoff
 
+## 2026-11-25: Mistral prompt-history cause separated from equal-byte execution
+
+Tested source `3913a3b`, evidence `/home/ilkergalipatak/harpq-kv.Oq38oU`.
+[Protocol, controls, traffic and reproduction](MISTRAL_KV_INTERVENTION.md).
+On the same 3,840 training-side targets, changing only the experimental prompt's
+K vs V history raised subsequent W4 loss by 0.119 vs 2.209 nats/target. K+V
+gave +2.512; moving only layers 2–31's **resulting history**, not their weights,
+gave +2.511. The mean includes a heavy bad tail. Delaying the identical packet
+upgrades by eight positions gave 58.08 PPL vs W4 58.31, not a deployment gate.
+Two native 16-step runs read exactly 53,367,275,520 B each, with 1,024,000
+reference-matched logits in total. No new weights, disk KV or speedup claim.
+CPU score replay SHA-256 `73b80702a80643c4bda331b5ac16435495909b6cfe73e6c7b00030a01f11e065`;
+native audit `4919937e557e69257b17128447ac18e3a0abf4d55c915674fa2b4574f2c67b4a`.
+
+Next system step on existing packs: process a short prompt projection-by-projection,
+reuse each verified packet across the causal prompt's rows before advancing, and
+compare against token-serial W4 at the same memory cap. Require per-prefix parity
+and rollback before measuring Mistral full-prefill SSD/H2D and time to first token.
+Do not claim decode savings from prefill reuse or tune another fit-only policy.
+
 ## 2026-11-25: causal prompt controller works; the two-placement quality hypothesis failed
 
 Tested source `6548ba6`, RTX 4090 evidence `/home/ilkergalipatak/harpq-signal.UUfSZJ`.

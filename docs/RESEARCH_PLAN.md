@@ -8,7 +8,12 @@ The approved real-model RTX 4090 pilot, C1 calibration, B1 baseline comparison a
 C2 representation diagnostic are complete. TinyLlama and Mistral-7B now run on the
 native streaming path. The [input-conditioned packet selection experiment](MISTRAL_CAUSAL_SIGNAL.md)
 validated the mechanism but not a quality gain. Reject the two-placement prompt classifier;
-investigate prefill history effects before optimizing another classifier at the same budget.
+do not optimize another classifier at the same budget. The [GPU KV intervention](MISTRAL_KV_INTERVENTION.md)
+localized a large mean loss to differences in stored prompt values and in downstream layer histories.
+Moving identical residual requests eight positions later avoided the large mean loss but
+did not establish a general advantage over W4. Prioritize bounded weight reuse across
+causal prompt rows: native per-prefix parity, exact physical-byte comparison, then TTFT;
+separate prefill from single-token decode and do not change default precision.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;

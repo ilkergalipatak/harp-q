@@ -19,8 +19,10 @@
   Gate failed (7/16 vs ≥11/16 window wins); confirmation frozen but deliberately unscored.
 - [x] On new training-only text, isolate attention vs MLP sensitivity and evaluate
   an inference-available prompt signal: [native mechanism passed; classifier rejected](../docs/MISTRAL_CAUSAL_SIGNAL.md).
-- [ ] Trace the effect of actual early attention K/V histories and evaluate a different
-  prefill strategy at matched total weight bytes. Do not re-tune the rejected classifier.
+- [x] Transplant actual early attention K/V histories and replay the same residuals
+  eight positions later at identical measured bytes. [Controls and results](../docs/MISTRAL_KV_INTERVENTION.md).
+- [ ] Reuse bounded packets across prompt rows; compare short native Mistral prefill
+  with token-serial execution at identical precision, cache cap and causal semantics.
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 
