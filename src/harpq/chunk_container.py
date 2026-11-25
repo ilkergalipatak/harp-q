@@ -19,6 +19,7 @@ from .integrity import crc32c, sha256_file
 from .quantization import ProgressiveQuantizedMatrix
 
 _HEADER = struct.Struct('<8sHHI')
+_DEMAND = struct.Struct('<8s32sI')  # magic/version, exact manifest SHA-256, index record count
 _MANIFEST_LIMIT = 16 * 1024 * 1024
 _INDEX_LIMIT = 64 * 1024 * 1024
 _RECORD_LIMIT = 100000
@@ -212,8 +213,10 @@ class ChunkedContainerReader:
     """Owner-thread-confined POSIX v2 reader. Use as a context manager; files immutable."""
 
     def __init__(self, path: str | os.PathLike[str], *,
-                 max_packet_bytes: int = 256 * 1024 * 1024, checksum=crc32c):
+                 max_packet_bytes: int = 256 * 1024 * 1024, checksum=crc32c,
+                 trusted_demand_sha256: str | None = None):
         self._checksum = checksum
+        self._physical_hashes = None
         self._files = {}
         self._closed = False
         self._packet_limit = _int(max_packet_bytes, 'packet limit', 1)
@@ -221,7 +224,9 @@ class ChunkedContainerReader:
         try:
             root = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
             manifest_file = self._open(root, 'manifest.json')
-            self._manifest = _json(self._bytes(manifest_file, _MANIFEST_LIMIT))
+            manifest_bytes = self._bytes(manifest_file, _MANIFEST_LIMIT)
+            self._manifest_hash = hashlib.sha256(manifest_bytes).digest()
+            self._manifest = _json(manifest_bytes)
             m = self._manifest
             if set(m) != {'format', 'format_version', 'alignment', 'index', 'packet_count',
                           'packs', 'matrices', 'metadata'}:
@@ -274,6 +279,13 @@ class ChunkedContainerReader:
             if cursor != len(data):
                 raise ChunkContainerError('trailing index bytes')
             self.records = tuple(records)
+            if trusted_demand_sha256 is not None:
+                length = _DEMAND.size + 32*count
+                table = self._bytes(self._open(root,'demand.sha256'), length)
+                if (len(table)!=length or hashlib.sha256(table).hexdigest()!=trusted_demand_sha256 or
+                        table[:_DEMAND.size]!=_DEMAND.pack(b'HQSHA001',self._manifest_hash,count)):
+                    raise ChunkContainerError('untrusted or mismatched demand table')
+                self._physical_hashes = {r.packet_id:table[44+32*i:76+32*i] for i,r in enumerate(records)}
             self._validate_records(root)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             self.close()
@@ -390,11 +402,15 @@ class ChunkedContainerReader:
             end = 0
             for record in sorted(by_pack[name], key=lambda r: r.offset):
                 physical = (record.length + 4095) // 4096 * 4096
-                if record.offset < end or record.offset + physical > size:
+                if (record.offset < end or record.offset + physical > size or
+                        (self._physical_hashes is not None and record.offset!=end)):
                     raise ChunkContainerError('overlapping or out-of-bounds chunk extent')
                 end = record.offset + physical
             file = self._open(root, name, missing_ok=name not in ('boot.pack', 'base.pack'))
-            if file is not None:
+            if self._physical_hashes is not None:
+                if end!=size or (file is not None and os.fstat(file.fileno()).st_size!=size):
+                    raise ChunkContainerError('incomplete demand extent coverage or wrong pack size')
+            elif file is not None:
                 self._verify(file, info)
         for name in self._files:
             self._unchanged(name)
@@ -402,6 +418,27 @@ class ChunkedContainerReader:
     @property
     def manifest(self) -> dict:
         return copy.deepcopy(self._manifest)
+
+    def build_demand_table(self, trusted_manifest_sha256: str) -> bytes:
+        """Seal an eagerly validated, complete package. Hash the same bytes as the pack digest."""
+        if self._physical_hashes is not None or self._manifest_hash.hex()!=trusted_manifest_sha256:
+            raise ChunkContainerError('sealing requires the trusted manifest and eager verification')
+        entries = [None]*len(self.records)
+        for pack in self._manifest['packs']:
+            name=pack['name']
+            if name not in self._files:raise ChunkContainerError('cannot seal an incomplete pack set')
+            file=self._unchanged(name);file.seek(0);total=0;whole=hashlib.sha256()
+            rows=sorted((r.offset,i,r.length) for i,r in enumerate(self.records) if r.pack_name==name)
+            for offset,i,length in rows:
+                physical=(length+4095)//4096*4096
+                if offset!=total:raise ChunkContainerError('uncovered bytes in demand pack')
+                data=file.read(physical)
+                if len(data)!=physical:raise ChunkContainerError('short physical packet')
+                whole.update(data);entries[i]=hashlib.sha256(data).digest();total+=physical
+            self._unchanged(name)
+            if total!=pack['size'] or whole.hexdigest()!=pack['sha256']:
+                raise ChunkContainerError('pack digest changed during sealing')
+        return _DEMAND.pack(b'HQSHA001',self._manifest_hash,len(entries))+b''.join(entries)
 
     @property
     def layouts(self) -> Mapping[str, ChunkLayout]:
@@ -432,10 +469,15 @@ class ChunkedContainerReader:
         file = self._unchanged(record.pack_name)
         try:
             file.seek(record.offset)
-            payload = file.read(record.length)
+            physical=(record.length+4095)//4096*4096
+            payload = file.read(physical if self._physical_hashes is not None else record.length)
         except OSError as error:
             raise ChunkReadError('chunk read failed') from error
         self._unchanged(record.pack_name)
+        if self._physical_hashes is not None:
+            if len(payload)!=physical or hashlib.sha256(payload).digest()!=self._physical_hashes[record.packet_id]:
+                raise ChunkReadError('physical packet SHA-256 mismatch')
+            payload=payload[:record.length]
         if len(payload) != record.length or self._checksum(payload) != record.crc32c:
             raise ChunkReadError('chunk length/CRC32C mismatch')
         return payload
