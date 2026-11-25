@@ -3,11 +3,17 @@ add_library(harpq_native STATIC
   src/weight_cache_policy.cpp
 )
 add_library(HARPQ::native ALIAS harpq_native)
+if(HARPQ_SCALE_TABLE)
+  target_compile_definitions(harpq_native PRIVATE HARPQ_SCALE_TABLE=1)
+endif()
 
 add_library(harpq_cache_diagnostics INTERFACE)
 target_compile_definitions(harpq_cache_diagnostics INTERFACE
   HARPQ_ENABLE_CACHE_DIAGNOSTICS=$<BOOL:${HARPQ_ENABLE_CACHE_DIAGNOSTICS}>)
 if(BUILD_TESTING)
+  add_executable(harpq_scale_domain_test tests/scale_domain_test.cpp)
+  target_link_libraries(harpq_scale_domain_test PRIVATE HARPQ::native)
+  add_test(NAME native.scale_domain COMMAND harpq_scale_domain_test)
   foreach(diag_enabled IN ITEMS 0 1)
     add_executable(harpq_cache_diagnostics_${diag_enabled}_test tests/cache_diagnostics_test.cpp)
     target_compile_features(harpq_cache_diagnostics_${diag_enabled}_test PRIVATE cxx_std_17)

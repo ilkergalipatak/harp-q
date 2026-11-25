@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(HARPQ VERSION 0.1.0 LANGUAGES CXX)
 
 option(HARPQ_FORCE_PORTABLE_CRC32C "Disable CRC32C ISA dispatch for differential testing" OFF)
+option(HARPQ_SCALE_TABLE "Use an exact process-local FP16 scale conversion table" OFF)
 option(HARPQ_ENABLE_CACHE_DIAGNOSTICS "Private bounded host-clock cache diagnostics" OFF)
 if(HARPQ_ENABLE_BORROWED_VALIDATION)
   message(FATAL_ERROR "Borrowed validation experiment was rejected; reproduce source 9d384fd, see docs/HOST_BASELINE.md")

@@ -14,7 +14,7 @@ from harpq.stage_source import opening_count,matched_decode
 from harpq.streamed_protocol import PROMPTS
 
 
-def audit(a):
+def model_arms(a, cases):
     prior=read(bound(a.prior,PRIOR))['mistral']['compactA']
     ids=np.load(bound(a.ids,IDS_SHA),allow_pickle=False)[0,:16].tolist()
     full=a.root/'fixtures/full';r=read(bound(full/'receipt.json',RECEIPT_SHA))
@@ -22,8 +22,8 @@ def audit(a):
     inv=inventory(catalog)
     cold=packet_plan(catalog,256,1280,False,True)[0]
     warm=packet_plan(catalog,256,1280,True,True)[0]
-    digest=sha256_file(a.library);arms={};last=0;scopes=set()
-    for name,mode in [('sourcePacketA','packet'),('sourceStageA','stage'),('sourceStageB','stage'),('sourcePacketB','packet')]:
+    arms={};last=0;scopes=set()
+    for name,mode,digest in cases:
         d=a.root/name;s=read(d/'scope.json');u=read(d/'native.json')
         require((s['arm'],s['rc'],s['host_gib'],s['limit'],s['swap'],s['gpu_mib'],s['cache_mib'],
                  s['ram_layout'],s['sources'],s['ids'])==('harp',0,4,4<<30,0,2560,[256,1280],'compact',mode,ids)
@@ -46,7 +46,10 @@ def audit(a):
         require(len(actual)==5 and [v-prev for v,prev in zip(actual,[0]+actual[:-1],strict=True)]==opens,
                 'source opening count differs from manifest prediction')
         arms[name]=dict(**times,source_opens=opens,peak=s['peak'],scope=sha256_file(d/'scope.json'))
-    pairs=[matched_decode(arms['sourcePacket'+i]['decode_ns'],arms['sourceStage'+i]['decode_ns']) for i in ('A','B')]
+    return arms,warm,prior['logits']
+
+
+def check_tiny(a,digest):
     # Without retention every W4 stage of all 154 projections misses, in four forwards.
     d=a.tiny_run;u=read(d/'report.json')
     require((u['model'],u['mode'],u['budget'],u['direct_source'],u['occupied'],u['source_opens'],u['prompt'],u['library'])
@@ -61,8 +64,16 @@ def audit(a):
     y=scored(d/'logits.npy',u['logits'],gold.shape)
     require(np.allclose(y,gold,atol=.002,rtol=.002) and np.array_equal(y.argmax(-1),gold.argmax(-1))
             and u['tokens']==gold[3:].argmax(-1).tolist(),'TinyLlama dense W4 mismatch')
-    tiny=dict(tokens=u['tokens'],logits=u['logits'],max_abs=float(np.abs(y-gold).max()),opens=u['source_opens'])
-    return dict(arms=arms,pairs=pairs,passed=all(p['passed'] for p in pairs),warm=warm,logits=prior['logits'],library=digest,tiny=tiny)
+    return dict(tokens=u['tokens'],logits=u['logits'],max_abs=float(np.abs(y-gold).max()),opens=u['source_opens'])
+
+
+def audit(a):
+    digest=sha256_file(a.library)
+    cases=[('sourcePacketA','packet'),('sourceStageA','stage'),('sourceStageB','stage'),('sourcePacketB','packet')]
+    arms,warm,logits=model_arms(a,[(name,mode,digest) for name,mode in cases])
+    pairs=[matched_decode(arms['sourcePacket'+i]['decode_ns'],arms['sourceStage'+i]['decode_ns']) for i in ('A','B')]
+    tiny=check_tiny(a,digest)
+    return dict(arms=arms,pairs=pairs,passed=all(p['passed'] for p in pairs),warm=warm,logits=logits,library=digest,tiny=tiny)
 
 
 if __name__=='__main__':

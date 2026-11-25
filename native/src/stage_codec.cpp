@@ -230,8 +230,24 @@ DecodedStage DecodeStagePayload(
       payload.begin() + static_cast<std::ptrdiff_t>(kPayloadHeaderBytes + code_bytes));
   decoded.scales.reserve(expected_scale_count);
   const std::size_t scales_offset = kPayloadHeaderBytes + code_bytes;
+#if defined(HARPQ_SCALE_TABLE)
+  // Immutable conversion results, not verified packet state. Even RAM hits
+  // still validate every scale, with the scalar path's original error order.
+  static const auto scale_values = [] {
+    std::array<float, 65536> values{};
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      values[i] = HalfToFloat(static_cast<std::uint16_t>(i));
+    }
+    return values;
+  }();
+#endif
   for (std::size_t index = 0; index < expected_scale_count; ++index) {
-    const float scale = HalfToFloat(ReadLe16(payload.data() + scales_offset + index * 2));
+    const auto bits = ReadLe16(payload.data() + scales_offset + index * 2);
+#if defined(HARPQ_SCALE_TABLE)
+    const float scale = scale_values[bits];
+#else
+    const float scale = HalfToFloat(bits);
+#endif
     if (!std::isfinite(scale)) {
       throw StageCodecError("stage scales must be finite");
     }
