@@ -1,11 +1,15 @@
 // Private, synchronous ctypes boundary. All borrowed pointers expire at return.
 #include "harpq/device_projection.hpp"
+#include "harpq/native/stage_codec.hpp"
 #include <array>
 #include <algorithm>
 #include <cstdio>
 #include <exception>
 
 using namespace harpq::native_runtime;
+extern "C" std::uint32_t hq_crc32c(const unsigned char* bytes, std::size_t size) noexcept {
+  return Crc32c(bytes, size);
+}
 namespace {
 template<class F> const char* guarded(F f) noexcept {
   static thread_local char message[512];

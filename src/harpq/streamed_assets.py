@@ -7,10 +7,10 @@ import struct
 from .chunk_container import (ChunkedContainerReader, ChunkContainerError, _HEADER,
                               _INDEX_LIMIT, _MANIFEST_LIMIT, _RECORD_LIMIT, _wire)
 from .container import pack_name_for_stage
-from .integrity import sha256_file
+from .integrity import crc32c, sha256_file
 
 
-def merge_containers(sources, destination):
+def merge_containers(sources, destination, *, checksum=crc32c):
     if not sources:
         raise ValueError('no projection sources')
     destination = Path(destination)
@@ -23,7 +23,7 @@ def merge_containers(sources, destination):
         index = stack.enter_context((destination/'index.bin').open('xb'))
         index.write(bytes(_HEADER.size))
         for name, path in sorted(sources.items()):
-            with ChunkedContainerReader(path, max_packet_bytes=262144) as reader:
+            with ChunkedContainerReader(path, max_packet_bytes=262144, checksum=checksum) as reader:
                 layout = reader.layout(name)
                 if (set(reader.layouts) != {name} or layout.stage_count != 4 or
                         len(reader.records) != 4 * layout.chunk_count):

@@ -98,7 +98,7 @@ def _metadata(name, layout, chunk, stage, user):
 def write_chunked_container(
     path: str | os.PathLike[str], matrices: Mapping[str, ProgressiveQuantizedMatrix], *,
     max_packet_bytes: int = 256 * 1024, metadata: dict | None = None,
-    matrix_metadata: dict | None = None,
+    matrix_metadata: dict | None = None, checksum=crc32c,
 ) -> dict:
     """Write only a NEW directory; publish manifest last, never overwrite or delete.
 
@@ -146,7 +146,7 @@ def write_chunked_container(
                 for chunk in layout.chunks():
                     payload = extract_chunk(matrices[name], layout, chunk.index, stage)
                     record = PacketRecord(_packet_id(name, stage, chunk.index), stage, pack,
-                        stream.tell(), len(payload), crc32c(payload),
+                        stream.tell(), len(payload), checksum(payload),
                         () if stage == 0 else (_packet_id(name, stage - 1, chunk.index),),
                         stage > 0, _metadata(name, layout, chunk, stage, entry['user']))
                     records.append(record.to_dict())
@@ -177,7 +177,8 @@ class ChunkedContainerReader:
     """Owner-thread-confined POSIX v2 reader. Use as a context manager; files immutable."""
 
     def __init__(self, path: str | os.PathLike[str], *,
-                 max_packet_bytes: int = 256 * 1024 * 1024):
+                 max_packet_bytes: int = 256 * 1024 * 1024, checksum=crc32c):
+        self._checksum = checksum
         self._files = {}
         self._closed = False
         self._packet_limit = _int(max_packet_bytes, 'packet limit', 1)
@@ -400,7 +401,7 @@ class ChunkedContainerReader:
         except OSError as error:
             raise ChunkReadError('chunk read failed') from error
         self._unchanged(record.pack_name)
-        if len(payload) != record.length or crc32c(payload) != record.crc32c:
+        if len(payload) != record.length or self._checksum(payload) != record.crc32c:
             raise ChunkReadError('chunk length/CRC32C mismatch')
         return payload
 

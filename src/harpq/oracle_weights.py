@@ -4,13 +4,14 @@ from math import prod
 from .chunk_codec import checked_int, reassemble_chunks
 from .chunk_container import ChunkedContainerReader
 from .quantization import dequantize_prefix
+from .integrity import crc32c
 
 
 class PackedOracleWeights:
-    def __init__(self, path, shapes):
+    def __init__(self, path, shapes, *, checksum=crc32c):
         self._matrices = {}
         self.packed_bytes = 0
-        with ChunkedContainerReader(path) as reader:
+        with ChunkedContainerReader(path, checksum=checksum) as reader:
             actual = {name: layout.original_shape for name, layout in reader.layouts.items()}
             if not shapes or actual != shapes:
                 raise ValueError('oracle projection set or geometry mismatch')
