@@ -3,6 +3,31 @@ from harpq.history_lookup import propose, replay_lookup, verify_greedy, bounded_
 
 
 class HistoryLookupTests(unittest.TestCase):
+    def test_many_causal_targets_preserve_full_greedy_history_and_every_retained_kv(self):
+        import random
+        from harpq.history_lookup import stream_verified
+        accepted=rejected=early=0
+        for seed in range(64):
+            rng=random.Random(seed);prompt=[rng.randrange(3,7) for _ in range(10)]
+            table=[rng.randrange(3,7) for _ in range(16)]
+            def target(h):
+                if seed%3==0 and len(h)==16+seed%6:return 2
+                return table[(4*h[-2]+h[-1]+(len(h)%6==0))%16]
+            limit=1+seed%32;ref=[]
+            while len(ref)<limit and (not ref or ref[-1]!=2):ref.append(target(prompt+ref))
+            cache=prompt.copy();published=[]
+            def advance(ids):
+                result=[]
+                for token in ids:cache.append(token);result.append(target(cache))
+                return result
+            def crop(n):
+                del cache[n:]
+                self.assertEqual(cache,(prompt+ref)[:n])
+            got,s=stream_verified(prompt,ref[0],limit,advance,crop,published.append)
+            self.assertEqual((got,published,cache),(ref,ref,prompt+ref[:-1]))
+            accepted+=s['accepted'];rejected+=s['proposed']-s['accepted'];early+=got[-1]==2
+        self.assertTrue(min(accepted,rejected,early)>0)
+
     def test_breadth_panel_scores_early_eos_without_imputing_full_length(self):
         from harpq.history_lookup import panel_summary, PANEL_ROWS
         self.assertEqual(PANEL_ROWS,(3,11,19,27,35,43,51,59))

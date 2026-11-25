@@ -99,6 +99,13 @@ def replay_lookup(prompt,tokens,*,limit=None):
 PANEL_ROWS=tuple(range(3,64,8))
 
 
+def panel_layout(records):
+    """Infer active rows from actual stopping positions, not from the native worker's traffic log."""
+    lengths={r:len(records[str(r)]['tokens']) for r in PANEL_ROWS}
+    return ([('prompt',list(PANEL_ROWS),p) for p in range(1,17)]+
+            [('decode',[r for r in PANEL_ROWS if lengths[r]>=j],15+j) for j in range(2,max(lengths.values())+1)])
+
+
 def panel_summary(records):
     """Offline opportunity on separately generated trajectories; this is not measured acceleration."""
     from .memory_envelope import sustained_stop
