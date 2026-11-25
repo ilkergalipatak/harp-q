@@ -10,6 +10,9 @@ from .lazy_experts import bound_bytes
 _HEADER=struct.Struct('<8sIIQ32s')
 _MAGIC=b'HQEROW01'
 NAME='model.embed_tokens.weight'
+MISTRAL_SHAPE=(32000,4096)
+MISTRAL_SOURCE='9e7a29fd47ca643a2245a6a800b2a9d9abaa074ca3a02f4ea8d15d19a9873126'
+MISTRAL_INDEX='64d2ccc62d6b8b8bcd22ac6a7a8d0baa3aff7e4e27af1c0bb3f80096d57b394b'
 
 
 def _geometry(shape):

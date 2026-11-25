@@ -30,7 +30,24 @@ def save(p,v):
     with p.open('x') as f: json.dump(v,f,sort_keys=True,allow_nan=False)
 
 
-def build(root,full,session,library,*,oracle_source=None):
+class RequestedEmbedding(torch.nn.Module):
+    """Token IDs may cross to the host; all model activations, output head and KV stay on GPU."""
+    def __init__(self,store):
+        super().__init__()
+        self.store=store
+        self.h2d_bytes=0
+
+    def forward(self,ids):
+        if not ids.is_cuda or ids.dtype!=torch.int64 or ids.ndim!=2 or not 1<=ids.numel()<=64:
+            raise ValueError('expected bounded CUDA token IDs')
+        data=self.store.gather(ids.reshape(-1).tolist())
+        host=torch.frombuffer(bytearray(data),dtype=torch.float32).reshape(*ids.shape,self.store.cols).pin_memory()
+        result=host.to(ids.device)
+        self.h2d_bytes+=len(data)
+        return result
+
+
+def build(root,full,session,library,*,oracle_source=None,embedding_store=None):
     r=read(root/'receipt.json')
     if r['revision']!=REVISION or r['full']!=full: raise ValueError('wrong receipt')
     m=read(checked_file(root/'weights'/'manifest.json',r['manifest_sha256']))
@@ -42,6 +59,8 @@ def build(root,full,session,library,*,oracle_source=None):
     shapes={e['id']:tuple(e['original_shape']) for e in m['matrices']}
     if shapes.keys()!=projections or r['shared'].keys()!=common: raise ValueError('unexpected parameter inventory')
     cfg=MistralConfig.from_pretrained(root,local_files_only=True)
+    if embedding_store is not None and (not full or session is None or cfg.tie_word_embeddings):
+        raise ValueError('row embedding requires full native Mistral with an independent output head')
     cfg._attn_implementation='eager'
     with torch.device('meta'): net=MistralForCausalLM(cfg)
     state=SimpleNamespace(session=session,prefix=2,counts=Counter(),memory=Counter(),names=[])
@@ -63,6 +82,12 @@ def build(root,full,session,library,*,oracle_source=None):
         setattr(net.get_submodule(parent),key,PacketLinear(n,*shapes[n],state) if session else OracleLinear(n,state))
     for n,s in r['shared'].items():
         parent,key=n.rsplit('.',1); owner=net.get_submodule(parent)
+        if n=='model.embed_tokens.weight' and embedding_store is not None:
+            if (s['sha256']!=embedding_store.source_sha or tuple(owner.weight.shape)!=
+                    (embedding_store.rows,embedding_store.cols)):
+                raise ValueError('embedding index does not belong to this model')
+            net.model.embed_tokens=RequestedEmbedding(embedding_store)
+            continue
         with safe_open(checked_file(root/s['file'],s['sha256']),framework='pt') as f:
             w=f.get_tensor(n)
             if w.dtype!=torch.float32 or w.shape!=getattr(owner,key).shape: raise ValueError(n)
