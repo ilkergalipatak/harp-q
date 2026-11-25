@@ -1,6 +1,7 @@
 // Private, synchronous ctypes boundary. All borrowed pointers expire at return.
 #include "harpq/device_projection.hpp"
 #include "harpq/native/stage_codec.hpp"
+#include "cache_diagnostics_internal.hpp"
 #include <array>
 #include <algorithm>
 #include <cstdio>
@@ -11,6 +12,11 @@ extern "C" std::uint32_t hq_crc32c(const unsigned char* bytes, std::size_t size)
   return Crc32c(bytes, size);
 }
 namespace {
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+// Diagnostic library only. A call overwrites any unread observation on this thread.
+thread_local diagnostics::Observation latest;
+thread_local void* latest_owner = nullptr;
+#endif
 template<class F> const char* guarded(F f) noexcept {
   static thread_local char message[512];
   try { f(); return nullptr; }
@@ -25,6 +31,9 @@ extern "C" const char* hq_open(const char* directory, std::uint64_t gpu, std::ui
   });
 }
 extern "C" void hq_close(void* session) noexcept {
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+  if (latest_owner == session) latest_owner = nullptr;
+#endif
   delete static_cast<CachedChunkSession*>(session);
 }
 extern "C" const char* hq_occupied(void* handle, std::uint64_t* gpu, std::uint64_t* ram) noexcept {
@@ -50,6 +59,11 @@ static const char* project(void* handle, const char* id, const float* x,
     std::uint64_t nx, float* y, std::uint64_t ny, unsigned prefix, unsigned tokens, cudaStream_t stream,
     std::uint64_t* out, std::size_t count) noexcept {
   return guarded([&] {
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+    latest_owner = nullptr;
+    diagnostics::Collector observation;
+    diagnostics::Binding binding(observation);
+#endif
     if (!handle || !id || !out || count != 22) throw std::invalid_argument("invalid bridge arguments");
     const auto r = RunPrefillProjection(*static_cast<CachedChunkSession*>(handle), id,
                                       {x,nx,nullptr,0,y,ny},prefix,tokens,stream);
@@ -60,6 +74,12 @@ static const char* project(void* handle, const char* id, const float* x,
       m.registered_host_bytes,m.streaming_device_bytes,m.device_vector_bytes,m.host_metadata_peak_bytes,
       r.activation_h2d_bytes,r.activation_d2h_bytes,c.computed_chunks,c.discarded_chunks,m.bookkeeping_bytes};
     std::copy(fields.begin(),fields.end(),out);
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+    latest = observation.result();
+    if (!latest.available || !latest.valid || !latest.closed || latest.exception)
+      throw std::runtime_error("incomplete native phase observation");
+    latest_owner = handle;
+#endif
   });
 }
 extern "C" const char* hq_project(void* h, const char* id, const float* x,
@@ -72,3 +92,21 @@ extern "C" const char* hq_project_rows(void* h, const char* id, const float* x,
     std::uint64_t* out, std::size_t n) noexcept {
   return project(h,id,x,nx,y,ny,p,tokens,s,out,n);
 }
+#if HARPQ_ENABLE_CACHE_DIAGNOSTICS
+extern "C" const char* hq_phase_name_v1(std::size_t i) noexcept {
+  return i < diagnostics::names.size() ? diagnostics::names[i] : nullptr;
+}
+extern "C" const char* hq_take_phases_v1(void* handle, std::uint64_t* out, std::size_t n) noexcept {
+  return guarded([&] {
+    const auto width = diagnostics::names.size();
+    if (!handle || handle != latest_owner || !out || n != 1 + 2*width)
+      throw std::invalid_argument("no matching unread projection or invalid diagnostic buffer");
+    out[0] = latest.total_ns;
+    for (std::size_t i=0; i<width; ++i) {
+      out[1+i]=latest.phases[i].ns;
+      out[1+width+i]=latest.phases[i].count;
+    }
+    latest_owner=nullptr;
+  });
+}
+#endif

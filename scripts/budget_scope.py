@@ -85,7 +85,7 @@ def run(a):
     try:
         launch=time.monotonic_ns()
         cmd=([sys.executable,str(Path(__file__).with_name('budget_native.py')),str(weights),str(a.library),str(out),
-              str(g),str(r),str(launch)]+(['--compact-ram'] if a.compact_ram else []) if native else
+              str(g),str(r),str(launch)]+(['--compact-ram'] if a.compact_ram else [])+(['--phases'] if a.phases else []) if native else
              [str(root/'prefix-control'),str(weights),'14' if a.arm=='q4' else '10','16',str(launch)])
         with (out/'stdout').open('x') as stdout,(out/'stderr').open('x') as stderr:
             rc=subprocess.run(cmd,input=' '.join(map(str,ids)),text=True,env=env,stdout=stdout,stderr=stderr).returncode
@@ -98,6 +98,7 @@ def run(a):
               (line.split() for line in (cg/'memory.events').read_text().splitlines())),
               stdout=sha256_file(out/'stdout'),stderr=sha256_file(out/'stderr'))
     if a.compact_ram:data['ram_layout']='compact'
+    if a.phases:data['phases']=True
     save(out/'scope.json',data)
     print(a.name,'rc',rc,'peak MiB',round(data['peak']/2**20),data['events'],flush=True)
     if rc:raise RuntimeError('model failed; retain this condition: '+str(out))
@@ -111,7 +112,8 @@ if __name__=='__main__':
     p.add_argument('--cache-ram-mib',choices=(256,1280),type=int,default=256)
     p.add_argument('--name',required=True)
     p.add_argument('--compact-ram',action='store_true')
+    p.add_argument('--phases',action='store_true',help='capture exclusive host clocks with a diagnostic native library')
     a=p.parse_args()
-    if a.compact_ram and a.arm!='harp':p.error('compact RAM is a HARP-Q layout')
+    if (a.compact_ram or a.phases) and a.arm!='harp':p.error('HARP-Q-only layout or diagnostic option')
     if not a.name.isalnum():p.error('name must be an unused alphanumeric run ID')
     run(a)

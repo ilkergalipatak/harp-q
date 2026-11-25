@@ -1,0 +1,40 @@
+"""CPU replay of one successful, complete projection's exclusive diagnostic clocks."""
+from collections import Counter
+PHASES=('other','workspace','stage_seed','policy_ownership','ssd_source_setup','ssd_submit_wait',
+        'host_validation','ram_copy','transfer_enqueue','compute_wait_finite','finalization')
+
+
+def decode_phases(raw,ledger,prefix):
+    n=len(PHASES)
+    if len(raw)!=1+2*n or any(type(v) is not int or v<0 for v in raw):
+        raise ValueError('invalid clock fields')
+    total=raw[0];ns=dict(zip(PHASES,raw[1:n+1],strict=True))
+    counts=dict(zip(PHASES,raw[n+1:],strict=True))
+    requests=ledger['requests'];gpu=ledger['gpu_hits'];ram=ledger['ram_hits']
+    ssd=requests-gpu-ram
+    expected=dict(workspace=1,stage_seed=prefix,ssd_source_setup=ssd,ssd_submit_wait=ssd,
+                  host_validation=requests-gpu,transfer_enqueue=requests-gpu,
+                  compute_wait_finite=ledger['chunks'],finalization=1)
+    if (min(gpu,ram,ssd)<0 or ledger['chunks']!=requests or not 1<=prefix<=4 or
+            total<=0 or sum(ns.values())!=total or any(ns[k] and not counts[k] for k in PHASES) or
+            any(counts[k]!=v for k,v in expected.items()) or not ram<=counts['ram_copy']<=ram+ssd):
+        raise ValueError('phase-clock and packet ledger mismatch')
+    return dict(native_ns=total,ns=ns,counts=counts)
+
+
+def activity_stats(events,ledger,projections):
+    """Union is busy time for *recorded* copies, kernels and memsets, not device utilization."""
+    sums=Counter();counts=Counter();volume=Counter()
+    busy=0;first=end=None
+    for lo,hi,kind,size in sorted(events):
+        if hi<=lo or lo<0 or size<0 or kind not in ('h2d','d2h','d2d','gemv','finite','other_kernel','memset'):
+            raise ValueError('bad device activity')
+        if kind=='d2h' and size!=4:raise ValueError('non-status transfer in forward range')
+        if first is None:first=end=lo
+        busy+=max(0,hi-max(lo,end));end=max(end,hi)
+        sums[kind]+=hi-lo;counts[kind]+=1;volume[kind]+=size
+    if (first is None or volume['h2d']!=ledger['weight_h2d'] or
+            counts['h2d']!=ledger['requests']-ledger['gpu_hits'] or volume['d2h']!=ledger['status_d2h'] or
+            counts['gemv']!=ledger['chunks'] or counts['finite']!=ledger['chunks']+projections):
+        raise ValueError('incomplete CUDA capture or traffic not explained by native ledger')
+    return dict(sum_ns=dict(sums),counts=dict(counts),bytes=dict(volume),union_ns=busy,range_ns=end-first)
