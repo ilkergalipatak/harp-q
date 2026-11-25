@@ -24,7 +24,9 @@ değişmez. Bu bir çevrimdışı çalışma kipi, istek kabul eden bir sunucu d
   istekle prompt başına dörder konum, decode'da istek başına bir konum.
   Her grubun gerçek EOS seçimi ayrı izlenir. Biten satır bir sonraki
   forward'a girmez; yalnız yaşayan satırların GPU KV'si seçilir.
-- Aynı oturumda aynı prefix kullanılır. Farklı prefix isteyen veya farklı
+- Aynı grup geçişindeki satırlar aynı prefix'i kullanır. Bu deneyde W6
+  sabittir; [okuma kotası kipi](ALIGNED_READ_LIMIT.md) istenirse sonraki
+  geçişlerde farklı bir prefix seçebilir. Farklı prefix isteyen veya farklı
   zamanlarda gelen istekleri birleştiren bir çevrimiçi scheduler yoktur.
 
 ## RTX 4090: neyi karşılaştırıyoruz?

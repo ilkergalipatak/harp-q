@@ -2,6 +2,11 @@
 
 ## Streamed Mistral-7B (RTX 4090)
 
+- [x] Put the [per-forward aligned weight-read limit](../docs/ALIGNED_READ_LIMIT.md)
+  in the generation path, pricing actual GPU/RAM residents before precision
+  selection and charging before direct reads. Check two cold memory
+  envelopes against Linux block bytes and independent mixed-history logits.
+
 - [x] Pin revision, shard identity and disk budget, then gate shard 2 on real block-0 parity at all four prefixes.
 - [x] Prepare 224 v2 projections and 67 shared weights; check 224 real tiles against NumPy.
 - [x] Compare four independently generated W4 tokens and all 224,000 logits under zero and bounded retention with the one-matrix oracle.

@@ -15,6 +15,10 @@ her token ID'sini hazır olur olmaz gönderir. [Uzun prompt, model açılış ma
 ve llama.cpp karşılaştırma protokolü](docs/PROMPT_SCALING.md).
 GPU ve RAM paket saklama alanını bağımsız seçmek için örneğin
 `--cache-mib 256 1280` kullanılır. Bunlar toplam süreç belleği değildir.
+[İleri geçiş başına SSD okuma sınırı](docs/ALIGNED_READ_LIMIT.md) için
+`--aligned-read-budget-bytes 4294967296 --eligible-prefixes 2 3` kullanılır.
+RTX 4090'da aynı Mistral-7B paketi ve bu sınırla ilk geçiş W4 çalıştı;
+önbellek ısınınca daha büyük RAM bütçesinde W6 sığdı, küçüğünde W4 kaldı.
 [Gerçek RAM/CUDA sınırları altında Mistral W6, Q6_K ve Q4_K_M karşılaştırması](docs/CONSTRAINED_W6.md).
 [32 tokenlık Mistral-7B deneyinde](docs/SUSTAINED_MISTRAL.md) iki RAM bütçesinde
 de tüm seçimler yoğun W6 referansıyla eşleşti; geleneksel Q6_K her ikisinde de daha hızlıydı.

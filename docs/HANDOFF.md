@@ -1,5 +1,21 @@
 # HARP-Q handoff
 
+## 2026-11-25: bounded, live-precision weight reads on RTX 4090
+
+Source `0e5bd54`, Ubuntu `/home/ilkergalipatak/harpq-readcap.gpfBYs`.
+[CLI, exact bounds, Linux I/O, dense parity and reproduction](ALIGNED_READ_LIMIT.md).
+One 4 GiB/forward weight-read allowance: full Mistral-7B used W4 → W6
+with a 4 GiB host cgroup and stayed W4 at 2 GiB host, with the same
+2,560 MiB CUDA client limit. Every forward's Linux block bytes equalled
+the independent planned and native charged bytes. Independent reference:
+all 19 argmaxes per run; 4 greedy IDs each. Exact-boundary TinyLlama CLI
+passed both single and shared requests; one byte below cold W4 failed
+without emitting a token. No whole-model preload or active KV offload.
+The limit excludes startup and applies to streamed projection-weight reads,
+not total SSD traffic or elapsed time. This does not establish a quality
+win or a new competitive speed result. The separate pretrained MoE gate
+below is still open.
+
 ## 2026-11-25: independent request rows on RTX 4090
 
 Runtime `111f17d`, evidence `f3aa011`, Ubuntu

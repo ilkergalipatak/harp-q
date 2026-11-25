@@ -4,6 +4,14 @@ Last updated: 2026-11-25
 
 ## Current priority: quality-first, evidence-gated research
 
+The [native aligned weight-read limit](ALIGNED_READ_LIMIT.md) now enforces
+an explicit per-forward budget before direct I/O. Real Mistral-7B runs at two
+host memory limits chose different permitted precisions under the same byte
+cap. Independent mixed-history dense replay and Linux block I/O verify what
+ran. This is a mechanism result, not a held-out quality or latency win.
+Keep the pretrained MoE source and the separate equal-budget quality gate
+distinct from this result.
+
 The approved real-model RTX 4090 pilot, C1 calibration, B1 baseline comparison and bounded
 C2 representation diagnostic are complete. TinyLlama and Mistral-7B now run on the
 native streaming path. The [input-conditioned packet selection experiment](MISTRAL_CAUSAL_SIGNAL.md)

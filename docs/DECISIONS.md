@@ -778,6 +778,17 @@ generator may share a projection across bounded, equal-length independent
 requests, never mixing their attention histories. Default generation is
 unchanged; no claim is made about a general serving scheduler.
 
+## D-047 — Bound requested weight reads, not an estimated token cost
+
+Offer an optional aligned-byte allowance per complete forward. For zero or
+selective base retention, quote complete uniform prefixes from the open
+catalog and actual resident base extents. Pick only among explicitly eligible
+prefixes. Independently charge each SSD miss *before* source open/submission;
+do not refund failed reads. This protects the bound even if an estimator is
+wrong. Do not attribute startup scans or all device traffic to this ledger,
+or count one shared group forward multiple times. The calibrated mixed-block
+research controller is a separate experiment. [Contract and evidence](ALIGNED_READ_LIMIT.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;
