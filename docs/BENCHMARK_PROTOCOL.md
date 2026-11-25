@@ -4,6 +4,8 @@ No benchmark in this document is considered executed until its raw JSON metadata
 result are produced on the target NVIDIA/Linux host. Mac CPU/MPS timings are functional evidence
 only.
 
+For measured status against these gates, see the [Ubuntu acceptance ledger](LINUX_ACCEPTANCE.md).
+
 ## Environment record
 
 Run the passive profile first, then the active profile on the filesystem that will hold model

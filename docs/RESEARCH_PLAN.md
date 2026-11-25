@@ -2,6 +2,9 @@
 
 Last updated: 2026-11-26
 
+[Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
+denominators; distinguish packet padding from launch-inclusive disk reads.
+
 ## Current priority: quality-first, evidence-gated research
 
 The frozen [Mistral group-balanced W4 candidate](W4_GROUP_BALANCE.md) now

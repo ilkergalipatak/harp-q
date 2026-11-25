@@ -1,5 +1,9 @@
 # HARP-Q handoff
 
+[Linux kabul durumu ve gerçek SSD okuması](LINUX_ACCEPTANCE.md): hangi
+eşiklerin ölçüldüğü, hangilerinin açık olduğu ve 32 eski Mistral sürecinin
+açılış dahil okuma denetimi. Kör çalışmanın sonuçlarından bağımsızdır.
+
 ## 2026-11-26: blind Mistral-7B panel on the RTX 4090
 
 This is a **running study**, not a completed result. [Protocol, input pins

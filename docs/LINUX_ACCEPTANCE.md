@@ -1,0 +1,68 @@
+# RTX 4090: hangi hedefi gerçekten karşıladık?
+
+2026-11-26. Bu tablo [önceden belirlenmiş eşikleri](BENCHMARK_PROTOCOL.md)
+değiştirmez. Ubuntu'da çalışan bir özellik, tek bir şekilde geçen bir test
+ve rakibe karşı genel bir kazanım ayrı iddialardır.
+
+| Hedef | Durum | Kararı taşıyan kanıt veya eksik kontrol |
+|---|---|---|
+| CUDA çıktısı, her 2/4/6/8-bit prefix'te referansa uygun | Test edilen şekillerde doğrulandı | [FP32 eleman bazlı toleranslar](BENCHMARK_PROTOCOL.md), [33/33 Linux native test ve gerçek model kaydı](HANDOFF.md). [TinyLlama](HISTORY_VERIFY32.md) toplam 8/8 üretilen ID'de bağımsız **kuantize** yoğun referansla eşleşti. Bu, özgün modelle aynı dil kalitesi demek değil. |
+| Progressive W4 ≥ optimize statik W4 hızının %85'i | Açık | [4096×4096, batch 1](HOST_BASELINE.md#exploratory-fused-gemv-measurement): 0,813×, ancak payda basit bir karşılaştırma kerneli. Optimize resident W4 ile aynı şekil, batch ve saatlerde ölçülmedi. Uçtan uca Q4_K_M token süreleri bu paydanın yerine geçmez. |
+| H2D ≥ eşleşen izole aktarım hızının %80'i | Açık | 64 MiB tek boyutlu test yaklaşık 26,86 GB/s. [Ayrı bir W6 cihaz izinde](MISTRAL_DECODE_PHASES.md) 34.304 kopya, 5.294.946.304 bayt ve 235,631 ms toplam kopya etkinliği var. Boyut dizisi, kuyruk ve eşzamanlılık eşleşmeden oran çıkarmıyoruz. |
+| Doğrudan okuma ≥ eşleşen fio hızının %75'i | Boyuta bağlı; genel hedef açık | [Sentetik, sıcak QD1](HOST_BASELINE.md): 64 KiB %45,9; 256 KiB %75,9; 1 MiB %88,5. [Gerçek extent dizisi](EXTENT_REPLAY.md) ve [native çalışma](NATIVE_EXTENTS.md) var; kendi eski okuyucusuna göre hızlanma, eşleşen fio oranı değildir. |
+| Fiziksel paket baytı / faydalı paket baytı ≤1,2 | Aşağıdaki 32 gerçek Mistral koşusunda geçti; her şekil için değil | 1,0239–1,0259. Dar kenar şekillerinde (ör. 129×7) hizalama bu eşiği aşabiliyor. Açılış dahil süreç okuması başka bir soruyu yanıtlar. |
+| İki bütçede kalite–gecikme Pareto kazanımı: dense **ve** eğitilmiş MoE | Gösterilmedi | [4.096 hedefli Mistral-7B çalışmasında](REPAIRED_ENVELOPES.md) 2/4 GiB RAM'de HARP-Q PPL 25,153 / 21,851; Q4_K_M 17,919 ve daha hızlı. [Yeni kör panel](BLIND_DENSE.md) ayrı deneydir. [MoE uzman bütçesi](MOE_EXPERT_BUDGET.md) sentetik bloktadır; eğitilmiş Mixtral veya ikinci GPU sonucu değildir. |
+
+### Kısa istek: dosyanın hangi kısmını gerçekten okuduk?
+
+Donanım: RTX 4090 / Samsung 980 PRO / ext4. Tek istek, 16 girdi tokenı,
+soğuk dosyalar, ısınma yok. Payda yalnız **SSD'den istenen** paketlerin
+faydalı bayt toplamıdır; GPU ve RAM isabetlerini tekrar saymaz.
+Paket oranının payı hizalı native okuma; süreç oranının payı ise açılıştan
+belirtilen token çıkana kadar Linux'un çalışana yazdığı blok okumasıdır
+(`/proc/self/io:read_bytes`). İkincisi açılış doğrulamasını da içerir;
+hiçbiri NAND sayacı değildir. Çoklu token doğrulamasında bir geçişin bütün
+okumasını grubun **ilk** tokenına yükledik.
+
+| Önceki bağımsız çalışma / politika | Koşu | RAM | Süreç oranı: ilk 4 token | Süreç oranı: son token |
+|---|---:|---:|---:|---:|
+| [Dört-token deneyi](REPAIRED_ENVELOPES.md), paketi baştan doğrula | 2 | 2 GiB | 1,5540–1,5542 | aynı (4) |
+| Aynı açılış | 2 | 4 GiB | 1,4679 | aynı (4) |
+| [32-token eşleşmiş deney](AUTH32.md), hızlandırılmış tam doğrulama | 4 | 2 GiB | 1,5540 | 1,1082–1,1083 (32) |
+| Aynı deney, istek üzerine doğrulama: seri / yardımcı | 4 + 4 | 2 GiB | 1,0911 | 1,0361 (32) |
+| [Sekiz istemlik doğrulama](CONFIRM_EIGHT.md), istek üzerine: seri / çoklu token | 8 + 8 | 2 GiB | 1,0911 | 1,0361–1,0419 (32) |
+
+Eşleşmiş deneyde hızlandırılmış tam doğrulama, süreç oranında ancak **15.
+tokendan** itibaren sürekli ≤1,2 kaldı; iki istek-üzerine yol ilk tokendan
+itibaren bu sınırdaydı. Açılışa atfedilen okuma yaklaşık 8,67 GB ile
+1,08 GB (ondalık). Yani paket biçiminin düşük hizalama maliyeti, kısa
+istekte bütün dosyayı önceden taramanın maliyetini ortadan kaldırmıyor.
+Bu oran yararlı **üretilen token başına** bayt, gecikme veya üstün kalite
+ölçüsü değildir. Tablo 32 ayrı native süreçtir; 32 bağımsız istem değildir
+ve yeni kör panelin hiçbir çıktısını kullanmaz.
+
+**Tekrar:** Ubuntu'da kaynak `28abd67`; araç her native ve cgroup kaydını
+önceki deneylerin SHA-256'larına bağlar. Yeni çıktı yolu kullanılmalı:
+
+```sh
+cd /home/ilkergalipatak/harpq-blind.C4RI7z/read-scope-src
+PYTHONPATH=src /home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python scripts/audit_read_scopes.py \
+  --upper /home/ilkergalipatak/harpq-upper-test.IIZMMv \
+  --paired /home/ilkergalipatak/harpq-response32.1FJege/proof \
+  --confirmed /home/ilkergalipatak/harpq-confirm8.CatXKn/proof \
+  --envelope-root /home/ilkergalipatak/harpq-budget.RfLvEi \
+  --demand-root /home/ilkergalipatak/harpq-budget.Q3WGPJ \
+  --out /tmp/harpq-read-scopes-replay.json
+```
+
+Özgün çıktı: Ubuntu kör deney dizininde `read-scopes.json`, SHA-256
+`eb2cdedc993b2e3c31a2f3d9785b65bc7e652c57fea3be03f2a7ee08c23758d7`.
+
+**Mühendislik kararı:** SSD → pinned RAM → GPU yönünde talep edilen
+ağırlıkları yükleme ve GPU'da aktivasyon/KV ile gerçek üretim çalışıyor.
+[Fiziksel aktarım alt sınırına](DENSE_LINK_FLOOR.md) göre geniş bütçede
+salt kopya hızlandırması yeterli değil: doğru çıktı başına taşınan ağırlık
+azalmalı. Dar bütçede kör seri/çoklu-token sonuçlarını ve bağımsız kaliteyi
+birlikte değerlendir. Ayrı bir kernel deneyi için optimize W4 paydasını
+önce sabitle. Router seçtikten sonra uzman açmayı, henüz seçilmemiş bir
+uzmanı doğru öngören prefetch olarak sayma.
