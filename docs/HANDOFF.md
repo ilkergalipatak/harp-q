@@ -1,5 +1,30 @@
 # HARP-Q handoff
 
+## 2026-11-26: blind Mistral-7B panel on the RTX 4090
+
+This is a **running study**, not a completed result. [Protocol, input pins
+and read-only status commands](BLIND_DENSE.md#ubuntu-kaydı). Ubuntu study
+root: `/home/ilkergalipatak/harpq-blind.C4RI7z`. The freeze (`fad43f1`,
+`src`) preceded all model output; `de42c45` (`timed-src`) owns the 36
+cold observations; `4e6a125` (`proof-src`) independently audits timing
+and scores and runs regression tests **after** timing. The two user
+services survive an SSH disconnect. Do not start a second model job,
+replace a failed observation or rerun the driver against these fixtures.
+No new checkpoint, download or credential is required.
+
+First blind prompt at 2 GiB RAM / 2.5 GiB client GPU: serial HARP-Q
+119.679 s, history-verified HARP-Q 99.482 s, llama.cpp Q4_K_M 38.664 s,
+each from process launch through token 32; no OOM. These are three
+individual observations, **not** the six-prompt aggregate or a quality
+comparison. The final reports are `proof/timing.json` and
+`proof/quality.json`; check the two services' exit status and proof logs
+before citing them. Mac: 420 Python tests; Ubuntu timed checkout: 418.
+
+The requested [TinyLlama-1.1B four-token comparison](HISTORY_VERIFY32.md#tinyllama-11b-dört-gerçek-token-ve-iki-ayrı-referans)
+is already complete on all 22 layers. Both prompts matched the packed
+dense reference (8/8); only one full response matched original FP32.
+The two reference report digests were rechecked on the Ubuntu host.
+
 ## 2026-11-26: single-request confirmation and routed packet authentication
 
 Main Ubuntu evidence root: `/home/ilkergalipatak/harpq-confirm8.CatXKn`.

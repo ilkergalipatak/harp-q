@@ -1,6 +1,6 @@
 # HARP-Q research plan
 
-Last updated: 2026-11-25
+Last updated: 2026-11-26
 
 ## Current priority: quality-first, evidence-gated research
 
@@ -39,11 +39,12 @@ not blind test prompts or a win against GGUF. Independent packed-dense
 replay matched 376/376 decisions; original-checkpoint agreement on W4
 histories was only 213/256. On its own continuations the original offered
 22 rather than 30 avoidable weight passes (offline, not a timed FP32 result).
-For the next dense comparison, first verify that an unused prompt split is
-disjoint from all calibration and screened histories; freeze it and the
-decision rules before generation. Compare serial, history-verified HARP-Q
-and the existing Q4_K_M under matched budgets, without discarding short,
-nonrepeating or divergent responses. For a second model architecture, distinguish
+The [blind dense comparison](BLIND_DENSE.md) is now registered and running:
+six new prompts, matched RAM/GPU ceilings, both HARP-Q paths and the existing
+Q4_K_M. The 192 future corpus labels are sealed separately from timed inputs.
+Keep short, nonrepeating or divergent responses; do not tune on this split.
+The outcome needs both the timing audit and independent quality replay.
+For a second model architecture, distinguish
 [verification cost at expert open](MOE_DEMAND_OPEN.md) from routing and
 compute: on the reduced fixture, full-pack preads fell to zero and all
 20 outputs matched, but inference weights still had to move. For claims about a pretrained MoE, prioritize

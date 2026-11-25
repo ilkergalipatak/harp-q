@@ -39,3 +39,36 @@ olasılığıdır; HARP-Q'nun asıl hassasiyet geçmişi ve Q4'ün hibrit yerle�
 korunmalıdır. Rakibe karşı kalite–gecikme kazanımı için aynı bütçede hem
 ortalama kayıp hem de ortak uzunlukta toplam süre daha düşük olmalı.
 Altı istem ve tek GPU yayın düzeyinde genelleme veya p95 kanıtı değildir.
+
+## Ubuntu kaydı
+
+Ubuntu'daki deney kökü `/home/ilkergalipatak/harpq-blind.C4RI7z`.
+Sabitlenen test başlangıçları (token): 27864, 83640, 139417, 195194,
+250970, 306747. Dosyaların SHA-256 değerleri:
+
+| Dosya | SHA-256 |
+|---|---|
+| `inputs/protocol.json` | `ea887e753c5171d3854d898109d706f1ad0e4e8667208f7e6c404e5b3cd5dbde` |
+| `inputs/prompts.npy` | `5a3be365aa7d3f8eb82ec51b2633c3231b1587a3538416dc4dfe477e8171bd4a` |
+| `inputs/targets.npy` | `8c15464552e22f435110e579abe4054ce27f1362f84ba498d8184d46a053d304` |
+
+GPU işi ve ondan sonra başlayacak bağımsız denetim SSH oturumuna bağlı
+değildir. Mevcut seriyi **yeniden çalıştırmadan** durumu görmek için
+Ubuntu'da:
+
+```sh
+cd /home/ilkergalipatak/harpq-blind.C4RI7z
+systemctl --user show harpq-blind-c4ri7z.service harpq-blind-c4ri7z-proof.service -p Id -p ActiveState -p Result -p ExecMainStatus
+tail -n 8 driver.log
+tail -n 8 proof.log
+```
+
+`ledger/*.end` yalnızca o sürecin bittiğini gösterir; başarısız kayıtlar
+da burada kalır. Ham makbuzlar HARP-Q için `harpq-budget.Q3WGPJ`,
+llama.cpp için `harpq-budget.RfLvEi` altında `blind6-r*-h*-*`
+dizinlerindedir. Denetim ayrıca paket planını, seçilen hassasiyeti,
+GPU KV ilerlemesini, bellek tavanlarını, zaman sırasını ve eşleşen
+üretim geçmişindeki skorları kontrol eder. Kalite kontrolü kendi ürettiği
+metni ödüllendirmez: FP32, HARP-Q ve Q4_K_M aynı 192 gerçek devam
+tokenını puanlar. `proof/timing.json` gecikme ve trafik;
+`proof/quality.json` bağımsız tekrar, kayıp ve karşılaştırma kararıdır.

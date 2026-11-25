@@ -14,6 +14,8 @@ uygulanır. Varsayılan decode seridir. Sabit W4 Mistral'da isteğe bağlı
 tokenları aynı paket okumasında birlikte sınar; yalnız doğrulanan greedy
 kararları sırasıyla yayımlar. [Sekiz istemlik kontrol](docs/CONFIRM_EIGHT.md)
 seri yolu referans alır; özgün model kalitesi ve llama.cpp hızı ayrı sorulardır.
+[Kör Mistral karşılaştırması](docs/BLIND_DENSE.md) bu iki soruyu, önceden ayrılmış
+altı istemde ve iki bellek bütçesinde ayrı ayrı sınar.
 [İsteğe bağlı doğrulamalı açılış](docs/LAZY_OPEN_GATE.md), tüm ağırlık
 dosyalarını baştan taramadan istenen paketleri GPU öncesi doğrular.
 RTX 4090 Mistral testinde ilk token daha erken, sonraki tokenlar daha geç
