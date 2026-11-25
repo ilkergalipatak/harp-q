@@ -38,7 +38,9 @@ def checked_placement(a,cohort):
 
 
 @contextmanager
-def open_generator(a, *, cohort=False):
+def open_generator(a, *, cohort=False, observe_forward=None):
+    if observe_forward is not None and cohort:
+        raise ValueError('single-request score observer cannot inspect a cohort')
     budget,gpu,ram=checked_placement(a,cohort)
     mistral=a.model in ('mistral','mistral-repaired')
     root=a.assets/('full' if mistral else 'prepared')
@@ -116,6 +118,7 @@ def open_generator(a, *, cohort=False):
                 if (result.past_key_values is not cache or cache.get_seq_length()!=position or
                         state.names!=order or not result.logits.is_cuda):
                     raise RuntimeError('incomplete streamed forward')
+                if observe_forward is not None:observe_forward(x,result.logits)
                 totals[phase].update(state.counts)
                 if verify and state.counts.get('fallback_projections',0):
                     can_draft=False
