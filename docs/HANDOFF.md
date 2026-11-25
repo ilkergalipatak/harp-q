@@ -1,5 +1,45 @@
 # HARP-Q handoff
 
+## 2026-11-25: launch-inclusive scaling, live requests and a real external control
+
+Tested source `8e4aad4`. Ubuntu evidence and clean Git checkout:
+`/home/ilkergalipatak/harpq-scaling.jt8xOD` (`verified/` from `source.bundle`;
+the measured scripts, native source and tests matched the clean tree). No new
+model weights were downloaded. The pinned upstream llama.cpp tool and temporary
+F16/Q4 GGUFs were kept outside Git. [Protocol, results and commands](PROMPT_SCALING.md).
+
+- `scripts/generate_packed.py --stream --prompt ... --prompt ...`: one open
+  model/packet cache, a fresh GPU KV per request, token IDs flushed immediately.
+  Five requests across TinyLlama and Mistral matched independent prior captures.
+- 16/32/64/128 nested prompt IDs, W4, 256 MiB GPU + 256 MiB RAM **packet**
+  retention. At 128: serial/group 557.86/106.83 s launch-to-first-ID,
+  421.95/53.18 GB direct reads; about 4.2–4.3 s and 3.293 GB per subsequent
+  token. These are single isolated scaling trajectories, not latency percentiles.
+- Actual llama.cpp Q4_K_M layer offload, same model revision/IDs. For 128,
+  2/33 GPU layers got 0.686 s, 33/33 got 0.745 s launch-inclusive. The hybrid
+  maps 3,900.37 MiB of CPU weights: a practical **unmatched-RAM** control.
+  On the existing 1,024-target evaluation: original 10.8590, Q4_K_M 10.9499,
+  HARP-Q W4 780.9948, W6 12.4062 PPL. No competitive claim.
+- CPU-readable evidence: native replay SHA-256
+  `d738382478d61f8bef0a5d0801364bcbf0bdec874a8daffce0e165e1b2fbeebe`;
+  external timing `3c8578354668d5887b814c39beffb727aed2af5a532eff063c6ec57b89416cb8`;
+  external quality `df1e1dcac0611b12ae2d4e8294c40fdebb0bdb1d1f8e93f0ff19c03b1834fabe`;
+  streamed requests `7620aec4b98444676b7450361e00e126917bcd099337541e6ef8d35bb1746206`.
+  Run the external drivers and request capture with `--replay`, a new result
+  filename and the existing output dir to audit without running another model.
+  Re-run `scripts/audit_prompt_scaling.py` to check every native logit/counter.
+
+All four summaries reproduced byte-for-byte from the clean source. Mac and
+Ubuntu each passed 288 Python tests, smoke and both golden checks. Mac
+CPU-native: 10 passed, 16 explicit platform skips. Ubuntu: all 26 native
+tests passed in the unchanged CUDA-ON sm_89 / G++12 build. No Mac timings
+were used as NVIDIA evidence.
+
+Next: measure comparable total working sets (GPU weights, RAM weights, fixed
+buffers and active KV separately), include usable W6 and optimize the
+single-token path only against a measured bottleneck. Do not make a
+second large checkpoint download a prerequisite for experiments on these packs.
+
 ## 2026-11-25: packet-wise causal prefill on two real models
 
 Ubuntu root `/home/ilkergalipatak/harpq-prefill.rJEfnc`.

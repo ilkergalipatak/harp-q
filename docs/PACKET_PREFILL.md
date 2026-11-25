@@ -114,6 +114,23 @@ base yoksa hata verilir. Varsayılan giriş konumu sınırı 256'dır;
 `--context-limit` ve modelin konum sınırından küçüğü geçerlidir. Sessiz
 kırpma yoktur. Daha geniş bağlam daha büyük GPU KV ve attention belleği ister.
 
+Bağımsız istekleri **tek açık oturumda** çalıştırmak için `--prompt` tekrarlanır:
+
+```sh
+"$PY" scripts/generate_packed.py --model mistral --assets "$MODEL" --library "$LIB" \
+  --prompt 'The sky is' --prompt 'Water freezes at' --max-new-tokens 4 --stream
+```
+
+`--stream`: her greedy token hazır olunca bir JSON satırı hemen gönderilir
+(`event=token`, sıfırdan başlayan `request`, birden başlayan `position`,
+`id`). Ardından `event=done` ve `result` içinde birleştirilmiş devam metni
+ile trafik gelir. Token parçaları Unicode metinde tek başına doğru
+çözülemeyebileceği için ara olaylar ID taşır. `--stream` olmadan eski
+tek-istek JSON biçimi korunur (birden çok prompt verilirse istek başına bir
+satır). Yalnız model ve sınırlı ağırlık önbelleği paylaşılır; her prompt'un
+aktif KV'si ve sayaçları sıfırdan başlar. Bu bir sohbet geçmişi, paralel
+batch veya sunucu değildir.
+
 Komut kontrolü: TinyLlama'ya verilen
 `A research team tested two ways to load language model weights from disk.`
 metni 15 token oldu. Seri ve 8+7 satırlık yollar aynı dört ID'yi

@@ -10,6 +10,9 @@ doluluğuna ve SSD okuma bütçesine göre izin verilen blok profilleri arasınd
 Hazır TinyLlama ve Mistral paketleriyle [kendi prompt'undan çevrimdışı üretim](docs/PACKET_PREFILL.md#kendi-metninle-çalıştırma)
 yapılabilir. Aynı ağırlık paketi GPU'dayken en fazla sekiz prompt tokenına
 uygulanır; autoregresif üretimde sonraki tokenlar eskisi gibi sırayla yürür.
+Tek oturumda birden fazla bağımsız `--prompt` verilebilir; `--stream`
+her token ID'sini hazır olur olmaz gönderir. [Uzun prompt, model açılış maliyeti
+ve llama.cpp karşılaştırma protokolü](docs/PROMPT_SCALING.md).
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve

@@ -14,9 +14,14 @@ Moving identical residual requests eight positions later avoided the large mean 
 did not establish a general advantage over W4. [Bounded prompt reuse](PACKET_PREFILL.md)
 now passes per-prefix/fallback and full-model gates on TinyLlama and Mistral, including
 the true eight-token activation decision boundary. It reduces measured short-prompt
-TTFT; it does not reduce subsequent single-token decode reads. Next separate
-16–128-token scaling, startup cost, and decode bottlenecks at matched precision/budgets;
-include a strong conventional offload baseline before making competitive claims.
+TTFT; it does not reduce subsequent single-token decode reads. The [16–128-token
+pilot with process launch, conventional hybrid and GPU-resident controls](PROMPT_SCALING.md)
+shows exactly that split. At 128 tokens grouped prefill was 6.86× faster than scalar
+HARP-Q, but the practical CPU-mmap/GPU Q4_K_M control was much faster and much
+more accurate than this HARP-Q W4 representation. No competitive or journal-quality
+claim. Next enforce comparable total CPU/GPU working sets, include W6, and quantify
+decode bottlenecks under an actual capacity constraint. Log actual memory separately
+from packet reservations and do not force SSD access for a model that otherwise fits.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;

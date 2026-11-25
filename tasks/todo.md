@@ -25,8 +25,13 @@
   [Two-model parity, measured traffic, replicated short-prompt TTFT](../docs/PACKET_PREFILL.md).
 - [x] Stop a prompt tile before the live precision decision; both branches pass dense
   parity for 17 positions, including the prior scalar-native overlap.
-- [ ] Separate longer-prompt scaling and setup-inclusive first-token cost from decode,
-  then compare a practical conventional offload baseline under the same budgets.
+- [x] Separate 16–128-token prompt scaling, process launch, and autoregressive decode;
+  run a practical llama.cpp hybrid and resident control on the identical IDs and compare
+  held-out representation quality. [Protocol and measurements](../docs/PROMPT_SCALING.md).
+- [ ] Compare under enforced, matched **total** host/device weight working-set budgets.
+  The practical mmap control mapped 3,900 MiB on the CPU side; do not treat 265 MiB of
+  its GPU model buffer as equal to 256 MiB of HARP-Q packet cache. Include W6 and a
+  memory-resident control before attributing any advantage to SSD scheduling.
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 
