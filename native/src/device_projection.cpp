@@ -3,7 +3,9 @@
 #include "device_finite.hpp"
 #include "serial_gemv_internal.hpp"
 #include "session_projection_io.hpp"
+#include "prefill_packet.hpp"
 #include <algorithm>
+#include <limits>
 
 namespace harpq::native_runtime {
 namespace {
@@ -23,14 +25,18 @@ class ConsumerJoin final {
 
 class DeviceIo final : public detail::SessionProjectionIo {
  public:
-  DeviceIo(ProgressiveGemvIoDeviceView io, std::size_t target, int device, cudaStream_t caller)
-      : io_(io), target_(target), device_(device), caller_(caller) {}
+  DeviceIo(ProgressiveGemvIoDeviceView io, std::size_t target, int device, cudaStream_t caller, unsigned tokens)
+      : io_(io), target_(target), device_(device), caller_(caller), tokens_(tokens) {}
   void ValidateInput(const MatrixGeometry& g) const override {
     // Execute already checked the requested prefix against the actual matrix stage count.
-    detail::ValidateProjectionView(io_, g.original_rows, g.original_columns, target_,
+    constexpr auto limit = std::numeric_limits<std::ptrdiff_t>::max()/sizeof(float);
+    if (!tokens_ || tokens_ > detail::kMaxPrefillRows || g.original_rows > (limit-128*tokens_)/(2*tokens_) ||
+        g.original_columns > limit/tokens_) throw std::invalid_argument("invalid prompt row count or geometry");
+    detail::ValidateProjectionView(io_, g.original_rows*tokens_, g.original_columns*tokens_, target_,
                                    kMaximumStageCount, device_, caller_);
   }
-  void Initialize(std::size_t rows, std::size_t, WeightCacheMemory& memory, ChunkedGemvResult&) override {
+  void Initialize(std::size_t rows, std::size_t columns, WeightCacheMemory& memory, ChunkedGemvResult&) override {
+    rows_ = rows; columns_ = columns;
     void* p = nullptr;
     Check(cudaMalloc(&p, sizeof(std::uint32_t)));
     flag_ = static_cast<std::uint32_t*>(p);
@@ -39,14 +45,15 @@ class DeviceIo final : public detail::SessionProjectionIo {
     JoinCaller();
     if (status_ != 0) throw detail::NonfiniteProjectionInput();
 
-    first_.emplace(rows); second_.emplace(rows); scratch_.emplace(128);
+    const auto elements = rows*tokens_;
+    first_.emplace(elements); second_.emplace(elements); scratch_.emplace(128*tokens_);
     Check(cudaEventCreateWithFlags(&ready_, cudaEventDisableTiming));
     committed_ = first_->data; candidate_ = second_->data;
-    result.device_workspace_bytes = (2*rows+128)*sizeof(float)+sizeof(*flag_);
+    result.device_workspace_bytes = (2*elements+128*tokens_)*sizeof(float)+sizeof(*flag_);
     result.host_status_bytes = sizeof(status_);
     result.caller_input_bytes = io_.input_count*sizeof(float);
     result.caller_bias_bytes = io_.bias_count*sizeof(float);
-    result.caller_output_bytes = rows*sizeof(float);
+    result.caller_output_bytes = elements*sizeof(float);
     memory.device_vector_bytes = std::max(memory.device_vector_bytes, result.device_workspace_bytes);
     caller_pending_ = true;
     if (io_.bias) Copy(committed_, io_.bias, caller_);
@@ -65,9 +72,14 @@ class DeviceIo final : public detail::SessionProjectionIo {
     float* slice = candidate_ + chunk.row_offset;
     ProgressiveGemvIoDeviceView partial{io_.input + chunk.column_offset, chunk.geometry.original_columns,
                                         slice, rows, scratch_->data, rows};
-    Check(LaunchProgressiveGemv(partial, weights, 1, stream));
-    Check(cudaMemcpyAsync(slice, scratch_->data, rows*sizeof(float), cudaMemcpyDeviceToDevice, stream));
-    QueueFinite(scratch_->data, rows, nullptr, 0, stream);
+    Check(detail::LaunchPacketRows(partial, weights, 1, tokens_, columns_, rows_, stream));
+    if (tokens_ == 1) {
+      Check(cudaMemcpyAsync(slice, scratch_->data, rows*sizeof(float), cudaMemcpyDeviceToDevice, stream));
+    } else {
+      Check(cudaMemcpy2DAsync(slice, rows_*sizeof(float), scratch_->data, rows*sizeof(float),
+                              rows*sizeof(float), tokens_, cudaMemcpyDeviceToDevice, stream));
+    }
+    QueueFinite(scratch_->data, rows*tokens_, nullptr, 0, stream);
     consumer.Wait();
     if (status_ != 0) throw std::runtime_error("nonfinite session arithmetic");
   }
@@ -102,6 +114,8 @@ class DeviceIo final : public detail::SessionProjectionIo {
   std::size_t target_;
   int device_;
   cudaStream_t caller_;
+  unsigned tokens_;
+  std::size_t rows_ = 0, columns_ = 0;
   std::optional<detail::DeviceFloats> first_, second_, scratch_;
   float *committed_ = nullptr, *candidate_ = nullptr;
   std::uint32_t *flag_ = nullptr, status_ = 0;
@@ -113,13 +127,13 @@ class DeviceIo final : public detail::SessionProjectionIo {
 class DeviceProjectionAccess final {
  public:
   static DeviceProjectionResult Run(CachedChunkSession& session, const std::string& id,
-      const ProgressiveGemvIoDeviceView& io, std::size_t prefix, cudaStream_t stream) {
+      const ProgressiveGemvIoDeviceView& io, std::size_t prefix, unsigned tokens, cudaStream_t stream) {
     auto& state = *session.impl_;
     state.CheckAccess();
     CUcontext current{};
     if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || current != state.creation_context)
       throw std::invalid_argument("device projection requires the session creation context");
-    DeviceIo projection(io, prefix, state.device, stream);
+    DeviceIo projection(io, prefix, state.device, stream, tokens);
     const auto computed = state.Execute(id, prefix, projection);
     projection.result.effective_prefix = computed.computation.effective_prefix;
     projection.result.stop = computed.computation.stop;
@@ -130,6 +144,10 @@ class DeviceProjectionAccess final {
 };
 DeviceProjectionResult RunDeviceProjection(CachedChunkSession& session, const std::string& id,
     const ProgressiveGemvIoDeviceView& io, std::size_t prefix, cudaStream_t caller_stream) {
-  return DeviceProjectionAccess::Run(session, id, io, prefix, caller_stream);
+  return DeviceProjectionAccess::Run(session, id, io, prefix, 1, caller_stream);
+}
+DeviceProjectionResult RunPrefillProjection(CachedChunkSession& session, const std::string& id,
+    const ProgressiveGemvIoDeviceView& io, std::size_t prefix, unsigned tokens, cudaStream_t caller_stream) {
+  return DeviceProjectionAccess::Run(session, id, io, prefix, tokens, caller_stream);
 }
 }  // namespace harpq::native_runtime

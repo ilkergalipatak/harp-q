@@ -1,4 +1,5 @@
 #include "harpq/progressive_gemv.hpp"
+#include "prefill_packet.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -349,8 +350,12 @@ __global__ void ProgressiveGemvKernel(const float* input,
                                       ProgressiveGemvDeviceView matrix,
                                       std::uint64_t prefix,
                                       const float* bias,
-                                      float* output) {
+                                      float* output, std::uint64_t input_stride,
+                                      std::uint64_t bias_stride) {
   const ProgressiveGemvGeometry geometry = matrix.geometry;
+  input += blockIdx.y * input_stride;
+  if (bias != nullptr) bias += blockIdx.y * bias_stride;
+  output += blockIdx.y * geometry.original_rows;
   const std::uint64_t tile_grid_columns =
       geometry.padded_columns / geometry.tile_columns;
   const std::uint64_t groups_per_tile =
@@ -421,7 +426,14 @@ cudaError_t LaunchProgressiveGemv(const ProgressiveGemvIoDeviceView& io,
                                   const ProgressiveGemvDeviceView& matrix,
                                   std::size_t prefix,
                                   cudaStream_t stream) noexcept {
-  if (!ValidateDeviceView(io, matrix, prefix)) {
+  return detail::LaunchPacketRows(io, matrix, prefix, 1, io.input_count, io.bias_count, stream);
+}
+
+cudaError_t detail::LaunchPacketRows(const ProgressiveGemvIoDeviceView& io,
+    const ProgressiveGemvDeviceView& matrix, std::size_t prefix, unsigned tokens,
+    std::uint64_t input_stride, std::uint64_t bias_stride, cudaStream_t stream) noexcept {
+  if (!ValidateDeviceView(io, matrix, prefix) || !tokens || tokens > kMaxPrefillRows ||
+      input_stride < io.input_count || bias_stride < io.bias_count) {
     return cudaErrorInvalidValue;
   }
   // A stale thread-local CUDA error must not be reported as this kernel's
@@ -433,8 +445,8 @@ cudaError_t LaunchProgressiveGemv(const ProgressiveGemvIoDeviceView& io,
   }
   const unsigned int blocks = static_cast<unsigned int>(
       std::min<std::uint64_t>(matrix.geometry.original_rows, kMaximumBlocks));
-  ProgressiveGemvKernel<<<blocks, kThreadsPerBlock, 0, stream>>>(
-      io.input, matrix, static_cast<std::uint64_t>(prefix), io.bias, io.output);
+  ProgressiveGemvKernel<<<dim3(blocks,tokens), kThreadsPerBlock, 0, stream>>>(
+      io.input, matrix, static_cast<std::uint64_t>(prefix), io.bias, io.output, input_stride, bias_stride);
   return cudaGetLastError();
 }
 

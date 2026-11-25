@@ -43,6 +43,40 @@ auto CacheMemory(const WeightCacheMemory& m) {
       m.ram_reserved_bytes, m.ram_occupied_bytes, m.ram_high_water_bytes,
       m.streaming_device_bytes, m.registered_host_bytes};
 }
+void Prefill(const std::string& path) {
+  namespace pt = harpq::projection_test;
+  Json request; std::cin >> request;
+  const auto x = request.at("x").get<std::vector<float>>();
+  const auto tokens = request.at("tokens").get<unsigned>();
+  const auto prefix = request.at("prefix").get<unsigned>();
+  if (tokens < 1 || tokens > 8 || x.size() != tokens*257) throw std::runtime_error("bad test input");
+  auto owned = pt::Open(path, {8192,0,0});
+  detail::DeviceFloats input(x.size()), output(tokens*129);
+  cudaStream_t stream{};
+  detail::Check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+  Upload(input.data, x, stream);
+  const auto scalar = RunDeviceProjection(*owned,"a/İ",{input.data,257,nullptr,0,output.data,129},prefix,stream);
+  const ProgressiveGemvIoDeviceView io{input.data,x.size(),nullptr,0,output.data,tokens*129};
+  for (const auto n : {0U, 9U, 1U}) {
+    try { (void)RunPrefillProjection(*owned,"a/İ",io,prefix,n,stream); }
+    catch (const std::invalid_argument&) { continue; }
+    throw std::runtime_error("invalid prefill count/extent accepted");
+  }
+  pt::Begin(io,stream);
+  const auto r = RunPrefillProjection(*owned,"a/İ",io,prefix,tokens,stream);
+  const auto ledger = pt::End();
+  const auto traffic = [](const DeviceProjectionResult& v) {
+    return std::array<std::uint64_t,4>{v.counters.ssd_physical_bytes,v.counters.weight_h2d_bytes,
+                                       v.status_d2h_bytes,v.counters.requests};
+  };
+  if (r.device_workspace_bytes != ledger.workspace_peak) throw std::runtime_error("workspace ledger mismatch");
+  std::cout << Json({{"y",Read(output.data,tokens*129)},{"actual",traffic(r)},{"scalar",traffic(scalar)},
+    {"discarded",r.counters.discarded_chunks},{"effective",r.effective_prefix},{"stop",static_cast<int>(r.stop)},
+    {"workspace",ledger.workspace_peak},{"ledger",{ledger.activation_h2d,ledger.activation_d2h,
+      ledger.weights,ledger.status,ledger.publication_bytes}}}).dump() << '\n';
+  detail::Check(cudaStreamDestroy(stream));
+  owned.reset(); pt::VerifyEmpty();
+}
 void Chain(const std::string& path) {
   namespace pt = harpq::projection_test;
   Json request; std::cin >> request;
@@ -84,6 +118,7 @@ void Chain(const std::string& path) {
 }
 int main(int argc, char** argv) {
   try {
+    if (argc == 3 && std::string(argv[2]) == "--prefill") { Prefill(argv[1]); return 0; }
     if (argc == 3 && std::string(argv[2]) == "--test-chain") { Chain(argv[1]); return 0; }
     if (argc == 4 && std::string(argv[2]) == "--test-fault") {
       CheckProjectionFault(argv[1], argv[3]); harpq::projection_test::VerifyEmpty(); return 0;

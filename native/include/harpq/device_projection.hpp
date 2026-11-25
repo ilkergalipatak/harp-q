@@ -19,4 +19,10 @@ struct DeviceProjectionResult {
 [[nodiscard]] DeviceProjectionResult RunDeviceProjection(CachedChunkSession& session,
     const std::string& matrix_id, const ProgressiveGemvIoDeviceView& io,
     std::size_t prefix, cudaStream_t caller_stream);
+// One common precision and one packet transaction for 1..8 contiguous token
+// rows of the same projection. Counts include ALL rows; optional bias has one
+// full row per token. A partial residual is never published for any token.
+[[nodiscard]] DeviceProjectionResult RunPrefillProjection(CachedChunkSession& session,
+    const std::string& matrix_id, const ProgressiveGemvIoDeviceView& io,
+    std::size_t prefix, unsigned tokens, cudaStream_t caller_stream);
 }

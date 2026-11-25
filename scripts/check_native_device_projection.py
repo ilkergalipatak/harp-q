@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from check_native_chunks import corrupt_chunk, fixture, np, progressive_matmul
+from check_native_prefill import suite as prefill_suite
 
 
 def run(probe, path, calls, gpu=0, ram=0):
@@ -93,6 +94,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--probe', required=True, type=Path)
     args = parser.parse_args()
+    prefill_suite(args.probe.resolve())
     with tempfile.TemporaryDirectory(prefix='harpq-projection-', dir=os.getenv('HARPQ_DIRECT_IO_TEST_DIR')) as tmp:
         path = Path(tmp) / 'fixture'
         matrices, samples = fixture(path)
