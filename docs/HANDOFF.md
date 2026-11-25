@@ -1,5 +1,44 @@
 # HARP-Q handoff
 
+## 2026-11-26: single-request confirmation and routed packet authentication
+
+Main Ubuntu evidence root: `/home/ilkergalipatak/harpq-confirm8.CatXKn`.
+The [Mistral protocol and results](CONFIRM_EIGHT.md) use the existing
+repaired 7B weights; no model download. The 16 timed jobs belong to source
+`53b272e` (`src`). The separate checks run from standalone `proof-src`
+at `ea89367`. Keep the original `verify32-r*-*-A` files, do not rerun a
+started timing sample to repair an auditor. The original FP32 continuation
+and FP32 scores on the quantized history are different controls.
+16/16 finished with no OOM. Serial vs verified: 951.48 → 852.96 s summed
+completion (−10.35%), worst regression +0.55%, 248 → 218 decode passes,
+97.65 GB less aligned weight I/O and 103.22 GB less weight H2D. All 256
+tokens and 376/376 score argmaxes agreed; three requests saved no passes.
+All three registered gates passed on these eight previously screened prompts.
+This does not supersede the faster conventional controls or establish a
+quality improvement over the original model.
+Independent dense W4 reproduced 376/376 decisions. On the W4 histories,
+the original checkpoint chose the same next token 213/256 times; all eight
+free responses diverged. Original-history offline opportunity 22/248, not a
+timed original-model speedup.
+
+The [MoE fixture study](MOE_DEMAND_OPEN.md) runs separately after timing,
+on `moe-src` at `7d6392f`. Do not substitute this reduced synthetic block
+for a trained Mixtral model. Its private package copy, digest sidecars,
+strace logs and deliberate corruption views belong outside Git. No new
+weights or credentials are required for either study.
+Measured: full-pack opening preads 12,877,824 B → 0 (31,052 B of demand
+tables); inference weight I/O stayed 8,577,024 B. All 20 outputs matched.
+Absent residual, missing base and corruption in physical padding passed
+their controls with only one expert installed. Retain opt-in, not a
+pretrained Mixtral or a latency claim.
+Mac and Ubuntu: 415 Python tests plus smoke, demo and both golden checks.
+Mac native CPU: 13 passed, 20 explicit platform skips. After the model jobs,
+the measured Ubuntu CUDA/SM89 + io_uring Release build passed **33/33**
+without skips (`native.log`). Use `handoff-src` in the same Ubuntu evidence
+root for the integrated code and docs; the three experiment checkouts keep
+their actual execution commits. Next: a disjoint dense comparison against
+Q4_K_M; a trained MoE is a separate evidence gate.
+
 ## 2026-11-25: live single-request packet reuse
 
 [Protocol, failure cases and reproduction](HISTORY_VERIFY32.md). Matched eight-run

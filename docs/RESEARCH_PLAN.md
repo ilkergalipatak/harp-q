@@ -32,11 +32,21 @@ controls on latency and conditional quality; incremental, not bulk, GGUF
 scoring reproduced the timed choices. [Causal multi-token verification
 with GPU KV rollback](HISTORY_VERIFY32.md) eliminated eight weight passes
 on the repeated-text case and none on the other case. The [eight-prompt
-confirmation](CONFIRM_EIGHT.md) tests how far that carries across individual
-requests; do not substitute the batched screen's projected savings for
-measured completion times. For a second model architecture, distinguish
+confirmation](CONFIRM_EIGHT.md) measured 248 → 218 decode passes, −10.35%
+summed completion and a worst-case +0.55% regression, with all 256 response
+tokens matched. Three requests saved nothing. Retain as opt-in; these are
+not blind test prompts or a win against GGUF. Independent packed-dense
+replay matched 376/376 decisions; original-checkpoint agreement on W4
+histories was only 213/256. On its own continuations the original offered
+22 rather than 30 avoidable weight passes (offline, not a timed FP32 result).
+For the next dense comparison, first verify that an unused prompt split is
+disjoint from all calibration and screened histories; freeze it and the
+decision rules before generation. Compare serial, history-verified HARP-Q
+and the existing Q4_K_M under matched budgets, without discarding short,
+nonrepeating or divergent responses. For a second model architecture, distinguish
 [verification cost at expert open](MOE_DEMAND_OPEN.md) from routing and
-compute. For claims about a pretrained MoE, prioritize
+compute: on the reduced fixture, full-pack preads fell to zero and all
+20 outputs matched, but inference weights still had to move. For claims about a pretrained MoE, prioritize
 [actual trained expert selection](MIXTRAL_CHECKPOINT_BLOCK.md) rather
 than reporting the small synthetic block as a pretrained Mixtral.
 No default switch. Prior W4
