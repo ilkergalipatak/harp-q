@@ -55,7 +55,65 @@ pozisyon W4, kalan üçü W6 idi. 7×32.000 skorda en büyük mutlak fark
 0,00001717; yedi argmax ve üretilen dört ID aynı. Bu referans kuantize
 paketin matematiğinindir, özgün BF16 modelin çıktısı değildir.
 
+## Kalibrasyon kapısı: geçti; her iki üst hassasiyette küçük kayıp var
+
+32 sabit WikiText-2 **train** penceresi, toplam 2.048 hedef; eski ve yeni
+paketler için aynı giriş, etiket, model ve hesap. Bunlar W4'ün ayrı
+8.192 hedefli test sonuçlarıyla aynı payda değildir. Denetim bütün kelime
+skorlarından FP64 kayıpları ve eşleşik pencere bootstrap'ını yeniden hesapladı.
+
+| Prefix | Eski PPL | Yeni PPL | Yeni − eski ortalama NLL (nat/hedef), %95 aralık |
+|---|---:|---:|---|
+| W2 | — | 38.935,81 | Bu çalışmada eski kol yeniden puanlanmadı; base pack aynı |
+| W4 | 183,95¹ | 23,42 | [Önceki kalibrasyon¹](W4_GROUP_BALANCE.md); yeni paketin 2.048 logit satırı önceki adayla bit düzeyinde aynı |
+| W6 | 19,8661 | 19,9517 | +0,00430 [−0,00895; +0,01796] |
+| W8 | 17,8929 | 18,1553 | +0,01455 [+0,00443; +0,02384] |
+
+Üst sınırlar +0,05 nat/hedefin altında, yeni ailenin ortalama kaybı W4 → W6
+→ W8 azalıyor. **Eskiye göre W8 kaybı artmış durumda**; küçük ve tolerans
+içinde olması eşdeğerlik veya üstünlük ispatı değildir. W2 tek başına
+sonlu ve yürütülebilir, ancak bu veride dil kalitesi için kullanışlı değil.
+Yeni aile deneysel; varsayılan kodlama değişmedi.
+
+Her W2/W4/W6/W8 için gerçek oturumda sıfır ağırlık cache'i ile 4+1 konum
+çalıştı. Dört prefix'in tamamında argmax'lar eşit, toplam 20×32.000 skorda
+en büyük mutlak fark 0,00005079. İki ileri geçişte de tüm 224 projeksiyon,
+beklenen doğrudan okuma ve H2D baytları görüldü; ilk dört KV satırı korundu.
+W4 test ve üst-prefix denetimleri temiz Ubuntu kopyasında ham logitlerden
+bayt düzeyinde aynı JSON'ları üretti. Üst-prefix denetimi SHA-256:
+`71749b7594353e1933692ea7c3bd05e8d6dd129e51c3113909743410e926d2a2`.
+Mac ve Ubuntu'da 359'ar Python testi, smoke ve iki golden kontrolü geçti.
+
+Sıradaki karar için bu 32 pencereden bağımsız W6/W8 verisi ve aynı gerçek
+RAM/VRAM tavanlarında yeni aile ile konvansiyonel motorun kalite, ilk token
+ve decode ölçümleri gerekiyor. Bu çalışmadaki eşzamanlı işler o süreleri
+ölçmek için kullanılmamalı.
+
 ## Aynı makinede tekrar
+
+**Mevcut TinyLlama-1.1B için gerileme kontrolü.** Mistral için yeniden
+kodlanan ağırlıklar burada kullanılmadı. Aynı temiz kaynakta (`6c5ba96`),
+aynı 4090'da, mevcut TinyLlama paketiyle iki 4-ID prompt ayrı ayrı ve
+birlikte çalıştırıldı. W4 prefill → üç W6 decode; her geçişte tam
+537.788.416 B ağırlık okuması, GPU ağırlık cache'i 0 MiB, kompakt RAM
+cache 256 MiB. Sınır bir bayt azaltıldığında tek token yayımlanmadı.
+
+| Prompt | Paketli native ve bağımsız yoğun kuantize referans | Özgün ağırlıklarla FP32 greedy |
+|---|---|---|
+| The sky is | `[278,4046,29889,13]` → “the limit.\n” | Aynı dört ID |
+| The sun is | `[20493,297,278,9755]` → “rising in the east” | `[528,2827,29892,278]` → “shining, the” |
+
+İki yoğun referans farklı soruları yanıtlar: paketin doğru yürütülmesi
+iki promptta da doğrulandı; özgün modelle aynı serbest üretim yalnız ilk
+promptta görüldü. Bu sekiz token dil kalitesi ölçümü değildir.
+Komutlar [TinyLlama kontrol tarifinde](ALIGNED_READ_LIMIT.md); bu koşuda
+`check_read_cli.py` ayrıca `--extents` ile çalıştı. Kanıt kökü Mistral
+ile aynı: `tiny-regression/report.json`, `tiny-quantized.json` ve
+`tiny-original.json`. Son iki raporun SHA-256'sı sırasıyla
+`387973cf34d48ade80226a028cada51788bb43cc010f3bd5da06e0e1f98fc0dd`
+ve `06b863df21729494355e44c38a8f8fcadf6534d10e810e59b31e15fc4ea7dcdf`.
+
+### Mistral ailesi
 
 Aşağıda `P`, `CAL`, `A` ve `E` [ayrık W4 çalışmasındaki](W4_DISJOINT_CONFIRMATION.md)
 yollardır. Yeni ağırlıklar indirilmez. Ailenin paketleri ve büyük ham

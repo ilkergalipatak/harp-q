@@ -13,6 +13,14 @@ The [rebuilt four-stage family](W4_SUFFIX_REPAIR.md) also generated four
 greedy tokens with GPU KV: a cold W4 prompt and three warm W6 decodes under
 the same 4 GiB direct-weight-read ceiling. Independent dense replay agreed.
 These are quality and mechanism checks, not an end-to-end latency comparison.
+The repaired upper tiers passed their predeclared **calibration** tolerance:
+W6 PPL 19.87 → 19.95, W8 17.89 → 18.16 (both slightly worse than the old
+upper tiers). Do not switch defaults or claim superiority. TinyLlama rerun
+on the same host: both four-token streams matched dense quantized math;
+one of two matched the original checkpoint. Both Mistral audits reproduced
+byte-for-byte from raw logits on clean source `6c5ba96`. Next: independent
+W6/W8 quality, then two matched-memory latency envelopes on an otherwise
+idle host. Pretrained MoE remains unmeasured; no new model download.
 
 ## 2026-11-25: Mistral-7B W4 encoder calibration gate passed at equal bytes
 

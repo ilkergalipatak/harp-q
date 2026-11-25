@@ -9,9 +9,13 @@ passes [disjoint confirmation](W4_DISJOINT_CONFIRMATION.md): 8,192 next-token
 targets, PPL 321.98 → 26.44 at equal HARP-Q bytes, 116/128 paired window
 wins. It remains behind Q4_K_M (19.14). The [rebuilt W6/W8 suffixes](W4_SUFFIX_REPAIR.md)
 preserve this W4 prefix and support adaptive native four-token generation.
-Keep the W4 confirmation set closed to tuning; independent upper-prefix quality
-and matched-envelope latency are separate questions. Prior W4 results below
-refer to the old encoding unless stated.
+Both upper tiers passed the calibration tolerance but got slightly worse
+at equal bytes; W8's difference interval lies above zero. Keep the W4
+confirmation set closed to tuning; the next gates are (1) independently
+sampled W6/W8 quality, (2) fresh end-to-end timing of this frozen family
+vs conventional GGUF in both matched memory envelopes on an otherwise
+idle host. No default switch. Prior W4 results below refer to the old
+encoding unless stated.
 
 The [fresh paired Mistral study](READ_BUDGET_QUALITY.md) passed its W4
 quality threshold but not competitive quality or latency. Reallocating
