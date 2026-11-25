@@ -1,5 +1,30 @@
 # HARP-Q handoff
 
+## 2026-11-25: compact on-demand RAM bases, tested on both models
+
+Measured source `c26ed65`, recovery bundle and verified clean checkout in
+`/home/ilkergalipatak/harpq-compact.SwNGQu`. See [measured caps, raw evidence,
+and replay command](COMPACT_RAM.md). No new weights, defaults or disk format.
+Use `scripts/generate_packed.py --compact-ram --cache-mib 256 1280` with
+the new bridge to opt in. The RAM slab holds bases **only on first use**.
+
+- Full TinyLlama W4, 22 layers, all four generated IDs match an independent
+  dense W4 model, 7/7 argmax and 224,000 logits within tolerance.
+- Mistral W6 fixed/compact then compact/fixed. Identical 19×32,000 logits;
+  4.603 → 4.048 GB of warm direct reads/token, matching measured process
+  block reads on all 12 decode steps. Weight H2D unchanged at 5.295 GB.
+  Each arm retained GPU KV. Both pairs favored compact for decode, not
+  consistently for first token; the prior conventional Q6_K still wins.
+- Source hashes for native code, scripts and tests in the measured tree match
+  the clean checkout. Independent replay returned the same summary bytes.
+  Mac and Ubuntu: 293 Python tests, smoke and both golden checks. Mac CUDA-OFF:
+  10 native passes, 17 explicit platform skips. Ubuntu CUDA-ON sm_89/G++12:
+  27/27 pass; all four prefixes and seven compact integrity/clear scenarios.
+
+Next in-scope diagnostic: attribute actual warm W6 decode stalls at these
+caps before implementing speculative prefetch. No MoE weight result; the
+[single-shard plan](LARGE_MODEL_PILOT.md) remains separate.
+
 ## 2026-11-25: bounded Mistral W6 and two practical GGUF controls
 
 Measured code `6d4c3b6`; Ubuntu evidence, private file copies and clean source:

@@ -33,9 +33,12 @@
   model files cold at launch, two enforced host budgets, four greedy outputs,
   actual per-token I/O and held-out quality. Q4 read no further blocks in three
   warm decode steps at 4 GiB. [Limits and negative comparison](../docs/CONSTRAINED_W6.md).
-- [ ] Test variable-length RAM slots for statically selected base packets under
+- [x] Test variable-length RAM slots for statically selected base packets under
   the same 4 GiB host / 2.5 GiB CUDA budget; retain complete dependency, rollback
   and checksum behavior, compare real token traffic and report actual H2D.
+  [Two model checks and measured AB/BA pairs](../docs/COMPACT_RAM.md).
+- [ ] Attribute remaining warm W6 decode time to source setup, read wait,
+  validation, H2D and compute; keep diagnostics separate from timing runs.
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
 

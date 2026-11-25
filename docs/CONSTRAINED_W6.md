@@ -92,6 +92,8 @@ daha az SSD okuması öngörüyor. Bu, **henüz ölçülmüş kazanç değil**;
 RAM yerleşimi gerçekten değiştirildikten sonra aynı zarf, doğruluk ve
 negatif bütünlük kontrolleriyle GPU'da sınanmalı. H2D'yi tek başına düzeltmez.
 
+Takip çalışması: [Öngörülen tasarrufun RTX 4090 üzerinde sınanması](COMPACT_RAM.md).
+
 ## Tekrar ve iz sürme
 
 Ölçülen kod `6d4c3b6`, deney kökü Ubuntu'da

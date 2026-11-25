@@ -712,6 +712,16 @@ SSD storage. This reduces actual prefill transfers even at zero retention;
 replaying a projection once per token in a larger cache would not provide
 that property. No format or default precision change; see [tests and limits](PACKET_PREFILL.md).
 
+## D-040 — Pack immutable selected bases into ordinary RAM on first demand
+
+Status: accepted as opt-in, 2026-11-25. Keep fixed slots for dynamic eviction,
+GPU retention and the pinned transfer ring. Only the statically ranked RAM bases
+have known lifetime and byte size: assign nonoverlapping 64-byte-rounded spans
+at open, populate on first validated use, clear their resident bits together.
+This avoids fragmentation and moving live packets without changing disk layout
+or checksum/rollback semantics. No speculation, eviction or prefetch in this
+tier. This saves SSD bytes, not GPU upload bytes; see [measured trade-off](COMPACT_RAM.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

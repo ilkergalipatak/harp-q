@@ -23,8 +23,10 @@ claim. [Matched client-GPU and cgroup-RAM envelopes](CONSTRAINED_W6.md) now conf
 that the conventional control is still faster under actual host-memory pressure, including
 Q6_K vs progressive W6. At fixed 4 GiB host / 2.5 GiB CUDA-client ceilings, an extra
 1 GiB of dedicated HARP-Q RAM retention saved exactly 560 MiB per generated token;
-weight H2D remained unchanged. Next test compact RAM base-packet storage under that
-same envelope, against both the current memory layout and the conventional control.
+weight H2D remained unchanged. [Compact storage at that same envelope](COMPACT_RAM.md)
+now saves a further 555,233,280 B/decode token with identical W6 logits; weight H2D
+is still 5,294,946,304 B/token and conventional Q6_K remains faster. Next separate
+per-packet validation/source setup, H2D and compute costs before changing the pipeline.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
 subject to its separate resource scope.
