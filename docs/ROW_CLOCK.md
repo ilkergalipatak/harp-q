@@ -31,3 +31,20 @@ birleşik okuma. Her metrik için her zarftaki dört eşli farkın dördü de
 olumlu ve medyan oransal azalma en az %5 ise **bu panelde** hız kazanımı
 diyeceğiz. Tek tokenlık bir koşuda aralık yoksa o zarfta aralık üstünlüğü
 iddiası yok. Bu bir dil kalitesi, rakip hız veya genel p95 iddiası değildir.
+
+**Tekrar:** Yerel SHA'ları sabitlenmiş paket ve kütüphane yolları
+`scripts/embedding_row_pilot.py` içinde. Aynı makinede başka GPU işi
+yokken, yeni ve boş bir deney dizini seç; panel olsa bile seçili
+koşuları tekrar çalıştırıp kaydın üzerine yazma.
+
+```sh
+export PYTHONPATH=src:scripts HF_HUB_OFFLINE=1
+"$PY" scripts/row_clock_run.py panel "$INDEX" "$NEW_PANEL"
+"$PY" scripts/audit_row_clock.py "$NEW_PANEL" "$NEW_REPORT"
+```
+
+İlk komutun ölçümü sabitlenen `d2e0124` ağacında çalıştırılır;
+ikincisi `c1fe8d6` denetim ağacındadır. GPU'da tutulan skorlar
+yalnız deney gözlemcisine özgüdür. Süreç blok sayacı Python içe
+aktarımlarından sonra, model açılmadan alınan başlangıca göredir;
+bu sayaç dosyaya istenen hizalı bayttan ve SSD'nin iç trafiğinden farklıdır.

@@ -1,5 +1,20 @@
 # HARP-Q handoff
 
+[Sustained row-placement clocks](ROW_CLOCK.md), Ubuntu study
+`/home/ilkergalipatak/harpq-row-clock.psnrkq`. Frozen timed source
+`d2e0124` in `src`; independent CPU auditor `c1fe8d6` in `referee`.
+The timer is in the parent of a fresh offline model process. Do not
+substitute the four-token pilot or service runtime for token latency.
+The 16 cold comparisons run serially under the user unit
+`harpq-row-clock-psnrkq.service` (invocation
+`c73f5607906346a4a5a87c424a0bce71`), followed by
+`harpq-row-referee-psnrkq.service` (invocation
+`17f9b7d85c184d76bb21d573be0aa5d1`). Reconnect to those units and
+inspect `panel.log`, `panel/case-*/scope.json`, `audit.log`, `audit.json`
+and `audit-tests.log`. A collected unit alone is not proof of success.
+Do not restart, discard a slow condition, or launch another GPU client
+on the timed host. Publish the comparison only after all pairs validate.
+
 [Joint input-row + projection read admission](JOINT_ROW_BUDGET.md):
 Ubuntu RTX study `/home/ilkergalipatak/harpq-joint-rows.rnx0Ba`.
 Single-request CLI `db6a96c`, two cold no-swap envelopes `2fb7b32`.
