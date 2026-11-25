@@ -1,7 +1,8 @@
 """Offline W4 rounding experiment. Neither v2 decode nor the serving runtime changes."""
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
-from .quantization import ProgressiveQuantizedMatrix, ProgressiveStage, pack_2bit, unpack_2bit
+from .quantization import (ProgressiveQuantizedMatrix, ProgressiveStage, dequantize_prefix,
+                           pack_2bit, quantize_progressive, unpack_2bit)
 
 CAL_SHA = 'e98c37407c1b27a40133f53dcd8a8c74ffc58e69baf595b6f8b1416ad4aad576'
 
@@ -58,3 +59,28 @@ def balanced_w4(weight, q):
     result = ProgressiveQuantizedMatrix(q.original_shape, q.padded_shape, q.tile_shape, q.group_size,
                                         (a,ProgressiveStage(packed.ravel(),b.scales)))
     return result, changed
+
+
+def repair_w4_suffix(weight, pair):
+    """Offline only: preserve the frozen pair; fit stages 3 and 4 to source minus its W4."""
+    w=np.asarray(weight)
+    if (not isinstance(pair,ProgressiveQuantizedMatrix) or pair.stage_count!=2 or pair.group_size!=128
+            or pair.tile_shape!=(128,128) or pair.original_shape!=pair.padded_shape
+            or w.shape!=pair.original_shape or w.dtype!=np.float32 or not np.isfinite(w).all()):
+        raise ValueError("expected aligned FP32 source and a frozen two-stage group128 prefix")
+    residual=w-dequantize_prefix(pair,2)
+    rows,cols=w.shape
+    codes=np.empty((2,rows,cols//4),dtype='u1')
+    scales=np.empty((2,*pair.stages[0].scales.shape),dtype='f2')
+
+    def fit(i):
+        sl=slice(128*i,128*(i+1))
+        tail=quantize_progressive(residual[sl],stage_count=2)
+        for j,s in enumerate(tail.stages):
+            codes[j,sl]=s.packed_codes.reshape(128,-1)
+            scales[j,i]=s.scales[0]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for _ in pool.map(fit,range(rows//128)):pass
+    return ProgressiveQuantizedMatrix(pair.original_shape,pair.padded_shape,pair.tile_shape,128,
+             (*pair.stages,*(ProgressiveStage(codes[i].ravel(),scales[i]) for i in (0,1))))
