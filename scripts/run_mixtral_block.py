@@ -4,8 +4,9 @@ from collections import Counter
 from contextlib import ExitStack
 import json
 import os
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType,SimpleNamespace
 
 import numpy as np
 import torch
@@ -26,7 +27,7 @@ from harpq.quantization import dequantize_prefix
 from harpq.streamed_expert import RoutedPacketLinear
 from harpq.streamed_tinyllama import PacketLinear
 from harpq.torch_projection import ProjectionSession
-from check_routed_experts import CountedSession
+from check_routed_experts import CountedSession,block_bytes
 from mistral_mixed_inputs import device_settings
 from prepare_mixtral_block import dump,geometry,require,source_info
 
@@ -69,12 +70,30 @@ def dense_package(block,folder,names,p,layout,crc):
             set_weight(block,n,torch.from_numpy(dequantize_prefix(q,p)),layout)
 
 
-def forward(block,rotary,cfg,x,groups,check=None):
+def all_experts_forward(moe,hidden):
+    """Traffic control only: compute every expert for all rows, then apply the actual top-2 gate."""
+    require(not moe.training and moe.num_experts==8 and moe.top_k==2,'wrong all-experts control')
+    x=hidden.reshape(-1,moe.hidden_dim)
+    logits=moe.gate(x)
+    weights,chosen=logits.softmax(-1,dtype=torch.float32).topk(2,dim=-1)
+    weights=weights/weights.sum(-1,keepdim=True)
+    out=torch.zeros_like(x)
+    for e,expert in enumerate(moe.experts):
+        y=expert(x)
+        rows,rank=torch.where(chosen==e)
+        out.index_add_(0,rows,y[rows]*weights[rows,rank,None])
+    return out.reshape_as(hidden),logits
+
+
+def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None):
     cache=DynamicCache();pos=0;h=[];router=[];top=[];old=None
     for size in groups:
         z=x[:,pos:pos+size].contiguous();t=torch.arange(pos,pos+size,device=x.device)
         mask=torch.zeros((size,pos+size),device=x.device).masked_fill_(
             torch.arange(pos+size,device=x.device)[None,:]>t[:,None],torch.finfo(torch.float32).min)[None,None]
+        if witness_prefix is not None:
+            print('harpq_moe_begin',witness_prefix,pos,file=sys.stderr,flush=True)
+            before=block_bytes()
         y,logits=block(z,attention_mask=mask,position_ids=t[None],cache_position=t,
                        past_key_value=cache,use_cache=True,output_router_logits=True,
                        position_embeddings=rotary(z,t[None]))
@@ -86,7 +105,13 @@ def forward(block,rotary,cfg,x,groups,check=None):
         if old is not None:
             require(torch.equal(k[:,:,:-size],old[0]) and torch.equal(v[:,:,:-size],old[1]),'prior KV overwritten')
         if pos<x.shape[1]:old=(k.clone(),v.clone())  # verification only, on device
-        if check:check(ids.tolist())
+        if check:
+            routes=ids.tolist()
+            block_delta=None
+            if witness_prefix is not None:
+                block_delta=block_bytes()-before
+                print('harpq_moe_end',witness_prefix,pos-size,file=sys.stderr,flush=True)
+            check(routes,block_delta)
         h.append(y[0]);router.append(logits);top.append(ids)
     return {k:v.detach().cpu().numpy() for k,v in dict(hidden=torch.cat(h),router=torch.cat(router),
              top2=torch.cat(top),key=cache.key_cache[0],value=cache.value_cache[0]).items()}
@@ -99,6 +124,9 @@ def run(a):
     if a.mode!='original':require(a.shard is None and a.metadata is None,'shard forbidden on packed path')
     a.out.mkdir(mode=0o700)
     data={};crc=native_checksum(a.library)
+    packed=a.mode in ('stream','all-experts')
+    witness=getattr(a,'io_witness',False)
+    require(not witness or packed,'I/O witness requires native packet execution')
     if a.mode=='original':
         _,keys,digest=source_info(a.kind,a.metadata,a.shard);require(digest==r['shard_sha256'],'wrong original source')
     def native(path):return ProjectionSession(a.library,path,0,0,reuse_stage_source=True)
@@ -109,12 +137,13 @@ def run(a):
             for n in SHARED:set_weight(block,n,shared[n+'.weight'],layout)
             steps=[]
             with ExitStack() as stack:
-                if a.mode=='stream':
+                if packed:
                     attention=CountedSession(stack.enter_context(native(d/'attention')))
                     lazy=stack.enter_context(LazyExperts(d/'experts',r['catalog'],torch.cuda.current_device(),native))
                     moe=CountedSession(lazy)
                     # Shared chronological ledger: an out-of-order cross-group call must be detectable.
                     moe.calls=attention.calls
+                    moe.block_deltas=attention.block_deltas
                     state=lambda session:SimpleNamespace(session=session,prefill=True,prefix=p,names=[],counts=Counter(),memory=Counter())
                     sa,se=state(attention),state(moe)
                     for n in (*ATTN,*(n for e in range(8) for n in expert_names(e))):
@@ -123,6 +152,9 @@ def run(a):
                         setattr(block.get_submodule(parent),leaf,linear)
                     require(set(dict(block.named_parameters()))=={n.removeprefix(BASE)+'.weight' for n in SHARED}
                             and not any(lazy.opens),'eager expert load or dense model parameter')
+                    if a.mode=='all-experts':
+                        module=block.block_sparse_moe
+                        module.forward=MethodType(all_experts_forward,module)
                 elif a.mode=='oracle':
                     dense_package(block,d/'attention',ATTN,p,layout,crc)
                     for e in range(8):
@@ -137,15 +169,17 @@ def run(a):
                             set_weight(block,n,w,layout)
                         rows=src.get_slice('model.embed_tokens.weight')
                         require(torch.equal(torch.cat([rows[i:i+1].float() for i in TOKEN_IDS]),x[0].cpu()),'input embedding differs')
-                def check(ids):
+                def check(ids,block_delta):
                     calls=attention.calls.copy()
-                    require([(c['name'],c['rows']) for c in calls]==checkpoint_calls(ids) and all(
+                    require([(c['name'],c['rows']) for c in calls]==checkpoint_calls(ids,all_experts=a.mode=='all-experts') and all(
                             c['effective']==p and not any(c[k] for k in ('stop','discarded','activation_d2h','activation_h2d',
                             'gpu_hits','ram_hits')) for c in calls),'unexpected routed execution')
                     steps.append(dict(routes=ids,calls=calls,opens=lazy.opens.copy()))
+                    if witness:steps[-1].update(block_reads=block_delta,per_call_block_reads=attention.block_deltas.copy())
+                    attention.block_deltas.clear()
                     attention.calls.clear();moe.calls.clear()
                 block.eval()
-                values=forward(block,rotary,cfg,x,[3,1] if a.mode=='stream' else [4],check if a.mode=='stream' else None)
+                values=forward(block,rotary,cfg,x,[3,1] if packed else [4],check if packed else None,p if witness else None)
                 require(all(np.isfinite(v).all() for v in values.values()),'nonfinite block result')
                 hashes={}
                 for k,v in values.items():
@@ -158,7 +192,8 @@ def run(a):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=('stream','oracle','original'))
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=('stream','all-experts','oracle','original'))
+    parser.add_argument('--io-witness',action='store_true',help='mark forward ranges in direct SQE stderr and record Linux block reads')
     parser.add_argument('--kind',choices=('fixture','pretrained'),required=True)
     parser.add_argument('--receipt-sha',required=True)
     for k in ('library','out','package','metadata','shard'):parser.add_argument('--'+k,type=Path,required=k in ('library','out','package'))

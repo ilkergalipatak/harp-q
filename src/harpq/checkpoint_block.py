@@ -23,10 +23,13 @@ def block_layout(h,f,n,k):
     return s
 
 
-def checkpoint_calls(routes):
+def checkpoint_calls(routes,*,all_experts=False):
     if not 1<=len(routes)<=8:raise ValueError('expected 1..8 routed positions')
+    chosen=expected_calls(routes)
+    if all_experts:
+        chosen=[(e,w,len(routes)) for e in range(8) for w in ('w1','w3','w2')]
     return [(n,len(routes)) for n in ATTN]+[(MOE+f'experts.{e}.{w}',rows)
-                                           for e,w,rows in expected_calls(routes)]
+                                           for e,w,rows in chosen]
 
 
 def export_sizes(layout):

@@ -31,6 +31,15 @@ class CheckpointBlockTests(unittest.TestCase):
         for bad in ((255,512,4,2),(256,512,0,2),(256,512,4,3)):
             with self.assertRaises(ValueError):block_layout(*bad)
 
+    def test_eager_control_executes_all_eight_experts_for_every_actual_row(self):
+        routes=[[5,2],[5,7],[2,7]]
+        eager=checkpoint_calls(routes,all_experts=True)
+        self.assertEqual(eager[:4],checkpoint_calls(routes)[:4])
+        self.assertEqual(eager[4:],[(f'model.layers.0.block_sparse_moe.experts.{e}.{w}',3)
+                                    for e in range(8) for w in ('w1','w3','w2')])
+        self.assertEqual(len(checkpoint_calls(routes)),13)
+        with self.assertRaises(ValueError):checkpoint_calls([[5,5]],all_experts=True)
+
     def test_hidden_match_cannot_mask_wrong_router_order_or_corrupt_kv(self):
         r=np.tile(np.arange(8,dtype='f4'),(4,1))
         v={'hidden':np.ones((4,256),'f4'),'key':np.ones((1,2,4,64),'f4'),
