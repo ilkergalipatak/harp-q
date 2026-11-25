@@ -23,7 +23,7 @@ def run():
     sustained='--sustained' in flags
     adaptive='--read-limit-pilot' in flags
     repaired='--repaired-study' in flags
-    opening=set(flags)&{'--opening-demand','--opening-eager'}
+    opening=set(flags)&{'--opening-demand','--opening-eager','--opening-fast'}
     teachers=set(flags)&{'--teacher-w4','--teacher-adaptive'}
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
@@ -64,6 +64,16 @@ def run():
         open_ns=time.monotonic_ns()-open_start
         opening_fields=dict(opening=next(iter(opening))[10:],session_ns=open_ns,
                             session_read_bytes=read_bytes()-open_io) if opening else {}
+        if opening:
+            import ctypes
+            fn=getattr(session.lib,'hq_eager_pack_hash',None)
+            if fn is not None:
+                fn.argtypes=[];fn.restype=ctypes.c_char_p
+                opening_fields['pack_hash_backend']=fn().decode('ascii')
+            backend=opening_fields.get('pack_hash_backend')
+            if (('--opening-fast' in opening and backend!='openssl') or
+                    ('--opening-eager' in opening and backend not in (None,'portable'))):
+                raise ValueError('native pack hash does not match the requested control')
         net,state,order=build(root,True,session,library)
         state.prefix=3;state.prefill=True
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]

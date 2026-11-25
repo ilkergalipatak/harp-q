@@ -8,7 +8,7 @@ import numpy as np
 from audit_compact_budget import bound,read,require
 from audit_memory_envelope import packet_plan
 from harpq.chunk_container import ChunkedContainerReader
-from harpq.demand_witness import sample_reads
+from harpq.demand_witness import sample_reads,full_scan_reads,opening_pair
 from harpq.integrity import sha256_file
 from harpq.memory_envelope import measured_intervals
 from harpq.repaired_envelope import PACKAGE,DEMAND_TABLE,UPPER_IDS,CONTROL,case
@@ -40,12 +40,21 @@ def audit(a):
         traces[str(n)]=dict(source=sha256_file(trace),packets=packets)
     seen=set();last=0;rows=[];hashes={}
     lib=sha256_file(a.library)
+    portable=None
+    arms=[('eager','A'),('demand','A'),('demand','B'),('eager','B')]
+    if getattr(a,'portable_library',None):
+        portable=sha256_file(bound(a.portable_library,'46d5e831ce66e282c8817600487597d741afb22d7a5e8b613656396b0fa32db0'))
+        require(portable!=lib,'same control binary')
+        arms=[('eager','A'),('fast','A'),('demand','A'),('demand','B'),('fast','B'),('eager','B')]
+        trace=a.traces/'eager.strace'
+        summary=full_scan_reads(trace.read_text().splitlines(),weights,{p['name']:p['size'] for p in catalog['packs']})
+        traces['fast']=dict(source=sha256_file(trace),**summary)
     @lru_cache(maxsize=None)
     def plan(ram,warm,p):return packet_plan(catalog,256,ram,warm,True,stages=p)[0]
     for host in (2,4):
         _,ram,_=case(host,'harp')
         dense=np.load(bound(a.oracle/f'host{host}.npy',oracle['reports'][str(host)]['logits']),allow_pickle=False)[0]
-        for mode,rep in [('eager','A'),('demand','A'),('demand','B'),('eager','B')]:
+        for mode,rep in arms:
             d=a.root/f'{mode}{host}{rep}';s=read(d/'scope.json');u=read(d/'native.json')
             require((s['arm'],s['opening'],s['host_gib'],s['cache_mib'],s['launch']>last,s['limit'],s['gpu_mib'],
                      s['swap'],s['rc'],s['ids'],s['cold_resident_pages'],s['file_pages'],s['repaired_study'],
@@ -58,8 +67,13 @@ def audit(a):
             events=[list(map(int,v.split())) for v in bound(d/'stdout',s['stdout']).read_text().splitlines()]
             times=measured_intervals(events,u['io'],u['probe'],s['launch']);last=events[-1][-1]
             require(len(clients)==1 and (u['receipt'],u['opening'],u['ids'],u['events'],u['library'],u['kv_bytes'])==
-                    (PACKAGE,mode,ids,events,lib,19*262144) and 0<u['session_ns']<=times['setup_ns']
+                    (PACKAGE,mode,ids,events,(portable if portable and mode=='eager' else lib),19*262144) and 0<u['session_ns']<=times['setup_ns']
                     and 0<=u['session_read_bytes']<=times['read_bytes_at_ready'],'invalid native run')
+            if portable:
+                require(u.get('pack_hash_backend')==(None if mode=='eager' else 'openssl'),'wrong compiled verifier')
+                pack_bytes=traces['fast']['bytes']
+                require((u['session_read_bytes']>=pack_bytes if mode!='demand' else u['session_read_bytes']<pack_bytes//100)
+                        and pack_bytes==7591690240,'wrong constructor block reads')
             z=np.load(bound(d/'logits.npy',u['logits']),allow_pickle=False)
             require(z.shape==dense.shape==(19,32000) and z.dtype==dense.dtype==np.float32
                     and np.allclose(z,dense,atol=.002,rtol=.002) and np.array_equal(z.argmax(-1),dense.argmax(-1))
@@ -75,10 +89,18 @@ def audit(a):
             rows.append(dict(name=d.name,**times,session_ns=u['session_ns'],session_read_bytes=u['session_read_bytes'],
                              decode_median_ns=median(times['decode_ns']),native=sha256_file(d/'native.json'),
                              scope=sha256_file(d/'scope.json'),logits=u['logits'],max_abs=float(abs(z-dense).max())))
-    return dict(oracle=ORACLE,table=DEMAND_TABLE,library=lib,traces=traces,rows=rows)
+    comparisons={}
+    if portable:
+        by_name={r['name']:r for r in rows}
+        for host in (2,4):
+            for rep in ('A','B'):
+                comparisons[f'{host}{rep}']=opening_pair({m:by_name[f'{m}{host}{rep}'] for m in ('eager','fast','demand')})
+    return dict(oracle=ORACLE,table=DEMAND_TABLE,library=lib,traces=traces,rows=rows,
+                **({'portable_library':portable,'comparisons':comparisons} if portable else {}))
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--portable-library',type=Path,help='include and verify the accelerated full-scan arm')
     for k in ('root','traces','library','ids','oracle','out'):p.add_argument('--'+k,type=Path,required=True)
     a=p.parse_args();save(a.out,audit(a))
