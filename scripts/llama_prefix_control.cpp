@@ -41,17 +41,58 @@ static int score(llama_context *ctx) {
     return std::fflush(stdout)==0 ? 0 : 5;
 }
 
+// Two independent KV sequences; width=1 interleaves their rounds, width=2 shares a decode.
+static int cohort_run(llama_context *ctx, const std::vector<llama_token>& ids, int width) {
+    if (ids.size()!=32 || (width!=1 && width!=2)) return 2;
+    auto b=llama_batch_init(32,0,1);
+    llama_token chosen[2]{};
+    int result=0;
+    for (int step=0; step<4 && !result; ++step) {
+        const int cols=step ? 1 : 16;
+        for (int first=0; first<2 && !result; first+=width) {
+            b.n_tokens=width*cols;
+            for (int lane=0; lane<width; ++lane) {
+                int id=first+lane;
+                for (int j=0; j<cols; ++j) {
+                    int i=lane*cols+j;
+                    b.token[i]=step ? chosen[id] : ids[id*16+j];
+                    b.pos[i]=step ? 15+step : j;
+                    b.n_seq_id[i]=1;b.seq_id[i][0]=id;b.logits[i]=(j==cols-1);
+                }
+            }
+            if (llama_decode(ctx,b)) {result=4;break;}
+            llama_synchronize(ctx);
+            for (int lane=0; lane<width; ++lane) {
+                auto *y=llama_get_logits_ith(ctx,(lane+1)*cols-1);
+                if (!y || !std::all_of(y,y+32000,[](float v){return std::isfinite(v);})) {result=5;break;}
+                int id=first+lane;
+                chosen[id]=static_cast<llama_token>(std::max_element(y,y+32000)-y);
+                std::cout << id << ' ' << chosen[id] << ' ' << now_ns() << std::endl;
+                if (chosen[id]==2 && step<3) {result=7;break;} // this fixed study needs all eight events
+            }
+#ifdef HARPQ_SCOPE
+            scope_io();
+#endif
+        }
+    }
+    llama_batch_free(b);
+    return result;
+}
+
 int main(int argc, char **argv) {
     const bool quality = argc==4 && std::string(argv[3])=="quality";
     const bool sustained = argc==6 && std::string(argv[5])=="--sustained";
-    if (!quality && !sustained && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
+    const int cohort=argc==6 && std::string(argv[5])=="--cohort-1" ? 1 :
+                     argc==6 && std::string(argv[5])=="--cohort-2" ? 2 : 0;
+    if (!quality && !sustained && !cohort && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
     const int layers = std::stoi(argv[2]), n = quality ? 128 : std::stoi(argv[3]);
     const int64_t launch = quality ? 0 : std::stoll(argv[4]);
     if (layers<0 || layers>33 || (n != 16 && n != 32 && n != 64 && n != 128)) return 2;
 #ifdef HARPQ_SCOPE
     if (!quality && !scope_probe()) return 6;
 #endif
-    std::vector<llama_token> prompt(n);
+    if (cohort && n!=16) return 2;
+    std::vector<llama_token> prompt(cohort ? 2*n : n);
     if (!quality)
         for (auto &id : prompt) if (!(std::cin >> id) || id < 0 || id >= 32000) return 2;
     ggml_backend_load_all();
@@ -65,6 +106,7 @@ int main(int argc, char **argv) {
     cp.n_ctx = 256;
     cp.n_batch = cp.n_ubatch = 128;
     cp.n_threads = cp.n_threads_batch = 8;
+    if (cohort) cp.n_seq_max=2;
     auto *ctx = llama_init_from_model(model, cp);
     if (!ctx) return 3;
     if (quality) {
@@ -78,6 +120,10 @@ int main(int argc, char **argv) {
     scope_io();
 #endif
     llama_token token = 0;
+    if (cohort) {
+        int result=cohort_run(ctx,prompt,cohort);
+        llama_free(ctx);llama_model_free(model);llama_backend_free();return result;
+    }
     if (sustained && llama_vocab_eos(llama_model_get_vocab(model))!=2) return 3;
     for (int step=0; step<(sustained ? 32 : 4); ++step) {
         auto batch = step ? llama_batch_get_one(&token,1) : llama_batch_get_one(prompt.data(),n);

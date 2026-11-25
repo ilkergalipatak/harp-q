@@ -71,7 +71,9 @@ def run(a):
     if not root.name.startswith('harpq-budget.') or root.stat().st_mode&0o077:
         raise ValueError('fresh private experiment directory required')
     if sha256_file(a.ids)!=IDS_SHA:raise ValueError('wrong validation input')
-    ids=np.load(a.ids,allow_pickle=False)[1 if a.sustained else 0,:16].tolist()
+    source_ids=np.load(a.ids,allow_pickle=False)
+    cohort=getattr(a,'cohort_width',None)
+    ids=source_ids[:2,:16].tolist() if cohort else source_ids[1 if a.sustained else 0,:16].tolist()
     out=root/a.name;out.mkdir(mode=0o700)
     for sub in ('pipe','logs'):(out/sub).mkdir(mode=0o700)
     env=dict(os.environ,CUDA_MPS_PIPE_DIRECTORY=str(out/'pipe'),CUDA_MPS_LOG_DIRECTORY=str(out/'logs'),
@@ -90,8 +92,15 @@ def run(a):
               +(['--'+a.sources+'-sources'] if a.sources else []) if native else
              [str(control),str(weights),'14' if a.arm=='q4' else '10','16',str(launch)])
         if a.sustained:cmd.append('--sustained')
+        if cohort and native:
+            cmd=[sys.executable,str(Path(__file__).with_name('budget_cohort.py')),str(weights),str(a.library),
+                 str(out),str(launch),str(cohort)]
+        elif cohort:
+            control=Path(__file__).resolve().parents[1]/'build/cohort-control'
+            cmd=[str(control),str(weights),'10','16',str(launch),'--cohort-'+str(cohort)]
+        wire=[token for request in ids for token in request] if cohort else ids
         with (out/'stdout').open('x') as stdout,(out/'stderr').open('x') as stderr:
-            rc=subprocess.run(cmd,input=' '.join(map(str,ids)),text=True,env=env,stdout=stdout,stderr=stderr).returncode
+            rc=subprocess.run(cmd,input=' '.join(map(str,wire)),text=True,env=env,stdout=stdout,stderr=stderr).returncode
     finally:
         subprocess.run(['nvidia-cuda-mps-control'],input='quit\n',text=True,env=env,timeout=30,check=True)
     data=dict(arm=a.arm,ids=ids,launch=launch,rc=rc,host_gib=a.host_gib,gpu_mib=2560,
@@ -103,6 +112,8 @@ def run(a):
     if a.compact_ram:data['ram_layout']='compact'
     if a.phases:data['phases']=True
     if a.sources:data['sources']=a.sources
+    if cohort:data['cohort_width']=cohort
+    if cohort and not native:data['control_sha256']=sha256_file(control)
     if a.sustained:
         data['sustained']=True
         if not native:data['control_sha256']=sha256_file(control)
@@ -119,10 +130,14 @@ if __name__=='__main__':
     p.add_argument('--cache-ram-mib',choices=(256,1280),type=int,default=256)
     p.add_argument('--name',required=True)
     p.add_argument('--sustained',action='store_true',help='fixed second input window; stop at EOS or 32 greedy tokens')
+    p.add_argument('--cohort-width',choices=(1,2),type=int,help='two independent requests under fixed pilot budgets')
     p.add_argument('--compact-ram',action='store_true')
     p.add_argument('--phases',action='store_true',help='capture exclusive host clocks with a diagnostic native library')
     p.add_argument('--sources',choices=('packet','stage'),help='direct source lifetime experiment with measured opening counts')
     a=p.parse_args()
+    if a.cohort_width and (a.arm not in ('harp','q6') or a.host_gib!=4 or a.sustained or a.phases or
+            (a.arm=='harp' and (a.cache_ram_mib!=1280 or not a.compact_ram or a.sources!='stage'))):
+        p.error('wrong two-request experiment setup')
     if (a.compact_ram or a.phases or a.sources) and a.arm!='harp':p.error('HARP-Q-only layout or diagnostic option')
     if not a.name.isalnum():p.error('name must be an unused alphanumeric run ID')
     run(a)
