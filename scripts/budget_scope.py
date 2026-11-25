@@ -90,7 +90,7 @@ def run(a):
     cohort=getattr(a,'cohort_width',None)
     adaptive=getattr(a,'read_limit_pilot',False)
     ids=source_ids[:2,:16].tolist() if cohort else source_ids[1 if a.sustained or adaptive else 0,:16].tolist()
-    if repaired:ids=source_ids[0,:16].tolist()
+    if repaired:ids=source_ids[getattr(a,'auth32_row',0),:16].tolist()
     if teacher:ids=source_ids[a.sample_index,:19].tolist()
     if kv:ids=source_ids[0,:64].tolist()
     out=root/a.name;out.mkdir(mode=0o700)
@@ -145,6 +145,7 @@ def run(a):
     if repaired:data.update(repaired_study=PACKAGE,fixture_control=CONTROL)
     if getattr(a,'opening',None):data['opening']=a.opening
     if getattr(a,'auth_workers',None):data['auth_workers']=a.auth_workers
+    if hasattr(a,'auth32_row'):data['auth32_row']=a.auth32_row
     if teacher:data.update(teacher=teacher,sample_index=a.sample_index,aligned_read_budget_bytes=4<<30)
     if kv:data.update(kv_shift=kv,sample_index=0,aligned_read_budget_bytes=4<<30)
     if cohort and not native:data['control_sha256']=sha256_file(control)

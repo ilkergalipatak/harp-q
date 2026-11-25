@@ -32,7 +32,8 @@ def run():
     workers=set(flags)&{'--auth-serial','--auth-helper'}
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
-    if (len(workers)>1 or (workers and (opening!={'--opening-demand'} or profile or sustained))
+    fast_serial=sustained and opening=={'--opening-fast'} and workers=={'--auth-serial'}
+    if (len(workers)>1 or (workers and ((opening!={'--opening-demand'} and not fast_serial) or profile))
             or len(opening)>1 or (opening and not repaired) or len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
             (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace
                            or (profile and not profile_opening_allowed(opening,sustained))

@@ -7,6 +7,16 @@ CONTROL='5ada97b12890be3767e3ee784988a4e6076642125e0242dd18456c344a71fd58'
 DEMAND_TABLE='5c63d1b7c1c1dbee3e688554f335c5078934fa6dc32b03f53fe4a9f256866430'
 
 
+def auth32_cases():
+    forward=('fast','serial','helper')
+    return ((row,lane,rep) for row in (7,31) for rep,lanes in (('A',forward),('B',forward[::-1])) for lane in lanes)
+
+
+def auth32_name(row,lane,rep):
+    if (row,lane,rep) not in auth32_cases():raise ValueError('not a preregistered sustained run')
+    return f'response32-r{row}-{lane}-{rep}'
+
+
 def hybrid_layers(arm):
     if arm not in ('q4_k_m','q6_k'):raise ValueError('expected one of the two GGUF controls')
     return 14 if arm=='q4_k_m' else 10

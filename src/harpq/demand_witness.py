@@ -1,6 +1,7 @@
 """Decode the synchronous native sample probe's strace; reject ambiguous model accesses."""
 from pathlib import Path
 from itertools import accumulate
+from statistics import median
 import re
 from .memory_envelope import sustained_stop
 
@@ -68,3 +69,21 @@ def weight_traffic(steps):
     if not 0<logical<=aligned:raise ValueError('need a nonempty, valid physical/logical read plan')
     return dict(aligned_bytes=aligned,logical_bytes=logical,h2d_bytes=sum(s['weight_h2d'] for s in steps),
                 aligned_per_logical=aligned/logical)
+
+
+def response32_contrast(rows):
+    lanes=('fast','serial','helper')
+    if set(rows)!=set(lanes):raise ValueError('missing sustained policy')
+    tokens=rows['fast']['tokens']
+    stop=sustained_stop(tokens)
+    times={};warm={}
+    for lane in lanes:
+        row=rows[lane];ns=[row['launch_to_token_ns'],*row['decode_ns']]
+        if row['tokens']!=tokens or len(ns)!=len(tokens) or any(type(v) is not int or v<=0 for v in ns):
+            raise ValueError('different or incomplete token history')
+        times[lane]=list(accumulate(ns));warm[lane]=median(ns[1:]) if len(ns)>1 else None
+    first=lambda a,b:next((i for i,(x,y) in enumerate(zip(times[a],times[b],strict=True),1) if x<y),None)
+    return dict(stop=stop,cumulative_ns=times,warm_median_ns=warm,completion_ns={k:times[k][-1] for k in lanes},
+                first_fast_ahead_of_helper=first('fast','helper'),first_fast_ahead_of_serial=first('fast','serial'),
+                earliest_by_token=[[k for k in lanes if times[k][i]==min(times[j][i] for j in lanes)] for i in range(len(tokens))],
+                helper_decode_reduction_pct=(1-warm['helper']/warm['serial'])*100 if len(tokens)>1 else None)
