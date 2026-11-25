@@ -1,6 +1,34 @@
 """Reconcile actual Nsight CUDA activity records with the declared model traffic."""
 from collections import Counter
+import hashlib
+import heapq
 import sqlite3
+import struct
+
+
+def h2d_geometry(rows):
+    """CPU API-entry to GPU-completion occupancy (not hardware queue depth)."""
+    live=[];ends=[];seen=set();streams={};profile={};depth=Counter()
+    order=hashlib.sha256();last=-1;total=active=0
+    for entered,start,end,size,stream,corr in rows:
+        if (any(type(x) is not int or x<0 for x in (entered,start,end,size,stream,corr))
+                or entered<last or not entered<=start<end or not 0<size<1<<63 or corr in seen):
+            raise ValueError('invalid or duplicate CUDA copy/host correlation')
+        seen.add(corr);last=entered
+        while live and live[0]<=entered:heapq.heappop(live)
+        heapq.heappush(live,end);depth[len(live)]+=1
+        # Numeric stream handles may change from process to process.
+        sid=streams.setdefault(stream,len(streams))
+        order.update(struct.pack('<QQ',sid,size))
+        by=profile.setdefault(size,dict(copies=0,active_ns=0))
+        by['copies']+=1;by['active_ns']+=end-start
+        total+=size;active+=end-start;ends.append((start,end))
+    if not seen:raise ValueError('no H2D records')
+    union=0;upto=0
+    for start,end in sorted(ends):
+        union+=max(0,end-max(start,upto));upto=max(upto,end)
+    return dict(count=len(seen),bytes=total,active_ns=active,union_ns=union,streams=len(streams),
+                outstanding_at_entry=dict(depth),by_size=profile,order_sha256=order.hexdigest())
 
 
 def capture_rows(path):
