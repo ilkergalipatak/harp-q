@@ -1,0 +1,74 @@
+"""Verified random access to rows in an existing single-tensor FP32 safetensors file."""
+from hashlib import sha256
+import json
+import os
+import struct
+
+from .lazy_experts import bound_bytes
+
+
+_HEADER=struct.Struct('<8sIIQ32s')
+_MAGIC=b'HQEROW01'
+NAME='model.embed_tokens.weight'
+
+
+def _geometry(shape):
+    if len(shape)!=2 or any(type(n) is not int or not 1<=n<=65536 for n in shape):
+        raise ValueError('invalid embedding geometry')
+    return shape[0],shape[1]
+
+
+def seal_rows(source,index,source_sha,shape):
+    """Offline only. Hash rows and the original complete file in the same pass before publication."""
+    rows,cols=_geometry(shape)
+    with source.open('rb') as f:
+        prefix=f.read(8)
+        if len(prefix)!=8:raise ValueError('truncated embedding header')
+        size,=struct.unpack('<Q',prefix)
+        if not 0<size<=65536:raise ValueError('invalid embedding header size')
+        raw=f.read(size)
+        expected={NAME:{'dtype':'F32','shape':[rows,cols],'data_offsets':[0,rows*cols*4]}}
+        if len(raw)!=size or json.loads(raw)!=expected:raise ValueError('wrong embedding tensor')
+        whole=sha256(prefix+raw)
+        data=bytearray(_HEADER.pack(_MAGIC,rows,cols,8+size,bytes.fromhex(source_sha)))
+        for _ in range(rows):
+            row=f.read(cols*4)
+            if len(row)!=cols*4:raise ValueError('short embedding table')
+            whole.update(row);data.extend(sha256(row).digest())
+        if f.read(1) or whole.hexdigest()!=source_sha:raise ValueError('wrong original embedding file')
+    with index.open('xb') as f:f.write(data)
+    return sha256(data).hexdigest()
+
+
+class RowStore:
+    """External pin authenticates the table. No weight payload is read before a lookup."""
+    def __init__(self,source,index,pin,source_sha,shape):
+        self.rows,self.cols=_geometry(shape)
+        data=bound_bytes(index,pin,_HEADER.size+32*self.rows)
+        if len(data)!=_HEADER.size+32*self.rows:raise ValueError('invalid row index length')
+        magic,rows,cols,offset,sha=_HEADER.unpack_from(data)
+        if ((magic,rows,cols,sha.hex())!=(_MAGIC,self.rows,self.cols,source_sha)
+                or not 8<offset<=65544):raise ValueError('wrong row index binding')
+        self.source_sha=source_sha; self.hashes=memoryview(data)[_HEADER.size:]; self.offset=offset
+        self.f=source.open('rb',buffering=0)
+        try:
+            if os.fstat(self.f.fileno()).st_size!=offset+rows*cols*4:raise ValueError('wrong embedding size')
+            if hasattr(os,'posix_fadvise'):os.posix_fadvise(self.f.fileno(),0,0,os.POSIX_FADV_RANDOM)
+        except BaseException:
+            self.f.close();raise
+        self.payload_bytes=0
+
+    def __enter__(self):return self
+    def __exit__(self,*exc):self.f.close()
+
+    def gather(self,ids):
+        if not 1<=len(ids)<=64 or any(type(i) is not int or not 0<=i<self.rows for i in ids):
+            raise ValueError('expected 1..64 valid embedding IDs')
+        width=self.cols*4;batch={}
+        for i in dict.fromkeys(ids):
+            row=os.pread(self.f.fileno(),width,self.offset+i*width)
+            self.payload_bytes+=len(row)
+            if len(row)!=width or sha256(row).digest()!=self.hashes[32*i:32*(i+1)]:
+                raise ValueError('embedding row integrity failure')
+            batch[i]=row
+        return b''.join(batch[i] for i in ids)
