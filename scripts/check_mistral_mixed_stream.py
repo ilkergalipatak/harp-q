@@ -21,6 +21,17 @@ def run(root,pilot,lib,arm):
     if (r['plan_sha256']!=sha256_file(root/'plan.json') or r['blocks']!=selected
             or r['logits_sha256']!=sha256_file(path)): raise ValueError('wrong oracle')
     gold=np.load(path,mmap_mode='r',allow_pickle=False)[[0,31],:4]
+    raw,steps=stream_rows(pilot,lib,selected,cost,ids,gold)
+    np.save(out/'logits.npy',raw)
+    save(out/'report.json',dict(arm=arm,blocks=selected,plan_sha256=sha256_file(root/'plan.json'),
+         logits_sha256=sha256_file(out/'logits.npy'),max_abs=float(np.abs(raw-gold).max()),steps=steps))
+    print(arm,'native matched; max error',float(np.abs(raw-gold).max()),flush=True)
+
+
+def stream_rows(pilot,lib,selected,cost,ids,gold):
+    """Two independent four-position KV histories, one shared packet-cache session."""
+    if tuple(ids.shape)!=(32,129) or gold.shape!=(2,4,32000) or gold.dtype!=np.float32:
+        raise ValueError('wrong native spot-check coverage')
     raw=np.empty_like(gold); steps=[]
     extent_count,logical,phys=(c*(64+len(selected)) for c in cost)
     with torch.inference_mode(),ProjectionSession(lib,pilot/'full/weights',256<<20,256<<20,selective_base=True) as sess:
@@ -46,13 +57,10 @@ def run(root,pilot,lib,arm):
                             logical-499163136*warm,logical-267407360*warm,4*(224+extent_count))):
                         raise ValueError(f'mixed path mismatch at window {window}, step {t}: {dict(c)}')
                     raw[row,t]=ret.logits.view(-1).cpu().numpy();steps.append(dict(c))
-    np.save(out/'logits.npy',raw)
     if (not np.isfinite(raw).all() or not np.isfinite(gold).all() or
             not np.array_equal(raw.argmax(-1),gold.argmax(-1)) or not np.allclose(raw,gold,atol=.002,rtol=.002)):
         raise ValueError(f'mixed native parity failure; max_abs={np.abs(raw-gold).max()}')
-    save(out/'report.json',dict(arm=arm,blocks=selected,plan_sha256=sha256_file(root/'plan.json'),
-         logits_sha256=sha256_file(out/'logits.npy'),max_abs=float(np.abs(raw-gold).max()),steps=steps))
-    print(arm,'native matched; max error',float(np.abs(raw-gold).max()),flush=True)
+    return raw,steps
 
 
 if __name__=='__main__':

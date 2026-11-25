@@ -33,3 +33,12 @@ class InteractionTests(unittest.TestCase):
         self.assertFalse(gate(candidate,candidate,base,base)['passed'])
         self.assertFalse(gate(candidate,base,base,candidate)['passed'])
         with self.assertRaises(ValueError): gate(candidate[:8],base,base,base)
+
+    def test_native_probe_uses_only_the_frozen_and_confirmed_winner(self):
+        from harpq.mistral_interactions import native_blocks
+        blocks=arms()['p26']; g={'gate':{'passed':True},'rows':{'joint':{'blocks':blocks}}}
+        self.assertEqual(native_blocks('p26',g,g),blocks)
+        with self.assertRaises(ValueError): native_blocks('p02',g,g)
+        for bad in ({**g,'gate':{'passed':False}},{**g,'gate':{'passed':1}}):
+            with self.assertRaises(ValueError): native_blocks('p26',bad,g)
+            with self.assertRaises(ValueError): native_blocks('p26',g,bad)

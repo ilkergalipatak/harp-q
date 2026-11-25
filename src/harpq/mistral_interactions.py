@@ -47,3 +47,11 @@ def gate(candidate,w4,stride,local):
     wins=int(np.count_nonzero(c<s))
     return dict(passed=min(gains[:2])>=.05 and gains[2]>0 and 3*wins>=2*n,
                 gains_vs_w4_stride_local=gains,wins_vs_stride=wins,windows=n)
+
+
+def native_blocks(pair,calibration,confirmation):
+    selected=arms().get(pair,[])
+    if len(selected)!=8 or any(r['gate']['passed'] is not True or
+            r['rows']['joint']['blocks']!=selected for r in (calibration,confirmation)):
+        raise ValueError('expected the same eight-block winner accepted at both gates')
+    return selected

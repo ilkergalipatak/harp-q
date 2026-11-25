@@ -31,3 +31,10 @@ grubuna üçüncü residual aşaması verilirse sonraki-token kaybı azalır?
    yayıma yeterli bir bağımsız tekrar değil. Her aşamada FP32 logits ve kimlikleri
    koru; kaybı NumPy FP64 ve CUDA CE ile her hedefte karşılaştır. Kalite
    ölçümü dense, bir projeksiyon matrisi GPU'da; JIT trafiği bu yoldan türetilmez.
+
+Yalnız iki kapı da geçerse sabit adayla native bağlantı: yeni doğrulama
+pencerelerinin ilkinde ve sonuncusunda ilk dört logit vektörü, batch=1,
+GPU KV (her pencerede sıfırlanır), aynı 256/256 MiB selektif base oturumu.
+Sekiz argmax ve 256.000 logit `atol=rtol=0.002` içinde eşleşmeli.
+Sekiz W6 bloklu gerçek yol soğuk adımda tam 4.270.325.760, sıcak adımda
+3.767.009.280 B hizalı ağırlık okuması yapmalı. Bu bir hız deneyi değildir.
