@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+## 2026-11-25: routed vs all-expert traffic on RTX 4090
+
+[Measured packet reads, negative control and offline reproduction](MIXTRAL_EXPERT_TRAFFIC.md).
+Source `a0a9658`. One complete **reduced synthetic** Mixtral decoder block;
+identical tensors on the routed/control paths at W2/W4/W6/W8. Across both
+forwards and all prefixes: 630 routed vs 1,720 all-expert direct reads, each
+matched to a pack, offset and length. W6 decode read 835,584 vs 3,342,336 B of
+expert weights (75% reduction); both evaluated the same real top-2 decision
+of the fixture router. Not a latency or pretrained-checkpoint result. Ubuntu:
+`/home/ilkergalipatak/harpq-moe-control.3hxD6h/integrated-fixture`. Next independent
+MoE gate is the [pinned first shard](MIXTRAL_CHECKPOINT_BLOCK.md); full-model
+generation is a separate experiment.
+
 ## 2026-11-25: reject the per-packet checked-store optimization
 
 [Four capped Mistral-7B runs, independent device counts and replay](CHECKED_PACKET_STORE.md).

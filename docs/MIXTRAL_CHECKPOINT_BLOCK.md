@@ -5,6 +5,9 @@ sentetik bir safetensors dosyasıyla doğrulandı. Resmî checkpoint'in ilk
 bloğuna ait **eğitilmiş ağırlıklar bu deneyde kullanılmadı**. Dolayısıyla
 bu çalışma ne Mixtral dil kalitesi ne de tam modelin çalıştığına kanıttır.
 
+Ek kontrol: [seçilen uzmanlarla sekiz uzmanı aynı girdide çalıştırma ve
+dosya/ofset düzeyinde I/O karşılaştırması](MIXTRAL_EXPERT_TRAFFIC.md).
+
 Önceki [uzman paketi deneyi](LAZY_EXPERT_PACKS.md) yalnız MoE alt bloğunu
 sınıyordu. Burada gerçek checkpoint isimli dört attention matrisi, router
 ve iki RMSNorm ağırlığı ile 8×3 uzman projeksiyonu tek `MixtralDecoderLayer`
