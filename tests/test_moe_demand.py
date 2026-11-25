@@ -58,3 +58,16 @@ class MoeDemandTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):seal_groups(self.d,r)
         (sub/'demand.sha256').write_bytes((self.d/'attention/demand.sha256').read_bytes())
         with self.assertRaises(ValueError):ChunkedContainerReader(sub,trusted_demand_sha256=key)
+
+    def test_one_expert_negative_view_cannot_mutate_the_source_or_copy_idle_experts(self):
+        from harpq.moe_demand import probe_view
+        src=self.d/'src'; group=src/'experts/expert-2';group.mkdir(parents=True)
+        (src/'experts/expert-5').mkdir()
+        for f in (src/'demand-set.json',src/'experts/expert-set.json',group/'base.pack',group/'refine-1.pack'):
+            f.write_bytes(b'original')
+        target=self.d/'v';probe_view(src,target,2,{'refine-1.pack'})
+        new=target/'experts/expert-2/base.pack';new.write_bytes(b'damaged')
+        self.assertEqual((group/'base.pack').read_bytes(),b'original')
+        self.assertFalse((new.parent/'refine-1.pack').exists())
+        self.assertFalse((target/'experts/expert-5').exists())
+        with self.assertRaises(FileExistsError):probe_view(src,target,2,set())

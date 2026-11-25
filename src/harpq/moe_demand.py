@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
 
 from .chunk_container import ChunkedContainerReader
@@ -60,3 +61,14 @@ def seal_groups(root,receipt):
     payload=json.dumps(dict(version=1,receipt=receipt,groups=pins),sort_keys=True,separators=(',',':')).encode()
     with index.open('xb') as f:f.write(payload)
     return hashlib.sha256(payload).hexdigest()
+
+
+def probe_view(source,target,expert,omit):
+    """Diagnostic-only independent copy; no other expert, attention weights or hard links."""
+    if type(expert) is not int or not 0<=expert<8 or not set(omit)<={'base.pack','refine-1.pack'}:
+        raise ValueError('invalid negative control')
+    target.mkdir(mode=0o700)
+    (target/'experts').mkdir()
+    for f in ('demand-set.json','experts/expert-set.json'):shutil.copyfile(source/f,target/f)
+    group=GROUPS[1+expert]
+    shutil.copytree(source/group,target/group,ignore=lambda *_:omit)

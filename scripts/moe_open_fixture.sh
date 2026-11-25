@@ -22,3 +22,6 @@ for mode in extent demand; do
     --library "$3" --opening "$mode" "${extra[@]}" --out "$4/$mode"
 done
 "$py" scripts/audit_moe_open.py --reference "$1" --root "$4" --pin "$pin" --receipt-sha "$receipt" --library "$3"
+"$py" scripts/check_expert_integrity.py --packages "$4/package" --library "$3" --work "$4/negative" \
+  --block-receipt "$receipt" --demand-set "$pin"
+sha256sum "$4/audit.json" "$4/negative/report.json"
