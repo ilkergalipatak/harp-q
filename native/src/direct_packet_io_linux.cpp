@@ -907,11 +907,12 @@ class DirectPackFileImpl final {
     const MutablePacketBytes destination = pending.filling.bytes();
     const std::uint32_t actual_crc32c =
         Crc32c(destination.data, pending.request.logical_bytes);
-    if (actual_crc32c != pending.request.expected_crc32c) {
+    if (actual_crc32c != pending.request.expected_crc32c ||
+        !PhysicalHashMatches(pending.request, destination.data, pending.stats.file_bytes_returned)) {
       return FinishFailure(
           found,
           PacketIoErrorCode::kChecksumMismatch,
-          "CRC32C mismatch",
+          actual_crc32c != pending.request.expected_crc32c ? "CRC32C mismatch" : "physical packet SHA-256 mismatch",
           0,
           actual_crc32c);
     }

@@ -75,6 +75,14 @@ extern "C" const char* hq_open_extent_source(const char* directory, std::uint64_
     *handle=new CachedChunkSession(directory,WeightCacheConfig{262144,gpu,ram,layout!=0,layout==2,true,true});
   });
 }
+extern "C" const char* hq_open_demand_extent_source(const char* directory, std::uint64_t gpu, std::uint64_t ram,
+                                                    unsigned layout, const char* pin, void** handle) noexcept {
+  return guarded([&] {
+    if (!directory || !handle || !pin || layout>2) throw std::invalid_argument("invalid demand configuration");
+    *handle=new CachedChunkSession(directory,WeightCacheConfig{262144,gpu,ram,layout!=0,layout==2,true,true},
+                                   {},std::string(pin));
+  });
+}
 extern "C" const char* hq_extent_groups(void* session,std::uint64_t* count) noexcept {
   return guarded([&] {
     if (!session || !count) throw std::invalid_argument("invalid extent group query");

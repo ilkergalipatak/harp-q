@@ -1,8 +1,17 @@
 add_library(harpq_native STATIC
+  src/packet_digest.cpp
   src/stage_codec.cpp
   src/weight_cache_policy.cpp
 )
 add_library(HARPQ::native ALIAS harpq_native)
+target_include_directories(harpq_native SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_library(HARPQ_PACKET_CRYPTO NAMES crypto libcrypto.so.3)
+  if(HARPQ_PACKET_CRYPTO)
+    target_compile_definitions(harpq_native PRIVATE HARPQ_PACKET_CRYPTO=1)
+    target_link_libraries(harpq_native PRIVATE ${HARPQ_PACKET_CRYPTO})
+  endif()
+endif()
 if(HARPQ_SCALE_TABLE)
   target_compile_definitions(harpq_native PRIVATE HARPQ_SCALE_TABLE=1)
 endif()

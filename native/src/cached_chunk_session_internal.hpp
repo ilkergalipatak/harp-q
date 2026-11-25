@@ -17,7 +17,7 @@ struct CachedChunkSession::Impl {
   struct GpuEntry : RamEntry {
     std::optional<CudaPacketTransfer> transfer;
   };
-  Impl(const std::string& directory, WeightCacheConfig config, ContainerLimits limits);
+  Impl(const std::string& directory, WeightCacheConfig config, ContainerLimits limits, std::optional<std::string> pin);
   void CheckAccess(bool allow_poisoned = false) const;
   WeightCacheStats Snapshot() const;
   CachedChunkGemvResult Execute(const std::string& id, std::size_t target,

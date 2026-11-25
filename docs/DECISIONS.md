@@ -798,6 +798,25 @@ format or GPU payload reservation. Missing/corrupt residuals still permit a
 lower precision result. Do not read across cache hits to manufacture larger
 requests. Keep single reads as default. [Evidence and limits](NATIVE_EXTENTS.md).
 
+## D-049 — Authenticate physical chunks on demand only under an external pin
+
+Keep eager v2 as the default, including its rejection of a present but
+corrupted, unused residual at open. Opt-in readers accept a caller-pinned
+SHA-256 of a separate `demand.sha256` table; do not infer trust from a file
+in the model directory. The 44-byte little-endian header is `<8s32sI>`:
+`HQSHA001`, SHA-256 of the exact manifest bytes (which pin the index), then
+the index record count. Each following 32-byte digest covers one complete
+aligned physical extent, in index order. Sealing verifies pack hashes and
+requires complete, gapless coverage. An old v2 package needs no rewrite.
+
+Hash on each actual read before publishing to any cache or GPU; preserve CRC
+and codec checks. A bad required base is fatal; a bad optional stage cannot
+contribute to the result. The application can reject a lower effective prefix.
+This saves the initial scan, not all other startup I/O. SHA per read has a
+decode cost. Caching a verification bit for reread bytes would not provide
+the same assurance. This is not a signature, an anti-rollback mechanism, or
+protection against a compromised runtime. See [experiment](LAZY_OPEN_GATE.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

@@ -14,7 +14,11 @@ def checked(error):
 
 class ProjectionSession:
     def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False,reuse_stage_source=False,
-                 extent_reads=False):
+                 extent_reads=False,trusted_demand_sha256=None):
+        demand=trusted_demand_sha256 is not None
+        if demand and (not extent_reads or not isinstance(trusted_demand_sha256,str) or
+                       len(trusted_demand_sha256)!=64 or any(c not in '0123456789abcdef' for c in trusted_demand_sha256)):
+            raise ValueError('demand mode requires extent reads and an external lowercase SHA-256')
         if extent_reads and (not reuse_stage_source or (not selective_base and (gpu or ram))):
             raise ValueError('extent reads need a reused stage source and static or zero cache')
         if compact_ram and (not selective_base or ram<=0):
@@ -30,8 +34,11 @@ class ProjectionSession:
         if reuse_stage_source:
             open_name='hq_open_extent_source' if extent_reads else 'hq_open_stage_source'
             extras=(2 if compact_ram else int(selective_base),)
+        if demand:
+            open_name='hq_open_demand_extent_source'
+            extras+= (trusted_demand_sha256.encode('ascii'),)
         for name, result, args in (
-            (open_name,string,[string,u64,u64,*([ct.c_uint] if extras else []),ct.POINTER(ptr)]),('hq_close',None,[ptr]),
+            (open_name,string,[string,u64,u64,*([ct.c_uint] if extras else []),*([string] if demand else []),ct.POINTER(ptr)]),('hq_close',None,[ptr]),
             ('hq_project',string,[ptr,string,ptr,u64,ptr,u64,ct.c_uint,ptr,ct.POINTER(u64),ct.c_size_t])):
             fn=getattr(self.lib,name); fn.argtypes=args; fn.restype=result
         self.handle=ptr()

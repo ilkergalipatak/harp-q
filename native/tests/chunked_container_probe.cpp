@@ -24,6 +24,19 @@ class CudaPacketRingTestAccess final {
 using namespace harpq::native_runtime;
 using Json = nlohmann::json;
 int main(int argc, char** argv) {
+  if (argc == 5 && std::string(argv[2]) == "--sample") {
+    try {
+      std::optional<std::string> pin;
+      if (std::string(argv[3]) != "-") pin = argv[3];
+      ChunkedContainerReader reader(argv[1], {}, pin);
+      const auto prefix = std::stoul(argv[4]);
+      const auto& matrix = reader.matrices().front();
+      if (prefix > matrix.total_stage_count) return 2;
+      for (std::size_t i=0; i<prefix; ++i) reader.ReadChunk(matrix.id,i,0);
+      std::cout << reader.record_json().size() << " records, " << prefix << " packets consumed\n";
+      return 0;
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+  }
   if (argc != 2 && !(argc == 3 && (std::string(argv[2]) == "--gate" || std::string(argv[2]) == "--faults"))) { return 2; }
   try {
     ChunkedContainerReader reader(argv[1]);

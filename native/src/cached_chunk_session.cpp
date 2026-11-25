@@ -52,8 +52,8 @@ WeightCacheConfig CachedChunkSession::Impl::Preflight(WeightCacheConfig config) 
   return config;
 }
 CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig requested,
-                               ContainerLimits limits)
-    : config(Preflight(requested)), reader(directory, limits) {
+                               ContainerLimits limits, std::optional<std::string> pin)
+    : config(Preflight(requested)), reader(directory, limits, std::move(pin)) {
   CheckCuda(cudaGetDevice(&device));
   const auto cap = static_cast<std::size_t>(config.packet_capacity_bytes);
   if (config.selective_base) {
@@ -113,8 +113,8 @@ WeightCacheStats CachedChunkSession::Impl::Snapshot() const {
   return result;
 }
 CachedChunkSession::CachedChunkSession(const std::string& directory, WeightCacheConfig config,
-                                     ContainerLimits limits)
-    : impl_(std::make_unique<Impl>(directory, config, limits)) {}
+                                     ContainerLimits limits, std::optional<std::string> pin)
+    : impl_(std::make_unique<Impl>(directory, config, limits, std::move(pin))) {}
 CachedChunkSession::~CachedChunkSession() {
   if (impl_ && (impl_->owner_thread != std::this_thread::get_id() || impl_->busy)) { std::abort(); }
 }
@@ -255,7 +255,8 @@ namespace {
   throw ContainerDirectUnavailable("cached session requires Linux CUDA + io_uring");
 }
 }
-CachedChunkSession::CachedChunkSession(const std::string&, WeightCacheConfig, ContainerLimits) { Unsupported(); }
+CachedChunkSession::CachedChunkSession(const std::string&, WeightCacheConfig, ContainerLimits,
+                                       std::optional<std::string>) { Unsupported(); }
 CachedChunkSession::~CachedChunkSession() = default;
 void CachedChunkSession::ClearWeights() { Unsupported(); }
 std::vector<std::uint64_t> CachedChunkSession::AlignedReadQuotes() const { Unsupported(); }

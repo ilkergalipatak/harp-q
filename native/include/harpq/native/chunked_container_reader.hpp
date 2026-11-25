@@ -19,10 +19,12 @@ struct ChunkedMatrix {
 
 // Opt-in v2 only; same immutable, owner-thread-confined POSIX contract as v1.
 // Metadata limits are resident-resource ceilings, not a whole-model memory bound.
-// All present packs are SHA-checked at open; missing optional packs are allowed.
+// Default: hash all present packs at open. An external sidecar pin instead enables
+// SHA verification of complete physical packets at read. Optional packs may be absent.
 class ChunkedContainerReader final {
  public:
-  explicit ChunkedContainerReader(const std::string& directory, ContainerLimits limits = {});
+  explicit ChunkedContainerReader(const std::string& directory, ContainerLimits limits = {},
+                                  std::optional<std::string> trusted_demand_sha256 = {});
   ~ChunkedContainerReader();
   ChunkedContainerReader(const ChunkedContainerReader&) = delete;
   ChunkedContainerReader& operator=(const ChunkedContainerReader&) = delete;

@@ -22,7 +22,8 @@ struct ChunkedContainerReader::Impl {
   std::vector<File> files;
 };
 
-ChunkedContainerReader::ChunkedContainerReader(const std::string& directory, ContainerLimits limits)
+ChunkedContainerReader::ChunkedContainerReader(const std::string& directory, ContainerLimits limits,
+                                             std::optional<std::string> pin)
     : impl_(std::make_unique<Impl>()) {
   static_assert(sizeof(std::size_t) >= 8, "v2 native reader requires a 64-bit host");
   try {
@@ -38,6 +39,18 @@ ChunkedContainerReader::ChunkedContainerReader(const std::string& directory, Con
     Object(manifest.at("metadata"));
     const auto count = UInt(manifest.at("packet_count"));
     Require(count > 0 && count <= limits.records, "invalid packet count");
+    std::string table;
+    if (pin) {
+      const auto size = Add(44, Multiply(32, count));
+      auto file = OpenChild(root.fd, "demand.sha256");
+      Require(file.size() == size, "invalid demand table size");
+      table = ReadMetadata(file, size);
+      Require(picosha2::hash256_hex_string(table) == *pin, "demand table SHA-256 mismatch");
+      const auto* raw = reinterpret_cast<const std::uint8_t*>(table.data());
+      const auto embedded = picosha2::bytes_to_hex_string(raw+8, raw+40);
+      Require(table.compare(0,8,"HQSHA001") == 0 && Le(table,40,4) == count &&
+              embedded == picosha2::hash256_hex_string(impl_->manifest), "invalid demand table binding");
+    }
     const auto& catalog = manifest.at("matrices");
     Require(catalog.is_array() && !catalog.empty() && catalog.size() <= count, "invalid matrix catalog");
     std::uint64_t base_count = 0;
@@ -157,13 +170,22 @@ ChunkedContainerReader::ChunkedContainerReader(const std::string& directory, Con
       extents[pack_index].emplace_back(offset, offset + physical);
       chunk.stages[stage] = ContainerStage{pack_index, {PacketId(name, index, stage), offset, logical, physical,
           static_cast<std::uint32_t>(crc), stage == 0 ? PacketRequirement::kRequired : PacketRequirement::kOptional}, false, true};
+      if (pin) {
+        auto& digest = chunk.stages[stage]->request.physical_sha256.emplace();
+        std::copy_n(table.data()+44+32*i, digest.size(), digest.begin());
+      }
     }
     Require(cursor == bytes.size() && used_packs.size() == pack_indices.size() && pack_indices.count("boot.pack"),
             "trailing index or invalid pack set");
-    for (auto& ranges : extents) {
+    for (std::size_t i=0; i<extents.size(); ++i) {
+      auto& ranges = extents[i];
       std::sort(ranges.begin(), ranges.end());
       std::uint64_t end = 0;
-      for (const auto& range : ranges) { Require(range.first >= end, "overlapping chunks"); end = range.second; }
+      for (const auto& range : ranges) {
+        Require(pin ? range.first == end : range.first >= end, "invalid chunk coverage");
+        end = range.second;
+      }
+      if (pin) Require(end == impl_->packs[i].size, "incomplete authenticated pack coverage");
     }
     // Graph admission precedes any scan of weight packs.
     for (const auto& matrix : impl_->matrices) {
@@ -178,7 +200,10 @@ ChunkedContainerReader::ChunkedContainerReader(const std::string& directory, Con
       auto& pack = impl_->packs[i];
       auto file = OpenChild(root.fd, pack.name, pack.name != "boot.pack" && pack.name != "base.pack");
       pack.available = file.fd >= 0;
-      if (pack.available) { Require(file.size() == pack.size, "pack size mismatch"); VerifyHash(file, digests[i]); }
+      if (pack.available) {
+        Require(file.size() == pack.size, "pack size mismatch");
+        if (!pin) VerifyHash(file, digests[i]);
+      }
       impl_->files.push_back(std::move(file));
     }
     for (auto& matrix : impl_->matrices) {
@@ -216,9 +241,12 @@ std::vector<std::uint8_t> ChunkedContainerReader::ReadChunk(const std::string& i
   Require(descriptor && descriptor->available, "unavailable chunk");
   CheckPackUnchanged(descriptor->pack_index);
   const auto& file = impl_->files[descriptor->pack_index];
-  std::vector<std::uint8_t> payload(descriptor->request.logical_bytes);
+  const auto& req = descriptor->request;
+  std::vector<std::uint8_t> payload(req.physical_sha256 ? req.physical_bytes : req.logical_bytes);
   Read(file, descriptor->request.file_offset, payload.data(), payload.size());
   file.Unchanged();
+  Require(PhysicalHashMatches(req, payload.data(), payload.size()), "physical packet SHA-256 mismatch");
+  payload.resize(req.logical_bytes);
   Require(Crc32c(payload) == descriptor->request.expected_crc32c, "packet CRC32C mismatch");
   return payload;
 }

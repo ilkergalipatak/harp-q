@@ -46,7 +46,7 @@ class CachedChunkSessionTestAccess;
 class CachedChunkSession final {
  public:
   explicit CachedChunkSession(const std::string& directory, WeightCacheConfig config = {},
-                              ContainerLimits limits = {});
+                              ContainerLimits limits = {}, std::optional<std::string> trusted_demand_sha256 = {});
   ~CachedChunkSession();
   CachedChunkSession(const CachedChunkSession&) = delete;
   CachedChunkSession& operator=(const CachedChunkSession&) = delete;

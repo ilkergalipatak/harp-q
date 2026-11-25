@@ -79,6 +79,27 @@ def main():
     cases = 0
     with tempfile.TemporaryDirectory(prefix='harpq-v2-native-', dir=os.environ.get('HARPQ_DIRECT_IO_TEST_DIR')) as root:
         root = Path(root)
+        if not args.gpu:
+            path = root / 'demand'
+            fixture(path)
+            with ChunkedContainerReader(path) as reader:
+                table = reader.build_demand_table(hashlib.sha256((path/'manifest.json').read_bytes()).hexdigest())
+            key = hashlib.sha256(table).hexdigest()
+            (path/'demand.sha256').write_bytes(table)
+            def query(prefix, anchor):
+                return subprocess.run([str(args.probe.resolve()), str(path), '--sample', anchor, str(prefix)],
+                                      text=True, capture_output=True, timeout=45)
+            assert query(4, key).returncode == 0
+            assert query(0, '0'*64).returncode == 1
+            with (path/'refine-3.pack').open('r+b') as f:
+                f.seek(8191); f.write(b'!')
+            assert query(0, '-').returncode == 1
+            assert query(3, key).returncode == 0
+            assert query(4, key).returncode == 1
+            (path/'refine-3.pack').unlink()
+            assert query(3, key).returncode == 0
+            (path/'base.pack').unlink()
+            assert query(0, key).returncode == 1
         def run(label, mutate=lambda p: None, good=True, failure=None, **options):
             nonlocal cases
             path = root / label

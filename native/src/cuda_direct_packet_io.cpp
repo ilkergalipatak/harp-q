@@ -351,7 +351,8 @@ CudaDirectExtent CudaDirectPackFile::ReadExtent(const std::array<const PacketRea
     const auto n=std::min(left,r.physical_bytes);
     left-=n;
     out.logical+=std::min(n,r.logical_bytes);
-    if (n!=r.physical_bytes || Crc32c(slots[i].data,r.logical_bytes)!=r.expected_crc32c) out.valid=false;
+    if (n!=r.physical_bytes || Crc32c(slots[i].data,r.logical_bytes)!=r.expected_crc32c ||
+        !PhysicalHashMatches(r,slots[i].data,n)) out.valid=false;
   }
 #if HARPQ_ENABLE_CACHE_DIAGNOSTICS
   if (diagnostics::active) diagnostics::active->extent(before_read,before_crc,diagnostics::ClockNow());

@@ -395,7 +395,8 @@ PacketLoadResult PreadPackFile::Load(
   }
 
   const std::uint32_t actual_crc32c = Crc32c(destination.data, request.logical_bytes);
-  if (actual_crc32c != request.expected_crc32c) {
+  if (actual_crc32c != request.expected_crc32c ||
+      !PhysicalHashMatches(request, destination.data, stats.file_bytes_returned)) {
     return ResolveFailure(
         request,
         stats,
@@ -403,7 +404,7 @@ PacketLoadResult PreadPackFile::Load(
             PacketIoErrorCode::kChecksumMismatch,
             request,
             stats,
-            "CRC32C mismatch",
+            actual_crc32c != request.expected_crc32c ? "CRC32C mismatch" : "physical packet SHA-256 mismatch",
             0,
             actual_crc32c));
   }

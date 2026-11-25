@@ -2,6 +2,7 @@
 #define HARPQ_NATIVE_PACKET_IO_HPP_
 
 #include <atomic>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -26,7 +27,11 @@ struct PacketReadRequest {
   std::size_t physical_bytes = 0;
   std::uint32_t expected_crc32c = 0;
   PacketRequirement requirement = PacketRequirement::kRequired;
+  std::optional<std::array<std::uint8_t,32>> physical_sha256 = std::nullopt;
 };
+
+bool PhysicalHashMatches(const PacketReadRequest& request, const std::uint8_t* bytes,
+                         std::size_t file_bytes_returned);
 
 struct PacketReadStats {
   std::size_t logical_bytes = 0;

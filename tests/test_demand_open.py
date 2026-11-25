@@ -45,3 +45,20 @@ class DemandOpenTests(unittest.TestCase):
                 raw=(self.root/rec.pack_name).read_bytes()[rec.offset:rec.offset+(rec.length+4095)//4096*4096]
                 self.assertEqual(table[44+32*j:76+32*j],hashlib.sha256(raw).digest())
             with self.assertRaises(ValueError):r.build_demand_table('0'*64)
+
+    def test_truncated_table_swapped_slots_and_short_pack_are_not_admitted(self):
+        key=self.seal()
+        side=self.root/'demand.sha256';original=side.read_bytes()
+        # Even a correctly sized table of individually valid leaves cannot be reordered.
+        for data in (original[:-1], original[:44]+original[76:108]+original[44:76]+original[108:]):
+            side.write_bytes(data)
+            with self.assertRaises(ChunkContainerError):ChunkedContainerReader(self.root,trusted_demand_sha256=key)
+        side.write_bytes(original)
+        with (self.root/'base.pack').open('r+b') as f:f.truncate(4096)
+        with self.assertRaises(ChunkContainerError):ChunkedContainerReader(self.root,trusted_demand_sha256=key)
+
+    def test_absent_optional_does_not_require_reading_or_verifying_its_children(self):
+        key=self.seal();(self.root/'refine-1.pack').unlink()
+        with ChunkedContainerReader(self.root,trusted_demand_sha256=key) as r:
+            self.assertTrue(r.read_chunk('w',0,0))
+            self.assertFalse(any(r.available('w',s,0) for s in range(1,4)))

@@ -406,13 +406,15 @@ Json Ratios(const WeightCacheCounters& c) {
 void Gemv(const std::string& path) {
   const auto request = Json::parse(std::cin);
   const auto cap = request.value("capacity", std::size_t{8192});
-  ChunkedContainerReader serial_reader(path);
   const auto gpu_budget = request.value("gpu_budget", std::size_t{0});
   const auto ram_budget = request.value("ram_budget", std::size_t{0});
   const bool compact = request.value("compact_ram", false);
   const bool ext=request.value("extent_reads",false);
   const auto pinned=cap*(ext?4:1);
-  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false),ext});
+  std::optional<std::string> pin;
+  if (request.contains("demand_sha256")) pin=request.at("demand_sha256").get<std::string>();
+  ChunkedContainerReader serial_reader(path,{},pin);
+  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false),ext},{},pin);
   auto& state = CachedChunkSessionTestAccess::State(session);
   const auto session_fds = FileCount();
   std::size_t observed_vector_high_water = 0;

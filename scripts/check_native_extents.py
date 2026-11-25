@@ -1,14 +1,39 @@
 """GPU integration: exact cold/warm traffic, late corruption, precharge and short completions."""
 import json
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from check_native_chunks import fixture, corrupt_chunk
+from check_native_chunks import fixture, corrupt_chunk, ChunkedContainerReader
 
 
 def run(probe):
     with TemporaryDirectory(prefix='harpq-readv-') as tmp:
+        for stage in (0,1):
+            root=Path(tmp)/f'demand-{stage}'
+            _,samples=fixture(root)
+            name='a/İ'
+            with ChunkedContainerReader(root) as reader:
+                rec=next(r for r in reader.records if r.metadata['matrix_id']==name and
+                         r.stage==stage and r.metadata['chunk_index']==1)
+                table=reader.build_demand_table(hashlib.sha256((root/'manifest.json').read_bytes()).hexdigest())
+            (root/'demand.sha256').write_bytes(table)
+            with (root/rec.pack_name).open('r+b') as f:
+                f.seek(rec.offset+rec.length); f.write(b'!')
+            for extent in (False,True):
+                ops=[dict(matrix=name,prefix=i,control=False,**samples[name]) for i in (1,2)]
+                request=dict(capacity=8192,reuse_stage_source=True,extent_reads=extent,operations=ops,
+                             demand_sha256=hashlib.sha256(table).hexdigest())
+                cmd=subprocess.run([probe,root,'--gemv'],input=json.dumps(request),text=True,capture_output=True)
+                assert cmd.returncode==0,cmd.stderr
+                rows=json.loads(cmd.stdout)
+                if stage==0:
+                    assert rows[0]['poisoned'] and 'poisoned' in rows[1]['error']
+                    if extent:assert rows[0]['total']['h2d']==0
+                else:
+                    assert rows[1]['result']['prefix']==1 and rows[0]['result']['output']==rows[1]['result']['output']
+                    if extent:assert rows[1]['call']['wasted_h2d']==0
         for case in ('cold','crc','codec','missing','base','short','retry','budget','exact','cache','mutate'):
             root=Path(tmp)/case
             _,samples=fixture(root)
