@@ -52,7 +52,9 @@ def host_report(path,order,inv,cold,digest,*,schema=1):
     return series
 
 
-def cuda_events(path):
+def cuda_events(path,*,extra_kernels=None):
+    labels={'ProgressiveGemvKernel':'gemv','CheckFinite':'finite'}
+    if extra_kernels:labels.update(extra_kernels)
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
         kinds={1:'h2d',2:'d2h',8:'d2d'}
         tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -66,7 +68,7 @@ def cuda_events(path):
                     events.append((lo,hi,kinds[k],size))
             elif table=='KERNEL':
                 for lo,hi,k in db.execute('SELECT start,end,value FROM '+c+table+' JOIN StringIds ON shortName=id'):
-                    events.append((lo,hi,{'ProgressiveGemvKernel':'gemv','CheckFinite':'finite'}.get(k,'other_kernel'),0))
+                    events.append((lo,hi,labels.get(k,'other_kernel'),0))
             else:
                 events.extend((lo,hi,'memset',sz) for lo,hi,sz in db.execute('SELECT start,end,bytes FROM '+c+table))
         require(len(ident)==1,'not a one-device/context/process trace')
