@@ -1,19 +1,30 @@
 # HARP-Q handoff
 
-## Large-model prerequisite: independent memory-bounded dense reference
+## 2026-11-25: streamed Mistral-7B on the Ubuntu RTX 4090
+
+Isolated evidence root: `/home/ilkergalipatak/harpq-mistral.1EkKjY`.
+The two pinned shards passed local SHA-256. Real block 0 passed all four
+prefixes against a one-matrix dense oracle before shard 2 was fetched.
+All 224 projections across 32 layers are packaged (47,104 v2 packet records).
+Both W4 weight budgets generated the same four tokens as the distinct dense
+process; all seven full-vocabulary logits arrays passed, max abs 1.63e-5
+(rounded up). Neither budget reduced disk or H2D traffic at this cache size.
+Use [the Mistral pilot record](MISTRAL_STREAMING_PILOT.md) for the model-wide
+result, settings and replay. No Mixtral download; no paper-quality speed claim.
+
+## Earlier prerequisite: independent memory-bounded dense reference
 
 RTX 4090, existing TinyLlama only: one reusable dense GPU weight buffer passed
 the frozen mixed-prefix four-token check; the entire logits file matched the old
 resident oracle byte-for-byte. See [memory, scope and replay](LARGE_MODEL_PILOT.md#yoğun-referansın-gpu-sınırı-mevcut-tinyllama-ile-doğrulama).
-No Mistral weights downloaded. The proposed two-shard Mistral experiment still
-requires separate user approval.
+No Mistral weights were used for that prerequisite.
 
-## Current checkpoint: four-token TinyLlama parity on RTX 4090
+## Earlier checkpoint: four-token TinyLlama parity on RTX 4090
 
 The user approved the offline, full-model pilot. All nine cases matched a separate dense
 reference reconstructed from the same v2 packets. See [results, limitations and replay](STREAMED_TINYLLAMA_PILOT.md).
 Measured source: `d3ccdde`; isolated Ubuntu run: `/home/ilkergalipatak/harpq-st.gKCN4t`.
-No larger model was downloaded or authorized.
+No larger model was downloaded during the TinyLlama experiment.
 
 ## Historical request: device-resident real-model streaming connection
 

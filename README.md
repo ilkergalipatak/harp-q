@@ -3,12 +3,15 @@
 HARP-Q (Hierarchy-Aware Residual Progressive Quantization), büyük dil modeli ağırlıklarını tek
 seferde GPU belleğine yüklemek yerine GPU–RAM–SSD hiyerarşisinde kademeli olarak sunmayı araştıran
 bir prototiptir. Ağırlıklar `128 x 128` tile'lara ve sıralı `2+2+2+2` bit residual katmanlarına
-ayrılır. Base katman her zaman hesaplanabilir; scheduler zaman ve cache bütçesi elverdikçe residual
-katmanları ekler.
+ayrılır. Base aşama tek başına hesaplanabilir. Simülatör zaman ve cache bütçesine göre
+residual seçimini inceler; aşağıdaki gerçek model pilotlarında prefix programı önceden sabittir.
 
-RTX 4090'da doğrulanmış son aşama: [GPU'da kalan projeksiyonlar](docs/DEVICE_PROJECTION.md).
-Gerçek TinyLlama matrisleriyle 16 kontrolün sonuçları ve yeniden üretim komutları orada.
-Bu aşama henüz tüm modeli diskten çalıştırarak üretilmiş token veya hızlanma iddiası değildir.
+RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
+[Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve
+[native projeksiyon doğrulaması](docs/DEVICE_PROJECTION.md).
+Projeksiyon ağırlıkları ihtiyaç anında SSD → RAM → GPU yolundan gelir. Embedding, normlar,
+çıktı katmanı ve aktif KV GPU'da kalır. Sayısal eşdeğerlik, BF16 kalite eşitliği veya
+başka bir motora karşı hızlanma iddiası değildir.
 
 NumPy uygulaması formatın ve sayısal davranışın taşınabilir referansıdır. C++17 katmanı aynı stage
 payload'larını bağımsız olarak decode eder; CUDA doğruluk oracle'ı seçilen residual prefix'i GPU'da

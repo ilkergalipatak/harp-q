@@ -1,6 +1,7 @@
 # Büyük model pilotu: deney sırası ve indirme bütçesi
 
-2026-11-24 — **Öneri, indirme onayı değil.** Ubuntu 24.04.4 / RTX 4090;
+2026-11-25 — **Mistral-7B pilotu uygulandı; Mixtral hâlâ öneridir.** [Uygulama, ölçüm ve tekrar](MISTRAL_STREAMING_PILOT.md).
+24 Kasım tarihli ön kontrol ve kapsam aşağıda tarihsel kayıt olarak korunmuştur. Ubuntu 24.04.4 / RTX 4090;
 çalışma bölümünde kontrolde yaklaşık 1,2 TiB boş yer vardı. Aşağıdaki disk
 sınırları ölçüm değil, kaynak, paket, geçici çıktı ve yerel indirme önbelleği
 birlikte düşünülerek seçilmiş deney başına üst sınırlardır.
@@ -50,7 +51,7 @@ host'ta kendisi yapılandırır. Yer açmak için kullanıcı dosyaları silinme
 ## Mistral-7B için Ubuntu ön kontrolü — 24 Kasım 2026
 
 [TinyLlama dört-token kapısı](STREAMED_TINYLLAMA_PILOT.md) geçti. Aşağıdakiler
-Mistral ağırlıkları indirilmeden doğrulandı; Mistral için henüz sayısal sonuç yok.
+Mistral ağırlıkları indirilmeden doğrulandı; bu ön kontrol sırasında Mistral için henüz sayısal sonuç yoktu.
 
 * [Sabit revizyonun dosya metadatası](https://huggingface.co/api/models/mistralai/Mistral-7B-v0.1/revision/27d67f1b5f57dc0953326b2601d68371d40ea8da?blobs=true)
   ve Ubuntu'dan anonim HEAD yanıtları revizyon, boyut ve LFS SHA-256 üzerinde eşleşti.
@@ -83,7 +84,7 @@ Mistral ağırlıkları indirilmeden doğrulandı; Mistral için henüz sayısal
   **28,61 GiB**; indeksler ve çalışma alanı hariç. **50 GiB** deney tavanı
   değişmedi. Kalıcı yoğun FP32 kopya planlanmıyor.
 
-**Önerilen onay kapsamı:** yalnız Mistral-7B-v0.1, anonim erişim, en çok 15 GB
+**24 Kasım'da önerilen kapsam:** yalnız Mistral-7B-v0.1, anonim erişim, en çok 15 GB
 mantıksal indirme / 50 GiB yerel kullanım. Önce ilk shard ve katman 0
 karşılaştırması; sayısal kapı geçmezse ikinci shard'a geçme. Geçerse ikinci shard
 ve tam modelde dört bağımsız greedy token. Mixtral için ayrı karar gerekir.

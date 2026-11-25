@@ -7,6 +7,14 @@ Validate the borrowed PyTorch stream on the RTX; replace all 154 meta projection
 independent dense oracle, generate four tokens without teacher forcing in each streaming case,
 then compare all logits and separately audit copy traffic. Contract: docs/SPEC_STREAMED_TINYLLAMA.md.
 
+## Mistral-7B: frozen large-model pilot
+
+Two pinned shards, layer-0 parity before shard 2, streamed 32-layer decode and
+one-matrix dense oracle. Keep active KV on GPU; never substitute dense weights
+on the measured path. Separate correctness and traffic processes. Evidence,
+cache-size interpretation and reproduction: [/docs/MISTRAL_STREAMING_PILOT.md](../docs/MISTRAL_STREAMING_PILOT.md).
+No Mixtral checkpoint or MoE execution in this pilot.
+
 ## Device projection: approved contract and implementation plan
 
 2026-11-03. Module: `device-projection`. The user's “onaylıyorum” approves

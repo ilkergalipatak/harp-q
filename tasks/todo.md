@@ -1,5 +1,13 @@
 # HARP-Q tasks
 
+## Streamed Mistral-7B (RTX 4090)
+
+- [x] Pin revision, shard identity and disk budget, then gate shard 2 on real block-0 parity at all four prefixes.
+- [x] Prepare 224 v2 projections and 67 shared weights; check 224 real tiles against NumPy.
+- [x] Compare four independently generated W4 tokens and all 224,000 logits under zero and bounded retention with the one-matrix oracle.
+- [x] Run separate fresh-process timings, reproduce both numerical and traffic audits from the tested clean source, and record latency, memory and hit counts.
+- Next research question: can selective base retention save measured bytes and latency at a budget large enough to matter, without changing logits? [Evidence and scope](../docs/MISTRAL_STREAMING_PILOT.md).
+
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 
 - [x] ST0: isolated Ubuntu hardware profile and CPU baseline.

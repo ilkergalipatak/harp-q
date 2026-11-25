@@ -115,6 +115,11 @@ Ubuntu'nun 2022.4.2 Nsight paketinde otomatik importer bulunamadı; kurulu
 `/usr/lib/nsight-systems/host-linux-x64/QdstrmImporter` ile QDSTRM → nsys-rep
 dönüştürüldü ve `nsys export --type sqlite` kullanıldı. Yeni bağımlılık gerekmedi.
 
+25 Kasım 2026'da Ubuntu'daki saklı oracle/stream logits'leri ve iki transfer izi
+yeniden denetlendi. Dokuz koşulun sayısal özet SHA-256'sı yukarıdaki değerle
+aynıydı; pozitif kontroldeki tek ek 1.024 B D2H kopyası yeniden bulundu.
+Bu, mevcut kanıtın tekrar denetimidir; ikinci bağımsız zamanlama örneği değildir.
+
 Regresyon: Linux ve Mac'te 241/241 Python testi, smoke ve iki golden geçti.
 Ubuntu'da CUDA ve io_uring açık native paket 25/25 geçti, atlama yok. Mac'te
 CPU-only native pakette 9 geçti; Linux/CUDA gerektiren 16 test açıkça atlandı.
