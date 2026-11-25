@@ -1,5 +1,17 @@
 # HARP-Q handoff
 
+## 2026-11-25: Mistral-7B W4 encoder calibration gate passed at equal bytes
+
+[Frozen protocol, same-input controls, real streamed check and reproduction](W4_GROUP_BALANCE.md).
+Keep the base and both FP16 scales; change 4.49% of second-stage codes by
+one legal step. On the same 2,048 train-split targets: W4 PPL 183.95 → 23.42,
+30/32 paired wins; conventional Q4_K_M 17.16 and original 16.88. First
+four positions of the actual packed 224-projection candidate agree with dense
+replay; no latency claim. Ubuntu `/home/ilkergalipatak/harpq-w4-dc.UYVR9o`.
+This is a W2/W4-only candidate, not a replacement for the full four-stage
+model. Next: fixed-candidate confirmation on disjoint windows and independently
+rebuild/test optional higher residuals. No new model weights downloaded.
+
 ## 2026-11-25: routed vs all-expert traffic on RTX 4090
 
 [Measured packet reads, negative control and offline reproduction](MIXTRAL_EXPERT_TRAFFIC.md).

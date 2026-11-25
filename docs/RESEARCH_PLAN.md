@@ -4,6 +4,13 @@ Last updated: 2026-11-25
 
 ## Current priority: quality-first, evidence-gated research
 
+The [Mistral group-balanced W4 experiment](W4_GROUP_BALANCE.md) passed its
+calibration-only NLL gate at exactly the old W4 prefix payload size, and the
+new packets passed a full-model native spot check. It remains behind Q4_K_M
+on these same windows. Prioritize independent, disjoint confirmation with the
+frozen candidate and rebuild W6/W8 against the changed W4 before considering
+any switch. Prior W4 results below refer to the old encoding unless stated.
+
 The [fresh paired Mistral study](READ_BUDGET_QUALITY.md) passed its W4
 quality threshold but not competitive quality or latency. Reallocating
 70 MiB of K/V residuals has now been [executed at equal actual bytes](KV_SHIFT.md).
