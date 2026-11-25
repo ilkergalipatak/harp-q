@@ -48,3 +48,16 @@ ikincisi `c1fe8d6` denetim ağacındadır. GPU'da tutulan skorlar
 yalnız deney gözlemcisine özgüdür. Süreç blok sayacı Python içe
 aktarımlarından sonra, model açılmadan alınan başlangıca göredir;
 bu sayaç dosyaya istenen hizalı bayttan ve SSD'nin iç trafiğinden farklıdır.
+
+**Canlı oturum notu (sonuç değildir):** İlk 2 GiB çifti 26 girdi ve
+32 çıkış tokenıyla, OOM olmadan bitti. İki işçinin 57×32.000 FP32 skor
+dosyası için yazdığı SHA-256 aynı:
+`97a39c574ec01cda5b58cd8cf39624b3938b14ad9d154010831b8a9322bc4348`.
+Nihai denetçi bu dosyaları yeniden hash'ler. İlk yerleşik koşu sürerken
+denetleyicinin ayrı Git çalışma kopyası hazırlandı (pack envanteri
+3.510 KiB) ve CPU denetim bekleyicisi başlatıldı. Bekleyici ilk
+token yayımlandıktan sonra, son tokendan yaklaşık 1,15 s önce başladı.
+Ayrıca küçük kaynak paketleri aktarıldı ve SSH ile durum okundu. Model
+üzerinde ikinci bir GPU işi başlatılmadı. Eşlerden sonuç seçilmez;
+bu denetim trafiği nedeniyle özellikle ilk çift, tamamen boş makinede
+yapılmış bağımsız gecikme tekrarı olarak sunulmamalıdır.
