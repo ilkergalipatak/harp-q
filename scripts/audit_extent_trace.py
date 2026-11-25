@@ -35,6 +35,24 @@ def write_iolog(out, root, packets):
             print(name, 'close', file=f)
 
 
+def catalog_index(weights):
+    receipt = read(bound(weights.parent/'receipt.json', RECEIPT_SHA))
+    bound(weights/'manifest.json', receipt['manifest_sha256'])
+    index = {}
+    with ChunkedContainerReader(weights) as reader:
+        stats = {}
+        for r in reader.records:
+            if r.pack_name not in stats:
+                stats[r.pack_name] = (weights/r.pack_name).stat()
+            st = stats[r.pack_name]
+            p = Packet(r.metadata['matrix_id'], r.stage, r.metadata['chunk_index'], r.pack_name,
+                       r.offset, ((r.length + 4095)//4096)*4096)
+            key = (st.st_dev, st.st_ino, r.offset)
+            require(key not in index, 'ambiguous file identity or offset')
+            index[key] = p
+    return index
+
+
 def run(a):
     b, d, out = a.budget.resolve(), a.run, a.out
     weights = b / 'fixtures/full/weights'
@@ -53,20 +71,7 @@ def run(a):
         require(u[k] == old[k], 'native differs: '+k)
     require(u['lib'] == sha256_file(a.library) and u['lib'] != old['lib'], 'not the diagnostic build')
     bound(d/'logits.npy', old['logits'])
-    receipt = read(bound(weights.parent/'receipt.json', RECEIPT_SHA))
-    bound(weights/'manifest.json', receipt['manifest_sha256'])
-    index = {}
-    with ChunkedContainerReader(weights) as reader:
-        stats = {}
-        for r in reader.records:
-            if r.pack_name not in stats:
-                stats[r.pack_name] = (weights/r.pack_name).stat()
-            st = stats[r.pack_name]
-            p = Packet(r.metadata['matrix_id'], r.stage, r.metadata['chunk_index'], r.pack_name,
-                       r.offset, ((r.length + 4095)//4096)*4096)
-            key = (st.st_dev, st.st_ino, r.offset)
-            require(key not in index, 'ambiguous file identity or offset')
-            index[key] = p
+    index = catalog_index(weights)
     observed = trace(bound(d/'stderr', s['stderr']), index)
     groups = []
     out.mkdir(mode=0o700)

@@ -107,6 +107,7 @@ def run(a):
         if kv:
             cmd=[sys.executable,str(Path(__file__).with_name('budget_kv_shift.py')),str(weights),str(a.library),
                  str(out),kv]
+            if a.sources=='extent':cmd.append('--extent-reads')
         if cohort and native:
             cmd=[sys.executable,str(Path(__file__).with_name('budget_cohort.py')),str(weights),str(a.library),
                  str(out),str(launch),str(cohort)]
@@ -155,10 +156,10 @@ if __name__=='__main__':
     p.add_argument('--cohort-width',choices=(1,2),type=int,help='two independent requests under fixed pilot budgets')
     p.add_argument('--compact-ram',action='store_true')
     p.add_argument('--phases',action='store_true',help='capture exclusive host clocks with a diagnostic native library')
-    p.add_argument('--sources',choices=('packet','stage'),help='direct source lifetime experiment with measured opening counts')
+    p.add_argument('--sources',choices=('packet','stage','extent'),help='direct source and bounded read experiment')
     a=p.parse_args()
     if a.kv_shift and (a.teacher or a.read_limit_pilot or a.sustained or a.cohort_width or a.phases or
-            a.arm!='harp' or a.host_gib!=4 or a.cache_ram_mib!=1280 or not a.compact_ram or a.sources!='stage'):
+            a.arm!='harp' or a.host_gib!=4 or a.cache_ram_mib!=1280 or not a.compact_ram or a.sources not in ('stage','extent')):
         p.error('wrong KV shift pilot configuration')
     if (a.teacher is None)!=(a.sample_index is None) or (a.teacher and (a.arm!='harp' or a.host_gib!=4
             or a.cache_ram_mib!=1280 or not a.compact_ram or a.sources!='stage' or a.sustained

@@ -41,7 +41,7 @@ def model_arms(a, cases):
                 and times['decode_read_bytes']==[warm['ssd_physical']]*3 and u['logits']==prior['logits'],
                 'different binary, weights, logits, KV, cache, direct reads or H2D')
         bound(d/'logits.npy',prior['logits'])
-        opens=[opening_count(inv,v,mode) for v in (False,True,True,True,True)]
+        opens=[opening_count(inv,v,'stage' if mode=='extent' else mode) for v in (False,True,True,True,True)]
         actual=u['source_opens']
         require(len(actual)==5 and [v-prev for v,prev in zip(actual,[0]+actual[:-1],strict=True)]==opens,
                 'source opening count differs from manifest prediction')

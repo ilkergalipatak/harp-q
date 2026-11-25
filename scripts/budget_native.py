@@ -16,7 +16,7 @@ def run():
     adaptive='--read-limit-pilot' in flags
     teachers=set(flags)&{'--teacher-w4','--teacher-adaptive'}
     teacher=next(iter(teachers),None)
-    source_modes=set(flags)&{'--packet-sources','--stage-sources'}
+    source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
     if (len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
             len(set(flags))!=len(flags) or set(flags)-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
@@ -44,11 +44,12 @@ def run():
         from phase_session import PhaseSession
         session_type=PhaseSession
     with torch.inference_mode(), session_type(library,root/'weights',gpu,ram,selective_base=True,compact_ram=compact,
-                                             reuse_stage_source='--stage-sources' in flags) as session:
+                                             reuse_stage_source=bool(source_modes-{'--packet-sources'}),
+                                             **({'extent_reads':True} if '--extent-sources' in flags else {})) as session:
         net,state,order=build(root,True,session,library)
         state.prefix=3;state.prefill=True
         cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
-        sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
+        groups=[];sources=[];phases=[];torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
         kv_trace=[];occupancy=[]
         policy=ForwardReadLimit(4<<30,[2] if teacher=='--teacher-w4' else [2,3]) if adaptive or teacher else None
         block_reads=[]
@@ -78,6 +79,7 @@ def run():
                 print(*events[-1],flush=True)
             if profile:phases.append(session.finish_step(order))
             if source_modes:sources.append(session.direct_source_opens())
+            if '--extent-sources' in flags:groups.append(session.extent_groups())
             if sustained:
                 tensors=tuple(cache.key_cache)+tuple(cache.value_cache)
                 pos=cache.get_seq_length()
@@ -96,6 +98,7 @@ def run():
              torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA,
              **({'source_opens':sources,'source_mode':next(iter(source_modes)),'library':sha256_file(library)} if source_modes else {}),
              **({'sustained':True,'kv_trace':kv_trace,'occupancy':occupancy} if sustained else {}),
+             **({'extent_groups':groups} if groups else {}),
              **({'teacher':teacher} if teacher else {}),
              **({'read_steps':policy.steps,'block_reads':block_reads} if policy else {}),
              **({'capture':'uncapped-first-decode-forward','library':sha256_file(library)} if trace else {})))

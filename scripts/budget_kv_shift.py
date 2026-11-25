@@ -37,7 +37,7 @@ def run():
 
     device_settings()
     with torch.inference_mode(),ProjectionSession(lib,root/'weights',256<<20,1280<<20,selective_base=True,
-            compact_ram=True,reuse_stage_source=True) as session:
+            compact_ram=True,reuse_stage_source=True,extent_reads='--extent-reads' in sys.argv[5:]) as session:
         net,s,order=build(root,True,session,lib);s.prefill=True
         for name in order:
             parent,key=name.rsplit('.',1);m=net.get_submodule(name)

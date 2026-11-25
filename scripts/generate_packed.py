@@ -48,9 +48,11 @@ def open_generator(a, *, cohort=False):
         if p is None:return dict(prefix=a.prefix)
         return dict(aligned_read_budget_bytes=p.limit,eligible_prefixes=list(sorted(p.prefixes)),read_steps=p.steps)
     compact=getattr(a,'compact_ram',False)
+    extent=getattr(a,'extent_reads',False)
     with torch.inference_mode(), ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
-                                                   reuse_stage_source=getattr(a,'reuse_stage_source',False)) as session:
+                                                   reuse_stage_source=extent or getattr(a,'reuse_stage_source',False),
+                                                   extent_reads=extent) as session:
         if mistral: net,state,order=build(root,True,session,a.library)
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
@@ -68,6 +70,7 @@ def open_generator(a, *, cohort=False):
                                         new_tokens=a.max_new_tokens,limit=limit,eos=tokenizer.eos_token_id,
                                         emit=emit,observe=observe,read_policy=reads)
                 return dict(event='cohort_done',model=a.model,**precision(reads),cohort_width=a.cohort_width,
+                            **({'direct_source':'extent'} if extent else {}),
                             cache_mib=[gpu>>20,ram>>20],traffic={k:dict(c) for k,c in traffic.items()},
                             requests=[dict(request=i,prompt_tokens=len(ids[i]),token_ids=t,
                                            continuation=tokenizer.decode(t,skip_special_tokens=True))
@@ -101,7 +104,8 @@ def open_generator(a, *, cohort=False):
             return dict(model=a.model,**precision(reads),budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
-                        **({'direct_source':'stage'} if getattr(a,'reuse_stage_source',False) else {}),
+                        **({'direct_source':'extent'} if extent else
+                           {'direct_source':'stage'} if getattr(a,'reuse_stage_source',False) else {}),
                         prompt_groups=[hi-lo for lo,hi in spans],token_ids=tokens,
                         continuation=tokenizer.decode(tokens,skip_special_tokens=True),
                         traffic={k:dict(v) for k,v in totals.items()})
@@ -133,6 +137,8 @@ if __name__=='__main__':
     placement=parser.add_mutually_exclusive_group()
     parser.add_argument('--compact-ram',action='store_true',help='store selected base packets in variable-size RAM slots')
     parser.add_argument('--reuse-stage-source',action='store_true',help='reuse the direct file/queue on misses within a projection stage')
+    parser.add_argument('--extent-reads',action='store_true',
+                        help='reuse the stage source and read up to four contiguous misses (1 MiB pinned staging)')
     placement.add_argument('--budget',choices=('zero','split'),help='packet-cache preset (default: split)')
     placement.add_argument('--cache-mib',nargs=2,type=int,metavar=('GPU','RAM'),
                            help='independent packet retention in MiB per tier (0..4096), not whole-process memory')

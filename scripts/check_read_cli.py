@@ -17,7 +17,8 @@ def run(a):
     texts=['The sky is','The sun is'];limit=537788416
     def call(name,prompts,args,lib=None,fail=None):
         d=a.out/name;d.mkdir()
-        command=common+['--library',str(lib or a.library)]+[v for t in prompts for v in ('--prompt',t)]+args
+        use_extent=a.extents and not lib
+        command=common+(['--extent-reads'] if use_extent else [])+['--library',str(lib or a.library)]+[v for t in prompts for v in ('--prompt',t)]+args
         with (d/'stdout').open('x') as out,(d/'stderr').open('x') as err:
             code=subprocess.run(command,stdout=out,stderr=err,env=env,timeout=180).returncode
         events=[json.loads(line) for line in (d/'stdout').read_text().splitlines()]
@@ -25,6 +26,8 @@ def run(a):
             if code==0 or events or fail not in (d/'stderr').read_text():raise ValueError('bad CLI refusal: '+name)
             return None
         if code:raise ValueError('CLI failed: '+name)
+        if use_extent and events[-1].get('result',events[-1]).get('direct_source')!='extent':
+            raise ValueError('not the extent reader')
         return events
     args=['--aligned-read-budget-bytes',str(limit),'--eligible-prefixes','2','3']
     solo=[]
@@ -56,4 +59,5 @@ def run(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('out','tiny','library','old'):p.add_argument('--'+k,type=Path,required=True)
+    p.add_argument('--extents',action='store_true',help='exercise new transport, leaving legacy controls unmodified')
     run(p.parse_args())
