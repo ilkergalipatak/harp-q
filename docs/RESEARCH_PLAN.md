@@ -11,11 +11,15 @@ wins. It remains behind Q4_K_M (19.14). The [rebuilt W6/W8 suffixes](W4_SUFFIX_R
 preserve this W4 prefix and support adaptive native four-token generation.
 Both upper tiers passed the calibration tolerance but got slightly worse
 at equal bytes; W8's difference interval lies above zero. Keep the W4
-confirmation set closed to tuning; the next gates are (1) independently
-sampled W6/W8 quality, (2) fresh end-to-end timing of this frozen family
-vs conventional GGUF in both matched memory envelopes on an otherwise
-idle host. No default switch. Prior W4 results below refer to the old
-encoding unless stated.
+confirmation set closed to tuning. [Independent upper-tier confirmation](UPPER_HOLDOUT.md)
+on **4,096 more targets** meets the margin but finds small positive loss
+differences for both W6 and W8. Q6_K is ahead. The [two-envelope comparison](REPAIRED_ENVELOPES.md)
+measures real adaptive precision history at a 4 GiB read limit instead of
+attributing static W6 quality to a W4→W6 run. Both GGUF controls are
+faster and more accurate at both caps. Prioritize [demand-verified cold
+opening](LAZY_OPEN_GATE.md) as a measurable first-token intervention;
+do not claim that it fixes warm decode. No default switch. Prior W4
+results below refer to the old encoding unless stated.
 
 The [fresh paired Mistral study](READ_BUDGET_QUALITY.md) passed its W4
 quality threshold but not competitive quality or latency. Reallocating

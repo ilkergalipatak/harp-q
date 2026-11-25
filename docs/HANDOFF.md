@@ -1,5 +1,23 @@
 # HARP-Q handoff
 
+## 2026-11-25: Mistral upper-prefix holdout and matched envelopes
+
+[Independent Mistral-7B upper-prefix quality](UPPER_HOLDOUT.md): 64 new test
+windows, 4,096 targets. New minus old W6 +0.00966 and W8 +0.01601
+nats/target; both block intervals above zero, both below the +0.05 upper
+margin. Fixed new W4/W6/W8 PPL 25.15/20.93/19.01; original 17.58,
+fully GPU-resident Q4_K_M 17.92 and Q6_K 17.67. Native 4+1 samples agree.
+Ubuntu quality root `/home/ilkergalipatak/harpq-upper-test.IIZMMv`.
+The [actual cold memory-budget experiment](REPAIRED_ENVELOPES.md) uses
+private source copies in `/home/ilkergalipatak/harpq-budget.RfLvEi`.
+Its secondary mixed-history quality is 21.85 PPL, not the static W6 value.
+Under the same no-swap host and 2,560 MiB CUDA-client caps, both GGUF
+controls beat HARP-Q on TTFT, decode and PPL in both orderings. HARP-Q
+decode medians: 2.943–2.944 s at 2 GiB, 4.106–4.119 s at 4 GiB. No
+default change. Next: [opt-in demand-verified opening](LAZY_OPEN_GATE.md)
+without weakening the existing eager v2 path. Warm decode needs a separate
+traffic/compute improvement. Trained MoE and another GPU remain open.
+
 ## 2026-11-25: frozen W4 improvement reproduced on 8,192 disjoint Mistral targets
 
 On the RTX 4090, old → new HARP-Q W4 PPL **321.98 → 26.44** at exactly
