@@ -55,6 +55,13 @@ class HistoryLookupTests(unittest.TestCase):
         tokens,s=stream_verified([8,9,2,10,8],9,8,lambda ids:[2,50],lambda pos:None,lambda t:None)
         self.assertEqual((tokens,s),([9,2],dict(decode_passes=1,proposed=1,accepted=1,accepted_eos=True)))
 
+    def test_panel_drafter_does_not_know_future_early_stop(self):
+        prompt=[8,9,2,10,8]
+        r=replay_lookup(prompt,[9,2],limit=32)
+        self.assertEqual(r['groups'],[dict(proposed=[2],accepted=1,emitted=[2])])
+        for tokens,limit in [([9,3],32),([9,2],1)]:
+            with self.assertRaises(ValueError):replay_lookup(prompt,tokens,limit=limit)
+
     def test_live_target_is_authoritative_and_stops_at_eos(self):
         for draft, target, result in [
             ([],[14],([14],0)), ([8,9],[7,9,6],([7],0)),

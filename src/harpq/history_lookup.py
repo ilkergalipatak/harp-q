@@ -74,14 +74,17 @@ def committed_groups(prompt, tokens, trace, limit):
     return widths,positions
 
 
-def replay_lookup(prompt,tokens):
+def replay_lookup(prompt,tokens,*,limit=None):
     """Score against an already measured greedy trajectory; only the verifier sees future IDs."""
     if not prompt or not tokens or 2 in tokens[:-1] or any(type(v) is not int or not 0<=v<32000 for v in [*prompt,*tokens]):
         raise ValueError('expected a nonempty, valid greedy trajectory')
-    # First token comes from ordinary prefill. Each later group can also emit a target correction/bonus.
+    if limit is None:limit=len(tokens)
+    if type(limit) is not int or limit<len(tokens) or (len(tokens)<limit and tokens[-1]!=2):
+        raise ValueError('trajectory did not terminate at EOS or the requested limit')
+    # The draft can see the requested output cap, not the future early-stop position.
     history=list(prompt)+tokens[:1];i=1;groups=[]
     while i<len(tokens):
-        draft=propose(history)[:len(tokens)-i-1]
+        draft=bounded_draft(history,limit-i)
         matched=0
         for proposed,actual in zip(draft,tokens[i:]):
             if proposed!=actual:break
@@ -104,7 +107,7 @@ def panel_summary(records):
     for i in PANEL_ROWS:
         r=records[str(i)];tokens=r['tokens']
         if len(r['prompt'])!=16:raise ValueError('wrong prompt length')
-        stop=sustained_stop(tokens);s=replay_lookup(r['prompt'],tokens)
+        stop=sustained_stop(tokens);s=replay_lookup(r['prompt'],tokens,limit=32)
         rows[str(i)]=dict(tokens=len(tokens),stop=stop,**{k:v for k,v in s.items() if k!='groups'},
                           saved=s['serial_passes']-s['predicted_passes'])
     serial=sum(r['serial_passes'] for r in rows.values());saved=sum(r['saved'] for r in rows.values())
