@@ -154,6 +154,10 @@ def write_chunked_container(
                     stream.write(b'\0' * (chunk.physical_bytes - len(payload)))
         packs.append(dict(name=pack, size=(destination / pack).stat().st_size,
                           sha256=sha256_file(destination / pack, chunk_size=65536)))
+    return _finish_container(destination, records, packs, catalog, user)
+
+
+def _finish_container(destination, records, packs, catalog, user):
     index = bytearray(_HEADER.pack(b'HARPQIDX', 2, 0, len(records)))
     for record in records:
         encoded = _wire(record)
@@ -171,6 +175,37 @@ def write_chunked_container(
     with (destination / 'manifest.json').open('xb') as stream:
         stream.write(encoded)
     return manifest
+
+
+def write_matrix_subset(destination, source, matrix_ids):
+    """Offline copy from a verified v2 reader. No dequantization; manifest is published last."""
+    ids=tuple(matrix_ids)
+    if not ids or len(set(ids))!=len(ids) or set(ids)-source.layouts.keys():
+        raise ChunkContainerError('expected unique existing matrices')
+    manifest=source.manifest
+    selected=set(ids)
+    catalog=[e for e in manifest['matrices'] if e['id'] in selected]
+    by_pack={}
+    for r in source.records:
+        if r.metadata['matrix_id'] in selected:
+            by_pack.setdefault(r.pack_name,[]).append(r)
+    if sum(map(len,by_pack.values()))!=sum(source.layout(n).chunk_count*source.layout(n).stage_count for n in ids):
+        raise ChunkContainerError('offline subset requires all requested stages')
+    out=Path(destination)
+    out.mkdir(mode=0o700)
+    packs=[];records=[]
+    for info in manifest['packs']:
+        name=info['name']
+        if name!='boot.pack' and name not in by_pack: continue
+        digest=hashlib.sha256()
+        with (out/name).open('xb') as f:
+            for r in by_pack.get(name,()):
+                data=source.read_chunk(r.metadata['matrix_id'],r.stage,r.metadata['chunk_index'])
+                item=r.to_dict();item['offset']=f.tell();records.append(item)
+                pad=bytes(-len(data)%4096)
+                f.write(data);f.write(pad);digest.update(data);digest.update(pad)
+            packs.append(dict(name=name,size=f.tell(),sha256=digest.hexdigest()))
+    return _finish_container(out,records,packs,catalog,manifest['metadata'])
 
 
 class ChunkedContainerReader:
