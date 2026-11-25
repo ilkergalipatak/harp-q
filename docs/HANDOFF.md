@@ -1,11 +1,19 @@
 # HARP-Q handoff
 
+[Joint input-row + projection read admission](JOINT_ROW_BUDGET.md):
+Ubuntu RTX study `/home/ilkergalipatak/harpq-joint-rows.rnx0Ba`.
+Single-request CLI `db6a96c`, two cold no-swap envelopes `2fb7b32`.
+Already includes input alignment in the cap before native dispatch; no
+change to default/fixed-prefix paths. At matched precision, subsequent
+one-token forward reads fell 10.71% (2 GiB host) / 6.23% (4 GiB host).
+This is less I/O, not evidence of lower latency or improved perplexity.
+
 [Mistral input rows on demand](ROW_EMBEDDING.md): study
 `/home/ilkergalipatak/harpq-row-input.wKQkSs`. The three capped RTX workers
 at `ed75e55` retain their original scores; audit at `5423204` against the
 unchanged dense oracle. Redistributing 448 MiB of the freed 500 MiB to
 projection packets cut warm aligned reads by 332.5 MiB at identical W4
-scores. The user CLI at `dfc5ef3` is opt-in and fixed-prefix only.
+scores. The original user CLI at `dfc5ef3` was opt-in and fixed-prefix only.
 
 [Matched direct I/O vs fio](EXTENT_SERVICE.md): the real W6 Mistral extent
 geometry passed the 75% threshold in all four pairs. Ubuntu source

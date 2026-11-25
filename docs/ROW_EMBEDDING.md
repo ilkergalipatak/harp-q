@@ -75,9 +75,10 @@ export PYTHONPATH=src:scripts HF_HUB_OFFLINE=1
 
 İlk komut çevrimdışı bir kez çalışır, mevcut indeksi ezmez. Üretim komutu
 bu kaynağa ait önceden doğrulanmış indeks SHA'sını bekler; yalnız adı
-doğru diye bir indeks kabul edilmez. Tek istek/sabit prefix; embedding
-okumaları ortak okuma bütçesine eklenmeden adaptif byte sınırıyla birlikte
-açılmaz. İstek başına embedding okuması ve H2D ayrı sayaçlardır.
+doğru diye bir indeks kabul edilmez. Bu ilk deney tek istek/sabit prefix
+ve tamponlu okuma yoludur. Daha sonra eklenen [ortak hizalı okuma
+bütçesi](JOINT_ROW_BUDGET.md) tek istekte adaptif prefix ile doğrudan
+okumayı destekler. İstek başına embedding okuması ve H2D ayrı sayaçlardır.
 
 **Komutun ayrı RTX kontrolü:** “The sky is” ile W2/W4/W6/W8'in her birinde
 yerleşik ve satır yüklemeli komut aynı canlı token dizisini ve aynı

@@ -18,14 +18,17 @@ seri yolu referans alır; özgün model kalitesi ve llama.cpp hızı ayrı sorul
 altı istemde ve iki bellek bütçesinde ayrı ayrı sınar.
 [İsteğe bağlı doğrulamalı açılış](docs/LAZY_OPEN_GATE.md), tüm ağırlık
 dosyalarını baştan taramadan istenen paketleri GPU öncesi doğrular.
-Onarılmış Mistral'ın sabit hassasiyetli yolunda [`--embedding-row-index`](docs/ROW_EMBEDDING.md)
-500 MiB girdi tablosunu GPU'ya yüklemek yerine yalnız istenen token satırlarını getirir.
 RTX 4090 Mistral testinde ilk token daha erken, sonraki tokenlar daha geç
 geldi. Eski tam tarama varsayılandır.
 [Aynı SHA kütüphanesiyle gerçek karşılaştırmada](docs/FAST_EAGER_SHA.md)
 isteğe bağlı doğrulamanın ilk-token avantajı 2,47–2,95 saniyeydi;
 hızlandırılmış tam tarama her iki bellek bütçesinde dört tokenı daha erken
 bitirdi. Tam tarama da üretim sırasında yalnızca gereken paketleri taşır.
+Onarılmış Mistral'da [`--embedding-row-index`](docs/ROW_EMBEDDING.md)
+500 MiB giriş tablosu yerine yalnız istenen token satırlarını getirir.
+Tek istekte [ortak okuma sınırıyla](docs/JOINT_ROW_BUDGET.md) birlikte
+kullanıldığında hem bu satırların hem de projeksiyon paketlerinin hizalı
+disk maliyeti, o geçişin hassasiyeti seçilmeden hesaba katılır.
 [Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
 isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
 (gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.
