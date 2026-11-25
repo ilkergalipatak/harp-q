@@ -29,3 +29,12 @@ class BlindDenseTests(unittest.TestCase):
             p=[tuple(lane for row,g,lane in jobs if g==h and row==i) for i in range(6)]
             self.assertEqual(set(p),set(permutations(('serial','verify','q4'))))
         self.assertEqual([g for i,g,k in jobs if i==1],[4]*3+[2]*3)
+
+    def test_timed_worker_accepts_only_the_sealed_prompt_matrix(self):
+        from harpq.blind_dense import prompt_at,run_name
+        ids=np.arange(96,dtype='<i8').reshape(6,16)
+        self.assertEqual(prompt_at(ids,1),list(range(16,32)))
+        for a,i in ((ids,-1),(ids,True),(np.tile(ids,(1,3)),0),(ids.astype('f4'),0),(ids+32000,0)):
+            with self.assertRaises(ValueError):prompt_at(a,i)
+        self.assertEqual(run_name(0,4,'verify'),'blind6-r0-h4-verify')
+        with self.assertRaises(ValueError):run_name(8,4,'verify')

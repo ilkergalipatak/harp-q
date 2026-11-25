@@ -2,6 +2,9 @@
 from itertools import permutations
 import numpy as np
 
+PROTOCOL='ea887e753c5171d3854d898109d706f1ad0e4e8667208f7e6c404e5b3cd5dbde'
+PROMPTS='5a3be365aa7d3f8eb82ec51b2633c3231b1587a3538416dc4dfe477e8171bd4a'
+
 
 def _matches(corpus, prompt):
     n=len(prompt)
@@ -32,3 +35,14 @@ def schedule():
     orders=list(permutations(('serial','verify','q4')))
     return [(i,h,k) for i in range(6) for h in ((2,4) if i%2==0 else (4,2))
             for k in (orders[i] if h==2 else orders[i][::-1])]
+
+
+def prompt_at(ids,row):
+    if (type(row) is not int or not 0<=row<6 or ids.shape!=(6,16) or ids.dtype!=np.dtype('<i8')
+            or ids.min()<0 or ids.max()>=32000):raise ValueError('expected six sealed prompts, no targets')
+    return ids[row].tolist()
+
+
+def run_name(i,h,k):
+    if (i,h,k) not in schedule():raise ValueError('not a registered trial')
+    return f'blind6-r{i}-h{h}-{k}'

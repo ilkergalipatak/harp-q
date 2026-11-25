@@ -85,12 +85,19 @@ def run(a):
     if kv:
         from kv_shift_data import CAL
         expected=CAL
+    blind=getattr(a,'blind_row',None)
+    if blind is not None:
+        from harpq.blind_dense import PROMPTS,prompt_at
+        if not repaired or not a.sustained or teacher or kv or hasattr(a,'auth32_row'):
+            raise ValueError('incompatible blind experiment')
+        expected=PROMPTS
     if sha256_file(a.ids)!=expected:raise ValueError('wrong study input')
     source_ids=np.load(a.ids,allow_pickle=False)
     cohort=getattr(a,'cohort_width',None)
     adaptive=getattr(a,'read_limit_pilot',False)
     ids=source_ids[:2,:16].tolist() if cohort else source_ids[1 if a.sustained or adaptive else 0,:16].tolist()
     if repaired:ids=source_ids[getattr(a,'auth32_row',0),:16].tolist()
+    if blind is not None:ids=prompt_at(source_ids,blind)
     if teacher:ids=source_ids[a.sample_index,:19].tolist()
     if kv:ids=source_ids[0,:64].tolist()
     out=root/a.name;out.mkdir(mode=0o700)
@@ -147,6 +154,7 @@ def run(a):
     if getattr(a,'opening',None):data['opening']=a.opening
     if getattr(a,'auth_workers',None):data['auth_workers']=a.auth_workers
     if hasattr(a,'auth32_row'):data['auth32_row']=a.auth32_row
+    if blind is not None:data.update(blind_row=blind,prompt_file=PROMPTS)
     if getattr(a,'history_verify',False):data['history_verify']=True
     if teacher:data.update(teacher=teacher,sample_index=a.sample_index,aligned_read_budget_bytes=4<<30)
     if kv:data.update(kv_shift=kv,sample_index=0,aligned_read_budget_bytes=4<<30)
