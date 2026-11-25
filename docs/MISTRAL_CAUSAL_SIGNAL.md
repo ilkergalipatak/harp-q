@@ -40,3 +40,14 @@ aktivasyon özeti yeterli mi? Önceki başarısız profil terfi ettirilmiyor.
   atol=rtol=0.002) ve adım başına aşama/SSD/H2D sayımlarına uymalı.
   Böylece kalite sonucu olumsuz olsa bile yeni mekanizmanın gerçekten
   etiket kullanmadan SSD→RAM→GPU kararına bağlanıp bağlanmadığı ayrı ölçülür.
+
+**Ek keşifsel zaman müdahalesi.** 32 fit penceresinde W4 geçmiş altında
+attention ve MLP müdahalelerinin büyük bir kayıp artışı vermediği görüldükten
+sonra tanımlandı. Aynı fit ID'lerinde attention, MLP ve ikisi için ilk iki
+blokta ayrı ayrı dört koşul: hiçbir konumda, yalnız 0..7, yalnız 8..127,
+bütün konumlarda W6. Diğer tüm bloklar W4. Yine yalnız 8..127 için puanla.
+W4 ve yalnız-sonra sonuçlarını ilk deneyden kullan; tekrarlanan W4'ün her
+logitini ve kaybını kontrol et. Yalnız-başlangıç eksi W4, sonrasında tamamen
+aynı ağırlıklar varken prompt geçmişinin etkisini izole eder. Bu, hangi KV
+başı veya hangi konumun sebep olduğunu kanıtlamaz. Bu ek analiz eşit-bayt
+kıyasına, öğrenilen kurala veya kabul kararına girmez.

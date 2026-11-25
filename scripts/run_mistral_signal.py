@@ -15,18 +15,20 @@ PROTOCOL='9681bdb9e7091b160c159d34de9e7bcc8394e9bbd9f3bb3ee3f367c14e4ae82d'
 
 
 class TemporalLinear(torch.nn.Module):
-    def __init__(self,name,state,arms):
+    def __init__(self,name,state,arms,*,prompts=None):
         super().__init__();self.name=name;self.state=state
         self.suffix=tuple(prefix(k,name) for k in arms)
+        self.prompt=tuple(prefix(k,name) for k in (['w4']*len(arms) if prompts is None else prompts))
+        if len(self.prompt)!=len(self.suffix):raise ValueError('prefix/suffix branch mismatch')
 
     def forward(self,x):
         self.state.names.append(self.name);rows,time,width=x.shape
         if rows%len(self.suffix) or time<=WARM:raise ValueError('invalid branch/time layout')
         projected=lambda z,p:self.state.one_matrix.linear(self.name,z,p)
-        if 3 not in self.suffix:return projected(x,2)
-        # All warm positions use W4, including those in later W6 branches.
-        arms=np.repeat(np.array(self.suffix),rows//len(self.suffix))
-        mask=(arms[:,None]==3)&(np.arange(time)[None,:]>=WARM)
+        if len(set(self.prompt+self.suffix))==1:return projected(x,self.suffix[0])
+        warm=np.arange(time)[None,:]<WARM
+        mask=np.repeat(np.where(warm,np.array(self.prompt)[:,None],np.array(self.suffix)[:,None])==3,
+                       rows//len(self.suffix),axis=0)
         flat=x.reshape(rows*time,width);out=None
         for p,take in ((2,~mask),(3,mask)):
             idx=torch.from_numpy(np.flatnonzero(take)).to(x.device)
@@ -54,18 +56,23 @@ def input_ids(root,phase):
 
 
 def run(root,pilot,lib,phase):
-    ids=input_ids(root,phase)
+    temporal=phase=='temporal';ids=input_ids(root,'fit' if temporal else phase)
     if sha256_file(pilot/'full/receipt.json')!=RECEIPT_SHA:raise ValueError('wrong model')
-    keys=ARMS if phase=='fit' else ARMS[:4]
+    if temporal:
+        keys=['w4']+[f'{time}_{fam}' for time in ('prompt','all') for fam in ('attn','mlp','head')]
+        prompts=['w4','attn','mlp','head','attn','mlp','head']
+        suffix=['w4','w4','w4','w4','attn','mlp','head']
+    else:
+        keys=ARMS if phase=='fit' else ARMS[:4];prompts=None;suffix=keys
     device_settings();dest=root/phase;dest.mkdir(mode=0o700)
     with torch.inference_mode():
         net,state,order=build(pilot/'full',True,None,lib);x=torch.from_numpy(ids).cuda()
         for name in order:
             parent,key=name.rsplit('.',1)
-            setattr(net.get_submodule(parent),key,TemporalLinear(name,state,keys))
+            setattr(net.get_submodule(parent),key,TemporalLinear(name,state,suffix,prompts=prompts))
         def observe(module,args,ret):
             h=hidden(ret)[:,:WARM].contiguous();base=h[:32]
-            if any(not torch.allclose(z,base,rtol=2e-5,atol=2e-5) for z in h.chunk(len(keys))):
+            if not temporal and any(not torch.allclose(z,base,rtol=2e-5,atol=2e-5) for z in h.chunk(len(keys))):
                 raise ValueError('branch changed prompt history')
             for n,v in [('warm_hidden',base),('token_signal',token_signal(base))]:
                 np.save(dest/(n+'.npy'),v.cpu().numpy(),allow_pickle=False)
@@ -88,5 +95,5 @@ def run(root,pilot,lib,phase):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('root','pilot','library'):p.add_argument('--'+k,type=Path,required=True)
-    p.add_argument('--phase',choices=('fit','gate','confirm'),required=True)
+    p.add_argument('--phase',choices=('fit','gate','confirm','temporal'),required=True)
     a=p.parse_args();run(a.root,a.pilot,a.library,a.phase)

@@ -16,6 +16,10 @@ if __name__=='__main__':
     for i,row in enumerate(x):
         gold[i,:8]=row[:8]@w[2].T;gold[i,8:]=row[8:]@w[3 if 2<=i<4 else 2].T
     torch.testing.assert_close(op(x),gold);assert calls==[2,3] and s.names==[name]
+    op=TemporalLinear(name,s,['w4','attn','mlp'],prompts=['head','w4','attn'])
+    for i,row in enumerate(x):
+        gold[i,:8]=row[:8]@w[2 if 2<=i<4 else 3].T
+    torch.testing.assert_close(op(x),gold)
     before=token_signal(x[:,:8]);x[:,8:]=float('nan')
     torch.testing.assert_close(token_signal(x[:,:8]),before)
     torch.testing.assert_close(token_signal(torch.ones(3,8,20,device='cuda')),torch.ones(3,8,dtype=torch.float64,device='cuda'))
