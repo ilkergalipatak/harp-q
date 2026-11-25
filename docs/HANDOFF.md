@@ -10,7 +10,12 @@ with a 4 GiB host cgroup and stayed W4 at 2 GiB host, with the same
 the independent planned and native charged bytes. Independent reference:
 all 19 argmaxes per run; 4 greedy IDs each. Exact-boundary TinyLlama CLI
 passed both single and shared requests; one byte below cold W4 failed
-without emitting a token. No whole-model preload or active KV offload.
+without emitting a token. Additional TinyLlama verifier `2520ae1` compares
+the two four-token streams with both independent dense packet replay and
+the original FP32 checkpoint. Both match packet replay; only “The sky is”
+matches the original. Raw original result: `tiny-original.json` under
+the Ubuntu root above. No whole-model preload or active KV offload on the
+streamed path.
 The limit excludes startup and applies to streamed projection-weight reads,
 not total SSD traffic or elapsed time. This does not establish a quality
 win or a new competitive speed result. The separate pretrained MoE gate

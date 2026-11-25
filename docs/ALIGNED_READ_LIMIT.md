@@ -86,6 +86,25 @@ iki farklı token dizisi kalite ölçümü veya rekabet üstünlüğü değildir
   Native: Mac'te 12 geçti, 18 platform testi gerekçeli atlandı;
   Ubuntu Release/CUDA SM89 ve io_uring ile **30/30** geçti.
 
+### TinyLlama: aynı paket referansı ile özgün ağırlıklar aynı soru değil
+
+22 katmanlı tam model, iki ayrı dört-token girdi, greedy üretim. Paket
+referansı aynı W4 prefill ve W6 decode geçmişini kullandı; önceki üç
+çıktı ID'sini takip eden bağımsız, KV'siz, tam nedensel hesap dört
+kararın her birini sınadı. Ayrı süreçte SHA-256 ile doğrulanmış kaynak
+checkpoint FP32 olarak GPU'ya yüklendi ve **kendi** greedy yolunu izledi.
+Yalnız bu ikinci kontrol özgün ağırlıkların ne seçeceğini ölçer.
+
+| İstem | HARP-Q (4 token) | Yoğun paket referansı | Özgün FP32 (4 token) |
+|---|---|---|---|
+| `The sky is` | `the limit.` + satır sonu | Aynı 4 ID | Aynı 4 ID |
+| `The sun is` | `rising in the east` | Aynı 4 ID | `shining, the` |
+
+İkinci istemde özgün model **ilk tokenda** ayrıştı. Bu, native kernelin
+paketleri yanlış uyguladığını göstermiyor; iki referansın farkıdır.
+İki istemden bir genel kalite oranı türetilmez. Özgün modelin VRAM'de
+yerleşik olması sadece referans koşusuna aittir.
+
 ### Tekrar çalıştırma
 
 Mevcut doğrulanmış TinyLlama varlıkları için `TINY`, Python için `PY`
@@ -121,6 +140,11 @@ export PYTHONPATH=src HF_HUB_OFFLINE=1
   --oracle "$OUT/oracle" --output "$OUT/audit.json"
 "$PY" scripts/check_read_guard.py --library "$LIB" --work "$OUT" --out "$OUT/guard.json"
 "$PY" scripts/check_read_cli.py --tiny "$TINY" --library "$LIB" --old "$OLD" --out "$OUT/cli"
+"$PY" scripts/replay_tiny_read_limit.py --tiny "$TINY" --library "$LIB" \
+  --cli "$OUT/cli/report.json" --out "$OUT/tiny-packed.json"
+# ORIGINAL: paketlerin üretildiği yerel, doğrulanmış Hugging Face checkpoint klasörü.
+"$PY" scripts/replay_tiny_read_limit.py --tiny "$TINY" --library "$LIB" \
+  --cli "$OUT/cli/report.json" --original "$ORIGINAL" --out "$OUT/tiny-original.json"
 ```
 
 Ubuntu kanıt dizini: `/home/ilkergalipatak/harpq-readcap.gpfBYs`.
@@ -129,3 +153,8 @@ Native kaynak `063e210`, kullanıcı kipi `727a1ac`, temiz kaynak denetimi
 `0e5bd54`. Temiz checkout'ta denetim bayt bayt aynı sonucu verdi:
 `0455602e552dfe0945474b634b01a757ffa8062c873c1a83b44a9141f898d4d4`
 (SHA-256). Ham logitler ve model paketleri Git'e eklenmedi.
+İki ayrı TinyLlama referansını çalıştıran kaynak: `2520ae1`.
+Ubuntu'da bu temiz checkout ile alınan `tiny-packed-clean.json` ve
+`tiny-original-clean.json` SHA-256 değerleri sırasıyla
+`8a5b083a441e4f55555e9b99b5425f62a70e0070f0f7122ec7391a3b99b08fc0`
+ve `9e6573d587bf35e5faaa63104f1d1dd083fc8b09374bf0591e374739cbb7ada1`.
