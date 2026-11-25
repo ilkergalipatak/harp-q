@@ -77,3 +77,22 @@ Ubuntu çıktısı `harpq-blind.C4RI7z/four-token-links.json`, SHA-256
 GPU’ya yeni iş gönderilmez. Soğuk uzun-yanıt denetimi
 `scripts/audit_blind_links.py` ile tamamlanmış `proof/timing.json` üzerinde
 ayrıca çalıştırılır; dört-token sayıları onun yerine geçmez.
+
+## Altı kör istemde soğuk 32-token sınırı
+
+Gerçek [36 koşuluk zamanlama](BLIND_DENSE.md) ve tüm native dosya
+makbuzlarıyla her istemin ortak uzunluğu 32 bulundu. Altı **ayrı** isteğin
+taşıma alt sınırları toplandı; bunlar çalıştırma süresi değildir.
+
+| RAM | Seri fiziksel alt sınır | Doğrulamalı fiziksel alt sınır | Ölçülen Q4_K_M toplamı |
+|---|---:|---:|---:|
+| 2 GiB | 80,966 s | 65,098 s | 240,588 s |
+| 4 GiB | 99,999 s | 79,759 s | 28,905 s |
+
+Dar zarf için fiziksel sınır rakibe yetişmeyi dışlamıyor; bir hızlanma
+öngörüsü değil. Geniş zarfta **6/6** istem için doğrulamalı yolun
+iyimser taşıma sınırı dahi rakibin gerçek bitişinden uzun. Toplamda Q4
+süresine sığmak için doğrulamalı yolun 638,073 GB hizalı SSD talebinin
+en az **%63,76** azalması gerekir (8 GB/s ham tavan, sıfır ek maliyet).
+Bu, yalnız dört tokenın sıcak aralığından çıkarılmış bir varsayım değil.
+Ubuntu `blind-links.json`: `186c386d30cabf6da89c645ee68f8bf93c7a06cf1cbfa4567299470b8532454b`.
