@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+[Production static W4 comparison](RESIDENT_W4.md): source `2ff7a29`
+is prepared locally. The Mistral clock panel retains sole GPU use until
+it and its CPU audit have terminated successfully. A Mac-side SSH waiter
+(terminal session `49216`) checks both units, the panel audit and the
+464-test Ubuntu log before transferring the small source-only Git bundle.
+Only then should `harpq-matched-w4-psnrkq.service` exist. Expected
+Ubuntu directory under `harpq-row-clock.psnrkq`: `w4-next-job`
+(`job.log`, `study/audit.json`, per-shape stdout and CUDA traces).
+Check the waiter and the actual unit before taking any recovery action.
+A queued command or CPU fixture is not a measured W4 throughput ratio.
+
 [Sustained row-placement clocks](ROW_CLOCK.md), Ubuntu study
 `/home/ilkergalipatak/harpq-row-clock.psnrkq`. Frozen timed source
 `d2e0124` in `src`; independent CPU auditor `c1fe8d6` in `referee`.

@@ -38,3 +38,27 @@ Eğitilmiş ağırlık, model kalitesi, token/s veya GEMM sonucu değildir.
   koşul ayrı raporlanır; karedeki kazanım diğer şekilleri kapatmaz.
   Profil dışı senkronize duvar süresi ayrıca gösterilir, kernel
   süresinin yerine geçirilmez. Modelin uçtan uca Pareto kapısı ayrıdır.
+
+### Uygulama ve tekrar
+
+Girdi protokolü `fa62606`; Linux yürütücü ve iz denetçisi `2ff7a29`.
+Girdi SHA'ları üç tam boyutlu matris için Mac'te hesaplandı; bağımsız
+FP64 dot ile satır 0, 127, 128, orta ve son satırda tam eşitlik
+doğrulandı. Küçük dikdörtgen bir fixture'da bütün satırlar test edilir.
+Mac süreleri ölçüm değildir. 468 Python testi, smoke ve her iki golden
+kontrolü geçti. CUDA için `ON`, SM89, G++12 ve Release zorunlu.
+
+```sh
+bash scripts/run_resident_w4.sh /home/ilkergalipatak/harpq-scaling.jt8xOD "$PY" "$NEW_EVIDENCE"
+PYTHONPATH=src:scripts "$PY" scripts/audit_resident_w4.py "$NEW_EVIDENCE" "$NEW_REPLAY_JSON"
+```
+
+İlk komut yeni bir dizin ister. Üç biçimin 256 gerçek GPU çarpması,
+statik kollarda ayrıca 256 Q8_1 hazırlığı ve ölçüm aralığında sıfır
+kopya doğrulanır. Her kolun öncesi/sonrasında NVML aynı tek hesap
+istemcisini göstermelidir; masaüstü grafik yükü tamamen dışlanamaz.
+Saat gözlemleri uç noktalardaki eşleşmedir, sürücüde global saat
+kilidi uygulandığı iddiası değildir. Bütün donanımlara veya GEMM'e
+genellenebilecek bir sonuç için bu mikrodeney tek başına yeterli değildir.
+Hata durumunda `link.log`, şekil klasöründeki `plain.err`, `trace.err`
+ve Nsight dışa aktarımı korunur. Rapor oluşmadan eşik sonucu yoktur.
