@@ -37,6 +37,16 @@ authenticated W4 router predicts a different allocation in one of four
 dispatch/envelope combinations at equal bytes. This is **not yet** an
 observed GPU transfer or evidence about trained experts.
 
+[Transport-only lower bounds](DENSE_LINK_FLOOR.md): the completed previous
+12-run Mistral comparison was independently read on Ubuntu with
+`link-src` at `61b0334`. `four-token-links.json` in the study root
+binds that comparison to the single-NVMe ext4 pack layout and GPU link.
+At 4 GiB the W6 warm floor is 506.00 ms versus Q4's 43.21–43.38 ms;
+the four-token cold floor does **not** exclude Q4. Phase-specific result,
+not an attained speed. After the complete blind timing audit, use
+`scripts/audit_blind_links.py` (source `d5f0e39`) on its actual common
+response horizons; never substitute full-response bytes for an early stop.
+
 ## 2026-11-26: single-request confirmation and routed packet authentication
 
 Main Ubuntu evidence root: `/home/ilkergalipatak/harpq-confirm8.CatXKn`.

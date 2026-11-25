@@ -44,6 +44,12 @@ six new prompts, matched RAM/GPU ceilings, both HARP-Q paths and the existing
 Q4_K_M. The 192 future corpus labels are sealed separately from timed inputs.
 Keep short, nonrepeating or divergent responses; do not tune on this split.
 The outcome needs both the timing audit and independent quality replay.
+The [transport floor](DENSE_LINK_FLOOR.md) rules out targeting the
+4 GiB Q4_K_M warm interval with unchanged W6 bytes and single-token GPU
+passes, even with zero compute cost. Prioritize fewer actual bytes per
+useful output (conditional computation or reuse) for that envelope. The
+2 GiB comparison is not excluded by the same physical test. Do not
+generalize warm decode to cold completion.
 For a second model architecture, distinguish
 [verification cost at expert open](MOE_DEMAND_OPEN.md) from routing and
 compute: on the reduced fixture, full-pack preads fell to zero and all
