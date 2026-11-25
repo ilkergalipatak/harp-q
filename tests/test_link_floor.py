@@ -1,6 +1,6 @@
 import unittest
 
-from harpq.link_floor import link_budget, nonresident_codes
+from harpq.link_floor import cold_sweeps,link_budget,nonresident_codes,panel_floor
 
 
 class LinkFloorTests(unittest.TestCase):
@@ -22,3 +22,16 @@ class LinkFloorTests(unittest.TestCase):
             with self.assertRaises(ValueError):link_budget(1,1,8,32,bad)
         for args in ((1024,0,0,0),(3,1,0,0),(1024,2,-1,0)):
             with self.assertRaises(ValueError):nonresident_codes(*args)
+
+    def test_horizon_inside_verified_group_charges_whole_pass_but_not_its_successor(self):
+        # 8+8 prefill produces token 1; one target pass emits 4, then another emits 2.
+        self.assertEqual([cold_sweeps([4,2],7,n) for n in (1,2,5,6,7)],[2,3,3,4,4])
+        self.assertEqual(cold_sweeps([],1,1),2)
+        for bad in (([5],6,2),([2],4,1),([1],2,3)):
+            with self.assertRaises(ValueError):cold_sweeps(*bad)
+
+    def test_panel_does_not_drop_failures_or_overlap_separate_processes(self):
+        out=panel_floor([{'floor_ns':100,'target_ns':10},{'floor_ns':10,'target_ns':80}]*3)
+        self.assertEqual(out,dict(floor_ns=330,target_ns=270,excluded=True,individual_exclusions=3))
+        self.assertIsNone(panel_floor([None]*6))
+        with self.assertRaises(ValueError):panel_floor([{'floor_ns':10,'target_ns':20}])

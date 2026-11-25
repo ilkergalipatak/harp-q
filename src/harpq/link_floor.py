@@ -25,3 +25,23 @@ def nonresident_codes(weights,prefix,gpu_bytes,ram_bytes):
         raise ValueError('expected whole aligned planes and nonnegative residency')
     codes=weights//4*prefix
     return max(0,codes-gpu_bytes-ram_bytes),max(0,codes-gpu_bytes)
+
+
+def cold_sweeps(emitted,count,horizon):
+    """Two prefill groups release token 1. A verified decode group pays for an entire pass."""
+    if (type(count) is not int or type(horizon) is not int or not 1<=horizon<=count<=32
+            or any(type(v) is not int or not 1<=v<=4 for v in emitted) or 1+sum(emitted)!=count):
+        raise ValueError('inconsistent greedy groups or response horizon')
+    ready=1
+    for i,width in enumerate(emitted):
+        if ready>=horizon:return 2+i
+        ready+=width
+    return 2+len(emitted)
+
+
+def panel_floor(rows):
+    if len(rows)!=6:raise ValueError('the six distinct registered requests are required')
+    if any(r is None for r in rows):return None
+    time=sum(r['floor_ns'] for r in rows);target=sum(r['target_ns'] for r in rows)
+    return dict(floor_ns=time,target_ns=target,excluded=time>target,
+                individual_exclusions=sum(r['floor_ns']>r['target_ns'] for r in rows))
