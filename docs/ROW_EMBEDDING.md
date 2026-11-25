@@ -25,3 +25,20 @@ hizalı projeksiyon okuması B'den en az 200 MiB düşük olmalı. Aynı dört
 çıktı/aynı hassasiyet, OOM ve fallback yok. Açılış ve forward süreç blok
 okumaları, PyTorch tahsisi ve native GPU cache ayrı raporlanır. Tek örnek,
 zamanlama veya dil kalitesi üstünlüğü testi değil. Varsayılan yol değişmez.
+
+### Kullanım
+
+```sh
+export PYTHONPATH=src:scripts HF_HUB_OFFLINE=1
+"$PY" -m harpq.embedding_rows "$ASSETS/full/shared/model.embed_tokens.weight.safetensors" "$NEW_INDEX"
+"$PY" scripts/generate_packed.py --model mistral-repaired --assets "$ASSETS" --library "$LIB" \
+  --embedding-row-index "$NEW_INDEX" --prefix 2 --cache-mib 704 256 --compact-ram --extent-reads \
+  --trusted-demand-sha256 5c63d1b7c1c1dbee3e688554f335c5078934fa6dc32b03f53fe4a9f256866430 \
+  --prompt 'The sky is' --max-new-tokens 4 --stream
+```
+
+İlk komut çevrimdışı bir kez çalışır, mevcut indeksi ezmez. Üretim komutu
+bu kaynağa ait önceden doğrulanmış indeks SHA'sını bekler; yalnız adı
+doğru diye bir indeks kabul edilmez. Tek istek/sabit prefix; embedding
+okumaları ortak okuma bütçesine eklenmeden adaptif byte sınırıyla birlikte
+açılmaz. İstek başına embedding okuması ve H2D ayrı sayaçlardır.

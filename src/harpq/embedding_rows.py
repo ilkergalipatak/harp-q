@@ -1,4 +1,5 @@
 """Verified random access to rows in an existing single-tensor FP32 safetensors file."""
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 import os
@@ -75,3 +76,19 @@ class RowStore:
                 raise ValueError('embedding row integrity failure')
             batch[i]=row
         return b''.join(batch[i] for i in ids)
+
+
+def generator_rows(index,model,cohort,root,*,read_limit=None):
+    if index is None:return nullcontext(None)
+    if model!='mistral-repaired' or cohort:
+        raise ValueError('embedding row index requires single-request repaired Mistral')
+    if read_limit is not None:raise ValueError('row reads require fixed prefix until the shared byte guard covers them')
+    return RowStore(root/'shared'/(NAME+'.safetensors'),index,MISTRAL_INDEX,MISTRAL_SOURCE,MISTRAL_SHAPE)
+
+
+if __name__=='__main__':
+    import argparse
+    from pathlib import Path
+    p=argparse.ArgumentParser(description='Offline: seal existing verified Mistral embedding rows without copying weights.')
+    p.add_argument('embedding',type=Path);p.add_argument('new_index',type=Path);a=p.parse_args()
+    print(seal_rows(a.embedding,a.new_index,MISTRAL_SOURCE,MISTRAL_SHAPE))

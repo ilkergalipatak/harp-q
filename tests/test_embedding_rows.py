@@ -5,7 +5,7 @@ import struct
 import tempfile
 import unittest
 
-from harpq.embedding_rows import RowStore, seal_rows
+from harpq.embedding_rows import RowStore, seal_rows, generator_rows
 
 
 class EmbeddingRowsTests(unittest.TestCase):
@@ -43,3 +43,13 @@ class EmbeddingRowsTests(unittest.TestCase):
         self.assertFalse(self.index.with_suffix('.bad').exists())
         with self.index.open('ab') as f:f.write(b'x')
         with self.assertRaises(ValueError):self.store()
+
+    def test_generator_is_opt_in_and_rejects_unverified_model_or_cohort(self):
+        with generator_rows(None,'tiny',True,self.file.parent) as s:self.assertIsNone(s)
+        for model,cohort in [('tiny',False),('mistral-repaired',True),('unknown',False)]:
+            with self.assertRaisesRegex(ValueError,'single-request'):
+                generator_rows(self.index,model,cohort,self.file.parent)
+        with self.assertRaisesRegex(ValueError,'size or SHA'):
+            generator_rows(self.index,'mistral-repaired',False,self.file.parent)
+        with self.assertRaisesRegex(ValueError,'fixed prefix'):
+            generator_rows(self.index,'mistral-repaired',False,self.file.parent,read_limit=4<<30)

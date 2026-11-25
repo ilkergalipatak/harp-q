@@ -11,6 +11,7 @@ from transformers import AutoTokenizer
 from transformers.cache_utils import DynamicCache
 from harpq.integrity import sha256_file
 from harpq.demand_cli import opening_options,repaired_opening_options,verify_history_profile
+from harpq.embedding_rows import generator_rows,MISTRAL_INDEX
 from harpq.mistral_quality import RECEIPT_SHA
 from harpq.mistral_spec import TOKENIZER_FILES
 from harpq.prompt_windows import prompt_windows
@@ -65,11 +66,13 @@ def open_generator(a, *, cohort=False):
         if p is None:return dict(prefix=a.prefix)
         return dict(aligned_read_budget_bytes=p.limit,eligible_prefixes=list(sorted(p.prefixes)),read_steps=p.steps)
     compact=getattr(a,'compact_ram',False)
-    with torch.inference_mode(), ProjectionSession(a.library,root/'weights',gpu,ram,
+    with torch.inference_mode(), generator_rows(getattr(a,'embedding_row_index',None),a.model,cohort,root,
+                                                read_limit=io_limit) as store, \
+            ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
                                                    reuse_stage_source=extent or getattr(a,'reuse_stage_source',False),
                                                    extent_reads=extent,**opening) as session:
-        if mistral: net,state,order=build(root,True,session,a.library)
+        if mistral: net,state,order=build(root,True,session,a.library,embedding_store=store)
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
         state.prefill=True;state.prefix=a.prefix
@@ -94,6 +97,7 @@ def open_generator(a, *, cohort=False):
             yield infer_many
             return
         def infer(text,on_token):
+            if store is not None:row_start,h2d_start=store.payload_bytes,net.model.embed_tokens.h2d_bytes
             ids=tokenizer.encode(text,add_special_tokens=True,truncation=False)
             spans=prompt_windows(len(ids),a.prompt_rows,a.max_new_tokens,limit)
             # Cache weights across requests, never another prompt's attention history.
@@ -139,6 +143,9 @@ def open_generator(a, *, cohort=False):
                     if i:nxt=forward(nxt,'decode')
                     token=nxt.item();tokens.append(token);on_token(token)
                     if token==tokenizer.eos_token_id:break
+            if store is not None:
+                evidence['embedding_rows']=dict(index_sha256=MISTRAL_INDEX,payload_bytes=store.payload_bytes-row_start,
+                    h2d_bytes=net.model.embed_tokens.h2d_bytes-h2d_start,resident_table_bytes=0)
             return dict(model=a.model,**precision(reads),**opening_meta,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
@@ -180,6 +187,7 @@ if __name__=='__main__':
     parser.add_argument('--extent-reads',action='store_true',
                         help='reuse the stage source and read up to four contiguous misses (1 MiB pinned staging)')
     parser.add_argument('--trusted-demand-sha256',help='external digest of a sealed physical-packet table; requires --extent-reads')
+    parser.add_argument('--embedding-row-index',type=Path,help='fetch verified input rows only (single-stream, fixed-prefix repaired Mistral)')
     placement.add_argument('--budget',choices=('zero','split'),help='packet-cache preset (default: split)')
     placement.add_argument('--cache-mib',nargs=2,type=int,metavar=('GPU','RAM'),
                            help='independent packet retention in MiB per tier (0..4096), not whole-process memory')
