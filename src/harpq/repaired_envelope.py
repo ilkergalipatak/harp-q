@@ -5,6 +5,11 @@ UPPER_IDS='72a1cb921507ccf29d042b6bb4bbbcfd10dda1c8f54a828da6038a0da7d76bdc'
 CONTROL='5ada97b12890be3767e3ee784988a4e6076642125e0242dd18456c344a71fd58'
 
 
+def hybrid_layers(arm):
+    if arm not in ('q4_k_m','q6_k'):raise ValueError('expected one of the two GGUF controls')
+    return 14 if arm=='q4_k_m' else 10
+
+
 def case(host,arm):
     if host not in (2,4) or arm not in ('harp','q4','q6'):
         raise ValueError('unknown memory envelope or engine')

@@ -1,8 +1,13 @@
 import unittest
-from harpq.repaired_envelope import case, receipt, spans
+from harpq.repaired_envelope import case, receipt, spans, hybrid_layers
 
 
 class RepairedEnvelopeTests(unittest.TestCase):
+    def test_conventional_quality_uses_the_timed_model_split(self):
+        self.assertEqual(hybrid_layers('q4_k_m'),14)
+        self.assertEqual(hybrid_layers('q6_k'),10)
+        with self.assertRaises(ValueError):hybrid_layers('harp')
+
     def test_same_memory_and_prompt_policy_for_three_arms(self):
         for host in (2,4):
             self.assertEqual([case(host,k)[0] for k in ('harp','q4','q6')],[host]*3)

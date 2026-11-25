@@ -35,3 +35,12 @@ indirilmez. [Üst hassasiyet deneyi](UPPER_HOLDOUT.md) ayrı kalır.
   “Pareto iyileşmesi” diye sunma. İki tekrar arasında tersine dönen hız
   sıralamasını belirsiz olarak kaydet. Gerçek MoE veya ikinci GPU bu
   deney kapsamında doğrulanmış sayılmaz.
+
+**İkincil yerleşim kontrolü (zamanlamalara paralel çalıştırılmaz):**
+Üst-testteki konvansiyonel kalite skorları 33 katmanın tamamı GPU'dayken
+alındı; hız deneyinde ise Q4 için 14, Q6 için 10 katman GPU'da. Aynı
+4.096 hedefi gerçek 14/10 katman yerleşiminde ayrıca puanla. Her iki
+yerleşimin kaybını ham skorlardan yeniden hesapla. Zaman tablosuna eşlik
+eden konvansiyonel PPL için bu ikinci değeri kullan. Bu ayrı kalite
+sürecinde RAM/VRAM tavanı uygulanmadığı açıkça belirtilir; zamanlama
+ve bellek kanıtı yalnız sınırlandırılmış gerçek üretim süreçlerinden gelir.
