@@ -1,0 +1,55 @@
+"""Isolated Mistral W6 worker. Sixteen provided IDs in, four greedy IDs out; keep KV on CUDA."""
+import json
+import sys
+import time
+from pathlib import Path
+
+from budget_scope import witness, read_bytes
+
+
+def run():
+    root,library,out=map(Path,sys.argv[1:4])
+    gpu_mib,ram_mib,launch=map(int,sys.argv[4:])
+    probe=witness()
+    import numpy as np
+    import torch
+    from transformers.cache_utils import DynamicCache
+    from harpq.integrity import sha256_file
+    from harpq.mistral_quality import RECEIPT_SHA
+    from harpq.packet_budget import cache_limits
+    from harpq.torch_projection import ProjectionSession
+    from mistral_mixed_inputs import device_settings
+    from run_mistral_pilot import build,save
+
+    ids=list(map(int,sys.stdin.read().split()))
+    if len(ids)!=16 or min(ids)<0 or max(ids)>=32000 or sha256_file(root/'receipt.json')!=RECEIPT_SHA:
+        raise ValueError('invalid offline package or prompt')
+    _,gpu,ram=cache_limits(None,[gpu_mib,ram_mib])
+    device_settings()
+    with torch.inference_mode(), ProjectionSession(library,root/'weights',gpu,ram,selective_base=True) as session:
+        net,state,order=build(root,True,session,library)
+        state.prefix=3;state.prefill=True
+        cache=DynamicCache();x=torch.tensor([ids],device='cuda');raw=[];steps=[];events=[]
+        torch.cuda.synchronize();ready=time.monotonic_ns();io=[read_bytes()]
+        for i in range(5):
+            z=x[:,8*i:8*(i+1)] if i<2 else nxt
+            state.names.clear();state.counts.clear()
+            r=net(input_ids=z,past_key_values=cache,use_cache=True)
+            if (state.names!=order or len(order)!=224 or r.past_key_values is not cache
+                    or cache.get_seq_length()!=(8 if i==0 else 15+i) or not r.logits.is_cuda):
+                raise ValueError('incomplete model or KV')
+            raw.append(r.logits[0]);steps.append(dict(state.counts))
+            if i:
+                nxt=raw[-1][-1].argmax().reshape(1,1);token=nxt.item();end=time.monotonic_ns()
+                events.append([i-1,token,launch,ready,end]);io.append(read_bytes())
+                print(*events[-1],flush=True)
+        kv=tuple(cache.key_cache)+tuple(cache.value_cache)
+        if len(kv)!=64 or any(z.shape!=(1,8,19,128) or not z.is_cuda for z in kv):
+            raise ValueError('nonresident KV')
+        np.save(out/'logits.npy',torch.cat(raw).cpu().numpy(),allow_pickle=False)
+        save(out/'native.json',dict(probe=probe,ids=ids,events=events,io=io,steps=steps,
+             occupied=session.resident_bytes(),native_peaks=dict(state.memory),kv_bytes=sum(z.nbytes for z in kv),
+             torch_peak=torch.cuda.max_memory_allocated(),logits=sha256_file(out/'logits.npy'),receipt=RECEIPT_SHA))
+
+
+if __name__=='__main__':run()

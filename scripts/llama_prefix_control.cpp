@@ -10,6 +10,9 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#ifdef HARPQ_SCOPE
+#include "llama_scope.hpp"
+#endif
 
 static int64_t now_ns() {
     timespec t{};
@@ -43,7 +46,10 @@ int main(int argc, char **argv) {
     if (!quality && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
     const int layers = std::stoi(argv[2]), n = quality ? 128 : std::stoi(argv[3]);
     const int64_t launch = quality ? 0 : std::stoll(argv[4]);
-    if ((layers != 2 && layers != 33) || (n != 16 && n != 32 && n != 64 && n != 128)) return 2;
+    if (layers<0 || layers>33 || (n != 16 && n != 32 && n != 64 && n != 128)) return 2;
+#ifdef HARPQ_SCOPE
+    if (!quality && !scope_probe()) return 6;
+#endif
     std::vector<llama_token> prompt(n);
     if (!quality)
         for (auto &id : prompt) if (!(std::cin >> id) || id < 0 || id >= 32000) return 2;
@@ -67,6 +73,9 @@ int main(int argc, char **argv) {
     }
     llama_synchronize(ctx);
     int64_t ready = now_ns();
+#ifdef HARPQ_SCOPE
+    scope_io();
+#endif
     llama_token token = 0;
     for (int step=0; step<4; ++step) {
         auto batch = step ? llama_batch_get_one(&token,1) : llama_batch_get_one(prompt.data(),n);
@@ -77,6 +86,9 @@ int main(int argc, char **argv) {
         token = static_cast<llama_token>(std::max_element(logits,logits+32000)-logits);
         // Flush on each token, not after the whole continuation.
         std::cout << step << ' ' << token << ' ' << launch << ' ' << ready << ' ' << now_ns() << std::endl;
+#ifdef HARPQ_SCOPE
+        scope_io();
+#endif
     }
     llama_free(ctx);
     llama_model_free(model);
