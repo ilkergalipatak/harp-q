@@ -28,7 +28,8 @@ def run():
     teacher=next(iter(teachers),None)
     source_modes=set(flags)&{'--packet-sources','--stage-sources','--extent-sources'}
     if (len(opening)>1 or (opening and not repaired) or len(teachers)>1 or (teacher and (adaptive or sustained or trace or profile)) or
-            (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace or profile or sustained)) or
+            (repaired and (not adaptive or not compact or source_modes!={'--extent-sources'} or teacher or trace or profile
+                           or (sustained and opening not in ({'--opening-fast'},{'--opening-demand'})))) or
             len(set(flags))!=len(flags) or set(flags)-opening-source_modes-teachers-{'--compact-ram','--phases','--uncapped-decode-trace','--sustained','--read-limit-pilot','--repaired-study'} or (trace and profile) or len(source_modes)>1):
         raise ValueError('unknown or conflicting worker flags')
     # Independent CUDA activity capture, never admissible as a capped timing observation.

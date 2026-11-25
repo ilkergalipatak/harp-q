@@ -1,8 +1,20 @@
 import unittest
-from harpq.demand_witness import sample_reads, full_scan_reads, opening_pair
+from harpq.demand_witness import sample_reads, full_scan_reads, opening_pair, long_pair, weight_traffic
 
 
 class DemandWitnessTests(unittest.TestCase):
+    def test_packet_amplification_is_not_whole_process_io_or_h2d(self):
+        steps=[dict(ssd_physical=4096,ssd_logical=4000,weight_h2d=3000),dict(ssd_physical=8192,ssd_logical=8000,weight_h2d=5000)]
+        self.assertEqual(weight_traffic(steps),dict(aligned_bytes=12288,logical_bytes=12000,h2d_bytes=8000,
+                                                   aligned_per_logical=12288/12000))
+        with self.assertRaises(ValueError):weight_traffic([])
+    def test_long_pair_uses_observed_eos_and_reports_ties_without_extrapolation(self):
+        a=dict(launch_to_token_ns=9,decode_ns=[1,1,1],tokens=[3,4,5,2])
+        b=dict(launch_to_token_ns=7,decode_ns=[2,2,2],tokens=[3,4,5,2])
+        result=long_pair(a,b)
+        self.assertEqual(result['fast_minus_demand_ns'],[2,1,0,-1])
+        self.assertEqual((result['stop'],result['first_fast_ahead']),('eos',4))
+        with self.assertRaises(ValueError):long_pair(dict(a,tokens=[3,4,5,6]),dict(b,tokens=[3,4,5,6]))
     def test_contrast_counts_time_to_each_real_token_without_extrapolating(self):
         def row(ttft,decode):
             return dict(launch_to_token_ns=ttft,decode_ns=decode,tokens=[1,2,3,4])

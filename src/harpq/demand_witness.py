@@ -2,6 +2,7 @@
 from pathlib import Path
 from itertools import accumulate
 import re
+from .memory_envelope import sustained_stop
 
 
 def _reads(lines, weights, metadata):
@@ -47,3 +48,23 @@ def opening_pair(modes):
     def diff(a,b):return [x-y for x,y in zip(times[a],times[b],strict=True)]
     return dict(portable_minus_fast_ns=diff('eager','fast'),fast_minus_demand_ns=diff('fast','demand'),
                 completion_ns={k:v[-1] for k,v in times.items()})
+
+
+def long_pair(fast,demand):
+    tokens=fast['tokens']
+    stop=sustained_stop(tokens)
+    if tokens!=demand['tokens']:raise ValueError('different greedy continuations')
+    spans=[[row['launch_to_token_ns'],*row['decode_ns']] for row in (fast,demand)]
+    if any(len(ns)!=len(tokens) or any(type(t) is not int or t<=0 for t in ns) for ns in spans):
+        raise ValueError('missing token endpoints')
+    delta=[a-b for a,b in zip(*(accumulate(ns) for ns in spans),strict=True)]
+    return dict(stop=stop,fast_minus_demand_ns=delta,completion_ns=[sum(ns) for ns in spans],
+                first_fast_ahead=next((i for i,d in enumerate(delta,1) if d<0),None))
+
+
+def weight_traffic(steps):
+    aligned=sum(s['ssd_physical'] for s in steps)
+    logical=sum(s['ssd_logical'] for s in steps)
+    if not 0<logical<=aligned:raise ValueError('need a nonempty, valid physical/logical read plan')
+    return dict(aligned_bytes=aligned,logical_bytes=logical,h2d_bytes=sum(s['weight_h2d'] for s in steps),
+                aligned_per_logical=aligned/logical)

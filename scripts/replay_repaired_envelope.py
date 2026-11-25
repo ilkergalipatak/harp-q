@@ -6,6 +6,7 @@ import numpy as np
 import torch
 from audit_compact_budget import bound,read,require
 from harpq.integrity import sha256_file
+from harpq.memory_envelope import replay_sequence
 from harpq.repaired_envelope import PACKAGE,UPPER_IDS,spans
 from mistral_mixed_inputs import device_settings
 from replay_read_limit import ScheduledDense
@@ -23,12 +24,13 @@ def run(a):
     for n in order:
         parent,key=n.rsplit('.',1);setattr(net.get_submodule(parent),key,ScheduledDense(n,st))
     reports={}
-    for host in ((4,) if a.mode=='quality' else (2,4)):
+    long=a.mode=='opening32'
+    for host in ((2,) if long else ((4,) if a.mode=='quality' else (2,4))):
         if a.mode=='quality':x=ids[:,:64].copy()
         else:
-            d=a.root/f'harp{host}A';r=read(d/'native.json');t=[e[1] for e in r['events']]
-            require(r['ids']==ids[0,:16].tolist() and len(t)==4 and 2 not in t[:-1],'wrong prompt or early EOS')
-            x=np.array([r['ids']+t[:-1]],dtype='i8')
+            d=a.root/('long-fast2A' if long else f'harp{host}A');r=read(d/'native.json');t=[e[1] for e in r['events']]
+            require(r['ids']==ids[0,:16].tolist() and (long or len(t)==4) and 2 not in t[:-1],'wrong prompt or early EOS')
+            x=np.array([replay_sequence(r['ids'],t) if long else r['ids']+t[:-1]],dtype='i8')
         st.names.clear();st.dense_spans=spans(host,x.shape[1])
         y=net(input_ids=torch.from_numpy(x).cuda(),use_cache=False)
         require(y.past_key_values is None and st.names==order and len(order)==224,'wrong dense traversal')
@@ -41,8 +43,8 @@ def run(a):
                                                 reduction='none').reshape(64,64).cpu().numpy()
             f=a.out/'nll.npy';np.save(f,g,allow_pickle=False);s['nll']=sha256_file(f)
         else:
-            for rep in ('A','B'):
-                d=a.root/f'harp{host}{rep}';r=read(d/'native.json')
+            for rep in (('fast2A','demand2A','demand2B','fast2B') if long else ('A','B')):
+                d=a.root/('long-'+rep if long else f'harp{host}{rep}');r=read(d/'native.json')
                 z=np.load(bound(d/'logits.npy',r['logits']),allow_pickle=False)
                 require(z.shape==raw[0].shape and np.allclose(z,raw[0],atol=.002,rtol=.002)
                         and np.array_equal(z.argmax(-1),raw[0].argmax(-1)) and raw[0,15:].argmax(-1).tolist()==t
@@ -53,6 +55,6 @@ def run(a):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('quality','greedy'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('quality','greedy','opening32'))
     for k in ('root','ids','library','out'):p.add_argument('--'+k,type=Path,required=True)
     run(p.parse_args())

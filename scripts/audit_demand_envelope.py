@@ -8,10 +8,11 @@ import numpy as np
 from audit_compact_budget import bound,read,require
 from audit_memory_envelope import packet_plan
 from harpq.chunk_container import ChunkedContainerReader
-from harpq.demand_witness import sample_reads,full_scan_reads,opening_pair
+from harpq.demand_witness import sample_reads,full_scan_reads,opening_pair,long_pair,weight_traffic
 from harpq.integrity import sha256_file
 from harpq.memory_envelope import measured_intervals
 from harpq.repaired_envelope import PACKAGE,DEMAND_TABLE,UPPER_IDS,CONTROL,case
+from harpq.repaired_envelope import spans
 from run_mistral_pilot import save
 
 
@@ -49,13 +50,22 @@ def audit(a):
         trace=a.traces/'eager.strace'
         summary=full_scan_reads(trace.read_text().splitlines(),weights,{p['name']:p['size'] for p in catalog['packs']})
         traces['fast']=dict(source=sha256_file(trace),**summary)
+    long=getattr(a,'long_oracle',None)
+    oracle_sha=ORACLE
+    if long:
+        require(portable is not None,'missing portable control')
+        oracle=read(long/'report.json');oracle_sha=sha256_file(long/'report.json')
+        require((oracle['mode'],oracle['ids'],oracle['package'],oracle['library'])==
+                ('opening32',UPPER_IDS,PACKAGE,'2270412041b6a9573460f167ff78ae281f76667dfcb87f05edd4bd830b767002'),
+                'wrong long dense replay')
+        arms=[('fast','A'),('demand','A'),('demand','B'),('fast','B')]
     @lru_cache(maxsize=None)
     def plan(ram,warm,p):return packet_plan(catalog,256,ram,warm,True,stages=p)[0]
-    for host in (2,4):
+    for host in ((2,) if long else (2,4)):
         _,ram,_=case(host,'harp')
-        dense=np.load(bound(a.oracle/f'host{host}.npy',oracle['reports'][str(host)]['logits']),allow_pickle=False)[0]
+        dense=np.load(bound((long or a.oracle)/f'host{host}.npy',oracle['reports'][str(host)]['logits']),allow_pickle=False)[0]
         for mode,rep in arms:
-            d=a.root/f'{mode}{host}{rep}';s=read(d/'scope.json');u=read(d/'native.json')
+            name=f'{mode}{host}{rep}';d=a.root/(('long-' if long else '')+name);s=read(d/'scope.json');u=read(d/'native.json')
             require((s['arm'],s['opening'],s['host_gib'],s['cache_mib'],s['launch']>last,s['limit'],s['gpu_mib'],
                      s['swap'],s['rc'],s['ids'],s['cold_resident_pages'],s['file_pages'],s['repaired_study'],
                      s['fixture_control'],s['aligned_read_budget_bytes'],s['sources'],s['ram_layout'])==
@@ -65,9 +75,10 @@ def audit(a):
             seen.add(s['cgroup']);bound(d/'stderr',s['stderr'])
             clients=set(re.findall(r'Client \{PID: (\d+), Context ID: \d+\} connected',(d/'logs/server.log').read_text()))
             events=[list(map(int,v.split())) for v in bound(d/'stdout',s['stdout']).read_text().splitlines()]
-            times=measured_intervals(events,u['io'],u['probe'],s['launch']);last=events[-1][-1]
+            times=measured_intervals(events,u['io'],u['probe'],s['launch'],sustained=bool(long));last=events[-1][-1]
+            pos=15+len(events)
             require(len(clients)==1 and (u['receipt'],u['opening'],u['ids'],u['events'],u['library'],u['kv_bytes'])==
-                    (PACKAGE,mode,ids,events,(portable if portable and mode=='eager' else lib),19*262144) and 0<u['session_ns']<=times['setup_ns']
+                    (PACKAGE,mode,ids,events,(portable if portable and mode=='eager' else lib),pos*262144) and 0<u['session_ns']<=times['setup_ns']
                     and 0<=u['session_read_bytes']<=times['read_bytes_at_ready'],'invalid native run')
             if portable:
                 require(u.get('pack_hash_backend')==(None if mode=='eager' else 'openssl'),'wrong compiled verifier')
@@ -75,11 +86,16 @@ def audit(a):
                 require((u['session_read_bytes']>=pack_bytes if mode!='demand' else u['session_read_bytes']<pack_bytes//100)
                         and pack_bytes==7591690240,'wrong constructor block reads')
             z=np.load(bound(d/'logits.npy',u['logits']),allow_pickle=False)
-            require(z.shape==dense.shape==(19,32000) and z.dtype==dense.dtype==np.float32
+            require(z.shape==dense.shape==(pos,32000) and z.dtype==dense.dtype==np.float32
                     and np.allclose(z,dense,atol=.002,rtol=.002) and np.array_equal(z.argmax(-1),dense.argmax(-1))
-                    and z[15:].argmax(-1).tolist()==times['tokens'] and 2 not in times['tokens']
+                    and z[15:].argmax(-1).tolist()==times['tokens'] and (long or 2 not in times['tokens'])
                     and hashes.setdefault(host,u['logits'])==u['logits'],'changed token or logit trajectory')
-            require(len(u['steps'])==len(u['read_steps'])==len(u['block_reads'])==5,'incomplete trajectory')
+            require(len(u['steps'])==len(u['read_steps'])==len(u['block_reads'])==1+len(events),'incomplete trajectory')
+            if long:
+                g=oracle['reports'][str(host)]
+                require(s['sustained'] and u['sustained'] and g[name]['source']==sha256_file(d/'native.json')
+                        and g['spans']==[list(x) for x in spans(host,pos)]
+                        and u['kv_trace']==[x*262144 for x in [8,*range(16,pos+1)]],'wrong long KV or oracle')
             for i,(counter,step,observed) in enumerate(zip(u['steps'],u['read_steps'],u['block_reads'],strict=True)):
                 quotes=[plan(ram,i>0,p)['ssd_physical'] for p in (1,2,3,4)]
                 p=max(p for p in (2,3) if quotes[p-1]<=4<<30)
@@ -87,20 +103,25 @@ def audit(a):
                         and step['prefix']==p and step['quotes']==quotes and step['fallback_projections']==0
                         and step['charged']==step['completed']==quotes[p-1]<=observed,'invalid packet path')
             rows.append(dict(name=d.name,**times,session_ns=u['session_ns'],session_read_bytes=u['session_read_bytes'],
-                             decode_median_ns=median(times['decode_ns']),native=sha256_file(d/'native.json'),
+                             decode_median_ns=median(times['decode_ns']) if times['decode_ns'] else None,native=sha256_file(d/'native.json'),
                              scope=sha256_file(d/'scope.json'),logits=u['logits'],max_abs=float(abs(z-dense).max())))
+            if portable:
+                rows[-1].update(weight_traffic=weight_traffic(u['steps']),cgroup_peak=s['peak'],
+                                block_bytes_through_last_token=u['io'][-1])
     comparisons={}
     if portable:
         by_name={r['name']:r for r in rows}
-        for host in (2,4):
+        for host in ((2,) if long else (2,4)):
             for rep in ('A','B'):
-                comparisons[f'{host}{rep}']=opening_pair({m:by_name[f'{m}{host}{rep}'] for m in ('eager','fast','demand')})
-    return dict(oracle=ORACLE,table=DEMAND_TABLE,library=lib,traces=traces,rows=rows,
+                comparisons[f'{host}{rep}']=(long_pair(by_name[f'long-fast{host}{rep}'],by_name[f'long-demand{host}{rep}'])
+                         if long else opening_pair({m:by_name[f'{m}{host}{rep}'] for m in ('eager','fast','demand')}))
+    return dict(oracle=oracle_sha,table=DEMAND_TABLE,library=lib,traces=traces,rows=rows,
                 **({'portable_library':portable,'comparisons':comparisons} if portable else {}))
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--portable-library',type=Path,help='include and verify the accelerated full-scan arm')
+    p.add_argument('--long-oracle',type=Path,help='audit the separate EOS/32-token 2 GiB experiment')
     for k in ('root','traces','library','ids','oracle','out'):p.add_argument('--'+k,type=Path,required=True)
     a=p.parse_args();save(a.out,audit(a))
