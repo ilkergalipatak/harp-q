@@ -67,7 +67,9 @@ etkisini ve aralarda diğer süreçlerin olası faaliyetlerini eklemedik.
 **Karar:** İlk deney olarak aynı matriste ve residual aşamada, aynı pack'ten
 peş peşe okurken dosyayı ve io_uring kaynağını tekrar kullanmayı sınamak.
 25.311 SSD isteğini veya baytları değiştirmeden tekrarlanan kurulumları
-azaltabilecek, sınırları belirli bir değişiklik. Kazanç **henüz ölçülmedi**.
+azaltabilecek, sınırları belirli bir değişiklik. Bu faz deneyinde kazanç
+ölçülmedi; [sonraki eşleştirilmiş koşuların sonuçları](STAGE_SOURCE_REUSE.md)
+ayrı raporlandı.
 Her istekte dosya kimliği ve CRC denetimleri, atlanan residual'ın geri alınması,
 tek pinned slot, en fazla bir aktif kaynak ve FD temizliği korunmalı.
 Gecikme kapısı: aynı kompakt W6 tavanlarında ters sıralı iki çiftte, normal

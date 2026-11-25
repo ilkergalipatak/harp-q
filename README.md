@@ -19,6 +19,8 @@ GPU ve RAM paket saklama alanını bağımsız seçmek için örneğin
 İsteğe bağlı `--compact-ram`, aynı RAM alanında daha fazla temel paket tutar.
 [TinyLlama doğruluk testi ve Mistral'da token başına ölçülen %12,06 daha az disk okuması](docs/COMPACT_RAM.md).
 [Mistral W6'da token süresi: disk beklemesi, doğrulama ve gerçek GPU kopyaları](docs/MISTRAL_DECODE_PHASES.md).
+[`--reuse-stage-source` ile aynı paketleri tekrar dosya açmadan okumak](docs/STAGE_SOURCE_REUSE.md):
+Mistral W6'da sıcak token süresi iki ölçüm çiftinde yaklaşık %14 azaldı.
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve

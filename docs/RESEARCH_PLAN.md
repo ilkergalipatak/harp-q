@@ -28,11 +28,17 @@ now saves a further 555,233,280 B/decode token with identical W6 logits; weight 
 is still 5,294,946,304 B/token and conventional Q6_K remains faster. The
 [full-model host/device breakdown](MISTRAL_DECODE_PHASES.md) measures ~2.16 s
 in submit/wait (includes direct-path CRC), 1.55 s in host validation, and
-0.51 s in source setup per decode. Next test stage-bounded direct-source
-reuse at fixed bytes and logits; no pipeline/overlap gain has yet been shown.
+0.51 s in source setup per decode. [Stage-bounded source reuse](STAGE_SOURCE_REUSE.md)
+reduced warm W6 decode by 13.89% and 13.97% in two matched 4090 pairs with
+identical logits and traffic. It remains on-demand and synchronous; no
+prefetch or overlap gain has been shown.
 Keep byte savings, single-request latency and representation quality as separate gates.
 The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
-subject to its separate resource scope.
+subject to its separate resource scope. Before downloading any new weights,
+exercise the actual top-2 MoE block with a controlled gate and existing
+full-size Mistral FFN packets. Require zero payload reads for unselected
+experts and numerical agreement with a dense routed oracle; do not report
+this fixture as a pretrained Mixtral experiment.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
 hardware is available for later external validation, not required for this initial pilot.

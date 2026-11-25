@@ -39,11 +39,15 @@
   [Two model checks and measured AB/BA pairs](../docs/COMPACT_RAM.md).
 - [x] Attribute remaining warm W6 decode time to source setup, read wait,
   validation, H2D and compute; [exclusive host phases and independent device activities](../docs/MISTRAL_DECODE_PHASES.md).
-- [ ] Test single-source reuse within one matrix stage; keep per-read identity
+- [x] Test single-source reuse within one matrix stage; keep per-read identity
   and CRC checks, bounded FDs and no speculative requests. Require ≥5% matched
   warm decode improvement in both fresh pairs at unchanged logits and traffic.
+  [Both passed on RTX 4090](../docs/STAGE_SOURCE_REUSE.md).
 - [x] Mixtral checkpoint preflight without weight payload: 995 meta names, exact 19-shard
   inventory and the bounded one-shard block-0 route. [Budget and limits](../docs/LARGE_MODEL_PILOT.md).
+- [ ] Before any new download, validate top-2 routed expert execution and
+  unselected-expert read exclusion with existing full-size FFN packets on
+  RTX 4090. Keep this fixture separate from the real Mixtral block-0 gate.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

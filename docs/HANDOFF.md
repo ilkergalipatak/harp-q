@@ -1,5 +1,30 @@
 # HARP-Q handoff
 
+## 2026-11-25: on-demand stage-source reuse passed the warm-decode gate
+
+Release source `5e409a5`, Ubuntu experiment root
+`/home/ilkergalipatak/harpq-stageio.TTTuRI`. See [measurements and offline
+replay](STAGE_SOURCE_REUSE.md). No download, model format change or new
+precision policy. Opt in with `--reuse-stage-source`; per-packet remains the default.
+
+- Mistral-7B W6, 4 GiB host / 2,560 MiB CUDA client: matched warm-decode medians
+  5.832 → 5.022 s and 5.851 → 5.033 s. Same 25,311 direct reads/token,
+  4,048,015,360 block bytes and 5,294,946,304 weight H2D bytes; direct
+  source opens fall to 484. All 608,000 logits identical to the previous
+  dense-checked W6 run. Not a win over the conventional Q6_K control.
+- TinyLlama W4: four generated IDs `278,4046,29889,13`, zero weight retention,
+  seven position-wise argmaxes agree with the independent dense W4 oracle,
+  max absolute logit error 1.431e-5. Active KV remains on GPU.
+- Mac and Linux: 298 Python tests each, smoke and both goldens. Mac
+  native 10 passes / 18 explicit platform skips; Ubuntu native 28/28.
+  Clean-checkout audit SHA-256:
+  `1ce8a72eb1b18385c7418e4f29493faa3e21a553f11064b7864fa953e74418d1`.
+
+Next: exercise the actual top-2 MoE routing path on the 4090 using existing
+FFN packets and a controlled gate; count reads from unselected experts and
+check against a dense routed block. This is an adapter test, not pretrained
+Mixtral evidence. The real Mixtral block-0 download remains independently gated.
+
 ## 2026-11-25: where a warm Mistral W6 token waits
 
 Source `907c19f`; Ubuntu evidence, clean checkout and bundle:

@@ -722,6 +722,14 @@ This avoids fragmentation and moving live packets without changing disk layout
 or checksum/rollback semantics. No speculation, eviction or prefetch in this
 tier. This saves SSD bytes, not GPU upload bytes; see [measured trade-off](COMPACT_RAM.md).
 
+## D-041 — Reuse one direct source only within a verified matrix stage
+
+Status: accepted, opt-in, 2026-11-25. Use the v2 reader's single canonical
+pack per stage to bound file and io_uring lifetime. Reopen on first miss of
+the next stage; never hold a source across requests or model sessions.
+Preserve the pack identity check on every use. Keeping all packs open or
+submitting speculative packets is not necessary for this result. [Gate and limits](STAGE_SOURCE_REUSE.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;
