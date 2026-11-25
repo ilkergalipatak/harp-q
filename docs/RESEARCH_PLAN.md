@@ -1,12 +1,16 @@
 # HARP-Q research plan
 
-Last updated: 2026-11-03
+Last updated: 2026-11-25
 
 ## Current priority: quality-first, evidence-gated research
 
 The approved real-model RTX 4090 pilot, C1 calibration, B1 baseline comparison and bounded
-C2 representation diagnostic are complete. Keep the validated runtime; return to the
-device-tensor/native streaming integration boundary without promoting a failed quality candidate.
+C2 representation diagnostic are complete. TinyLlama and Mistral-7B now run on the
+native streaming path. The [input-conditioned packet selection experiment](MISTRAL_CAUSAL_SIGNAL.md)
+validated the mechanism but not a quality gain. Reject the two-placement prompt classifier;
+investigate prefill history effects before optimizing another classifier at the same budget.
+The next large-model milestone is the [staged Mixtral block-0 gate](LARGE_MODEL_PILOT.md),
+subject to its separate resource scope.
 The intended journal target is SCI/SCIE with Q1 checked by year/category at submission;
 publisher identity is not an index or quartile. There is no submission deadline. Additional
 hardware is available for later external validation, not required for this initial pilot.

@@ -1,6 +1,21 @@
 # Büyük model pilotu: deney sırası ve indirme bütçesi
 
 2026-11-25 — **Mistral-7B pilotu uygulandı; Mixtral hâlâ öneridir.** [Uygulama, ölçüm ve tekrar](MISTRAL_STREAMING_PILOT.md).
+
+Mixtral için ağırlıksız Ubuntu ön kontrolü: [sabit index](https://huggingface.co/mistralai/Mixtral-8x7B-v0.1/blob/fc7ac94680e38d7348cfa806e51218e6273104b0/model.safetensors.index.json)
+ve [config](https://huggingface.co/mistralai/Mixtral-8x7B-v0.1/blob/fc7ac94680e38d7348cfa806e51218e6273104b0/config.json)
+yerel Transformers 4.51.3 ile tamamen `meta` model üzerinde doğrulandı.
+995 adın tamamı eşleşti, 46.702.792.704 parametre. İlk bloğun 31 tensörünün
+tamamı (8×3 uzman projeksiyonu, router, 4 attention, 2 norm) **tek dosyada**:
+`model-00001-of-00019.safetensors`, 4.892.809.584 B, LFS SHA-256
+`b43400ce8695edf089a8c276245f670ef0f39e798688e7cf9256636c8f5da053`.
+On dokuz safetensors dosyası toplam 93.405.713.504 B (başlıklar dahil).
+Blok 0'ın iki baytlık kaynak payload'ı 2.902.540.288 B; bir uzman 352.321.536 B.
+İlk blok testi bütün 19 dosyayı gerektirmiyor. Bu kayıt indirilebilirlik,
+canlı router kararı veya uzman çıktısı kanıtı değildir; preflight ağırlık indirmez.
+Tarif: kaydedilen resmi JSON'larla `scripts/preflight_mixtral.py METADATA --output RAPOR`
+(`METADATA/config.json`, `index.json`, `inventory.json`; sonuncusu HF revision API
+`?blobs=true`). Ubuntu çıktısı: `/home/ilkergalipatak/harpq-signal.UUfSZJ/mixtral-metadata/preflight.json`.
 24 Kasım tarihli ön kontrol ve kapsam aşağıda tarihsel kayıt olarak korunmuştur. Ubuntu 24.04.4 / RTX 4090;
 çalışma bölümünde kontrolde yaklaşık 1,2 TiB boş yer vardı. Aşağıdaki disk
 sınırları ölçüm değil, kaynak, paket, geçici çıktı ve yerel indirme önbelleği

@@ -1,5 +1,30 @@
 # HARP-Q handoff
 
+## 2026-11-25: causal prompt controller works; the two-placement quality hypothesis failed
+
+Tested source `6548ba6`, RTX 4090 evidence `/home/ilkergalipatak/harpq-signal.UUfSZJ`.
+[Protocol, causal interventions, byte counts and replay](MISTRAL_CAUSAL_SIGNAL.md).
+The optional controller collected eight W4 block-1 output scalars on GPU, then
+latched the next placement after the eighth forward. A separate median-threshold
+fixture exercised both branches on real SSD→RAM→GPU packets, with one host
+feature scalar per prompt, 20/20 matched argmax, 640,000 logits and max abs
+0.00011623. It is not a successful learned policy. On 3,840 separate admission
+targets even hindsight selection gained only 0.00543 nats vs the best fixed
+placement (gate 0.05). Do not score confirmation for this candidate.
+
+In the exploratory same-text intervention, changing only prompt attention in
+blocks 0–1 increased subsequent W4 NLL by 2.512 nats/target, vs 0.466 for MLP.
+Do not assume the exact KV component, or transfer this result to other models.
+Next dense question: swap or recompute actual early K/V histories under matched
+suffix weights and estimate whether a different prefill policy has enough quality
+headroom at matched bytes. Do not continue tuning this two-placement classifier.
+
+Mixtral [metadata preflight and staged byte limits](LARGE_MODEL_PILOT.md):
+995/995 names map to the installed Transformers meta graph; all 31 block-0
+tensors are in 4,892,809,584-byte shard 1. No Mixtral weights or forward here.
+The user's resource choice determines first-shard vs full-checkpoint scope;
+do not infer it from disk space. No token needed for this metadata check.
+
 ## 2026-11-25: Mistral eight-block calibration gate rejected
 
 [Full protocol, factorial diagnosis, results and replay](MISTRAL_BLOCK_INTERACTIONS.md).

@@ -19,6 +19,9 @@ ile aynı ölçüt değildir.
 test kaybı verdi. Adım başına 4 GiB sınırıyla dört token üreten ayrı deney de aynı kayıttadır.
 [Sonraki sekiz blok deneyi](docs/MISTRAL_BLOCK_INTERACTIONS.md) ortalama kaybı düşürdü
 ama pencere bazında kabul eşiğini geçmedi; bu profil canlı sisteme eklenmedi.
+[Aktivasyonla paket seçimi](docs/MISTRAL_CAUSAL_SIGNAL.md): araştırma denetleyicisi
+aynı bayt bütçesinde iki farklı gerçek paket dizisini yürütebildi; öğrenilen
+prompt kuralı ise ayrı metinde sabit yerleşimden daha iyi kalite vermedi.
 Projeksiyon ağırlıkları ihtiyaç anında SSD → RAM → GPU yolundan gelir. Embedding, normlar,
 çıktı katmanı ve aktif KV GPU'da kalır. Sayısal eşdeğerlik, BF16 kalite eşitliği veya
 başka bir motora karşı hızlanma iddiası değildir.
