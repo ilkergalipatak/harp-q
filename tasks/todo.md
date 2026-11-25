@@ -14,9 +14,12 @@
   prespecified equal-byte comparison. [Study, including the 8-block failure](../docs/MISTRAL_MIXED_PREFIX.md).
 - [x] Run live byte-budget generation using observed packet-cache occupancy, an explicit
   eligible-tier list and GPU KV; compare against a dense per-position precision replay.
-- [ ] Test end-to-end profile quality on separate calibration-side text before deployment:
-  compare local-error ranking with interaction-aware block choices at equal direct bytes;
-  preregister a new independent confirmation sample. Do not optimize on the 4,096 test targets.
+- [x] Test end-to-end profile quality on separate calibration-side text before deployment.
+  [Joint pair search and additive ranking selected the same eight blocks](../docs/MISTRAL_BLOCK_INTERACTIONS.md).
+  Gate failed (7/16 vs ≥11/16 window wins); confirmation frozen but deliberately unscored.
+- [ ] On new training-only text, isolate attention vs MLP projection sensitivity and look
+  for a signal available at inference, not a target label, to avoid input-specific
+  collapses. Compare at matched direct bytes; do not relax the failed gate retroactively.
 
 ## Streamed TinyLlama (approved; acceptance in docs/SPEC_STREAMED_TINYLLAMA.md)
 

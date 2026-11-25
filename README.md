@@ -17,6 +17,8 @@ ile aynı ölçüt değildir.
 [Mistral karma hassasiyet deneyi](docs/MISTRAL_MIXED_PREFIX.md): aynı okuma maliyetinde
 16 blokluk seçim düzenli aralık kontrolünden daha düşük, 8 blokluk seçim ise daha yüksek
 test kaybı verdi. Adım başına 4 GiB sınırıyla dört token üreten ayrı deney de aynı kayıttadır.
+[Sonraki sekiz blok deneyi](docs/MISTRAL_BLOCK_INTERACTIONS.md) ortalama kaybı düşürdü
+ama pencere bazında kabul eşiğini geçmedi; bu profil canlı sisteme eklenmedi.
 Projeksiyon ağırlıkları ihtiyaç anında SSD → RAM → GPU yolundan gelir. Embedding, normlar,
 çıktı katmanı ve aktif KV GPU'da kalır. Sayısal eşdeğerlik, BF16 kalite eşitliği veya
 başka bir motora karşı hızlanma iddiası değildir.

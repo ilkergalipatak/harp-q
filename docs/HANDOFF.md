@@ -1,5 +1,23 @@
 # HARP-Q handoff
 
+## 2026-11-25: Mistral eight-block calibration gate rejected
+
+[Full protocol, factorial diagnosis, results and replay](MISTRAL_BLOCK_INTERACTIONS.md).
+Ubuntu evidence `/home/ilkergalipatak/harpq-interactions.KlDTtd`, tested source
+`d8f1c7f`. A 28-pair full-model search and an eight-singleton ranking selected
+the same blocks 12–19. On separate training-side acceptance text (2,048 targets)
+PPL was 14.6851 vs W4 16.5980, equally priced stride8 79.3238 and W6 12.0370.
+The candidate improved only 7/16 windows over stride8, below the required 11.
+No test loss, new model download, runtime promotion, or native check of the
+rejected candidate. The separate 4,096-target confirmation is still unscored.
+All CPU gates pass on Mac/Ubuntu (270 Python tests each, smoke and both goldens).
+
+Next: stop sweeping fixed eight-block combinations on observed windows. On new
+training-only text localize the large losses at attention vs MLP projections;
+then test whether a runtime-available signal can avoid bad windows within a
+fixed read budget. Retain W6, no-change and static equal-byte controls. Any new
+policy needs its own frozen admission criterion and independent confirmation.
+
 ## 2026-11-25: live read-budget Mistral and the limits of block promotion
 
 Tested source `1859dd9`, isolated Ubuntu evidence `/home/ilkergalipatak/harpq-mixed.IZ5ueW`.
