@@ -2,6 +2,14 @@ import unittest
 
 
 class CrossEngineTests(unittest.TestCase):
+    def test_transfer_probes_and_hybrid_placement_are_required(self):
+        from harpq.cross_engine import control_witness
+        err=('NVIDIA GeForce RTX 4090\noffloaded 14/33 layers to GPU\nCPU_Mapped model buffer\nCUDA0 model buffer\n'
+             'scope_malloc 16 0\nscope_malloc 2561 2\nscope_malloc 16 0\nscope_read_bytes 20\nscope_read_bytes 30\n')
+        self.assertEqual(control_witness('q4',err),([0,2,0],[20,30]))
+        for k,msg in [('q6',err),('q4',err.replace('2561 2','2561 0')),('q4',err.replace('CPU_Mapped','CUDA0'))]:
+            with self.assertRaises(ValueError):control_witness(k,msg)
+
     def test_fixed_control_order(self):
         from harpq.cross_engine import cases, name
         self.assertEqual([name(*c) for c in cases()],[

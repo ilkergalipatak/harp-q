@@ -1,5 +1,6 @@
 """Frozen two-prompt comparison: match output counts without forcing token identity."""
 from statistics import median
+import re
 
 from .memory_envelope import sustained_stop
 
@@ -14,6 +15,16 @@ def cases():
 def name(row,arm,rep):
     if (row,arm,rep) not in cases():raise ValueError('not a frozen comparison case')
     return f'cross32-{row}-{arm}-{rep}'
+
+
+def control_witness(arm,stderr):
+    layers={'q4':14,'q6':10}[arm]
+    probe=re.findall(r'^scope_malloc (\d+) (\d+)$',stderr,re.M)
+    if (probe!=[('16','0'),('2561','2'),('16','0')] or
+            any(k not in stderr for k in (f'offloaded {layers}/33 layers to GPU','NVIDIA GeForce RTX 4090',
+                                          'CPU_Mapped model buffer','CUDA0 model buffer'))):
+        raise ValueError('different hybrid placement or unproven device cap')
+    return [int(v) for _,v in probe],[int(v) for v in re.findall(r'^scope_read_bytes (\d+)$',stderr,re.M)]
 
 
 def horizons(rows):
