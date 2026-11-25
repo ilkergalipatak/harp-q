@@ -9,6 +9,22 @@ model inputs in `/home/ilkergalipatak/harpq-budget.Q3WGPJ/fixtures/full`.
 Timed outputs are unique `verify32-r*-*` directories in that private fixture
 root. Preserve started and failed samples. The external W4 dense reference is
 in `/home/ilkergalipatak/harpq-response32.1FJege/proof/dense`.
+The eight completed trials passed their registered gates. With repeated text
+31→23 decode passes saved 26.04 GB of aligned weight reads and 27.53 GB H2D;
+completion fell by 22.91%/23.25%. Without accepted proposals: 31→31 and no
+byte savings. Every 32-token continuation and 47/47 argmaxes matched serial
+and dense W4, not necessarily original FP32. This does not beat llama.cpp.
+Use `--history-verify` only as an explicit single-stream fixed-W4 option.
+The separate fixed eight-prompt W4 screen produced 256 tokens. Offline history
+replay predicted 30/248 saved decode passes (three requests saved none); **not**
+a measured 12.1% speedup. All 47 cohort pass ledgers verified. Next: the
+16-run single-request contrast registered in the study, without selecting
+favourable prompts. Do not confuse this screen with independent hardware or MoE.
+Same checkout: real TinyLlama-1.1B, 22 layers, two four-token responses,
+8/8 independent packed-dense decisions reproduced; only the first response
+equalled the original FP32 checkpoint. Evidence in `harpq-verify32.KL3D7C/tiny`.
+407 Python tests on each host; Linux helper native 33/33, Mac native CPU 13
+passed with 20 explicit platform skips. No new weights were downloaded.
 
 ## 2026-11-25: frozen 32-token conventional controls and incremental quality
 

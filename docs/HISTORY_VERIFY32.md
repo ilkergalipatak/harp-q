@@ -9,6 +9,16 @@ uyuşmazlıkta hedefin kararı yayımlanır; taslağın geriye kalanı yayımlan
 Eşleşme yoksa olağan tek-token hesaplaması yapılır. Yöntem **kuantizeri veya
 model kalitesini düzeltmez**; sabit kuantize hedefin kararlarını korumayı amaçlar.
 
+“CD'yi sırası geldiğinde takma” benzetmesi burada 32 katmanın 224 attention ve
+MLP projeksiyonuna karşılık geliyor. Sıradaki projeksiyonun gereken hassasiyet
+paketleri önbellekte yoksa SSD'den sabitlenmiş RAM üzerinden GPU'ya gelir.
+Embedding, son çıkış matrisi ve normlar gibi ortak parametreler GPU'da kalır.
+Bu yoğun (dense) modelde her geçiş yine bütün katmanları çalıştırır. Kazanç,
+doğrulanabilen birden çok token için bu geçişi yalnız bir kez yapmaktır.
+Bu deneyde yeni bir taslak üretme algoritması iddia etmiyoruz: ölçülen şey
+mevcut geçmişe bakarak teklif vermenin, doğrulanmış SSD paketlerinin yeniden
+okunması ve RAM→GPU aktarımı üzerindeki etkisi.
+
 KV önbelleği GPU'da kalır. Bir gruptan önce etkin KV uzunluğu L ise ve k token
 yayımlanacaksa, deneme önbelleği yayımdan önce L+k konumuna kısaltılır. Son
 yayımlanan token bir sonraki ileri geçişin girdisidir. Erken EOS'tan sonra
@@ -18,7 +28,7 @@ zirvesi, etkin KV ve disk/PCIe ağırlık trafiği bu yüzden ayrı ölçülür.
 
 ## Sabit mekanizma testi
 
-[Ölçüm öncesi kapı](GGUF_RESPONSE32.md#aynı-iki-mistral-isteğinde-harp-q-ve-llamacpp).
+[Ölçüm öncesi kapı](GGUF_RESPONSE32.md).
 Mevcut iki WikiText-2 geçmişi, satır 7 ve 31. Her istem için seri A, aday A,
 aday B, seri B. Yardımcılı talep doğrulaması her iki yolda aynı; her koşu soğuk,
 ısınmasız, ayrı süreç ve model istemcisi. 16 girdi (8+8), tek istek,
@@ -37,6 +47,37 @@ gerileme. Grup halinde çıkan tokenların arasındaki çok kısa yayım aralı�
 tek-token hesaplama gecikmesi olarak yorumlanmaz. Hizalı uygulama okumaları
 ve sürecin Linux blok-okuma baytları, SSD denetleyicisinin NAND trafiği değildir.
 
+### Ölçülen sekiz koşu
+
+| İstem | Sıra | Seri bitiş (s) | Aday bitiş (s) | Decode geçişi | Önerilen / kabul | Bitişte azalma |
+|---|---|---:|---:|---:|---:|---:|
+| 7 | seri → aday | 119,208 | 118,540 | 31 → 31 | 1 / 0 | %0,56 |
+| 7 | aday → seri | 119,290 | 118,983 | 31 → 31 | 1 / 0 | %0,26 |
+| 31 | seri → aday | 118,848 | 91,616 | 31 → 23 | 11 / 8 | %22,91 |
+| 31 | aday → seri | 119,372 | 91,621 | 31 → 23 | 11 / 8 | %23,25 |
+
+Sekiz koşuda da 32 çıktı geldi; ilk token 11,58–11,66 s. Satır 7'de bayt
+tasarrufu yoktur, küçük zaman farkı hız kazanımı olarak sayılmaz. Satır 31'de
+iki tekrarda da, prompt dahil hizalı ağırlık okumaları **107.954.831.360 →
+81.915.084.800 B**, H2D **113.814.745.088 → 86.288.117.760 B**. Linux sürecinin
+ileri geçişlerdeki blok-okuma toplamları burada hizalı okumalarla bire bir
+eşleşti. Hizalı/mantıksal oran ~1,026. Cgroup zirvesi 2 GiB, OOM yok; PyTorch
+GPU tahsis zirvesi 1.107.550.208–1.107.934.208 B (tüm GPU belleği değildir).
+KV'nin son etkin uzunluğu 47 konum.
+
+Her koşuda 47 × 32.000 skorun tamamı bağımsız W4 referansıyla tolerans içinde;
+47/47 argmax, 32/32 çıktı aynı. En büyük mutlak fark bağımsız referansa göre
+0,000302'den küçük, seri HARP-Q'ya göre 0,000012'den küçük. Her istem ve kip
+içinde iki tekrardaki skor dosyaları bire bir aynı. Ayrı CUDA testinde dört
+farklı kesme uzunluğunda sonraki iki gerçek girdi eklendi; 32 katmanın 64 K/V
+tensörü de reddedilen geçmişi hiç görmemiş kontrolle GPU'da tam eşleşti.
+
+Bu, **bir tekrarlı istemde aynı mekanizma için** donmuş zaman kapısının
+geçildiğini gösterir. [Önceki aynı tavanlı llama.cpp testlerinde](GGUF_RESPONSE32.md)
+Q4_K_M ve Q6_K daha hızlı bitmişti; 91,62 s bu kontrollerden hızlı değildir.
+Yeni zamanlamalar onlarla aynı blokta iç içe alınmadı. Özgün modelin kalitesi,
+eğitilmiş MoE veya ikinci GPU hakkında yeni bir sonuç yok.
+
 ## Önceden sabitlenen genişlik kontrolü
 
 Mekanizma örneklerindeki tasarruf miktarına bakarak yeni istem **seçme**.
@@ -49,6 +90,35 @@ Her gerçekleşen geçmiş üzerinde aynı öneri kuralını çevrimdışı yeni
 geçiş kazanıyorsa **ve** toplam seri decode geçişlerinin en az %10'u kalkıyorsa,
 geniş bir seri/aday gecikme deneyine geçmek için ön sinyal var. Aksi halde
 seçilmiş tekrarlı metinde mekanizma göstermekle sınırlı kal; genel hız iddiası yapma.
+
+**Gerçekleşen tarama:** Sekiz ayrı geçmişte toplam 256 gerçek W4 çıktı
+tokenı üretildi, hepsi 32 sınırına ulaştı. Sekiz istekli çalıştırmanın
+47 ileri geçişinde etkin istekler ve tüm paket sayaçları manifestle uyuştu.
+Çevrimdışı teklif kuralının sonuçları:
+
+| Girdi satırı | 3 | 11 | 19 | 27 | 35 | 43 | 51 | 59 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Önerilen token | 12 | 8 | 9 | 6 | 23 | 0 | 3 | 8 |
+| Önlenebilir decode geçişi | 12 | 0 | 1 | 4 | 10 | 0 | 0 | 3 |
+
+Toplam 30/248 (%12,10), dört istemde en az üç geçiş. Ön sinyal kapısı
+geçti; **sekiz istemde %12,10 hızlanma ölçülmedi**. Bunlar seçili
+W4 hedefinin metinleri: kalitesi düşük bir modelin kendini tekrarlaması da
+taslağa fırsat verebilir. Checkpoint kalitesi ve hız ayrı sınanmalıdır.
+Panel `7ee7caaa3df74b0b57d0d6ba46dff645f1186f816dc54edcecd2e3b1a7524e25`;
+yeniden kurulan istek/bayt denetimi
+`86e09301d460e2003a1df76ee547ba8a66fe74c0a47199b447bc1d60d68e810b`.
+
+**Sonraki doğrulama için kayıt:** aynı sekiz istemi tek tek çalıştır; tek
+bir öneri kuralı, aynı iki yardımcı doğrulama yolu, aynı 2 GiB/2.560 MiB
+tavanları. Artan satır sırasında başlayan kip seri/aday olarak dönüşümlü
+olsun ve her satırda diğer kip de çalışsın (16 soğuk süreç). Başarısız
+koşu, erken EOS ve hiç eşleşme olmayan istemleri dışlama. Her iki serbest
+çıktıyı, tüm skorları ve gerçek ağırlık baytlarını karşılaştır; sekizli toplu
+tarama ile bağımsız tek-istek yolunun farklı karar aldığı durumları ayrıca
+göster. Toplam tamamlanma süresinde ≥%8 düşüş, hiçbir istemde >%5 gerileme
+ve tüm seri/aday yanıtlarının eşliği olmadan genel kullanım için ilerletme.
+Geçse de bu küçük, önceden geçmişleri görülmüş tarama, kör dergi testi değildir.
 
 ## Yeniden çalıştırma
 
@@ -65,6 +135,8 @@ export PYTHONPATH=src:scripts HF_HUB_OFFLINE=1
 "$PYTHON" scripts/audit_history_verify32.py --root "$B" --ids "$I" --proof "$P" --out YENI_SONUC.json
 # Aynı denetime ek olarak gerçek GPU KV geri alma testi, normal CLI ve sekiz istem:
 bash scripts/finish_history_verify32.sh "$B" "$I" "$L" "$P" YENI_KANIT_DIZINI
+"$PYTHON" scripts/audit_history_panel.py --panel YENI_KANIT_DIZINI/panel.json \
+  --ids "$I" --package "$B/fixtures/full" --out YENI_PANEL_DENETIMI.json
 ```
 
 Normal kullanıcı yolu `scripts/generate_packed.py --history-verify` ile açıkça
@@ -72,3 +144,43 @@ seçilir; varsayılan yol seridir. Bu ilk sürümde yalnız `--model mistral-rep
 --prefix 2`, tek istek akışı; bir taslak grubunda artık paket eksilirse grup
 iptal edilir, o gerçek token yeniden hesaplanır ve istek seri tamamlanır. Etkin
 KV hiçbir durumda SSD'ye sayfalanmaz.
+
+RTX 4090'da bu komutun serbest metin kontrolünde, “Türkiye'nin başkenti”
+girdisinin sekiz çıktısı iki yolda aynıydı; taslak yoktu (7 → 7 decode).
+“one two three, one two three, one two” girdisinde her iki yolun sekiz
+çıktısı “three, one two three, one two” idi; 4/4 taslak kabul edildi, 7 → 3
+decode geçişi. Bunlar işlev testidir, yukarıdaki sınırlı koşuların ek hız
+örnekleri değildir.
+
+Ölçüm kaynağı `0bb1af7`; denetim ve CLI kaynak ağacı `dbf1bf5`. Sekiz koşu
+raporunun SHA-256'sı `b611bbd550352501cd9682550f24a15658ad4fd7e604a44b9480a6928a1d6e8e`;
+Ubuntu kanıt kökü `/home/ilkergalipatak/harpq-verify32.KL3D7C`. Ham model
+ağırlıkları ve skor dosyaları depoya eklenmedi.
+
+Her iki makinede 407 Python testi, smoke, demo ve iki golden kontrolü geçti.
+Mac'in native CPU derlemesinde 13 test geçti, 20 platforma özel test açıkça
+atlandı. Zamanlamadan sonra Ubuntu'daki ölçüm kitaplığının Release/SM89
+CUDA ve io_uring testlerinin 33/33'ü geçti (atlama yok).
+
+## TinyLlama-1.1B: dört gerçek token ve iki ayrı referans
+
+Aynı checkout ile, mevcut doğrulanmış paketten tüm 22 katman RTX 4090'da
+yeniden çalıştırıldı. Bu, Mistral'a özel taslak seçeneği değil; normal
+talep üzerine paket okuma yolunun regresyon kontrolüdür. Her istem bağımsız,
+bir prefill ve üç decode geçişi; seçilen hassasiyetler W4/W6/W6/W6.
+Her geçişte 537.788.416 B hizalı okuma, alt hassasiyete düşüş yok. Hatalı
+tablo özetiyle hiç token yayımlanmadı. Referanslar ayrı süreçlerde üretildi.
+
+| İstem | Paket akışının dört tokenı | Aynı kuantize ağırlıkların yoğun referansı | Özgün FP32 model |
+|---|---|---|---|
+| The sky is | `the limit.\n` | aynı 4 ID | aynı 4 ID |
+| The sun is | `rising in the east` | aynı 4 ID | `shining, the` |
+
+Bağımsız yoğun hesapla 8/8 eşleşme, uygulamanın bu iki girdide paketleri
+doğru yürüttüğünü gösterir; FP32 eşdeğerliği veya genel dil kalitesi değildir.
+[Komutlar](AUTH_WORKER.md#tekrar): çıktı için yukarıdaki
+deney kökünün `tiny/` dizini kullanıldı; özgün kontrol ayrıca
+`scripts/replay_tiny_read_limit.py --original /home/ilkergalipatak/harpq-model-pilot.XXprIs/assets/model`
+ile aynı CLI makbuzunu okudu. Rapor SHA-256: yoğun kuantize
+`1e421a49d389f6923d744aec51bacf2e70b61011b7e1bf1429e575923bac0aa4`,
+özgün FP32 `90013fafeddb0ebd4917255e6857f422007c6461646056bababd7e16945c531f`.
