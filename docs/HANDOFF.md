@@ -1,5 +1,15 @@
 # HARP-Q handoff
 
+## 2026-11-25: live single-request packet reuse
+
+[Protocol, failure cases and reproduction](HISTORY_VERIFY32.md). Matched eight-run
+study uses runtime `0bb1af7`, private Ubuntu checkout
+`/home/ilkergalipatak/harpq-verify32.KL3D7C/src`, and the existing read-only
+model inputs in `/home/ilkergalipatak/harpq-budget.Q3WGPJ/fixtures/full`.
+Timed outputs are unique `verify32-r*-*` directories in that private fixture
+root. Preserve started and failed samples. The external W4 dense reference is
+in `/home/ilkergalipatak/harpq-response32.1FJege/proof/dense`.
+
 ## 2026-11-25: frozen 32-token conventional controls and incremental quality
 
 All eight [matched-envelope GGUF runs](GGUF_RESPONSE32.md) reached 32 on

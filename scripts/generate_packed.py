@@ -18,6 +18,7 @@ from harpq.packet_budget import cache_limits
 from harpq.request_stream import serve_prompts
 from harpq.request_cohort import generate_cohort
 from harpq.forward_read_limit import ForwardReadLimit
+from harpq.history_lookup import stream_verified
 from harpq.streamed_tinyllama import PilotModel
 from harpq.torch_projection import ProjectionSession
 from mistral_mixed_inputs import device_settings
@@ -46,6 +47,10 @@ def open_generator(a, *, cohort=False):
     device_settings()
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
     io_limit=getattr(a,'aligned_read_budget_bytes',None)
+    verify=getattr(a,'history_verify',False)
+    if verify and (cohort or a.model!='mistral-repaired' or a.prefix!=2 or io_limit is not None or
+                   tokenizer.eos_token_id!=2):
+        raise ValueError('history verification requires a single-request repaired Mistral W4 stream with fixed precision')
     def policy():
         return None if io_limit is None else ForwardReadLimit(io_limit,a.eligible_prefixes)
     def precision(p):
@@ -84,11 +89,11 @@ def open_generator(a, *, cohort=False):
             ids=tokenizer.encode(text,add_special_tokens=True,truncation=False)
             spans=prompt_windows(len(ids),a.prompt_rows,a.max_new_tokens,limit)
             # Cache weights across requests, never another prompt's attention history.
-            cache=DynamicCache();position=0
+            cache=DynamicCache();position=0;can_draft=True
             reads=policy()
             tokens=[];totals={k:Counter() for k in ('prompt','decode')}
-            def forward(x,phase):
-                nonlocal position
+            def forward(x,phase,*,all_decisions=False):
+                nonlocal position,can_draft
                 state.names.clear();state.counts.clear()
                 def evaluate():return net(input_ids=x,past_key_values=cache,use_cache=True)
                 result=evaluate() if reads is None else reads.run(session,state,phase,(0,),x.shape[1],evaluate)
@@ -97,19 +102,38 @@ def open_generator(a, *, cohort=False):
                         state.names!=order or not result.logits.is_cuda):
                     raise RuntimeError('incomplete streamed forward')
                 totals[phase].update(state.counts)
+                if verify and state.counts.get('fallback_projections',0):
+                    can_draft=False
+                    if all_decisions and x.shape[1]>1:return None
+                if all_decisions:return result.logits[0].argmax(-1).tolist()
                 return result.logits[:,-1].argmax(dim=-1,keepdim=True)
             prompt=torch.tensor([ids],device='cuda')
             for lo,hi in spans: nxt=forward(prompt[:,lo:hi],'prompt')
-            for i in range(a.max_new_tokens):
-                if i:nxt=forward(nxt,'decode')
-                token=nxt.item();tokens.append(token);on_token(token)
-                if token==tokenizer.eos_token_id:break
+            evidence={}
+            if verify:
+                def crop(length):
+                    nonlocal position
+                    if length>position:raise RuntimeError('cannot extend unverified KV')
+                    cache.crop(length)
+                    tensors=(*cache.key_cache,*cache.value_cache)
+                    if (cache.get_seq_length()!=length or cache._seen_tokens!=length or len(tensors)!=64 or
+                            any(t.shape!=(1,8,length,128) or t.device!=prompt.device for t in tensors)):
+                        raise RuntimeError('incorrect committed GPU KV')
+                    position=length
+                def advance(ids):return forward(torch.tensor([ids],device=prompt.device),'decode',all_decisions=True)
+                tokens,stats=stream_verified(ids,nxt.item(),a.max_new_tokens,advance,crop,on_token,lambda:can_draft)
+                evidence['history_verify']=stats
+            else:
+                for i in range(a.max_new_tokens):
+                    if i:nxt=forward(nxt,'decode')
+                    token=nxt.item();tokens.append(token);on_token(token)
+                    if token==tokenizer.eos_token_id:break
             return dict(model=a.model,**precision(reads),**opening_meta,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
                         **({'direct_source':'extent'} if extent else
                            {'direct_source':'stage'} if getattr(a,'reuse_stage_source',False) else {}),
-                        prompt_groups=[hi-lo for lo,hi in spans],token_ids=tokens,
+                        **evidence,prompt_groups=[hi-lo for lo,hi in spans],token_ids=tokens,
                         continuation=tokenizer.decode(tokens,skip_special_tokens=True),
                         traffic={k:dict(v) for k,v in totals.items()})
         yield infer
@@ -129,6 +153,8 @@ if __name__=='__main__':
     parser.add_argument('--library',type=Path,required=True)
     parser.add_argument('--prompt',action='append',required=True,help='repeat for independent prompts in one session')
     parser.add_argument('--stream',action='store_true',help='flush token IDs and request summaries as NDJSON')
+    parser.add_argument('--history-verify',action='store_true',
+                        help='experimental: verify past-text proposals on the GPU (single-stream repaired Mistral, fixed W4)')
     parser.add_argument('--cohort-width',type=int,choices=range(1,9),
                         help='opt in: share each weight packet across independent equal-length requests')
     precision_group=parser.add_mutually_exclusive_group()
@@ -151,6 +177,9 @@ if __name__=='__main__':
                         help='maximum input positions including decode; active KV stays on GPU')
     args=parser.parse_args()
     if args.prefix is None:args.prefix=2
+    if args.history_verify and (args.model!='mistral-repaired' or args.prefix!=2 or
+                                args.aligned_read_budget_bytes is not None or args.cohort_width is not None):
+        parser.error('history verification supports only single-stream repaired Mistral at fixed W4')
     if (args.aligned_read_budget_bytes is None)!=(args.eligible_prefixes is None):
         parser.error('supply the aligned weight budget and eligible prefixes together')
     if args.eligible_prefixes:

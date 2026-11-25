@@ -32,6 +32,48 @@ def verify_greedy(draft, target):
     return target[:],len(draft)
 
 
+def stream_verified(prompt, first, limit, advance, crop, emit, allow_draft=lambda:True):
+    """Single greedy request, fixed target. Only real output IDs are added to the draft history."""
+    if (not prompt or type(limit) is not int or limit<1 or type(first) is not int or not 0<=first<32000):
+        raise ValueError('invalid verified stream')
+    tokens=[first];emit(first)
+    stats=dict(decode_passes=0,proposed=0,accepted=0)
+    while len(tokens)<limit and tokens[-1]!=2:
+        draft=bounded_draft(prompt+tokens,limit-len(tokens)) if allow_draft() else []
+        stats['proposed']+=len(draft)
+        target=advance([tokens[-1],*draft])
+        if target is None and draft:
+            # Optional precision was lost. Re-evaluate only the real input; publish no trial ID.
+            crop(len(prompt)+len(tokens)-1)
+            draft=[];stats['decode_passes']+=1
+            target=advance([tokens[-1]])
+        chosen,matched=verify_greedy(draft,target)
+        # The newest emitted token has not itself been consumed by the target yet.
+        crop(len(prompt)+len(tokens)+len(chosen)-1)
+        stats['decode_passes']+=1;stats['accepted']+=matched
+        if len(chosen)==matched:stats['accepted_eos']=True
+        tokens.extend(chosen)
+        for token in chosen:emit(token)
+    return tokens,stats
+
+
+def committed_groups(prompt, tokens, trace, limit):
+    """Offline reconstruction from output events, not worker-provided positions or lengths."""
+    if not tokens or len(tokens)>limit or 2 in tokens[:-1] or (len(tokens)<limit and tokens[-1]!=2):
+        raise ValueError('incomplete response')
+    pos=len(prompt);i=1;widths=[];positions=[]
+    for g in trace:
+        if i>=len(tokens):raise ValueError('group after stop')
+        draft=bounded_draft(prompt+tokens[:i],limit-i)
+        emitted,count=verify_greedy(draft,g['target'])
+        if (g!=dict(prior=pos,trial=pos+1+len(draft),keep=pos+len(emitted),draft=draft,
+                    target=g['target'],emitted=emitted,accepted=count) or emitted!=tokens[i:i+len(emitted)]):
+            raise ValueError('unverified proposal or KV position')
+        i+=len(emitted);pos+=len(emitted);widths.append(1+len(draft));positions.append(pos)
+    if i!=len(tokens):raise ValueError('missing decode groups')
+    return widths,positions
+
+
 def replay_lookup(prompt,tokens):
     """Score against an already measured greedy trajectory; only the verifier sees future IDs."""
     if not prompt or not tokens or 2 in tokens[:-1] or any(type(v) is not int or not 0<=v<32000 for v in [*prompt,*tokens]):
@@ -49,3 +91,22 @@ def replay_lookup(prompt,tokens):
         i+=len(emitted);history.extend(emitted)
     return dict(groups=groups,serial_passes=len(tokens)-1,predicted_passes=len(groups),
                 proposed=sum(len(g['proposed']) for g in groups),accepted=sum(g['accepted'] for g in groups))
+
+
+PANEL_ROWS=tuple(range(3,64,8))
+
+
+def panel_summary(records):
+    """Offline opportunity on separately generated trajectories; this is not measured acceleration."""
+    from .memory_envelope import sustained_stop
+    if set(records)!={str(i) for i in PANEL_ROWS}:raise ValueError('incomplete fixed panel')
+    rows={}
+    for i in PANEL_ROWS:
+        r=records[str(i)];tokens=r['tokens']
+        if len(r['prompt'])!=16:raise ValueError('wrong prompt length')
+        stop=sustained_stop(tokens);s=replay_lookup(r['prompt'],tokens)
+        rows[str(i)]=dict(tokens=len(tokens),stop=stop,**{k:v for k,v in s.items() if k!='groups'},
+                          saved=s['serial_passes']-s['predicted_passes'])
+    serial=sum(r['serial_passes'] for r in rows.values());saved=sum(r['saved'] for r in rows.values())
+    return dict(rows=rows,output_tokens=sum(r['tokens'] for r in rows.values()),serial_passes=serial,saved_passes=saved,
+                follow_up=serial>0 and 10*saved>=serial and sum(r['saved']>=3 for r in rows.values())>=4)
