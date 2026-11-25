@@ -10,6 +10,11 @@ class ForwardReadLimit:
         self.prefixes=tuple(sorted(prefixes,reverse=True))
         self.steps=[]
 
+    def stable_for_draft(self,session):
+        """Never assume a cold first-pass admission holds for all speculative positions."""
+        return bool(self.steps and not self.steps[-1]['fallback_projections'] and
+                    self.steps[-1]['quotes']==list(session.aligned_read_quotes()))
+
     def run(self,session,state,phase,members,columns,forward):
         costs=session.aligned_read_quotes()
         prefix=next((p for p in self.prefixes if p<=len(costs) and costs[p-1]<=self.limit),None)

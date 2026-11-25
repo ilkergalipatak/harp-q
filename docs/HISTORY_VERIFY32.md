@@ -148,6 +148,31 @@ seçilir; varsayılan yol seridir. Bu ilk sürümde yalnız `--model mistral-rep
 iptal edilir, o gerçek token yeniden hesaplanır ve istek seri tamamlanır. Etkin
 KV hiçbir durumda SSD'ye sayfalanmaz.
 
+**Bütçeli komut:** [iki-zarflı kör çalışmanın](BLIND_DENSE.md) ardından
+aynı seçenek sabit W4'e ek olarak, ileri geçiş başına 4 GiB okuma sınırı,
+W4/W6 adayları ve 256/256 veya 256/1280 MiB paket cache'i için açıldı.
+Fazladan bir taslak model yüklemez. Gruplama yalnız son tam ileri geçişte
+fallback olmadığında ve güncel dört prefix'in okuma teklifleri o geçişinkiyle
+aynıysa başlayabilir. Soğuk W4 → sıcak W6 geçişinde tek doğru tokenla
+ilerler; grup içinde nominal teklif değişirse o grubun ID'lerini yayımlamaz.
+Kullanmak için Ubuntu'da:
+
+```sh
+PY=/home/ilkergalipatak/harpq-model-pilot.XXprIs/venv/bin/python
+B=/home/ilkergalipatak/harpq-budget.Q3WGPJ/fixtures
+L=/home/ilkergalipatak/harpq-authclock.wDE0M9/helper/native/cuda/libharpq_torch_projection.so
+PYTHONPATH=src:scripts "$PY" scripts/generate_packed.py --model mistral-repaired --assets "$B" --library "$L" \
+  --prompt 'one two three, one two three, one two' --max-new-tokens 8 --stream --history-verify \
+  --aligned-read-budget-bytes 4294967296 --eligible-prefixes 2 3 --cache-mib 256 1280 \
+  --compact-ram --extent-reads --trusted-demand-sha256 5c63d1b7c1c1dbee3e688554f335c5078934fa6dc32b03f53fe4a9f256866430
+```
+
+Bu komut paket okumalarını ve cache kapasitesini sınırlar; kendiliğinden
+cgroup veya GPU istemci tavanı koymaz. Seçenek verilmezse seri yol
+değişmez. İki cache düzeninde seri ve doğrulamalı çıktıları yeni bir
+dizine almak ve kontrol etmek için `scripts/budget_history_cli.sh`
+kullanılır. Komut deneyi kör panelin yerine geçen bir süre ölçümü değildir.
+
 RTX 4090'da bu komutun serbest metin kontrolünde, “Türkiye'nin başkenti”
 girdisinin sekiz çıktısı iki yolda aynıydı; taslak yoktu (7 → 7 decode).
 “one two three, one two three, one two” girdisinde her iki yolun sekiz

@@ -39,7 +39,8 @@ def stream_verified(prompt, first, limit, advance, crop, emit, allow_draft=lambd
     tokens=[first];emit(first)
     stats=dict(decode_passes=0,proposed=0,accepted=0)
     while len(tokens)<limit and tokens[-1]!=2:
-        draft=bounded_draft(prompt+tokens,limit-len(tokens)) if allow_draft() else []
+        draft=bounded_draft(prompt+tokens,limit-len(tokens))
+        if draft and not allow_draft():draft=[]
         stats['proposed']+=len(draft)
         target=advance([tokens[-1],*draft])
         if target is None and draft:
