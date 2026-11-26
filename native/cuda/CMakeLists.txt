@@ -49,6 +49,9 @@ endif()
 if(HARPQ_WIDE_RESIDENT_W4)
   target_compile_definitions(harpq_progressive_gemv PRIVATE HARPQ_WIDE_RESIDENT_W4=1)
 endif()
+if(HARPQ_RESIDENT_LANE_TABLE)
+  target_compile_definitions(harpq_progressive_gemv PRIVATE HARPQ_RESIDENT_LANE_TABLE=1)
+endif()
 target_include_directories(harpq_progressive_gemv
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>

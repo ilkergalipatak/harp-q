@@ -440,7 +440,12 @@ __global__ void CanonicalPacketKernel(const float* input, const std::uint8_t* co
 #endif
 
 #ifdef HARPQ_WIDE_RESIDENT_W4
-__global__ void WideResidentW4Kernel(const float4* input, unsigned columns,
+#ifdef HARPQ_RESIDENT_LANE_TABLE
+#define HARPQ_SELECTED_W4_KERNEL TableResidentW4Kernel
+#else
+#define HARPQ_SELECTED_W4_KERNEL WideResidentW4Kernel
+#endif
+__global__ void HARPQ_SELECTED_W4_KERNEL(const float4* input, unsigned columns,
                                      const std::uint8_t* c0, const std::uint8_t* c1,
                                      const std::uint16_t* s0, const std::uint16_t* s1,
                                      const float* bias, float* output) {
@@ -457,11 +462,23 @@ __global__ void WideResidentW4Kernel(const float4* input, unsigned columns,
     const float scale1 = __half2float(__ushort_as_half(s1[si]));
     const float4 x = input[word];
     const float activation[4] = {x.x,x.y,x.z,x.w};
+#ifdef HARPQ_RESIDENT_LANE_TABLE
+    // Each full warp covers exactly one row's 128-column scale group.
+    // Lanes 0..15 evaluate the sixteen signed int2 pairs in the original FMA order.
+    const int qa_lane = static_cast<int>((t & 3U) ^ 2U) - 2;
+    const int qb_lane = static_cast<int>(((t >> 2) & 3U) ^ 2U) - 2;
+    const float entry = fmaf(static_cast<float>(qb_lane),scale1,fmaf(static_cast<float>(qa_lane),scale0,0.0F));
+#endif
 #pragma unroll
     for (unsigned j = 0; j < 4; ++j) {
+#ifdef HARPQ_RESIDENT_LANE_TABLE
+      const unsigned pair = ((a >> (2*j)) & 3U) | (((b >> (2*j)) & 3U) << 2);
+      const float weight = __shfl_sync(0xffffffffU,entry,static_cast<int>(pair));
+#else
       const int qa = static_cast<int>(((a >> (2*j)) & 3U) ^ 2U) - 2;
       const int qb = static_cast<int>(((b >> (2*j)) & 3U) ^ 2U) - 2;
       const float weight = fmaf(static_cast<float>(qb),scale1,fmaf(static_cast<float>(qa),scale0,0.0F));
+#endif
       sums[j] = fmaf(activation[j],weight,sums[j]);
     }
   }
@@ -531,7 +548,7 @@ cudaError_t detail::LaunchPacketRows(const ProgressiveGemvIoDeviceView& io,
       ((w.original_rows == 4096 && (w.original_columns == 4096 || w.original_columns == 14336)) ||
        (w.original_rows == 14336 && w.original_columns == 4096)) &&
       reinterpret_cast<std::uintptr_t>(io.input) % alignof(float4) == 0) {
-    WideResidentW4Kernel<<<static_cast<unsigned>(w.original_rows/4),kThreadsPerBlock,0,stream>>>(
+    HARPQ_SELECTED_W4_KERNEL<<<static_cast<unsigned>(w.original_rows/4),kThreadsPerBlock,0,stream>>>(
         reinterpret_cast<const float4*>(io.input),static_cast<unsigned>(w.original_columns),
         matrix.stages[0].packed_codes,matrix.stages[1].packed_codes,
         matrix.stages[0].scale_fp16_bits,matrix.stages[1].scale_fp16_bits,io.bias,io.output);

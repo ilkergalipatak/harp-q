@@ -6,8 +6,9 @@ def require(ok,message):
     if not ok:raise ValueError(message)
 
 
-def interval(db,lo,hi,arm,ops,*,wide_rows=None):
+def interval(db,lo,hi,arm,ops,*,wide_rows=None,lane_table=False):
     require(hi>lo and arm in (0,1,2) and ops>0,'invalid capture interval')
+    require(not lane_table or wide_rows is not None,'table experiment requires the wide grid')
     for table in ('CUPTI_ACTIVITY_KIND_MEMCPY','CUPTI_ACTIVITY_KIND_MEMCPY2','CUPTI_ACTIVITY_KIND_MEMSET'):
         if db.execute('select 1 from sqlite_master where name=?',(table,)).fetchone():
             require(not db.execute(f'select 1 from {table} where start<? and end>? limit 1',
@@ -23,7 +24,8 @@ def interval(db,lo,hi,arm,ops,*,wide_rows=None):
     for a,b,name,device,*geometry in records:
         require(device==0 and prev<=a<b<=hi,'wrong device, overlap or partial kernel')
         if wide:
-            require(name=='WideResidentW4Kernel' and geometry==[wide_rows//4,1,1,256,1,1],
+            expected='TableResidentW4Kernel' if lane_table else 'WideResidentW4Kernel'
+            require(name==expected and geometry==[wide_rows//4,1,1,256,1,1],
                     'missing or incorrect resident W4 dispatch')
             mul.append(b-a)
         elif ('mul_mat_vec_q' if arm else 'ProgressiveGemvKernel') in name:mul.append(b-a)

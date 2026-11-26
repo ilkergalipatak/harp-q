@@ -40,6 +40,12 @@ class W4TraceTests(unittest.TestCase):
           insert into CUPTI_ACTIVITY_KIND_KERNEL values(10,15,4,0,1024,1,1,256,1,1,5);
           insert into CUPTI_ACTIVITY_KIND_KERNEL values(16,22,4,0,1024,1,1,256,1,1,5);""")
         self.assertEqual(interval(self.db,5,24,0,2,wide_rows=4096),dict(multiply=11,total=11))
+        with self.assertRaises(ValueError):
+            interval(self.db,5,24,0,2,wide_rows=4096,lane_table=True)
+        self.db.execute("update StringIds set value='TableResidentW4Kernel' where id=5")
+        self.assertEqual(interval(self.db,5,24,0,2,wide_rows=4096,lane_table=True),dict(multiply=11,total=11))
+        with self.assertRaises(ValueError):interval(self.db,5,24,0,2,wide_rows=4096)
+        self.db.execute("update StringIds set value='WideResidentW4Kernel' where id=5")
         with self.assertRaises(ValueError):interval(self.db,5,24,0,2)
         for changes in ('gridX=128','blockX=64','shortName=3'):
             self.db.execute('savepoint original')

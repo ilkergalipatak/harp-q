@@ -3,9 +3,11 @@
 set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-wide=OFF; audit_args=()
-if [[ $# == 4 && $4 == --wide ]]; then wide=ON; audit_args=(--wide); elif [[ $# != 3 ]]; then
-    echo 'usage: run_resident_w4.sh LLAMA_STUDY PYTHON NEW_EVIDENCE_DIRECTORY [--wide]' >&2; exit 2
+wide=OFF; lane_table=OFF; audit_args=()
+if [[ $# == 4 && $4 == --wide ]]; then wide=ON; audit_args=(--wide)
+elif [[ $# == 4 && $4 == --lane-table ]]; then wide=ON; lane_table=ON; audit_args=(--lane-table)
+elif [[ $# != 3 ]]; then
+    echo 'usage: run_resident_w4.sh LLAMA_STUDY PYTHON NEW_EVIDENCE_DIRECTORY [--wide|--lane-table]' >&2; exit 2
 fi
 llama=$(realpath -e -- "$1"); py=$(realpath -s -- "$2"); out=$(realpath -m -- "$3")
 test -x "$py"; mkdir -- "$out"
@@ -24,7 +26,7 @@ nsys --version >"$out/nsys-version"; nvcc --version >"$out/nvcc-version"; g++-12
 nvidia-smi -q >"$out/device-before"
 sha256sum "$bin/libggml-cuda.so" "$bin/libggml-base.so" "$bin/libggml-cpu.so" "$bin/libggml.so" >"$out/libraries.sha256"
 cmake -S . -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING="$wide" -DHARPQ_WIDE_RESIDENT_W4="$wide" \
-    -DPython3_EXECUTABLE="$py" \
+    -DPython3_EXECUTABLE="$py" -DHARPQ_RESIDENT_LANE_TABLE="$lane_table" \
     -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
     -DCMAKE_CUDA_ARCHITECTURES=89 -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=ON >"$out/configure.log" 2>&1
 if [[ $wide == ON ]]; then

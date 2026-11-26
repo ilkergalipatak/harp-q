@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+**Next resident W4 experiment:** [warp table protocol](RESIDENT_W4_TABLE.md).
+Off by default. Wait for the active train-screen process to finish and for
+the GPU to be idle; do not run concurrent GPU benchmarks. Require 33 native
+tests with no skips, three fixture digests, and all three Nsight audits.
+
 **Mistral tail prevalence and MLP intervention:** [protocol and counts](MISTRAL_TAIL.md).
 Ubuntu `harpq-mistral-tail.gIkjfU`. On 4,096 identical teacher-forced
 targets the fixed W4→W6 history selected an original-rank ≥1,000 token
