@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+**Finished: [why the first Mixtral router changes experts](MIXTRAL_ROUTER_CAUSES.md).**
+Same first shard and 64 positions; true BF16 3+1 source versus observed JIT.
+W2/W4/W6/W8 order-only swaps: 7/4/0/0; different expert sets: 39/21/13/7.
+Per-position pairs and actual per-forward read unions are linked in the report.
+Fixed-gate Q/K/V/O interventions reproduce all packed routes; restoring V+O source
+weights in the W4 diagnostic leaves 5/64 set differences. Not a latency/quality
+or deployable mixed-prefix result. Both independent RTX captures and audit replays
+matched byte-for-byte. Ubuntu `harpq-mixtral-router.iZ0QLq`, audit `507d71d`.
+
 **Finished: [wider pretrained block-0 panel](MIXTRAL_BLOCK0_PANEL.md).**
 No download. Sixteen fixed four-position contexts from local WikiText-derived IDs,
 new KV per context; all eight experts exercised at each prefix. At W2/W4/W6/W8,
