@@ -71,6 +71,16 @@ extern "C" const char* hq_direct_sources(void* session, std::uint64_t* count) no
     *count=static_cast<CachedChunkSession*>(session)->Stats().counters.direct_source_opens;
   });
 }
+// Same single-slot reads and general GPU/RAM LRU as the unpinned stage source.
+// The reader binds every packet to the externally trusted table before use.
+extern "C" const char* hq_open_demand_stage_source(const char* directory, std::uint64_t gpu, std::uint64_t ram,
+                                                   unsigned layout, const char* pin, void** handle) noexcept {
+  return guarded([&] {
+    if (!directory || !handle || !pin || layout != 0) throw std::invalid_argument("invalid demand stage configuration");
+    *handle = new CachedChunkSession(directory, WeightCacheConfig{262144,gpu,ram,false,false,true},
+                                     {},std::string(pin));
+  });
+}
 extern "C" const char* hq_open_extent_source(const char* directory, std::uint64_t gpu, std::uint64_t ram,
                                              unsigned layout, void** handle) noexcept {
   return guarded([&] {

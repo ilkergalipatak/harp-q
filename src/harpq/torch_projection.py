@@ -12,33 +12,38 @@ def checked(error):
     if error: raise RuntimeError(error.decode('utf8',errors='replace'))
 
 
+def _opening(gpu,ram,*,selective_base,compact_ram,reuse_stage_source,extent_reads,trusted_demand_sha256,second_ram):
+    pin=trusted_demand_sha256
+    if second_ram and not (compact_ram and pin is not None and extent_reads and reuse_stage_source):
+        raise ValueError('second stage RAM needs verified demand extents and compact RAM')
+    if extent_reads and (not reuse_stage_source or (not selective_base and (gpu or ram))):
+        raise ValueError('extent reads need a reused stage source and static or zero cache')
+    if compact_ram and (not selective_base or ram<=0):
+        raise ValueError('compact RAM needs selective base and nonzero RAM retention')
+    if pin is not None and (not reuse_stage_source or (not extent_reads and selective_base)
+            or not isinstance(pin,str) or len(pin)!=64 or any(c not in '0123456789abcdef' for c in pin)):
+        raise ValueError('demand mode needs a supported reused source and an external lowercase SHA-256')
+    if not reuse_stage_source:
+        return ('hq_open_compact_base' if compact_ram else 'hq_open_selective_base' if selective_base else 'hq_open'),()
+    layout=3 if second_ram else 2 if compact_ram else int(selective_base)
+    if pin is not None:
+        return ('hq_open_demand_extent_source' if extent_reads else 'hq_open_demand_stage_source'),(layout,pin.encode('ascii'))
+    return ('hq_open_extent_source' if extent_reads else 'hq_open_stage_source'),(layout,)
+
+
 class ProjectionSession:
     def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False,reuse_stage_source=False,
                  extent_reads=False,trusted_demand_sha256=None,second_ram=False):
+        open_name,extras=_opening(gpu,ram,selective_base=selective_base,compact_ram=compact_ram,
+            reuse_stage_source=reuse_stage_source,extent_reads=extent_reads,
+            trusted_demand_sha256=trusted_demand_sha256,second_ram=second_ram)
         demand=trusted_demand_sha256 is not None
-        if second_ram and not (compact_ram and demand and extent_reads and reuse_stage_source):
-            raise ValueError('second stage RAM needs verified demand extents and compact RAM')
-        if demand and (not extent_reads or not isinstance(trusted_demand_sha256,str) or
-                       len(trusted_demand_sha256)!=64 or any(c not in '0123456789abcdef' for c in trusted_demand_sha256)):
-            raise ValueError('demand mode requires extent reads and an external lowercase SHA-256')
-        if extent_reads and (not reuse_stage_source or (not selective_base and (gpu or ram))):
-            raise ValueError('extent reads need a reused stage source and static or zero cache')
-        if compact_ram and (not selective_base or ram<=0):
-            raise ValueError('compact RAM needs selective base and nonzero RAM retention')
         import torch
         self.device = torch.cuda.current_device()
         torch.empty(1,device=f'cuda:{self.device}')  # Make the primary context current.
         self.owner = get_ident()
         self.lib = ct.CDLL(str(Path(library).resolve()))
         ptr, u64, string = ct.c_void_p, ct.c_uint64, ct.c_char_p
-        open_name='hq_open_compact_base' if compact_ram else ('hq_open_selective_base' if selective_base else 'hq_open')
-        extras=()
-        if reuse_stage_source:
-            open_name='hq_open_extent_source' if extent_reads else 'hq_open_stage_source'
-            extras=(3 if second_ram else 2 if compact_ram else int(selective_base),)
-        if demand:
-            open_name='hq_open_demand_extent_source'
-            extras+= (trusted_demand_sha256.encode('ascii'),)
         for name, result, args in (
             (open_name,string,[string,u64,u64,*([ct.c_uint] if extras else []),*([string] if demand else []),ct.POINTER(ptr)]),('hq_close',None,[ptr]),
             ('hq_project',string,[ptr,string,ptr,u64,ptr,u64,ct.c_uint,ptr,ct.POINTER(u64),ct.c_size_t])):
