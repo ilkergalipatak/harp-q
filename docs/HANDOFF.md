@@ -17,6 +17,9 @@ Ubuntu private root `/home/ilkergalipatak/harpq-wide-w4.dsYivM`;
 oracle (`harpq-sustained-oracle-ebxxf5`), never alongside the timed panel.
 Require `study/ctest.log`, the three device traces and `study/audit.json`.
 Merely building the kernel does not pass any throughput gate.
+The separate `harpq-wide-trained-dsyivm` check is ordered after that
+unit and needs its completed audit and static archive. Expected output:
+`trained/summary.json` in the same private root; no new model download.
 
 **Finished: [real streamed packet CUDA gate](PACKET_KERNEL.md#rtx-4090-sonucu).**
 Ubuntu `harpq-packet-kernel.Tj09tB`, timed source `a83c618`, separate

@@ -39,3 +39,23 @@ PYTHONPATH=src:scripts "$PY" scripts/audit_resident_w4.py "$NEW_STUDY" "$NEW_AUD
 atlanması yürütmeyi durdurur; bir iz dosyasının dışa aktarılması başarısız
 olursa ölçümün üstüne yazılmaz. Ana model paneli ve yoğun referans
 çalışırken bu komutu çalıştırma.
+
+**Eğitilmiş ağırlıklarla ayrı sayısal kontrol.** Statik karşılaştırma
+tamamlanınca, aynı arşive bağlanan küçük bir yürütücü Layer 0 `q_proj`,
+`up_proj` ve `down_proj` matrislerini tek tek alır. Girdileri rastgele
+değildir: mevcut paketli W4 yolu “The sky is” isteminin dört ID'sini gerçek
+Mistral bloğunda GPU KV ile işler; son konumdaki gerçek aktivasyonlar ve
+üç çıkış saklanır. Her matris için W2/W4/W6/W8'in tamamı NumPy ile
+`atol=rtol=0.0002` içinde, hizalı/hizasız yerleşik sonuçlar ise bit düzeyinde
+aynı olmalıdır. W4 ayrıca paketli bloğun kendi çıktısıyla karşılaştırılır.
+Nsight, sekiz çağrı arasında yalnız hizalı W4'ün yeni çekirdeği kullandığını
+her şekil için doğrular. Bu **bir bloktaki üç matrisin** sayısal doğrulamasıdır;
+tam modelde yeni bir hız, kalite veya bellek sonucu değildir.
+
+```sh
+g++-12 -std=c++17 -O2 -Wall -Wextra -Werror scripts/wide_trained_probe.cpp -I native/include \
+    "$NEW_STUDY/build/native/cuda/libharpq_progressive_gemv.a" "$NEW_STUDY/build/native/libharpq_native.a" \
+    -lcudart -o "$PRIVATE_PROBE"
+PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 OPENBLAS_NUM_THREADS=1 \
+    "$PY" scripts/check_wide_trained.py "$NEW_STUDY" "$MATCHED_PACKET_STUDY" "$PRIVATE_PROBE" "$NEW_OUTPUT"
+```
