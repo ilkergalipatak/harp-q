@@ -1,5 +1,22 @@
 # HARP-Q handoff
 
+**Mistral tail prevalence and MLP intervention:** [protocol and counts](MISTRAL_TAIL.md).
+Ubuntu `harpq-mistral-tail.gIkjfU`. On 4,096 identical teacher-forced
+targets the fixed W4→W6 history selected an original-rank ≥1,000 token
+67 times; 16 were ID 21984, always after newline. No ID filtering. Tail
+receipt `8186787dc5214da2e1ddb92a0da1c871a93ada9b4c3f635befc84b3b690bc786`.
+Factorial source `9397330`, finished unit `harpq-mlp-factor-gikjfu`.
+Two histories × 11 interventions: down alone sufficient on both; shifting
+one stage from gate to up restored original top-1 on both, opposite did not.
+All five controls passed; independent check of both score files reproduced
+all final ranks, gaps and picks. Mirrored `build/mistral-factor-gikjfu.json`
+SHA-256 `dc93ca71329c0c0752c58fa38c4371212d00d80335bdb1c5b7c22de4d4268c28`.
+
+**Next: [train-only MLP budget screen](MISTRAL_MLP_BUDGET.md)**, preregistered
+source `f34a8bc`, same private Ubuntu root, unit `harpq-mlp-budget-gikjfu`.
+Use `budget/{standard,down,up}.npy` and `budget/summary.json`. Only down
+is the predeclared primary. Do not select a replacement if it fails.
+
 **Finished: shared Mistral outlier.** [Fixed-history intervention](MISTRAL_SPIKE.md)
 source `142b693`, Ubuntu `/home/ilkergalipatak/harpq-mistral-spike.A8lI7e`,
 unit exited successfully. Quantized MLP alone reproduced the spike; quantized

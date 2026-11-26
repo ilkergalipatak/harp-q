@@ -47,6 +47,10 @@ hedef değildi. Özgün model de hiçbir konumda 21984 seçmedi. Karma koldaki
 16 seçim farklı pencerelerde; hepsi özgünde ≥1.000 ve **hepsi yeni
 satır (13) girdisinden sonra**. İlgili 4.096 girdinin 114'ü yeni satırdı.
 Son ayrıntı keşifsel; her yeni satırda hata olduğuna işaret etmez.
+Karma kolda ilk-konum / içeride-yeni-satır / içeride-diğer ayırımında
+ağır sapmalar sırasıyla **7/64, 26/112 ve 34/3.920**. İlk konumlar
+çıkarıldığında da sorun sürer. Karma kolun 4.096 özgün sırası skorları
+ayrı ayrı sıralayıp ikili arama yaparak bağımsız yeniden kontrol edildi.
 Ubuntu `harpq-mistral-tail.gIkjfU/tail.json`, kaynak `b677dfa`, SHA-256
 `8186787dc5214da2e1ddb92a0da1c871a93ada9b4c3f635befc84b3b690bc786`.
 
@@ -76,3 +80,42 @@ PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 \
   OPENBLAS_NUM_THREADS=1 "$PY" scripts/mistral_mlp_factor.py \
   "$SPIKE_STUDY" "$TAIL_REPORT" "$UPPER_STUDY" "$PACKET_STUDY" "$ORIGINAL_PILOT" "$NEW_OUTPUT"
 ```
+
+### İki vakada sonuç
+
+Tam Mistral-7B, Ubuntu RTX 4090, FP32, TF32 kapalı; her vaka tek
+11-lane batch × aynı 40 ID. Burada lane'ler ayrı metin örnekleri değildir.
+Özgün modelin seçimi iki vakada da yeni satır (13). Tablo son konumda
+`GroupLayout` (21984) tokenının **ilgili kolun kendi skorlarındaki**
+sırasını gösterir; üstteki korpus tablosunun özgün-model sırasıyla
+karıştırılmamalı.
+
+| MLP alt ailesi (attention aksi yazılmadıkça kuantize) | Veritabanı | WikiText |
+|---|---:|---:|
+| Tüm model özgün | 11.314 | 27.839 |
+| MLP tümü özgün | 12.029 | 28.031 |
+| Yalnız gate kuantize | 6.241 | 23.837 |
+| Yalnız up kuantize | 6.244 | 20.031 |
+| Gate ve up kuantize, down özgün | 3.597 | 15.132 |
+| Yalnız down kuantize | **1** | **1** |
+| Down+gate / down+up / üçü kuantize | **1 / 1 / 1** | **1 / 1 / 1** |
+| Gate=W8, up=W4 takası | **1** | **1** |
+| Gate=W4, up=W8 takası | 32 | 5 |
+
+Tablodaki sıra 1 değilse argmax iki vakada da **13**. Yalnız down
+kuantize edildiğinde 21984'ün 13'e skor farkı +0,630 / +1,811;
+W4/W8 takasında −7,488 / −2,948. Yani bu iki bozuk geçmişte down
+kuantizasyonu hatayı tek başına üretebildi; gate/up hassasiyeti ise
+aynı down ile seçimi değiştirebildi. Tüm MLP'leri daima W8 yapmak,
+tokenı yasaklamak veya genel kaliteyi düzelttik demek için kanıt değil.
+
+Gate/up takasında **32 katmanın her birinde** bir residual aşaması 112
+paket, 15.599.808 mantıksal B, 16.056.320 hizalı B. Alınan ve bırakılan
+aşama bunlarda birebir eşit. Beş referans karşılaştırmasının her birinde
+40 argmax aynı; en büyük mutlak logit farkı 0,00042534. Ayrıca kaydedilen
+iki 11×40×32.000 skor dizisi SHA-256 ile yeniden açılıp son konumdaki
+22 sonuç tam sıralama/ikili arama ve FP64 fark ile yeniden hesaplandı.
+Kaynak `9397330`, Ubuntu `harpq-mistral-tail.gIkjfU/factor/summary.json`,
+SHA-256 `dc93ca71329c0c0752c58fa38c4371212d00d80335bdb1c5b7c22de4d4268c28`.
+Sonraki taramanın [sabit kararı](MISTRAL_MLP_BUDGET.md) bu iki
+geçmişin dışında, train bölümündedir.
