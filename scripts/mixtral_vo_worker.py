@@ -23,6 +23,7 @@ from harpq.lazy_experts import LazyExperts, bound_bytes
 from harpq.mistral_packing import native_checksum
 from harpq.mixtral_plan import FIRST,FIRST_SHA,FIRST_SIZE
 from harpq.mixtral_vo import FAST_LIB, panel, stage
+from harpq.mixtral_phase import ARMS, GROUPS, depths, read_panel
 from harpq.moe_demand import group_options
 from harpq.streamed_expert import GuardedMixtralMoE, RoutedPacketLinear
 from harpq.streamed_tinyllama import PacketLinear
@@ -39,7 +40,7 @@ def source(block,layout,shared,ids,a):
     with safe_open(a.shard,framework='pt',device='cpu') as f:
         emb=f.get_slice('model.embed_tokens.weight')
         require(emb.get_dtype()=='BF16' and emb.get_shape()==[32000,4096],'wrong embedding')
-        rows=torch.cat([emb[i:i+1].float() for i in ids.ravel().tolist()]).reshape(len(ids),4,-1)
+        rows=torch.cat([emb[i:i+1].float() for i in ids.ravel().tolist()]).reshape(*ids.shape,-1)
         for n in layout:
             w=f.get_tensor(n+'.weight')
             require(w.dtype==torch.bfloat16 and tuple(w.shape)==tuple(layout[n]),'bad BF16 matrix')
@@ -51,7 +52,7 @@ def source(block,layout,shared,ids,a):
     return rows
 
 
-def bind(block,layout,receipt,a,stack):
+def bind(block,layout,receipt,a,stack,p):
     options=group_options(a.package,RECEIPT,'demand-stage',TABLE)
     def open_group(path):
         return ProjectionSession(a.library,path,0,0,**options(path))
@@ -60,7 +61,7 @@ def bind(block,layout,receipt,a,stack):
     def owner(session):
         return SimpleNamespace(session=session,prefix=2,prefill=True,names=[],counts=Counter(),memory=Counter())
     sa,se=owner(att),owner(experts)
-    sa.matrix_prefixes={n:stage(n,a.p) for n in ATTN}
+    sa.matrix_prefixes={n:stage(n,p) for n in ATTN}
     for n in layout:
         if n in SHARED:continue
         parent,leaf=n.removeprefix(BASE).rsplit('.',1)
@@ -72,6 +73,29 @@ def bind(block,layout,receipt,a,stack):
     return sa,se
 
 
+class DenseSplit(torch.nn.Module):
+    """One causal full-sequence oracle: select V/O weight by input position."""
+    def __init__(self,high,low):
+        super().__init__()
+        self.high,self.low=high,low
+
+    def forward(self,x):
+        require(x.ndim==3 and x.shape[:2]==(1,14),'wrong phase-oracle shape')
+        return torch.cat((torch.nn.functional.linear(x[:,:6],self.high),
+                          torch.nn.functional.linear(x[:,6:],self.low)),dim=1)
+
+
+def dense_attention(block,folder,layout,crc,hi,lo):
+    if hi!=lo:
+        dense_package(block,folder,ATTN,dict(zip(ATTN,(2,2,lo,lo))),layout,crc)
+        lower=[block.get_submodule(n.removeprefix(BASE)).weight for n in ATTN[2:]]
+    dense_package(block,folder,ATTN,dict(zip(ATTN,(2,2,hi,hi))),layout,crc)
+    if hi!=lo:
+        for n,w in zip(ATTN[2:],lower,strict=True):
+            par,leaf=n.removeprefix(BASE).rsplit('.',1)
+            setattr(block.get_submodule(par),leaf,DenseSplit(block.get_submodule(n.removeprefix(BASE)).weight,w))
+
+
 @torch.inference_mode()
 def run(a):
     os.environ['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
@@ -81,9 +105,17 @@ def run(a):
             and (a.shard is not None)==bf16 and (a.p==0)==bf16,'wrong device or mode')
     if clock:require(re.search(r'^TracerPid:\s+0$',Path('/proc/self/status').read_text(),re.M),'traced clock')
     lib=sha256_file(a.library)
-    require(lib==(FAST_LIB if clock else LIB) and sha256_file(a.prompts)==PROMPTS
-            and sha256_file(a.old)==IDS_SHA,'changed library or panel source')
-    ids=panel(np.load(a.prompts,allow_pickle=False),select_ids(np.load(a.old,allow_pickle=False)))
+    require(lib==(FAST_LIB if clock else LIB),'changed library')
+    phase=a.phase_panel is not None
+    if phase:
+        require((a.p in ARMS or bf16) and a.prompts is None and a.old is None,'invalid phase arm')
+        ids=read_panel(a.phase_panel)
+        hi,lo=divmod(a.p,10)
+    else:
+        require(a.p in (0,2,3,4) and a.prompts and a.old and sha256_file(a.prompts)==PROMPTS
+                and sha256_file(a.old)==IDS_SHA,'changed prior panel or arm')
+        ids=panel(np.load(a.prompts,allow_pickle=False),select_ids(np.load(a.old,allow_pickle=False)))
+        hi=lo=a.p
     receipt,cfg,layout,shared,catalog=setup(SimpleNamespace(package=a.package,kind='pretrained',receipt_sha=RECEIPT))
     with torch.device('meta'):block=MixtralDecoderLayer(cfg,layer_idx=0)
     rotary=MixtralRotaryEmbedding(cfg,device='cuda')
@@ -96,16 +128,16 @@ def run(a):
         require(meta['ids']==ids.tolist() and meta['shard']==FIRST_SHA and
                 meta['rows']==sha256_file(a.inputs/'rows.npy'),'wrong frozen embeddings')
         x=torch.from_numpy(np.load(a.inputs/'rows.npy',allow_pickle=False))
-    require(x.shape==(13,4,4096) and x.dtype==torch.float32 and x.isfinite().all(),'invalid panel')
+    require(x.shape==(*ids.shape,4096) and x.dtype==torch.float32 and x.isfinite().all(),'invalid panel')
     x=x.cuda().to(torch.bfloat16 if bf16 else torch.float32)
     reports=[]
     with ExitStack() as stack:
         if trace or clock:
-            sa,se=bind(block,layout,receipt,a,stack)
+            sa,se=bind(block,layout,receipt,a,stack,hi)
         elif not bf16:
             crc=native_checksum(a.library)
             # Independent of the native scheduler; Q/K and all experts stay at W4.
-            dense_package(block,a.package/'attention',ATTN,dict(zip(ATTN,(2,2,a.p,a.p))),layout,crc)
+            dense_attention(block,a.package/'attention',layout,crc,hi,lo)
             for e in range(8):
                 path=a.package/'experts'/f'expert-{e}'
                 bound_bytes(path/'manifest.json',catalog[e]['manifest_sha256'],65536)
@@ -124,8 +156,12 @@ def run(a):
                     state.names.clear();state.counts.clear()
                 steps.append(step)
             if trace:print('harpq_vo_case',a.p,i,file=sys.stderr,flush=True)
-            values=forward(block,rotary,cfg,z,[4] if a.mode=='dense' else [3,1],
-                check if trace or clock else None,a.p if trace else None,clocks if clock else None)
+            groups=[z.shape[1]] if a.mode=='dense' else GROUPS if phase else [3,1]
+            def switch(pos):
+                sa.matrix_prefixes={n:stage(n,depths(a.p,pos)) for n in ATTN}
+            values=forward(block,rotary,cfg,z,groups,check if trace or clock else None,
+                           a.p if trace else None,clocks if clock else None,
+                           switch if phase and (trace or clock) else None)
             require(all(np.isfinite(v).all() for v in values.values()),'nonfinite output')
             hashes={k:sha256(v.tobytes()).hexdigest() for k,v in values.items()}
             if not clock:np.savez(a.out/f'{i}.npz',**values)
@@ -137,7 +173,7 @@ def run(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('mode',choices=('bf16','dense','trace','clock'))
-    p.add_argument('p',type=int,choices=(0,2,3,4))
-    for key in ('package','library','old','prompts','inputs','out','shard'):
-        p.add_argument('--'+key,type=Path,required=key!='shard')
+    p.add_argument('p',type=int,choices=(0,2,3,4,*ARMS))
+    for key in ('package','library','old','prompts','inputs','out','shard','phase-panel'):
+        p.add_argument('--'+key,type=Path,required=key in ('package','library','inputs','out'))
     run(p.parse_args())

@@ -84,11 +84,12 @@ def all_experts_forward(moe,hidden):
     return out.reshape_as(hidden),logits
 
 
-def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None,elapsed_ns=None):
+def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None,elapsed_ns=None,before_group=None):
     require(x.dtype in (torch.float32,torch.bfloat16) and
             (elapsed_ns is None or witness_prefix is None),'invalid block timing or dtype')
     cache=DynamicCache();pos=0;h=[];router=[];top=[];old=None
     for size in groups:
+        if before_group is not None:before_group(pos)
         z=x[:,pos:pos+size].contiguous();t=torch.arange(pos,pos+size,device=x.device)
         mask=torch.zeros((size,pos+size),device=x.device,dtype=x.dtype).masked_fill_(
             torch.arange(pos+size,device=x.device)[None,:]>t[:,None],torch.finfo(x.dtype).min)[None,None]
