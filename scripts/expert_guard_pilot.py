@@ -32,7 +32,7 @@ def setup(a):
     device_settings()
 
 
-def worker(a):
+def worker(a, *, routes=ROUTES):
     import torch
     from harpq.streamed_expert import GuardedMixtralMoE
     from harpq.torch_projection import ProjectionSession
@@ -42,23 +42,23 @@ def worker(a):
         before=read_bytes();session=ProjectionSession(a.lib,path,gpu,ram,reuse_stage_source=True)
         events.append([int(path.name.split('-')[1]),read_bytes()-before]);return session
     with torch.inference_mode():
-        raw=make_router(a.meta);xs=[inputs(i+2,[pair]) for i,pair in enumerate(ROUTES)]
+        raw=make_router(a.meta);xs=[inputs(i+2,[pair]) for i,pair in enumerate(routes)]
         files=sorted(p for p in a.packages.rglob('*') if p.is_file())
         require(len(files)==57,'wrong cold corpus');pages=cold_private(a.packages,files)
         with LazyExperts(a.packages,SET_SHA,torch.cuda.current_device(),native) as pool:
             monitor=CountedSession(pool);st=bind_experts(raw,monitor);st.prefix=3
             block=GuardedMixtralMoE(raw,pool) if a.guard else raw
             require(not events,'eager open')
-            for i,(x,pair) in enumerate(zip(xs,ROUTES,strict=True)):
+            for i,(x,pair) in enumerate(zip(xs,routes,strict=True)):
                 monitor.calls.clear();monitor.block_deltas.clear();before=read_bytes();j=len(events)
                 y,g=block(x.unsqueeze(0));torch.cuda.synchronize();proc=read_bytes()-before
                 require(torch.equal(g,x[:,:8]) and g.softmax(-1).topk(2).indices.tolist()==[list(pair)]
                         and torch.isfinite(y).all().item(),'wrong selection or output')
                 f=out/f'{i}.npy';np.save(f,y[0].cpu().numpy(),allow_pickle=False)
                 steps.append(dict(sha=sha256_file(f),opens=events[j:],process=proc,calls=monitor.calls.copy()))
-            require(not a.guard or block.decisions==len(ROUTES),'missing protected decode')
-    save(out/'report.json',dict(lib=LIB,package=SET_SHA,routes=ROUTES,tier=a.tier,guard=a.guard,
-         device=torch.cuda.get_device_name(),pages=pages,route_id_d2h=16*len(ROUTES) if a.guard else 0,steps=steps))
+            require(not a.guard or block.decisions==len(routes),'missing protected decode')
+    save(out/'report.json',dict(lib=LIB,package=SET_SHA,routes=routes,tier=a.tier,guard=a.guard,
+         device=torch.cuda.get_device_name(),pages=pages,route_id_d2h=16*len(routes) if a.guard else 0,steps=steps))
     print(a.tier,a.guard,[len(x['opens']) for x in steps],flush=True)
 
 
@@ -85,7 +85,7 @@ def oracle(a, *, routes=ROUTES):
     save(a.out/'report.json',dict(sha=report,lib=LIB,package=SET_SHA,routes=routes))
 
 
-def audit(a):
+def audit(a, *, routes=ROUTES, tiers=TIERS):
     import json
     catalog=json.loads(bound_bytes(a.packages/'expert-set.json',SET_SHA,65536));layouts={}
     for e,entry in enumerate(catalog['experts']):
@@ -93,20 +93,22 @@ def audit(a):
         for m in json.loads(bound_bytes(p,entry['manifest_sha256'],65536))['matrices']:
             layouts[m['id']]=ChunkLayout(m['original_shape'],m['group_size'],4,m['chunk_tile_columns'])
     gold=read(a.out/'oracle/report.json')
-    require(gold['lib']==LIB and gold['package']==SET_SHA and gold['routes']==list(map(list,ROUTES)),
+    require(gold['lib']==LIB and gold['package']==SET_SHA and gold['routes']==list(map(list,routes))
+            and len(gold['sha'])==len(routes),
             'foreign dense oracle')
     receipts={};sums={};hashes=None;worst=0.;lab=('sessions','setup_reads','process','ssd_physical','weight_h2d','gpu_hits','ram_hits')
     pages=sum((p.stat().st_size+4095)//4096 for p in a.packages.rglob('*') if p.is_file())
-    for tier in TIERS:
+    control_bytes=16*len(routes)
+    for tier in tiers:
         for guard in (False,True):
             key=tier+str(int(guard));d=a.out/key;r=read(d/'report.json')
             receipts[key]=sha256_file(d/'report.json')
             require((r['guard'],r['tier'],r['lib'],r['package'],r['routes'],r['route_id_d2h'])==
-                    (guard,tier,LIB,SET_SHA,list(map(list,ROUTES)),80 if guard else 0)
+                    (guard,tier,LIB,SET_SHA,list(map(list,routes)),control_bytes if guard else 0)
                     and (r['pages'],r['device'])==(pages,'NVIDIA GeForce RTX 4090')
-                    and len(r['steps'])==len(ROUTES),'wrong trial or routing controls')
+                    and len(r['steps'])==len(routes),'wrong trial or routing controls')
             lru=[];v=dict.fromkeys(lab,0);h=[]
-            for i,(s,pair) in enumerate(zip(r['steps'],ROUTES,strict=True)):
+            for i,(s,pair) in enumerate(zip(r['steps'],routes,strict=True)):
                 lru,opens=expect_sessions(lru,[list(pair)],guard)
                 require([e for e,_ in s['opens']]==opens,'wrong opened experts')
                 counted=s['calls'];expected=expected_calls([list(pair)])
@@ -129,8 +131,8 @@ def audit(a):
                 h.append(s['sha']);worst=max(worst,float(np.max(np.abs(y-ref))))
             require(hashes is None or h==hashes,'different native outputs');hashes=h
             sums[key]=v
-    save(a.out/'audit.json',dict(lib=LIB,package=SET_SHA,routes=ROUTES,totals=sums,native_vectors=30,
-         dense_max_abs=worst,hashes=hashes,guard_route_id_bytes=80,cold_pages=pages,
+    save(a.out/'audit.json',dict(lib=LIB,package=SET_SHA,routes=routes,totals=sums,native_vectors=len(sums)*len(routes),
+         dense_max_abs=worst,hashes=hashes,guard_route_id_bytes=control_bytes,cold_pages=pages,
          workers=receipts,oracle=sha256_file(a.out/'oracle/report.json')))
     print(sums,worst,flush=True)
 
