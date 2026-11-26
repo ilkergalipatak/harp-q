@@ -87,3 +87,21 @@ Yeni GPU ölçümü için [geçici servis tarifinde](CONSTRAINED_W6.md#tekrar-ve
 her seferinde yeni çıktı kullan; yalnız kompakt kolda `--compact-ram` ekle.
 Normal kullanımda [üretim komutuna](PACKET_PREFILL.md#kendi-metninle-çalıştırma)
 aynı bayrak eklenebilir. Eski bir .so kompakt kolda kullanılamaz.
+
+## Sonraki deney: boş kalmış ayrılmış RAM
+
+Geniş cache'in boş kalması **tek başına** SSD veya hız kazancı değildir.
+`scripts/mistral_spare_ram.py NATIVE_STUDY NEW_JSON` onaylı Mistral
+indeksinden temel yerleşimi yeniden hesaplar; taban doluluğu ve isabetleri
+her iki bütçede gerçek native koşunun sekiz raporuyla eşleşmeden tahmin
+üretmez. Yalnız tüm temel paketler GPU veya RAM'e sığdıktan sonra ikinci
+2-bit aşamanın paketleri, azalan gerçek boy ve sabit matris/indeks sırasıyla,
+ayrılmış RAM'in geri kalanına 64 B hizalı sığdırılır. Kredi hesabı paket
+başına 4 KiB hizalıdır. Araç hiçbir ağırlık paketini okumaz, çalışma zamanı
+politikasını değiştirmez, gecikme ölçmez.
+
+Uygulama için ayrı koşul: ilk kullanım doğrulanana kadar rezervasyonu isabet
+sayma; W2 çıplak taban hesabında W4 paketine kredi verme; birleştirilmiş
+SSD okumasını bir RAM isabetinin üzerinden geçirme; reset ve hata sonrası
+baytları ayrı sınama. Önce aynı W4/W6 hassasiyetinde sıfır toleranslı trafik
+hesabı ve tam sözlük eşliği, sonra ayrı bir AB/BA gecikme karşılaştırması.
