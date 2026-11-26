@@ -17,19 +17,20 @@ error 3.96e-5. `dense/summary.json` SHA-256
 `f96366ad950e320b39d1b066b1070254a376c740ceb8cdc0ab00a0a1f232df2e`.
 This replay uses quantized weights, not the original checkpoint.
 
-**Resident W4 candidate:** [frozen counterfactual and reproduction](RESIDENT_W4_WIDE.md).
+**Finished: resident W4 candidate and trained witness.** [RTX results and reproduction](RESIDENT_W4_WIDE.md).
 Ubuntu private root `/home/ilkergalipatak/harpq-wide-w4.dsYivM`;
-`harpq-wide-w4-dsyivm.service` is intended to run **after** the sustained
-oracle (`harpq-sustained-oracle-ebxxf5`), never alongside the timed panel.
-Require `study/ctest.log`, the three device traces and `study/audit.json`.
-Merely building the kernel does not pass any throughput gate.
-The separate `harpq-wide-trained-dsyivm` check is ordered after that
-unit and needs its completed audit and static archive. Expected output:
-`trained/summary.json` in the same private root; no new model download.
+`study/ctest.log`: 33/33 native passed, no skips. Matched ggml b6000:
+only rotating 14336×4096 passed the 85% gate (median 99.74%, six matched
+orders). Four cells below, square/hot inconclusive on clocks. Not a general
+W4 pass or an SSD-path speedup. The separate trained q/up/down witness passed
+all prefixes, with dispatch verified in independent traces, no download.
+Receipts mirrored as `build/resident-wide-dsyivm-{audit,trained}.json`.
 
-**Original Mistral on the four sustained histories:** `harpq-packet-lang-ebxxf5`
-follows the wide/trained unit to avoid any interference. Scientific inputs
-are the completed packet and dense receipts, not the W4 timing result.
+**Finished: original Mistral on four sustained histories.** Language report
+`404197d807e52710402ae591c1bc966eab7b618e3b32ab782323563ea80c1b11`.
+In the 4 GiB database history, output #6 is `GroupLayout` (ID 21984),
+rank 11,314 under the original. The low-budget trace on the very same
+history still ranked it second behind newline. Do not pool divergent histories.
 Output at `harpq-sustained-packet.ebxxF5/language.json`, with independent
 score files in `language/`. The two prompt losses use identical labels;
 free-response distributions must not be paired past the first different ID.

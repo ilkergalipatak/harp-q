@@ -133,6 +133,31 @@ Ters sıra tekrarları yeni dil örneği sayılmaz. İki istem; genel dil
 kalitesini, kör korpus perplexity'sini veya rakiplere Pareto üstünlüğünü
 kanıtlamaz. Bu, aynı kuantize ağırlıklara karşı kernel doğrulamasından ayrıdır.
 
+**Özgün checkpoint sonucu:** İki resmî shard doğrulandı; özgün ağırlıklar
+FP32'ye genişletilerek tüm model aynı girişlerde çalıştırıldı.
+NLL aynı gerçek istem etiketlerindedir (nat/token, düşük daha iyi).
+Son sütunda ise özgün model, ilgili HARP-Q yanıtının *kendi* geçmişini
+görür; iki yanıt ayrıştıktan sonra aynı soruya verilmiş iki karar değildir.
+
+| İstem | Etiket | Özgün NLL | 2 GiB NLL | 4 GiB NLL | Kendi geçmişinde özgün top-1 ile eşleşme (2 / 4 GiB) |
+|---|---:|---:|---:|---:|---:|
+| Köprü | 25 | 2,6662 | 2,6904 | 2,6918 | 23/32 · 24/32 |
+| Veritabanı | 34 | 2,8677 | 2,9206 | 2,9112 | 26/32 · 29/32 |
+
+Ortak geçmişteki üretim kararlarına inince köprüde 2/2 ve 1/2, veritabanında
+5/6 ve 4/6 eşleşti (dar / geniş). İki geniş-bütçe yanıtında da aynı
+aykırı ID **21984** (`GroupLayout`) seçildi. Köprüde 16. kararda özgün sıra
+6.897; bu noktada bütçelerin geçmişleri zaten farklı. Veritabanında 6.
+kararda özgün sıra **11.314**; iki bütçe **birebir aynı geçmişi** görüyor.
+Bu son konumda `logit[21984] − logit[13]` (13 = yeni satır) özgünde
+−19,32246, dar bütçede −0,46608, genişte +1,49999. Yalnızca geniş
+bütçede argmax'ın değişmesi, sapmanın yalnızca geniş bütçede başladığı
+anlamına gelmez. Tokenı yasaklamak veya iki örneği kalibrasyon verisine
+katmak bu bulgunun testi değildir.
+
+Rapor `language.json` SHA-256:
+`404197d807e52710402ae591c1bc966eab7b618e3b32ab782323563ea80c1b11`.
+
 **İlk sıra: yerleşim gözlemi, hız sonucu değil.** Ubuntu
 `harpq-sustained-packet.ebxxF5/panel/case-00` … `case-07` kayıtlarında,
 iki istem × iki bellek sınırındaki dört çiftin tamamında iki çekirdeğin

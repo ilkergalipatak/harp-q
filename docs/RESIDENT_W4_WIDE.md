@@ -40,6 +40,36 @@ atlanması yürütmeyi durdurur; bir iz dosyasının dışa aktarılması başar
 olursa ölçümün üstüne yazılmaz. Ana model paneli ve yoğun referans
 çalışırken bu komutu çalıştırma.
 
+## RTX 4090 sonucu: altı koşuldan biri %85 eşiğini geçti
+
+Ölçülen kaynak `52f041d`, Ubuntu 24.04.4, RTX 4090/SM89, sürücü
+580.178.04, CUDA 12.0.140, Release, G++12. Gerçek ggml b6000 Q4_0 ve
+Q4_1 kütüphaneleri kullanıldı. 33/33 native test atlanmadan, 497 Python
+testi ve iki golden kontrolü geçti. Her bankadaki bütün satırlar üç hesapta
+da tam sayı referansıyla eşleşti. İz her HARP aralığında özel çekirdeğin
+256 kez gerçekten çalıştığını doğruladı.
+
+| Çıktı × girdi | Aynı matris: medyan [min–maks] | L2'yi aşan bankalar: medyan [min–maks] |
+|---|---:|---:|
+| 4.096 × 4.096 | %47,67 [44,44–48,06]¹ | %81,01 [74,97–81,22] |
+| 14.336 × 4.096 | %40,53 [40,08–42,75] | **%99,74 [98,33–101,59] — geçti** |
+| 4.096 × 14.336 | %36,41 [35,28–37,78] | %75,58 [73,79–76,53] |
+
+Payda her tekrarda daha hızlı statik çarpmadır; Q8_1 aktivasyon hazırlığı
+dahil değildir. Her hücrede altı ayrı sıra var. ¹ Kare/sıcak koşulda bir
+sıra saat kontrolünü geçmediği için resmi karar “saatler nedeniyle
+belirsiz”; gözlenen altı oran da %85'in altında. Diğer beş hücrede
+saatler 6/6 eşleşti; bunların dördü eşik altında kaldı.
+
+Geçen koşulda bir çarpmanın medyan cihaz süresi: HARP-Q **37,931 µs**,
+Q4_0 **37,847 µs**, Q4_1 **41,689 µs**. Aynı sayıda ağırlığı olan
+ters şekil yalnız %75,58 verdi. Tek bir şeklin başarısı genel W4 kabulü
+değildir. Veriler önceden GPU'da: SSD okuma, aktarım, KV veya uçtan uca
+üretim zamanı ölçülmedi. Aday varsayılan olarak kapalı kalır.
+
+Ubuntu `harpq-wide-w4.dsYivM/study/audit.json`, SHA-256:
+`d2c800c33a52343585f7212c2ad7b05730a770b2e4feaeecc14e2b181533da31`.
+
 **Eğitilmiş ağırlıklarla ayrı sayısal kontrol.** Statik karşılaştırma
 tamamlanınca, aynı arşive bağlanan küçük bir yürütücü Layer 0 `q_proj`,
 `up_proj` ve `down_proj` matrislerini tek tek alır. Girdileri rastgele
@@ -59,3 +89,14 @@ g++-12 -std=c++17 -O2 -Wall -Wextra -Werror scripts/wide_trained_probe.cpp -I na
 PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 OPENBLAS_NUM_THREADS=1 \
     "$PY" scripts/check_wide_trained.py "$NEW_STUDY" "$MATCHED_PACKET_STUDY" "$PRIVATE_PROBE" "$NEW_OUTPUT"
 ```
+
+**Eğitilmiş matris sonucu:** Kaynak `fe733fa`, girdi ID'leri
+`[1, 415, 7212, 349]`. Üç matris × dört hassasiyetin hepsi geçti.
+Tüm satırlarda hizalı ve hizasız yürütme bit düzeyinde aynıydı. NumPy'ye
+en büyük mutlak fark q/up/down için sırasıyla 1,91e-6 / 2,38e-7 /
+5,59e-9; gerçek W4 paket çıktısına karşı en büyük fark 9,54e-7.
+Üç ayrı CUDA izi her matrisin sekiz çağrısından yalnız hizalı W4'te
+özelleştirilmiş çekirdeği gördü. Bu deneme gerçek eğitilmiş ağırlıklarla
+sayısal kontroldür; yukarıdaki hızlar ise kontrollü test matrislerinindir.
+`trained/summary.json` SHA-256:
+`6f99bf471a90410bc95125d28095da2e0d63633e19646047e3944f52c0bba89a`.
