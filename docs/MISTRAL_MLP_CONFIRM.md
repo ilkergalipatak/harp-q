@@ -42,3 +42,26 @@ PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
   "$STUDY/inputs" "$ORIGINAL_MISTRAL_PILOT" "$PACKET_KERNEL_ROOT/study" \
   "$GGML_SCORE_CONTROL" "$Q4_K_M_GGUF" "$NEW_OUTPUT"
 ```
+
+## Sonuç: dört kalite koşulu da geçti
+
+| Aynı 4.096 hedef | NLL | PPL | Özgün top-1 ile aynı | Gerçek hedef ilk seçim | Ağır sapma (21984 hariç) |
+|---|---:|---:|---:|---:|---:|
+| Özgün Mistral | 2,91695 | 18,485 | 4.096 | 1.808 | 0 (0) |
+| llama.cpp Q4_K_M | 2,93072 | 18,741 | 3.829 | 1.808 | 1 (1) |
+| Standart HARP-Q | 3,13441 | 22,975 | 3.380 | 1.726 | 65 (51) |
+| HARP-Q gate=W4/up=W6/down=W8 | 3,11309 | 22,490 | 3.399 | 1.743 | 46 (46) |
+
+Birincil fark **−0,02132 nat/hedef**, eşlenik %95 aralık
+**[−0,03696; −0,00621]**. 37/64 pencere kazandı. Standart yolun 65 ağır
+hatanın 19'u kalktı; kalan 46 aynı konumlarda, yeni ağır hata yok.
+21984 seçimi 14'ten 0'a indi. Ortak 512 W4 konumunda en büyük mutlak
+logit farkı sıfır. Bu, standart HARP-Q'ya karşı doğrulama; Q4_K_M'ye
+üstünlük değil. Dört kol aynı gerçek etiketleri puanladı; HARP ve özgün
+FP32 hesap (TF32 kapalı), batch=64 × 64 konum. RTX 4090/Ubuntu, zamanlama yok.
+Puanlar `fd2f9cb`, `scores/summary.json` SHA-256
+`c159ef7df74ec8db5779350ec068570096dd95a7f7b2003e8f35ea8276c7dd86`.
+CPU'daki bağımsız program dört skor dizisini ve iki GGUF yarısının kaydını
+yeniden açtı; doğrudan daha yüksek skor sayımıyla sıraları, FP64 kayıpları
+ve eşlenik aralığı doğruladı. Kaynak `b669f11`, `proof.json` SHA-256
+`0c798f001be9d570b08ae23205119f2ab93c8c063cfa2ebb470a9d65bb9d5bd8`.

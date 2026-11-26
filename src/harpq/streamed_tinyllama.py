@@ -21,12 +21,14 @@ class PacketLinear(torch.nn.Module):
         n=projection_rows(x.shape,self.cols,prefill,getattr(state,'cohort_rows',False))
         if not x.is_contiguous():
             raise ValueError(f'invalid activation view for {self.name}')
+        schedule=getattr(state,'matrix_prefixes',None)
+        prefix=state.prefix if schedule is None else schedule[self.name]
         if n==1:
-            y,c=state.session.project(self.name,x.view(-1),self.rows,state.prefix)
+            y,c=state.session.project(self.name,x.view(-1),self.rows,prefix)
         else:
-            y,c=state.session.project_rows(self.name,x.view(n,self.cols),self.rows,state.prefix)
-        nominal=c['effective']==state.prefix and not c['stop'] and not c['discarded']
-        fallback=prefill and c['stop'] in (1,2) and 1<=c['effective']<state.prefix
+            y,c=state.session.project_rows(self.name,x.view(n,self.cols),self.rows,prefix)
+        nominal=c['effective']==prefix and not c['stop'] and not c['discarded']
+        fallback=prefill and c['stop'] in (1,2) and 1<=c['effective']<prefix
         if (not (nominal or fallback) or c['activation_h2d'] or c['activation_d2h']):
             raise ValueError(f'failed nominal projection {self.name}: {c}')
         if fallback:
