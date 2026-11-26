@@ -25,7 +25,7 @@ from harpq.mistral_packing import native_checksum
 from harpq.mixtral_plan import validate_block_source
 from harpq.moe_demand import group_options
 from harpq.quantization import dequantize_prefix
-from harpq.streamed_expert import RoutedPacketLinear
+from harpq.streamed_expert import GuardedMixtralMoE,RoutedPacketLinear
 from harpq.streamed_tinyllama import PacketLinear
 from harpq.torch_projection import ProjectionSession
 from check_routed_experts import CountedSession,block_bytes
@@ -121,6 +121,8 @@ def run(a):
     if a.mode!='original':require(a.shard is None and a.metadata is None,'shard forbidden on packed path')
     data={};crc=native_checksum(a.library)
     packed=a.mode in ('stream','all-experts')
+    protected=getattr(a,'protect_current',False)
+    require(not protected or a.mode=='stream','protection requires native selected-expert routing')
     opening=getattr(a,'opening','stage')
     pin=getattr(a,'demand_set_sha256',None)
     if not packed and (opening!='stage' or pin is not None):raise ValueError('opening policy requires native block')
@@ -156,6 +158,7 @@ def run(a):
                     if a.mode=='all-experts':
                         module=block.block_sparse_moe
                         module.forward=MethodType(all_experts_forward,module)
+                    if protected:block.block_sparse_moe=GuardedMixtralMoE(block.block_sparse_moe,lazy)
                 elif a.mode=='oracle':
                     dense_package(block,d/'attention',ATTN,p,layout,crc)
                     for e in range(8):
@@ -181,6 +184,7 @@ def run(a):
                     attention.calls.clear();moe.calls.clear()
                 block.eval()
                 values=forward(block,rotary,cfg,x,[3,1] if packed else [4],check if packed else None,p if witness else None)
+                if protected:require(block.block_sparse_moe.decisions==1,'guard must skip prefill and see one decode')
                 require(all(np.isfinite(v).all() for v in values.values()),'nonfinite block result')
                 hashes={}
                 for k,v in values.items():
@@ -188,13 +192,16 @@ def run(a):
                 data[p]=dict(hashes=hashes,steps=steps)
             del block
             print(a.mode,'prefix',p,flush=True)
-    dump(a.out/'report.json',dict(mode=a.mode,kind=a.kind,receipt=a.receipt_sha,device=torch.cuda.get_device_name(),
-        torch=torch.__version__,library=sha256_file(a.library),data=data,opening=opening,demand_set=pin))
+    report=dict(mode=a.mode,kind=a.kind,receipt=a.receipt_sha,device=torch.cuda.get_device_name(),
+        torch=torch.__version__,library=sha256_file(a.library),data=data,opening=opening,demand_set=pin)
+    if protected:report.update(protect_current=True,route_id_control_d2h=4*2*8)
+    dump(a.out/'report.json',report)
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=('stream','all-experts','oracle','original'))
     parser.add_argument('--io-witness',action='store_true',help='mark forward ranges in direct SQE stderr and record Linux block reads')
+    parser.add_argument('--protect-current',action='store_true',help='reserve existing single-token top-2 sessions; leave prefill unchanged')
     parser.add_argument('--opening',choices=('stage','extent','demand'),default='stage')
     parser.add_argument('--demand-set-sha256',help='externally trusted nine-group index pin for demand opening')
     parser.add_argument('--kind',choices=('fixture','pretrained'),required=True)

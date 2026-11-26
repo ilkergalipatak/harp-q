@@ -46,6 +46,26 @@ class LazyExpertTests(unittest.TestCase):
             with self.assertRaises(ValueError):pool.project('8.0',None,1,1)
             self.assertFalse(self.live)
 
+    def test_current_token_pins_only_its_two_sessions_without_eager_open(self):
+        for e in (0,2,6):self.add(e)
+        with LazyExperts(self.root,self.sha,0,self.open) as pool:
+            for e in (2,6):pool.project(f'{e}.0')
+            with pool.protect_current((2,0)):
+                self.assertEqual(sum(pool.opens),2)
+                pool.project('0.0');pool.project('2.0')
+                with self.assertRaises(ValueError):pool.project('6.0')
+                with self.assertRaises(RuntimeError):
+                    with pool.protect_current((6,2)):pass
+            self.assertEqual(pool.opens,[1,0,1,0,0,0,1,0])
+            with self.assertRaisesRegex(RuntimeError,'interrupted'):
+                with pool.protect_current((2,0)):raise RuntimeError('interrupted')
+            pool.project('6.0')
+            self.assertEqual(self.peak,2)
+            for bad in ((),(2,2),(0,9),(True,3),(0,1,2)):
+                with self.assertRaises(ValueError):
+                    with pool.protect_current(bad):pass
+        self.assertFalse(self.live)
+
     def test_manifest_change_during_native_open_closes_unpublished_session(self):
         self.add(2)
         def race(path):

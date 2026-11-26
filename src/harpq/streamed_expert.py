@@ -1,8 +1,35 @@
 """A Mixtral expert linear driven only by already-routed CUDA activations."""
 import torch
+from contextlib import ExitStack
 
 from .routed_experts import expert_spans
 from .streamed_tinyllama import PacketLinear
+
+
+class GuardedMixtralMoE(torch.nn.Module):
+    """Optional single-token admission guard; delegate routing, arithmetic and accumulation to HF."""
+    def __init__(self,moe,sessions):
+        super().__init__();self.moe=moe;self.sessions=sessions;self.decisions=0
+        if moe.num_experts!=8 or moe.top_k!=2:raise ValueError('expected Mixtral top-2 of 8')
+
+    def forward(self,hidden):
+        if self.moe.training or not torch.is_inference_mode_enabled():
+            raise RuntimeError('expert guarding requires inference')
+        if hidden.ndim!=3 or hidden.shape[:2]!=(1,1):
+            return self.moe(hidden)  # grouped prefill can exceed the two-session bound
+        before=self.decisions
+        with ExitStack() as stack:
+            def observe(_gate,_inputs,logits):
+                if logits.shape!=(1,8) or not logits.is_cuda or logits.dtype!=torch.float32:
+                    raise ValueError('unexpected single-token gate')
+                # Same softmax/topk as the pinned Mixtral implementation; no activation moves to host.
+                ids=logits.softmax(1,dtype=torch.float32).topk(2,dim=-1).indices[0].tolist()
+                stack.enter_context(self.sessions.protect_current(ids))
+                self.decisions+=1
+            stack.callback(self.moe.gate.register_forward_hook(observe).remove)
+            output=self.moe(hidden)
+            if self.decisions!=before+1:raise RuntimeError('missing single-token gate decision')
+            return output
 
 
 class RoutedPacketLinear(torch.nn.Module):
