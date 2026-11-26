@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 
-from harpq.checkpoint_block import ATTN,MOE,block_layout,checkpoint_calls,compare_block,expert_names
+from harpq.checkpoint_block import ATTN,block_layout,checkpoint_calls,compare_block,expect_sessions,expert_names
 from harpq.chunk_codec import ChunkLayout
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
@@ -31,6 +31,10 @@ def audit(a):
     lib=sha256_file(a.library);modes={}
     for mode in ('stream','oracle','original'):
         folder=getattr(a,mode);run=json.loads((folder/'report.json').read_bytes())
+        if mode=='stream':
+            protected=run.get('protect_current',False)
+            require(type(protected) is bool and run.get('route_id_control_d2h',0)==(64 if protected else 0),
+                    'invalid single-token routing control accounting')
         require((run['receipt'],run['mode'],run['kind'],run['library'],run['device'])==
                 (a.receipt_sha,mode,a.kind,lib,'NVIDIA GeForce RTX 4090'),'wrong run identity')
         data=run['data']
@@ -51,13 +55,8 @@ def audit(a):
             calls=[]
             for name,size in checkpoint_calls(route):
                 calls.append(dict(name=name,rows=size,**nominal(layouts[name],p)))
-                if name.startswith(MOE):
-                    e=int(name.removeprefix(MOE).split('.')[1])
-                    if e not in lru:
-                        if len(lru)==2:lru.pop(0)
-                        opens[e]+=1
-                    else:lru.remove(e)
-                    lru.append(e)
+            lru,new=expect_sessions(lru,route,protected)
+            for e in new:opens[e]+=1
             require(s['routes']==route and s['calls']==calls and s['opens']==opens,'wrong actual expert, open or packet traffic')
             ios.append(dict(routes=route,projections=len(calls),ssd=sum(c['ssd_physical'] for c in calls),
                             h2d=sum(c['weight_h2d'] for c in calls)))

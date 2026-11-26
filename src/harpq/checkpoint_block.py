@@ -32,6 +32,21 @@ def checkpoint_calls(routes,*,all_experts=False):
                                            for e,w,rows in chosen]
 
 
+def expect_sessions(previous,routes,protected):
+    """Independent two-seat oracle, in HF expert loop order, not descending router score."""
+    expected_calls(routes)  # validates all IDs before computing the union
+    selected=sorted({e for pair in routes for e in pair})
+    pin=selected if protected and len(routes)==1 else []
+    lru=list(previous);opens=[]
+    for e in selected:
+        if e in lru:lru.remove(e)
+        else:
+            opens.append(e)
+            if len(lru)==2:lru.remove(next(v for v in lru if v not in pin))
+        lru.append(e)
+    return lru,opens
+
+
 def route_geometry(layout):
     """Zero-retention aligned projection reads, not a measured route or a cache lower bound."""
     from math import prod

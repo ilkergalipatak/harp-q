@@ -59,3 +59,9 @@ class CheckpointBlockTests(unittest.TestCase):
         for key in ('hidden','key','value','router','top2'):
             bad={**v,key:v[key].copy()};bad[key].flat[0]+=1
             with self.assertRaises(ValueError):compare_block(bad,v,v,256,4,2)
+class SessionOracleTests(unittest.TestCase):
+    def test_protected_single_route_and_unguarded_prefill(self):
+        from harpq.checkpoint_block import expect_sessions
+        self.assertEqual(expect_sessions([2,6],[[0,2]],False),([0,2],[0,2]))
+        self.assertEqual(expect_sessions([2,6],[[0,2]],True),([0,2],[0]))
+        self.assertEqual(expect_sessions([2,6],[[0,2],[0,2]],True),([0,2],[0,2]))
