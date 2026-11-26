@@ -24,3 +24,11 @@ hassasiyet düşüşü olmamalı. Gerçek GPU H2D ve paket istek sayısı aynı.
 adımlarda tam 345.419.776 B düşüş. Ayrılmış cache veya host/GPU tavanları
 artırılmaz; toplam RSS ayrı raporlanır. Sürelerin karşılaştırması ikincil:
 bu giriş dışında genel hızlanma iddiası yok.
+
+İlk taşıyıcı `ec11ac0` ilk kontrol skorunu yazdıktan sonra durduruldu
+(`study/h2-0-base/run.json`: `d0f0af1e5a9e59040ee28111d1692b8c9348d52cb0be81d8e145445c0315a605`).
+MPS sunucu kaydı iki etkin istemci bildirirken CUDA bağlamının sahibi
+Python, kendi MPS kapanış komutunu bekliyordu. Bu bir model ölçümü sayılmadı;
+çıktısı korundu. Düzeltilmiş taşıyıcıda CUDA istemcisi ayrı alt süreçtir;
+başarı veya hata durumunda süreç tamamen çıktıktan sonra özel MPS kapatılır.
+Yeni AB/BA örnekleri farklı bir dizinde baştan alınır.

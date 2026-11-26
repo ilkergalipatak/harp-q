@@ -47,15 +47,25 @@ def identity(root):
     return lib,dict(binary=sha256_file(lib),revision=rev,configuration=sha256_file(cm),tests=sha256_file(log))
 
 
-def scope(a):
-    lib,build=identity(a.root);d=a.out
+def scoped_process(d,command,*,control=('nvidia-cuda-mps-control',)):
+    # The supervisor must never acquire a CUDA context. A client waiting on
+    # 'quit' while its own context is alive deadlocks MPS server shutdown.
     for k in ('pipe','logs'):(d/k).mkdir(mode=0o700)
-    os.environ.update(CUDA_MPS_PIPE_DIRECTORY=str(d/'pipe'),CUDA_MPS_LOG_DIRECTORY=str(d/'logs'),
+    env=dict(os.environ,CUDA_MPS_PIPE_DIRECTORY=str(d/'pipe'),CUDA_MPS_LOG_DIRECTORY=str(d/'logs'),
                       CUDA_MPS_PINNED_DEVICE_MEM_LIMIT='0=2560M')
-    subprocess.run(['nvidia-cuda-mps-control','-d'],check=True)
-    try:
-        a.lane='down';worker(a,native_build=(lib,build['binary']),second_ram=a.layout=='second')
-    finally:subprocess.run(['nvidia-cuda-mps-control'],input='quit\n',text=True,check=True)
+    subprocess.run([*control,'-d'],check=True,env=env,timeout=20)
+    try:subprocess.run(command,check=True,env=env)
+    finally:subprocess.run(control,input='quit\n',text=True,check=True,env=env,timeout=30)
+
+
+def scope(a):
+    scoped_process(a.out,[sys.executable,__file__,'compute',a.root,a.out,a.prior,a.hold,
+                          a.matched,a.index,a.seal,'--host',str(a.host),'--layout',a.layout])
+
+
+def compute(a):
+    lib,build=identity(a.root);a.lane='down'
+    worker(a,native_build=(lib,build['binary']),second_ram=a.layout=='second')
 
 
 def audit(a):
@@ -122,7 +132,7 @@ def panel(a):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('scope','panel','audit'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('compute','scope','panel','audit'))
     for k in ('root','out','prior','hold','matched','index','seal'):p.add_argument(k,type=Path)
     p.add_argument('--host',choices=(2,4),type=int);p.add_argument('--layout',choices=('base','second'))
-    a=p.parse_args();{'scope':scope,'panel':panel,'audit':audit}[a.mode](a)
+    a=p.parse_args();{'compute':compute,'scope':scope,'panel':panel,'audit':audit}[a.mode](a)
