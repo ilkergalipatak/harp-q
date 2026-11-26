@@ -28,6 +28,11 @@ or publication result. The [prospective holdout](MISTRAL_MLP_CONFIRM.md)
 has 64 new windows and no scores at freeze. Ubuntu `harpq-mlp-confirm.X9PiWh`;
 `inputs/protocol.json` SHA-256
 `695f24cec5dfe914646f973e2b51948258c48762d2e360e0fb29e9a1c4a5f32c`.
+Scoring source `fd2f9cb`, Ubuntu unit `harpq-mlp-confirm-x9piwh`;
+522 Python tests + smoke and goldens passed before launch. Check
+`scores/summary.json`, both ggml reports and three full-vocabulary score
+files. Do not replace a failed or unfinished observation. This is quality
+only: no new native policy or benchmark claim until that gate is closed.
 For future source snapshots use full bundles (~2 MiB) and check
 `git fsck --connectivity-only`; chaining shared clones reached Git's alternate
 depth limit. Te4OOy's self-contained `independent` checkout passed 519 tests.
