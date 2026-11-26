@@ -37,3 +37,13 @@ PYTHONPATH=src:scripts "$PY" scripts/row_clock_run.py panel "$ROW_INDEX" "$NEW_P
 
 Kaynak kimliği, kütüphane parmak izleri, süreç kanıtları ve token saatleri
 kaydedilir; başarısız koşunun üstüne yazılmaz.
+
+Ölçüm kaynağı `b15f5e7`. Ayrı CPU denetimi ilk EOS, bütün 32 bin logit,
+katman kararları, girişte tekrarlanan token satırları, hizalanmış dosya-sonu
+okumaları ve gerçek çıkış parçası sayısı dahil her geçişi yeniden denetler.
+Fiziksel süreç blok okumalarının eşitliği bir kabul şartı değildir: işletim
+sisteminin kütüphane okumaları da bu sayaca dahildir. Bunlar ayrı raporlanır.
+
+```sh
+PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 "$PY" scripts/audit_packet_clock.py "$NEW_PANEL" "$NEW_REPORT"
+```
