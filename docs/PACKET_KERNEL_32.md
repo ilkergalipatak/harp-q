@@ -47,3 +47,16 @@ sisteminin kütüphane okumaları da bu sayaca dahildir. Bunlar ayrı raporlanı
 ```sh
 PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 "$PY" scripts/audit_packet_clock.py "$NEW_PANEL" "$NEW_REPORT"
 ```
+
+**Bağımsız sayısal kontrol (zamanlamanın dışında):** Her istem ve bütçenin
+ortak yolunu bir kez daha çözer. Yerleşik giriş/çıkış, tek tek yoğun FP32'ye
+açılan kuantize matrisler, KV kullanmadan tek nedensel geçiş. Her katmanda
+geçmiş konumların W4/W6 hassasiyetleri korunur. İstem konumları dahil her
+logit için `atol=rtol=0.002`, her konumda aynı argmax, tüm greedy ID'ler
+ve 224 projeksiyon sırası şarttır. Bu, orijinal BF16 modele karşı bir dil
+kalitesi testi değildir. Deney ve ilk denetim bitmeden GPU'yu çalıştırma.
+
+```sh
+PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 "$PY" scripts/replay_packet_clock.py \
+    "$NEW_PANEL" "$NEW_REPORT" "$MATCHED_PACKET_STUDY" "$NEW_DENSE_DIR"
+```

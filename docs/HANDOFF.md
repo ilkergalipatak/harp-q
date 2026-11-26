@@ -6,6 +6,10 @@ source `b15f5e7`, unit `harpq-sustained-packet-ebxxf5.service`. It writes
 `panel/case-*/{tokens.jsonl,model.json,scope.json}`. Never rerun a trial
 to replace its outcome or launch another GPU workload alongside this unit.
 The paired verdict only exists once the independent audit has consumed all 16.
+Verifier source `54f4071`; the transient `harpq-sustained-referee-ebxxf5`
+waits for the timed GPU unit, runs CPU tests and writes `audit.json`.
+Separate, untimed dense verification should write `dense/summary.json`
+only after validating that receipt; it is not a new latency trial.
 
 **Finished: [real streamed packet CUDA gate](PACKET_KERNEL.md#rtx-4090-sonucu).**
 Ubuntu `harpq-packet-kernel.Tj09tB`, timed source `a83c618`, separate
