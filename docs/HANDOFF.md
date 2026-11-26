@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+**Finished: [prefill-only V/O with real GPU KV](MIXTRAL_PHASE_VO.md).**
+Six new held-out requests, 6 prefill + 8 consecutive decode positions each;
+first-shard block 0 only. Against always-high V/O, switching W6/W8 to W4
+after prefill saved 2.61%/5.08% of decode direct reads and 2.56–2.94% /
+5.17–5.39% of median block decode time across three rounds. For 48 decode
+positions BF16 set misses rose 3→4 / 3→5; both passed the predeclared pilot
+but block output error increased. Active KV history matched its expected
+high/low segments bit-for-bit. W6→W4 remains a research candidate, not a
+default. Ubuntu `harpq-phase-vo.3vDKBS`, audit `1ae0b36`; next validate
+longer continuations and output fidelity, not just route agreement.
+
 **Finished: [held-out V/O packet prefixes on the actual Mixtral first block](MIXTRAL_VO_PREFIX.md).**
 RTX 4090, existing shard only. Across 48 new tested positions, top-2 set
 mismatches versus BF16 were 10/6/1 for W4/VO6/VO8, all during prefill.
