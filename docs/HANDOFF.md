@@ -1,5 +1,15 @@
 # HARP-Q handoff
 
+**Finished: [complete Mixtral-Instruct generated-token routes](MIXTRAL_DECODE_ROUTES.md).**
+21,334 public XSum/WMT16 rows, 32 layers, 16 positions. CPU and RTX 4090
+agree at every position. Before EOS, two sessions per layer prevent
+442,542 / 425,751 opens (5.89% / 6.14% of cold-inclusive serial opens).
+Not speed or physical bytes. First-row/layer-zero physical W6 controls
+both had **zero** incremental traffic savings; all 64 native outputs
+passed dense parity. Ubuntu `harpq-decode-routes.qeKTeb`, source `beac5fc`,
+561 Python tests. Next: test the layer-residency assumption under fixed
+whole-model expert capacity across tasks. No original Instruct weights used.
+
 **Finished: [partial pretrained Mixtral prefill trace and matched RTX clocks](MIXTRAL_CENSORED_TRACE.md).**
 CPU/CUDA bounds agree on all 12,100 request–layer paths. At least 1,179 and
 at most 1,007,391 of 1,524,600 transitions could avoid one open under serial

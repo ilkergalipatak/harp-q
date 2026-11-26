@@ -5,7 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [public Mixtral partial routes and matched cold-process clocks](MIXTRAL_CENSORED_TRACE.md)
+**Latest decision:** [complete published Mixtral-Instruct decode routes](MIXTRAL_DECODE_ROUTES.md)
+confirm the opening opportunity on both XSum and WMT16. It accounts for
+5.89% / 6.14% of cold-inclusive serial opens at two seats per layer; not a
+model speedup. Two fixed physical witness sequences saved no traffic. Test
+where to retain experts at a fixed *total* weight budget, with cross-task
+selection and an equal-budget static baseline, before changing defaults.
+
+**Earlier decision:** [public Mixtral partial routes and matched cold-process clocks](MIXTRAL_CENSORED_TRACE.md)
 establish that the premature eviction occurs in genuine prefill routes and
 costs time when replayed in our full-size expert fixture. Reversing the same
 route did not pass the time gate. No point estimate for generated tokens,
