@@ -62,6 +62,13 @@ def inspect_head(path,source_sha,shape,*,slab_rows=128):
                 slab_sha256=slabs[chosen] if chosen else [])
 
 
+def compact_header(fmt,shape):
+    size=shape[0]*shape[1]*2
+    header=json.dumps({'lm_head.weight':dict(dtype=fmt,shape=list(shape),data_offsets=[0,size])},
+                      separators=(',',':')).encode()
+    return struct.pack('<Q',4088)+header.ljust(4088,b' ')
+
+
 def export_head(source,report,dest):
     """Publish a standard safetensors file after a second verified pass, never replacing dest."""
     if dest.exists() or dest.is_symlink():raise FileExistsError(dest)
@@ -70,9 +77,7 @@ def export_head(source,report,dest):
     rows,cols=shape;size=rows*cols*2
     if size!=report['compact_payload_bytes'] or (step*cols*2)%4096 or size%4096:
         raise ValueError('compact output slabs must be 4096-byte aligned')
-    header=json.dumps({'lm_head.weight':dict(dtype=fmt,shape=list(shape),data_offsets=[0,size])},
-                      separators=(',',':')).encode()
-    frame=struct.pack('<Q',4088)+header.ljust(4088,b' ')
+    frame=compact_header(fmt,shape)
     whole=sha256(frame);payload=sha256()
     with NamedTemporaryFile(dir=dest.parent,prefix='.head-') as tmp, source.open('rb') as f:
         tmp.write(frame)

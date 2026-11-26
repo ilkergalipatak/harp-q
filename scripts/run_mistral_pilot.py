@@ -47,7 +47,34 @@ class RequestedEmbedding(torch.nn.Module):
         return result
 
 
-def build(root,full,session,library,*,oracle_source=None,embedding_store=None):
+class RequestedHead(torch.nn.Module):
+    """All vocabulary logits on CUDA; only one verified block of weights at a time."""
+    def __init__(self,store):
+        super().__init__()
+        self.store=store
+        self.h2d_bytes=0
+
+    def forward(self,x):
+        s=self.store
+        if (not x.is_cuda or x.dtype!=torch.float32 or x.ndim!=3 or x.shape[0]!=1
+                or not 1<=x.shape[1]<=8 or x.shape[2]!=s.cols):
+            raise ValueError('expected bounded single-request CUDA hidden states')
+        shape=(s.step,s.cols)
+        host=torch.empty(shape,dtype=torch.bfloat16,pin_memory=True)
+        packed=torch.empty(shape,dtype=torch.bfloat16,device=x.device)
+        weight=torch.empty(shape,dtype=torch.float32,device=x.device)
+        out=x.new_empty((*x.shape[:-1],s.rows))
+        def project(start,buf):
+            host.copy_(torch.frombuffer(buf,dtype=torch.bfloat16).view(shape))
+            # One reusable pinned slot: wait for its H2D copy before allowing reuse.
+            packed.copy_(host,non_blocking=False);self.h2d_bytes+=s.slab_bytes
+            weight.copy_(packed)
+            out[...,start:start+s.step].copy_(torch.nn.functional.linear(x,weight))
+        s.consume(project)
+        return out
+
+
+def build(root,full,session,library,*,oracle_source=None,embedding_store=None,head_store=None):
     r=read(root/'receipt.json')
     if r['revision']!=REVISION or r['full']!=full: raise ValueError('wrong receipt')
     m=read(checked_file(root/'weights'/'manifest.json',r['manifest_sha256']))
@@ -61,6 +88,8 @@ def build(root,full,session,library,*,oracle_source=None,embedding_store=None):
     cfg=MistralConfig.from_pretrained(root,local_files_only=True)
     if embedding_store is not None and (not full or session is None or cfg.tie_word_embeddings):
         raise ValueError('row embedding requires full native Mistral with an independent output head')
+    if head_store is not None and (embedding_store is None or not full or session is None or cfg.tie_word_embeddings):
+        raise ValueError('streamed head requires native Mistral with separate input and output weights')
     cfg._attn_implementation='eager'
     with torch.device('meta'): net=MistralForCausalLM(cfg)
     state=SimpleNamespace(session=session,prefix=2,counts=Counter(),memory=Counter(),names=[])
@@ -82,6 +111,11 @@ def build(root,full,session,library,*,oracle_source=None,embedding_store=None):
         setattr(net.get_submodule(parent),key,PacketLinear(n,*shapes[n],state) if session else OracleLinear(n,state))
     for n,s in r['shared'].items():
         parent,key=n.rsplit('.',1); owner=net.get_submodule(parent)
+        if n=='lm_head.weight' and head_store is not None:
+            if s['sha256']!=head_store.source_sha or tuple(owner.weight.shape)!=(head_store.rows,head_store.cols):
+                raise ValueError('output head does not belong to this model')
+            net.lm_head=RequestedHead(head_store)
+            continue
         if n=='model.embed_tokens.weight' and embedding_store is not None:
             if (s['sha256']!=embedding_store.source_sha or tuple(owner.weight.shape)!=
                     (embedding_store.rows,embedding_store.cols)):

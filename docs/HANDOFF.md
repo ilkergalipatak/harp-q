@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+**New offline RTX gate:** `--stream-output-head SEALED_DIR` adds verified
+BF16 vocabulary slabs to the existing input-row + projection direct-read
+budget. The default remains resident. Run `bash scripts/stream_head_pilot.sh
+PYTHON ROW_INDEX SEALED_HEAD NEW_OUTPUT` on Ubuntu; four serial fresh no-swap
+workers use the same W4/W6 choices at each host cap, then audit all 7×32000
+scores and PyTorch peak allocated bytes. A lower read allowance on the
+resident control matches precision; this is not the latency panel. Read
+`panel/audit.json` before claiming the GPU gate passed. No new model required.
+
 **All four studies below have finished.** Do not relaunch their waiters.
 The output-head result is [bit-exact BF16, not general FP16](OUTPUT_HEAD.md#ubuntu-gerçek-ağırlıkta-kayıpsızlık-doğrulandı):
 131,072,000 values checked by the independent reader. `head.safetensors`

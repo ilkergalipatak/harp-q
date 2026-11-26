@@ -12,6 +12,7 @@ from transformers.cache_utils import DynamicCache
 from harpq.integrity import sha256_file
 from harpq.demand_cli import opening_options,repaired_opening_options,verify_history_profile
 from harpq.embedding_rows import generator_rows,MISTRAL_INDEX
+from harpq.direct_head import generator_head,check_head_profile,MISTRAL_HEAD_PROBE
 from harpq.mistral_quality import RECEIPT_SHA
 from harpq.mistral_spec import TOKENIZER_FILES
 from harpq.prompt_windows import prompt_windows
@@ -28,6 +29,7 @@ from run_packet_prefill import TINY_RECEIPT
 
 
 def checked_placement(a,cohort):
+    if getattr(a,'stream_output_head',None) is not None:check_head_profile(a,cohort)
     if getattr(a,'spread_w6_layers',False):check_layer_profile(a,cohort=cohort)
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
     if getattr(a,'history_verify',False):
@@ -76,11 +78,12 @@ def open_generator(a, *, cohort=False, observe_forward=None):
         stage_bytes=stage_costs(read(root/'weights/manifest.json')['matrices'])[0][2]
     with torch.inference_mode(), generator_rows(getattr(a,'embedding_row_index',None),a.model,cohort,root,
                                                 read_limit=io_limit,verify=verify) as store, \
+            generator_head(getattr(a,'stream_output_head',None)) as head, \
             ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
                                                    reuse_stage_source=extent or getattr(a,'reuse_stage_source',False),
                                                    extent_reads=extent,**opening) as session:
-        if mistral: net,state,order=build(root,True,session,a.library,embedding_store=store)
+        if mistral: net,state,order=build(root,True,session,a.library,embedding_store=store,head_store=head)
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
         state.prefill=True;state.prefix=a.prefix
@@ -105,6 +108,7 @@ def open_generator(a, *, cohort=False, observe_forward=None):
             yield infer_many
             return
         def infer(text,on_token):
+            if head is not None:head_h2d_start=net.lm_head.h2d_bytes
             if store is not None:row_start,h2d_start=store.payload_bytes,net.model.embed_tokens.h2d_bytes
             ids=tokenizer.encode(text,add_special_tokens=True,truncation=False)
             spans=prompt_windows(len(ids),a.prompt_rows,a.max_new_tokens,limit)
@@ -119,7 +123,8 @@ def open_generator(a, *, cohort=False, observe_forward=None):
                 if reads is None:result=evaluate()
                 else:
                     ticket=store.request(x.reshape(-1).tolist()) if store is not None else None
-                    result=reads.run(session,state,phase,(0,),x.shape[1],evaluate,row_request=ticket)
+                    result=reads.run(session,state,phase,(0,),x.shape[1],evaluate,row_request=ticket,
+                                     head_request=head.request() if head is not None else None)
                 position+=x.shape[1]
                 if (result.past_key_values is not cache or cache.get_seq_length()!=position or
                         state.names!=order or not result.logits.is_cuda):
@@ -160,6 +165,11 @@ def open_generator(a, *, cohort=False, observe_forward=None):
                     h2d_bytes=net.model.embed_tokens.h2d_bytes-h2d_start,resident_table_bytes=0)
                 if reads is not None:
                     evidence['embedding_rows']['aligned_submitted_bytes']=sum(s['row_io']['charged'] for s in reads.steps)
+            if head is not None:
+                evidence['output_head']=dict(probe_sha256=MISTRAL_HEAD_PROBE,open_header_bytes=4096,
+                    h2d_bytes=net.lm_head.h2d_bytes-head_h2d_start,resident_matrix_bytes=0,
+                    aligned_submitted_bytes=sum(s['head_io']['charged'] for s in reads.steps),
+                    gpu_weight_scratch_bytes=3*head.slab_bytes)
             return dict(model=a.model,**precision(reads),**opening_meta,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
                         **({'ram_layout':'compact'} if compact else {}),
@@ -204,6 +214,8 @@ if __name__=='__main__':
                         help='reuse the stage source and read up to four contiguous misses (1 MiB pinned staging)')
     parser.add_argument('--trusted-demand-sha256',help='external digest of a sealed physical-packet table; requires --extent-reads')
     parser.add_argument('--embedding-row-index',type=Path,help='single-stream repaired Mistral: fetch input rows only; with a read limit, reserve their O_DIRECT bytes before selecting precision')
+    parser.add_argument('--stream-output-head',type=Path,metavar='SEALED_DIR',
+                        help='read the exact BF16 vocabulary matrix in verified slabs within the same forward budget')
     placement.add_argument('--budget',choices=('zero','split'),help='packet-cache preset (default: split)')
     placement.add_argument('--cache-mib',nargs=2,type=int,metavar=('GPU','RAM'),
                            help='independent packet retention in MiB per tier (0..4096), not whole-process memory')
@@ -212,7 +224,7 @@ if __name__=='__main__':
                         help='maximum input positions including decode; active KV stays on GPU')
     args=parser.parse_args()
     if args.prefix is None:args.prefix=2
-    if args.history_verify or args.spread_w6_layers:
+    if args.history_verify or args.spread_w6_layers or args.stream_output_head is not None:
         try:checked_placement(args,args.cohort_width is not None)
         except ValueError as exc:parser.error(str(exc))
     if (args.aligned_read_budget_bytes is None)!=(args.eligible_prefixes is None):
