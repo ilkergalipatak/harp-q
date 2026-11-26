@@ -44,10 +44,10 @@ uzmanlarda fark yoktu. **Bunlar eğitilmiş Mixtral veya tam model token sürele
   [Kör Mistral kıyasında](BLIND_DENSE.md) Q4_K_M iki bellek bütçesinde de
   daha hızlı ve daha doğruydu. Sayısal referans eşitliği kuantizasyonun
   özgün BF16 kalitesini koruduğu anlamına gelmez.
-- Eğitilmiş Mixtral-8x7B'nin yerel uçtan uca kalitesi ve gecikmesi. Bir
-  sonraki bağımsız MoE kapısı [sabitlenmiş ilk shard ile gerçek decoder
-  bloğu](MIXTRAL_CHECKPOINT_BLOCK.md); başka bir sentetik tekrar bunun
-  yerine geçmez. İkinci donanım ve dergi düzeyinde sonuç da açık.
+- Eğitilmiş Mixtral-8x7B'nin yerel uçtan uca kalitesi ve gecikmesi.
+  Sonraki [gerçek ilk blok deneyi](MIXTRAL_PRETRAINED_BLOCK0.md) paket
+  okumalarını ve kuantize referans eşliğini doğruladı; tam modelin
+  yerini tutmaz. İkinci donanım ve dergi düzeyinde sonuç da açık.
 
 ## Ubuntu'da yeniden çalıştırma
 

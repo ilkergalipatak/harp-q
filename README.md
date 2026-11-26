@@ -101,7 +101,9 @@ geçişin trafiği değişmedi.
 [Mixtral ilk decoder bloğu için çevrimdışı pilot](docs/MIXTRAL_CHECKPOINT_BLOCK.md):
 attention, yönlendirilmiş uzmanlar ve GPU KV yolu sentetik kaynakta doğrulandı;
 [uzman açılışındaki tam pack taramasını kaldırma](docs/MOE_DEMAND_OPEN.md)
-ayrı bir kontroldür. Eğitilmiş ilk shard için ayrı deney gerekiyor.
+ayrı bir kontroldür. [Eğitilmiş Mixtral ilk shard'ıyla RTX 4090 deneyi](docs/MIXTRAL_PRETRAINED_BLOCK0.md)
+dört prefix'te kuantize referansla eşleşti; talep yolunda 19.456 doğrudan okumanın
+tamamı beklenen paketlerdi. Bu tek blok sonucudur, tam model üretimi değil.
 
 RTX 4090 sonuçları: [TinyLlama tam model / dört token](docs/STREAMED_TINYLLAMA_PILOT.md),
 [Mistral-7B paketli yürütme](docs/MISTRAL_STREAMING_PILOT.md) ve

@@ -1,5 +1,15 @@
 # HARP-Q handoff
 
+**Finished: [pretrained Mixtral-8x7B block 0 on RTX 4090](MIXTRAL_PRETRAINED_BLOCK0.md).**
+Only pinned shard 1/19 downloaded, no token used. At W2/W4/W6/W8,
+all ordered top-2 decisions and hidden/router/KV matched the independent
+quantized oracle. Demand-mode file proof: 19,456 aligned requests match the
+dense routing plan and zero synchronous pack bytes. W6 decode selected 1 and 0;
+expert direct bytes 287,047,680 vs 1,148,190,720 in the all-experts control.
+Ubuntu `harpq-mixtral-first.aV9Pq2`, executor `9ac9779`, auditor `541f306`.
+Next experiment can expand inputs on this shard without downloading others.
+No statement about trained full-model generation, latency or language quality.
+
 **Ubuntu prototype milestone:** the [two-model end-to-end receipt and replay](RTX_PROTOTYPE_MILESTONE.md)
 uses shipped generation commands at `7871a31`. TinyLlama-1.1B and Mistral-7B
 each generated four fresh W4 tokens with zero weight retention. All eight

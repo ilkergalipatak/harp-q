@@ -5,7 +5,13 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [verify only the packets a selected expert actually reads](EXPERT_PACKET_AUTH.md).
+**Latest result:** [the first trained Mixtral decoder block passed on RTX 4090](MIXTRAL_PRETRAINED_BLOCK0.md).
+Use the existing shard for a larger held-out input panel before extrapolating.
+All four prefixes passed numerical and routed disk-read gates on the four fixed
+positions. W6 did not beat W4 on source hidden error for these inputs; no
+monotonic or whole-model quality claim.
+
+**Earlier decision:** [verify only the packets a selected expert actually reads](EXPERT_PACKET_AUTH.md).
 At identical W6, cache and read granularity, three full-size Mistral expert
 opens eliminated the 574 MB synchronous pack scan without changing the
 required direct reads, transfer or outputs. Four cold matched pairs beat

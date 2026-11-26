@@ -1,6 +1,9 @@
 # Mixtral ilk decoder bloğu: gerçek ağırlık testi için hazırlık
 
-**Durum:** Çevrimdışı adaptör ve karşılaştırma RTX 4090'da küçültülmüş
+**Güncel durum:** [Eğitilmiş ilk blok RTX 4090'da doğrulandı](MIXTRAL_PRETRAINED_BLOCK0.md).
+Aşağıda bundan önce yapılan sentetik hazırlık ve gerçek deneyin kabul ölçütleri var.
+
+**İlk hazırlık deneyi:** Çevrimdışı adaptör ve karşılaştırma RTX 4090'da küçültülmüş
 sentetik bir safetensors dosyasıyla doğrulandı. Resmî checkpoint'in ilk
 bloğuna ait **eğitilmiş ağırlıklar bu deneyde kullanılmadı**. Dolayısıyla
 bu çalışma ne Mixtral dil kalitesi ne de tam modelin çalıştığına kanıttır.
