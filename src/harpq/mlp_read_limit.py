@@ -17,7 +17,7 @@ def check_down_profile(a,cohort):
     """Public opt-in: do not silently extrapolate the two measured placements."""
     if getattr(a,'second_stage_ram',False) and not getattr(a,'redistribute_mlp_w6',False):
         raise ValueError('second-stage RAM requires the verified redistribute-mlp-w6 profile')
-    check_layer_profile(a,cohort=cohort)
+    check_layer_profile(a,cohort=cohort,bounded_history=getattr(a,'second_stage_ram',False))
     if (a.prefix!=2 or a.aligned_read_budget_bytes!=4<<30 or a.budget is not None
             or tuple(a.cache_mib or ()) not in ((1152,256),(1152,1280))
             or not getattr(a,'compact_ram',False) or not getattr(a,'stream_output_head',None)
@@ -41,7 +41,18 @@ class DownReadLimit(ForwardReadLimit):
         self.second_ram=second_ram
 
     def stable_for_draft(self,session):
-        return False
+        # Each pinned 16 KiB row occupies at most five 4 KiB pages. From one
+        # through four columns the entire authenticated head is paid just once.
+        if not self.second_ram or not self.steps:return False
+        last=self.steps[-1];q=last['quotes'];head=32000*4096*2
+        if (last['fallback_projections'] or 'row_io' not in last or last.get('head_io',{}).get('charged')!=head
+                or len(q)!=4 or q!=list(session.aligned_read_quotes())):return False
+        def ordinary(rows):
+            return next((p for p in self.prefixes if q[p-1]+head+rows<=self.limit),None)
+        # The ordinary choice gates the MLP split, not the slightly cheaper
+        # resulting split. Never merge positions across an admission boundary.
+        expected=3 if last.get('policy')=='gate4_up6_down8' else last['prefix']
+        return expected in (2,3) and expected==ordinary(0)==ordinary(4*5*4096)
 
     def _admit(self,costs,combined,state):
         # All compared schedules include W4. Only its increment may carry second-stage credit.

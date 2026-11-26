@@ -30,11 +30,12 @@ from run_packet_prefill import TINY_RECEIPT
 
 
 def checked_placement(a,cohort):
+    second=getattr(a,'second_stage_ram',False)
     if getattr(a,'redistribute_mlp_w6',False) or getattr(a,'second_stage_ram',False):check_down_profile(a,cohort)
-    if getattr(a,'stream_output_head',None) is not None:check_head_profile(a,cohort)
+    if getattr(a,'stream_output_head',None) is not None:check_head_profile(a,cohort,bounded_history=second)
     if getattr(a,'spread_w6_layers',False):check_layer_profile(a,cohort=cohort)
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
-    if getattr(a,'history_verify',False):
+    if getattr(a,'history_verify',False) and not second:  # joint history is validated by check_down_profile
         verify_history_profile(model=a.model,prefix=a.prefix,cohort=cohort,
             limit=getattr(a,'aligned_read_budget_bytes',None),eligible=getattr(a,'eligible_prefixes',None),
             caches=(gpu,ram),compact=getattr(a,'compact_ram',False),extent=getattr(a,'extent_reads',False),
@@ -82,7 +83,7 @@ def open_generator(a, *, cohort=False, observe_forward=None):
         from harpq.mistral_mixed import stage_costs
         stage_bytes=stage_costs(read(root/'weights/manifest.json')['matrices'])[0][2]
     with torch.inference_mode(), generator_rows(getattr(a,'embedding_row_index',None),a.model,cohort,root,
-                                                read_limit=io_limit,verify=verify) as store, \
+                                                read_limit=io_limit,verify=verify,bounded_history=second) as store, \
             generator_head(getattr(a,'stream_output_head',None)) as head, \
             ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
@@ -201,7 +202,7 @@ if __name__=='__main__':
     parser.add_argument('--prompt',action='append',required=True,help='repeat for independent prompts in one session')
     parser.add_argument('--stream',action='store_true',help='flush token IDs and request summaries as NDJSON')
     parser.add_argument('--history-verify',action='store_true',
-                        help='verify past-text proposals on repaired Mistral: fixed W4 or the tested W4/W6 read budgets')
+                        help='verify past-text proposals on repaired Mistral; with second-stage RAM, the joint read budget must allow a stable precision for 1–4 rows')
     parser.add_argument('--cohort-width',type=int,choices=range(1,9),
                         help='opt in: share each weight packet across independent equal-length requests')
     precision_group=parser.add_mutually_exclusive_group()

@@ -92,9 +92,9 @@ class LayerReadLimit(ForwardReadLimit):
         return quote,decision,block_schedule(self.layers,state,chosen)
 
 
-def check_layer_profile(a,*,cohort):
+def check_layer_profile(a,*,cohort,bounded_history=False):
     from .repaired_envelope import DEMAND_TABLE
-    if (a.model!='mistral-repaired' or cohort or getattr(a,'history_verify',False)
+    if (a.model!='mistral-repaired' or cohort or (getattr(a,'history_verify',False) and not bounded_history)
             or a.aligned_read_budget_bytes is None or sorted(a.eligible_prefixes or [])!=[2,3]
             or not getattr(a,'embedding_row_index',None) or not getattr(a,'extent_reads',False)
             or getattr(a,'trusted_demand_sha256',None)!=DEMAND_TABLE):
