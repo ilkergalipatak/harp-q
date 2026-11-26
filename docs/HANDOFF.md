@@ -1,9 +1,10 @@
 # HARP-Q handoff
 
-**Next resident W4 experiment:** [warp table protocol](RESIDENT_W4_TABLE.md).
-Off by default. Wait for the active train-screen process to finish and for
-the GPU to be idle; do not run concurrent GPU benchmarks. Require 33 native
-tests with no skips, three fixture digests, and all three Nsight audits.
+**Finished, rejected:** [warp table results](RESIDENT_W4_TABLE.md). 0/6 cells
+passed; no runtime switch retained. Ubuntu `harpq-w4-table.Te4OOy/study`,
+source `219a72e`, 33/33 native tests (no skips). Replay the existing
+three traces with `audit_resident_w4.py --lane-table`. Do not rerun
+to replace unmatched clocks. The original direct wide kernel is unchanged.
 
 **Mistral tail prevalence and MLP intervention:** [protocol and counts](MISTRAL_TAIL.md).
 Ubuntu `harpq-mistral-tail.gIkjfU`. On 4,096 identical teacher-forced
@@ -17,12 +18,19 @@ All five controls passed; independent check of both score files reproduced
 all final ranks, gaps and picks. Mirrored `build/mistral-factor-gikjfu.json`
 SHA-256 `dc93ca71329c0c0752c58fa38c4371212d00d80335bdb1c5b7c22de4d4268c28`.
 
-**Next: [train-only MLP budget screen](MISTRAL_MLP_BUDGET.md)**, preregistered
+**Finished: [train-only MLP budget screen](MISTRAL_MLP_BUDGET.md)**, preregistered
 source `f34a8bc`, same private Ubuntu root, unit `harpq-mlp-budget-verified-gikjfu`.
 The earlier unit without `verified` exited at the build hash check before
 producing scores: pass the packet root's `study` child, not its parent.
-Use `budget/{standard,down,up}.npy` and `budget/summary.json`. Only down
-is the predeclared primary. Do not select a replacement if it fails.
+Independent `budget-proof.json` agrees: down PPL 20.295 vs 20.901, severe
+events 20 vs 33, original top-1 matches 1657 vs 1672. Not a runtime
+or publication result. The [prospective holdout](MISTRAL_MLP_CONFIRM.md)
+has 64 new windows and no scores at freeze. Ubuntu `harpq-mlp-confirm.X9PiWh`;
+`inputs/protocol.json` SHA-256
+`695f24cec5dfe914646f973e2b51948258c48762d2e360e0fb29e9a1c4a5f32c`.
+For future source snapshots use full bundles (~2 MiB) and check
+`git fsck --connectivity-only`; chaining shared clones reached Git's alternate
+depth limit. Te4OOy's self-contained `independent` checkout passed 519 tests.
 
 **Finished: shared Mistral outlier.** [Fixed-history intervention](MISTRAL_SPIKE.md)
 source `142b693`, Ubuntu `/home/ilkergalipatak/harpq-mistral-spike.A8lI7e`,
