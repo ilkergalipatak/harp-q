@@ -41,6 +41,17 @@ def compare_rows(train_y,train_q,test_y,test_q,k):
                 changed=float(np.mean(np.any(np.sort(selected,axis=-1)!=np.sort(static),axis=-1))))
 
 
+def union_four(ids,groups):
+    """Bill the union of four *adjacent* decisions within the same window."""
+    a=np.asarray(ids)
+    if (a.ndim!=3 or not a.size or a.dtype.kind not in 'iu' or a.shape[1]%4
+            or a.min()<0 or a.max()>=groups or (np.diff(np.sort(a,axis=-1),axis=-1)==0).any()):
+        raise ValueError('invalid four-token row selections')
+    chosen=np.zeros((*a.shape[:2],groups),dtype=bool)
+    np.put_along_axis(chosen,a,True,axis=-1)
+    return chosen.reshape(a.shape[0],-1,4,groups).any(2).sum(-1)
+
+
 def decide(delta):
     d=np.asarray(delta,dtype=np.float64)
     if d.shape!=(32,64) or not np.isfinite(d).all():raise ValueError('need all layers and windows')

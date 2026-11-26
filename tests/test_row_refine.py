@@ -4,6 +4,13 @@ from harpq.row_refine import compare_rows, row_prices, decide
 
 
 class RowRefineTests(unittest.TestCase):
+    def test_four_token_read_union_counts_unique_groups_once(self):
+        from harpq.row_refine import union_four
+        ids=np.array([[[0,1],[1,2],[2,3],[3,0],[0,1],[1,0],[0,1],[1,0]]])
+        np.testing.assert_array_equal(union_four(ids,4),[[4,2]])
+        for bad in (ids[:,:5],np.array([[[0,0]]*4]),np.array([[[0,4]]*4])):
+            with self.assertRaises(ValueError):union_four(bad,4)
+
     def test_side_information_and_static_order_are_fit_only_on_training_positions(self):
         train=np.array([[[8.,2.],[2.,8.]]])
         truth=np.array([[[1.,9.],[9.,1.]]]);pred=truth.copy()
