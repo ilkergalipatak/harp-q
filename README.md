@@ -36,6 +36,9 @@ ile giriş ve projeksiyonlara ek olarak çıkış ağırlıkları da SSD'den
 gelir. Mistral-7B'de 500 MiB'lık çıkış matrisi yerine 3 MiB GPU ağırlık
 tamponu kullanılır. Tam sözlüğün skoru gerektiği için her ileri geçişte
 250 MiB ek okuma ve aktarım yapılır. Bu yol varsayılan değildir.
+[Mistral paketleri için isteğe bağlı CUDA çekirdeği](docs/PACKET_KERNEL.md#rtx-4090-sonucu)
+aynı ağırlık trafiği ve aynı skorlarla dört tokenlık RTX 4090 pilotunda sıcak
+token gecikmesini %5,9–6,6 azalttı. Payda HARP-Q'nun genel çekirdeğidir.
 [Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
 isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
 (gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.

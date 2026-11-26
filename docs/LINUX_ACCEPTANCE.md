@@ -15,6 +15,11 @@ ve rakibe karşı genel bir kazanım ayrı iddialardır.
 
 ### Kısa istek: dosyanın hangi kısmını gerçekten okuduk?
 
+[Gerçek paket çekirdeğinde](PACKET_KERNEL.md#rtx-4090-sonucu) kısa
+Mistral isteğinin sıcak token aralıkları iki bütçede de %5 eşiğini geçti.
+Bu, **aynı HARP-Q paketleriyle** genel CUDA yoluna karşı ölçümdür;
+optimize statik W4 paydasını, kalite hedefini veya MoE kapısını kapatmaz.
+
 [Aynı çıktıda uzun yerleşim karşılaştırması](ROW_CLOCK.md#rtx-4090-sonucu):
 Mistral 2 GiB zarfında üç gecikme ölçüsü de %5 eşiğini geçti; 4 GiB'de
 geçmedi. İki kol da HARP-Q'dur; bu sonuç yukarıdaki rakip karşısında

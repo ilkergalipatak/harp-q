@@ -32,10 +32,13 @@ against the same inputs, rotation, stock kernels and numerical oracle.
 Keep the generic implementation as a control. For actual decode,
 `DeviceIo::ComputeChunk` (in `native/src/device_projection.cpp`)
 calls `LaunchPacketRows(..., 1, ...)` on a single authenticated stage;
-a resident-only prefix=2 specialization cannot change that call. Benchmark
-canonical **single-stage** packet launches separately under the same cache,
-I/O and activation settings; retain candidate-stage rollback on missing
-residuals. Do not infer that compute alone accounts for end-to-end latency.
+a resident-only prefix=2 specialization cannot change that call. The
+[actual single-stage kernel gate](PACKET_KERNEL.md#rtx-4090-sonucu) now
+passes: 65.36–65.44% lower summed device time, 5.90–6.64% lower warm token
+intervals in the two paired, short Mistral panels. Rollback, scores and
+physical H2D traffic match. Keep the default generic. Confirm sustained
+latency on separate prompts before changing deployment defaults; the
+resident W4 versus ggml gate is still separate and open.
 
 [Blind dense decision (six prompts)](BLIND_DENSE.md): history verification
 reduced Mistral-7B response time against serial HARP-Q at both caps with

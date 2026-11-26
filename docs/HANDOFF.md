@@ -1,9 +1,25 @@
 # HARP-Q handoff
 
-[Packet kernel gate](PACKET_KERNEL.md): matched numerical, kernel and full-model
-criteria are frozen before the candidate runs. RTX work is isolated in
-`harpq-packet-kernel.Tj09tB`; use the existing repaired package and exact output
-head only. No trained MoE or new checkpoint download is part of this panel.
+**Finished: [real streamed packet CUDA gate](PACKET_KERNEL.md#rtx-4090-sonucu).**
+Ubuntu `harpq-packet-kernel.Tj09tB`, timed source `a83c618`, separate
+copy referee `669df08`, extra canonical fault witness `ab2d636`. Both builds 33/33 native tests; 12 full Mistral
+runs, all logits bit-identical to their validated controls. Warm-device
+packet time fell 65.36–65.44%; unprofiled warm token intervals fell
+5.90–5.95% at 2 GiB, 6.57–6.64% at 4 GiB. The physical H2D ledger and
+canonical late-fault rollback passed. These comparisons are against the
+generic HARP-Q path, not stock GGUF. Small Mac evidence mirrors:
+`build/packet-kernel-tj09tb-{audit,traffic,rollback,tiny}.json`; remote artifacts
+and hashes in the linked document. Do not rerun the completed timed panel.
+The canonical library is opt-in; a sustained prompt panel and the separate
+resident W4 comparison remain open. Same candidate library: two real
+TinyLlama four-token requests matched the independent quantized reference (8/8);
+zero eligible canonical chunks; the original FP32 continuation differed on
+the second prompt. This series and all its follow-up waiters are finished.
+Next latency check: use the two already frozen prompts in ROW_CLOCK.md, EOS
+or 32 new tokens, same streamed-head 1152 MiB GPU packet cache, two host
+envelopes, unprofiled A/B and B/A, independent cold processes. Compare
+only equal emitted IDs and precision/traffic histories within each pair.
+Do not reuse the old resident-head timing panel as the generic control.
 
 **Finished: direct output head in real generation.** [RTX evidence, exact
 limits and reproduction](OUTPUT_HEAD.md#gerçek-üretim-üç-kaynağın-ortak-okuma-tavanı).
@@ -22,9 +38,8 @@ small SHA-verified mirrors `build/row-clock-psnrkq/head-reinvest-{audit,dense}.j
 H2D vs the 704 MiB streamed-head lane. Against the resident head we still
 lose five cold W6 layers at both caps. Max errors in the two independent
 replays 1.72e-5 and 1.53e-5. No GPU experiments pending in this series.
-Next: measure a canonical single-stage packet CUDA kernel against the generic
-one on the real execution path (see RESEARCH_PLAN.md). This is not a general
-speedup or evidence for a trained MoE.
+Its single-stage packet kernel follow-up is now verified above. The head
+placement result itself is not a general speedup or evidence for a trained MoE.
 
 **All four studies below have finished.** Do not relaunch their waiters.
 The output-head result is [bit-exact BF16, not general FP16](OUTPUT_HEAD.md#ubuntu-gerçek-ağırlıkta-kayıpsızlık-doğrulandı):
