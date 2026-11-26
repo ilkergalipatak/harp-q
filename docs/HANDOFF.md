@@ -1,5 +1,17 @@
 # HARP-Q handoff
 
+**Finished: [equal-packet fourth-stage row selection on pretrained Mistral-7B](ROW_REFINEMENT.md).**
+On the Ubuntu RTX 4090 all 32 layers favored token-adaptive rows, but the
+held-out reduction in missing local correction energy was only 0.4373 percentage
+points (paired 95% interval 0.4250–0.4494); the frozen minimum was 1.00.
+Do not implement or retune this selector. Both arms bought the same 16/32
+groups per token; four adjacent positions needed 24.78 distinct groups on
+average for the adaptive arm. These are index prices, not SSD measurements.
+All 4,096 reference score vectors reproduced exactly. Source `9ab410d`,
+audit `6d6c993`, Ubuntu `harpq-row-refine.ZJrT6T`: finished, no model download,
+547 Python tests passed on both hosts. The streaming runtime is unchanged;
+pretrained MoE routing remains a separate experiment.
+
 **Finished: [joint-budget Mistral history verification](JOINT_HISTORY.md).**
 Ubuntu `harpq-second-ram.FS0bDq`, runtime `6afab5a`, eight controls
 `a1574c5`, traffic and dense oracle `a1891a9`, four natural runs `6751498`.

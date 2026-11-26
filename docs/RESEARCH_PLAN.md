@@ -5,7 +5,16 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [verified grouped reads under the joint RAM/SSD budget](JOINT_HISTORY.md)
+**Latest decision:** [token-adaptive fourth-stage row selection](ROW_REFINEMENT.md)
+was better than optimal-on-training static rows in every pretrained Mistral-7B
+layer but missed the effect-size gate (0.4373 vs 1.00 percentage points of
+local correction energy). Four adjacent tokens needed 24.78 of 32 rows on
+average instead of 16 for fixed selection. Do not build this native selector,
+retune it on these 64 windows, or treat local energy as language quality.
+For MoE the next distinct question is the *actual* trained router's working
+set and bytes; equal expert geometry is not a substitute for those weights.
+
+**Earlier decision:** [verified grouped reads under the joint RAM/SSD budget](JOINT_HISTORY.md)
 reduced SSD and H2D decode bytes by 57% on a deliberately repeating prompt,
 but not at all on the short natural control or the two prospectively selected
 16-output WikiText prompts. The 2 GiB 10% follow-up gate failed. Do not enlarge
