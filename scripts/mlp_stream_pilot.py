@@ -78,7 +78,7 @@ def write_scores(path,data):
     return sha256_file(path)
 
 
-def worker(a):
+def worker(a,*,native_build=None,second_ram=False):
     import torch
     from transformers.cache_utils import DynamicCache
     from harpq.torch_projection import ProjectionSession
@@ -87,17 +87,19 @@ def worker(a):
     cg=cgroup(a.host);probe=witness();device_settings()
     require(torch.cuda.get_device_name()=='NVIDIA GeForce RTX 4090','wrong device')
     ids=inputs(a.hold);check_builds(a.matched);lib=library(a.matched,'canonical')
+    if native_build is not None:lib=bound(*native_build)
+    require(not second_ram or native_build is not None,'second-stage trial requires identified new library')
     bound(WEIGHTS/'receipt.json',PACKAGE);bound(a.index,MISTRAL_INDEX);bound(a.seal/'probe.json',MISTRAL_HEAD_PROBE)
     pages=cold_private(WEIGHTS,sorted(p for p in WEIGHTS.rglob('*') if p.is_file()))
     pages+=cold_private(a.index.parent,[a.index])+cold_private(a.seal,[a.seal/n for n in ('head.safetensors','probe.json')])
     ram=(256 if a.host==2 else 1280)<<20;gpu=1152<<20
-    limit=DownReadLimit(CAP,PACKAGE) if a.lane=='down' else ForwardReadLimit(CAP,[2,3])
+    limit=DownReadLimit(CAP,PACKAGE,second_ram=second_ram) if a.lane=='down' else ForwardReadLimit(CAP,[2,3])
     steps=[];outputs=[];initial=read_bytes()
     with torch.inference_mode(),ExitStack() as stack:
         store=stack.enter_context(generator_rows(a.index,'mistral-repaired',False,WEIGHTS,read_limit=limit))
         head=stack.enter_context(generator_head(a.seal))
         native=stack.enter_context(ProjectionSession(lib,WEIGHTS/'weights',gpu,ram,selective_base=True,
-            compact_ram=True,reuse_stage_source=True,extent_reads=True,trusted_demand_sha256=DEMAND_TABLE))
+            compact_ram=True,reuse_stage_source=True,extent_reads=True,trusted_demand_sha256=DEMAND_TABLE,second_ram=second_ram))
         observer=ObserveNative(native);net,state,order=build(WEIGHTS,True,observer,lib,embedding_store=store,head_store=head)
         require(not hasattr(state,'one_matrix') and all(p.ndim==1 for p in net.parameters())
                 and not list(net.lm_head.parameters()) and not list(net.model.embed_tokens.parameters())
@@ -127,7 +129,8 @@ def worker(a):
         require(0<peak<=a.host<<30 and not oom,'invalid memory enforcement')
         save(a.out/'run.json',dict(host=a.host,lane=a.lane,peak=peak,oom=oom,group=cg.name,probe=probe,pages=pages,
              steps=steps,scores=write_scores(a.out/'scores.npy',np.concatenate(outputs)),opening_read=ready-initial,
-             package=PACKAGE,index=MISTRAL_INDEX,head=MISTRAL_HEAD_PROBE,panel=PANEL,library=PINS['canonical'],
+             package=PACKAGE,index=MISTRAL_INDEX,head=MISTRAL_HEAD_PROBE,panel=PANEL,library=sha256_file(lib),
+             **({'second_ram':second_ram} if native_build is not None else {}),
              demand=DEMAND_TABLE,cap=CAP,cache_budget=[gpu,ram],memory=dict(state.memory),
              torch_peak=torch.cuda.max_memory_allocated(),torch_version=str(torch.__version__),cuda=torch.version.cuda))
 
