@@ -105,3 +105,16 @@ sayma; W2 çıplak taban hesabında W4 paketine kredi verme; birleştirilmiş
 SSD okumasını bir RAM isabetinin üzerinden geçirme; reset ve hata sonrası
 baytları ayrı sınama. Önce aynı W4/W6 hassasiyetinde sıfır toleranslı trafik
 hesabı ve tam sözlük eşliği, sonra ayrı bir AB/BA gecikme karşılaştırması.
+
+**İndeks sonucu (ölçülmüş bir hızlanma değil):** kaynak `20564b9`,
+Ubuntu `harpq-mlp-stream.bm5eL6/index-spare.json`, SHA-256
+`b2f0de2b05e0a09dd1b75df6fd4756be7108f15c6337fbbc277f37949f53182c`.
+11.776 temel paket var. Her iki yerleşimde GPU'da 4.608 temel paket;
+dar RAM'de 1.926, geniş RAM'de 7.168 ek temel paket ölçüldü.
+Genişte tüm tabanlar tutulduktan sonra ayrılmış 1.280 MiB içinde
+343.474.176 B boşluk var. İlk kullanımda doğrulanmış 1.360 ikinci-aşama
+paketi burada tutulabilirse, izleyen bir W4+ geçişte **345.419.776 B
+(329,42 MiB)** hizalı disk okuması önlenebilir. Bu, tüm ilgili paketlerin
+önceki geçişte okunmuş olmasına bağlı; yeni cache henüz uygulanmadı.
+2 GiB süreçte karşılık gelen öngörü sıfır. RAM isabeti hâlâ H2D aktarımı
+gerektireceği için bu baytları PCIe kazancı sayma.

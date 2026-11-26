@@ -8,6 +8,15 @@ aligned projection I/O and 30 KiB less projection H2D on each paired
 forward; tight unchanged. Separately, the 4,096-label quality experiment
 is [reported here](MISTRAL_MLP_CONFIRM.md); never equate either test with
 beating GGUF or proving sustained serving speed.
+The public CLI opt-in is also confirmed (source `72c0250`): two fresh
+four-token requests, one per envelope, both reconstructed independently
+without native kernels or cached KV; text proof `677b7cda05f7fabca14d23b62c3a4048e1abdbe9576066cc733fc9e98e7e1d94`.
+All units have finished. For the next independent experiment, the
+[index-only RAM headroom check](COMPACT_RAM.md#sonraki-deney-boş-kalmış-ayrılmış-ram)
+matches the measured base occupancy in all eight trials. Up to 329.42 MiB
+warm aligned reads per W4+ forward might be avoided at 4 GiB; zero at
+2 GiB. No residual cache implementation or latency result yet. Preserve
+the opt-in and existing source receipts as the baseline.
 
 **Finished, rejected:** [warp table results](RESIDENT_W4_TABLE.md). 0/6 cells
 passed; no runtime switch retained. Ubuntu `harpq-w4-table.Te4OOy/study`,

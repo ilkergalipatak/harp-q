@@ -32,7 +32,7 @@ ayrı soğuk süreçlerde A/B ve B/A. Diske KV yazılmaz; varsayılan değişmez
 
 ## Sonuç: canlı paket yolunda doğrulandı
 
-Ubuntu 24.04, RTX 4090/SM89, sürücü 580.178.04, Torch 2.7.1+cu126,
+Ubuntu 24.04, RTX 4090/SM89, sürücü 580.178.04, Torch 2.7.1+cu126, Samsung 980 PRO/ext4,
 kanonik paket çekirdeği `d096ba0f…`. Batch=1, her koşuda bağımsız süreç,
 dosyalar soğuk, ek ısınma yok; ilk sekiz konum birlikte, sonraki ikisi
 birer konum. MPS tavanı 2.560 MiB; iki host bütçesinde swap kapalı.
@@ -48,8 +48,8 @@ Her bir koşudaki 320.000 skor için en büyük mutlak hata **0,00004387**.
 | Projeksiyon H2D (B) | 2.852.505.600 | 4.706.623.488 | 4.706.592.768 |
 
 İlk geçiş iki yolda da W4 ve toplam 4.058.148.864 B. Darda bütün
-skor dizileri yollar arasında bit düzeyinde aynı. Geniş bütçede her iki
-iki-adımlı tekrarda da adım başına tam 10 MiB daha az hizalı SSD talebi,
+skor dizileri yollar arasında bit düzeyinde aynı. Geniş bütçedeki dört
+eşlenik sıcak adımın her birinde tam 10 MiB daha az hizalı SSD talebi,
 ama H2D'de yalnız 30 KiB düşüş vardı. Paket isteği sürücü/NVMe komutu
 sayısı değildir. Senkronize sıcak geçişler geniş bütçede standart
 4,540–4,548 s, aday 4,370–4,395 s: tek geçmiş, dört sıcak ölçüm/kol;
@@ -71,3 +71,30 @@ kullanır; olağan W4 veya W6 seçimi varsayılan kalır. Bayrak yalnız tek ist
 doğrulanmış satır/başlık kaynakları ve iki sınanmış cache yerleşimiyle çalışır.
 `read_steps` her adımın fiilen ödenen okumasını verir; karma adımda
 `prefix=null, policy=gate4_up6_down8`. Katman yayma ile birleştirilemez.
+
+```sh
+# Ubuntu: doğrulanmış varlıkları kullanır, ağdan ağırlık indirmez.
+# Tam 2/4 GiB host ve MPS sınırlarını ölçmek için aşağıdaki kapsamlı pilotu kullan.
+HF_HUB_OFFLINE=1 PYTHONPATH=src:scripts "$PY" scripts/generate_packed.py \
+  --model mistral-repaired --assets "$REPAIRED_FIXTURES" \
+  --library "$PACKET_KERNEL_ROOT/study/canonical/native/cuda/libharpq_torch_projection.so" \
+  --cache-mib 1152 1280 --compact-ram --extent-reads \
+  --trusted-demand-sha256 5c63d1b7c1c1dbee3e688554f335c5078934fa6dc32b03f53fe4a9f256866430 \
+  --embedding-row-index "$ROW_INDEX" --stream-output-head "$SEALED_HEAD" \
+  --eligible-prefixes 2 3 --aligned-read-budget-bytes 4294967296 --redistribute-mlp-w6 \
+  --prompt "The sky is" --max-new-tokens 4 --stream
+
+# İki ayrı cgroup/MPS koşusu + bağımsız yoğun doğrulama; önceki deneyi ezmez.
+bash scripts/mlp_stream_pilot.sh "$PY" "$COMPLETED_NATIVE_STUDY" "$PACKET_KERNEL_ROOT/study" \
+  "$ROW_INDEX" "$SEALED_HEAD" "$NEW_TEXT_STUDY" --text
+```
+
+**Gerçek serbest üretim kontrolü geçti:** kaynak `72c0250`. İki ayrı
+RTX 4090 sürecinde de `The sky is` girdisinin devamı dört tokenla
+`the limit for the` oldu (ID: 272, 3607, 354, 272). Her biri önceki
+çıktısını sonraki adımın girdisi olarak kullandı. Ayrı yoğun referans
+KV veya paket kernelini kullanmadan her bütçenin kendi hassasiyet geçmişini
+yeniden hesapladı; her iki koşunun dört seçimi de eşleşti. Bu **aynı
+kuantize ağırlıklara** karşı uygulama kontrolüdür, özgün modelle kalite
+eşliği değildir. Ubuntu `harpq-mlp-stream.bm5eL6/text/text-proof.json`
+SHA-256 `677b7cda05f7fabca14d23b62c3a4048e1abdbe9576066cc733fc9e98e7e1d94`.
