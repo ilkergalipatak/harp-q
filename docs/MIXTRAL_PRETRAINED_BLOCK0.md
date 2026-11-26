@@ -5,6 +5,8 @@ bağımsız yoğun kuantize referansla eşleşti. Ölçülen çıkarım sürecin
 seçili olmayan uzman ağırlığı okunmadı. Bu, 32 katmandan **birinin** ve
 dört sabit giriş konumunun sonucu; yeni token üretimi veya dil kalitesi ölçümü değil.
 
+Devam deneyi: [aynı paketlerde 16 ayrı bağlam, 64 konum ve her prefix için doğrudan okuma kanıtı](MIXTRAL_BLOCK0_PANEL.md).
+
 ## Ne çalıştı?
 
 [Resmî checkpoint'in sabit revizyonundan](https://huggingface.co/mistralai/Mixtral-8x7B-v0.1/tree/fc7ac94680e38d7348cfa806e51218e6273104b0)

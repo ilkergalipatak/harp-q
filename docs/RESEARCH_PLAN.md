@@ -5,8 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest result:** [the first trained Mixtral decoder block passed on RTX 4090](MIXTRAL_PRETRAINED_BLOCK0.md).
-Use the existing shard for a larger held-out input panel before extrapolating.
+**Latest result:** [expanded trained block-0 panel](MIXTRAL_BLOCK0_PANEL.md).
+Across 16 preselected contexts at four prefixes, all quantized-reference routes,
+hidden and KV passed, and all packet reads were explained by the selected experts
+and shared attention. Original versus quantized routing differs even at W8;
+the next quality question is where the original gate has a small top-2 margin.
+No whole-model or speed inference.
+
+**Earlier result:** [the first trained Mixtral decoder block passed on RTX 4090](MIXTRAL_PRETRAINED_BLOCK0.md).
 All four prefixes passed numerical and routed disk-read gates on the four fixed
 positions. W6 did not beat W4 on source hidden error for these inputs; no
 monotonic or whole-model quality claim.

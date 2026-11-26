@@ -1,5 +1,15 @@
 # HARP-Q handoff
 
+**Finished: [wider pretrained block-0 panel](MIXTRAL_BLOCK0_PANEL.md).**
+No download. Sixteen fixed four-position contexts from local WikiText-derived IDs,
+new KV per context; all eight experts exercised at each prefix. At W2/W4/W6/W8,
+64/64 ordered top-2 and all hidden/router/K/V elements passed the quantized
+oracle. All 304,960 direct packet reads matched the dense per-forward plan;
+zero synchronous pack bytes at every prefix. Raw BF16 route agreement was
+18/39/51/57 out of 64, not quantized-path parity. Ubuntu
+`harpq-mixtral-panel.eBSA4p`, executor `45c3991`, audit `1ad0da0`.
+Same-source replay reproduced the report; legacy arrays 20/20 bit-exact.
+
 **Finished: [pretrained Mixtral-8x7B block 0 on RTX 4090](MIXTRAL_PRETRAINED_BLOCK0.md).**
 Only pinned shard 1/19 downloaded, no token used. At W2/W4/W6/W8,
 all ordered top-2 decisions and hidden/router/KV matched the independent
