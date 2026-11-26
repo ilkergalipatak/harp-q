@@ -39,3 +39,27 @@ o pozisyonun beklenen hassasiyeti bağımsız olarak atanır. Her iki zarfta
 7 × 32.000 sonlu skor için `allclose(atol=.002, rtol=.002)`, tüm argmax'lar
 ve dört token aynı olmalı. Bir başarısızlıkta koşu atılmaz veya tekrarla
 değiştirilmez. Bu kontrol süre, PPL veya hangi katmanın daha önemli olduğunu ölçmez.
+
+## Gerçek model sonucu
+
+Ubuntu 24.04 / RTX 4090, aynı mevcut onarılmış Mistral-7B, CUDA 12.0,
+SM89, Samsung 980 PRO/ext4, batch 1, soğuk süreç, ısınma yok. Dört token
+iki zarfta da **`[272, 3607, 354, 272]`** (“the limit for the”).
+
+| Host sınırı | W6 katman sayısı (prefill → üç decode) | İlk geçiş: satır + paket (B) | Her sonraki geçiş (B) | En büyük mutlak logit farkı |
+|---|---|---:|---:|---:|
+| 2 GiB | 8 → 23, 23, 23 | 4.270.407.680 | 4.270.469.120 | 1,574 × 10⁻⁵ |
+| 4 GiB | 8 → 32, 32, 32 | 4.270.407.680 | 3.795.865.600 | 1,526 × 10⁻⁵ |
+
+Her geçişte yalnız hedeflenen blokların üçüncü aşaması istendi; 4.294.967.296
+bayt tavanı aşılmadı ve hiç düşük hassasiyete geri dönüş olmadı. İki
+cgroup'un tepe belleği 1.591,97 / 2.527,75 MiB, swap ve OOM sıfır.
+Sayısal kontrol farklı süreçte, tam sözlükte **zarf başına 224.000 skoru**
+bağımsız yoğun FP32 hesapla karşılaştırdı. Bütün skorlar tolerans içinde,
+7/7 argmax ve 4/4 üretilen ID eşleşti. İki zarfın skor dosyaları birbirine
+eşit değildir; ikisi de kendi hassasiyet geçmişine göre doğrulandı. Daha
+fazla katmana ek bit ayırmak, kendi başına kalite veya hız kazanımı değildir.
+
+Kaynak `c428a1b`; Ubuntu deney dizini
+`harpq-row-clock.psnrkq/layer-spread-c428a1b/panel`. `audit.json` SHA-256:
+`9147d0396c09b0a8a37c74023203445837f5f0515a4650390df04e7bfad8ce35`.

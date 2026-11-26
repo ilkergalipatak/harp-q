@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+**Verified four-token layer admission:** both capped cold Mistral processes
+at `c428a1b` and an independent dense replay passed. [Exact layers, bytes
+and logits](LAYER_SPREAD.md#gerçek-model-sonucu). The 2 GiB trajectory
+was 8→23 W6 blocks; 4 GiB was 8→32. SHA-bound GPU and dense scores in
+`layer-spread-c428a1b/panel`; its `audit.json` is mirrored as
+`build/row-clock-psnrkq/spread-audit.json`. No need to launch these units again.
+
 [Production W4 measurement completed](RESIDENT_W4.md#rtx-4090-sonucu-85-kapısı-geçmedi).
 Use Ubuntu `harpq-row-clock.psnrkq/w4-next-job/repair-b4738f8/panel/audit.json`
 or Mac `build/row-clock-psnrkq/w4-audit.json`. Do not retry the first
