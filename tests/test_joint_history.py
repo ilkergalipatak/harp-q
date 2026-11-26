@@ -7,6 +7,16 @@ from check_budget_history_cli import observed
 
 
 class JointHistoryTests(unittest.TestCase):
+    def test_natural_series_uses_fixed_rows_not_their_continuations(self):
+        import numpy as np
+        from joint_history_inputs import selection
+        data=np.arange(64*65).reshape(64,65)
+        expected=selection(data)
+        self.assertEqual(expected,{'w15':list(range(15*65,15*65+16)),'w47':list(range(47*65,47*65+16))})
+        data[:,16:]=0
+        self.assertEqual(selection(data),expected)
+        with self.assertRaises(ValueError):selection(data[:63])
+
     def test_dense_replay_requires_the_same_deterministic_workspace_before_cuda(self):
         import os
         from unittest.mock import patch

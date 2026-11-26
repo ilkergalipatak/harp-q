@@ -22,3 +22,19 @@ olmalı; her adımda istenen prefix, üç kaynağın gerçek hizalı okumaları,
 GPU'ya taşınan ağırlık ve çıktı sayısı denetlenir. Geçiş/eliminasyon
 yoksa kazanç sayma. Süreler açıklayıcıdır; aynı hücrede tek tekrar
 genel hız veya rakip üstünlüğü göstermez.
+
+## Doğal istemler için ayrı karar kapısı
+
+Ön kontrolleri gördükten sonra, fakat aşağıdaki iki metni veya çıktısını
+incelemeden önce: mühürlü 64×65 WikiText panelinin sıfır tabanlı 15. ve
+47. satırlarının ilk 16 korpus ID'si, sırasıyla. Başka satır arama.
+Metne çevir ve gerçek CLI'nin BOS dahil yeniden tokenladığı ID'leri mühürle.
+Bu iki pencere önceki öğretmen-zorlamalı kalite ölçümünde kullanılmıştır;
+yeni olan, üretilen serbest devamların bu iki yolda sınanmasıdır.
+Yalnız 2 GiB no-swap host, aynı 2.560 MiB MPS ve aynı paket; her isteme
+en fazla 16 yeni greedy token (EOS'ta dur). Satır 15 seri/doğrulamalı,
+47 doğrulamalı/seri; her koşu yeni ve soğuk. ID, hassasiyet ve gerçek
+trafik kapıları aynıdır. İki isteğin decode hizalı baytları toplamında
+en az %10 azalma yoksa bu panel daha büyük bir **dar-bütçeli hız
+deneyine** gerekçe değildir; eşiği sonradan ayarlama. Tek tekrarın saatleri
+betimleyicidir. Geniş bütçe bu karara dahil değildir.

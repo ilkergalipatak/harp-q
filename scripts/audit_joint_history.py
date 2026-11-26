@@ -37,17 +37,19 @@ def inputs_for(prompt,tokens,limit,verify,*,start_stable):
     return groups,stats
 
 
-def audit(root,out,index):
+def audit(root,out,index,natural=None):
+    from joint_history_inputs import frozen
+    cases,prompts=frozen(natural) if natural else (CASES,PROMPTS)
     traffic=read(bound(root/'isolated/audit.json',TRAFFIC))
     prior=read(bound(root/'text/audit.json',CONTROL));_,build=identity(root)
     _,vocab,cols,offset,_=_HEADER.unpack_from(bound(index,MISTRAL_INDEX).read_bytes())
     require((vocab,cols)==(32000,4096) and build==traffic['build']==prior['build'],'source geometry/build differs')
     report={};groups=set()
-    for h in (2,4):
+    for h in ((2,) if natural else (2,4)):
         receipt=traffic['hosts'][str(h)]['cases'][1]
         control=read(bound(root/'isolated'/f'h{h}-1-second/run.json',receipt['report']))['steps']
-        for case,(_,limit) in CASES.items():
-            prompt=PROMPTS[case];pair={}
+        for case,(_,limit) in cases.items():
+            prompt=prompts[case];pair={}
             for lane in ('serial','verify'):
                 d=out/f'h{h}-{case}-{lane}';r=read(d/'text.json')
                 rows=bound(d/'events.jsonl',r['events']).read_text().splitlines()
@@ -69,11 +71,12 @@ def audit(root,out,index):
                 steps=v['read_steps'];used={'prompt':[],'decode':[]}
                 for i,(ids,s) in enumerate(zip(pre+dec,steps,strict=True)):
                     anchor=control[min(i,1)];base=anchor['ledger'];phase='prompt' if i<len(pre) else 'decode'
-                    cost=sum(b-a for a,b in row_spans(ids,offset,4*cols))
+                    spans=row_spans(ids,offset,4*cols);cost=sum(b-a for a,b in spans)
+                    returned=sum(min(b,offset+vocab*4*cols)-a for a,b in spans)
                     require(s['columns']==len(ids) and s['phase']==phase and s['members']==[0]
                         and all(s.get(k)==base.get(k) for k in ('quotes','prefix','policy','ordinary_packet_quote','completed'))
                         and s['charged']==s['completed'] and not s['fallback_projections']
-                        and s['row_io']==dict(quoted=cost,charged=cost,returned=cost) and s['head_io']==base['head_io']
+                        and s['row_io']==dict(quoted=cost,charged=cost,returned=returned) and s['head_io']==base['head_io']
                         and s['combined_quotes']==[q+cost+HEAD for q in s['quotes']]
                         and s['combined_charged']==s['charged']+cost+HEAD<=CAP,'wrong physical charge or route')
                     if phase=='decode' and len(ids)>1:
@@ -98,10 +101,16 @@ def audit(root,out,index):
             require(pair['serial']['tokens']==pair['verify']['tokens']
                 and (case!='plain' or pair['serial']['tokens']==prior['hosts'][str(h)]['tokens']),'greedy mismatch')
             report[f'h{h}-{case}']=pair
-    return dict(build=build,prior=CONTROL,traffic=TRAFFIC,cases=report)
+    result=dict(build=build,prior=CONTROL,traffic=TRAFFIC,cases=report)
+    if natural:
+        sums={lane:sum(p[lane]['decode_aligned'] for p in report.values()) for lane in ('serial','verify')}
+        require(sums['serial']>0,'empty natural decode comparison')
+        result.update(natural=natural[1],decode_aligned=sums,follow_up=10*sums['verify']<=9*sums['serial'])
+    return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('root','out','index','new_report'):p.add_argument(k,type=Path)
-    a=p.parse_args();save(a.new_report,audit(a.root,a.out,a.index))
+    p.add_argument('--natural',nargs=2,metavar=('MANIFEST','SHA256'))
+    a=p.parse_args();save(a.new_report,audit(a.root,a.out,a.index,a.natural))
