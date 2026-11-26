@@ -62,16 +62,16 @@ def worker(a):
     print(a.tier,a.guard,[len(x['opens']) for x in steps],flush=True)
 
 
-def oracle(a):
+def oracle(a, *, routes=ROUTES):
     import torch
     import torch.nn.functional as F
     from harpq.mistral_packing import native_checksum
     setup(a);a.out.mkdir(mode=0o700);report=[]
     with torch.inference_mode():
-        xs=torch.cat([inputs(i+2,[pair]) for i,pair in enumerate(ROUTES)])
+        xs=torch.cat([inputs(i+2,[pair]) for i,pair in enumerate(routes)])
         outputs=torch.zeros_like(xs);co=torch.tensor([4.,2.],device='cuda').softmax(0)
-        for e in sorted(set(x for pair in ROUTES for x in pair)):
-            selected=[(i,pair.index(e)) for i,pair in enumerate(ROUTES) if e in pair]
+        for e in sorted(set(x for pair in routes for x in pair)):
+            selected=[(i,pair.index(e)) for i,pair in enumerate(routes) if e in pair]
             ids,ranks=map(list,zip(*selected));x=xs[ids]
             with ChunkedContainerReader(a.packages/f'expert-{e}',checksum=native_checksum(a.lib)) as rd:
                 def proj(v,part):
@@ -82,7 +82,7 @@ def oracle(a):
                 outputs[ids]+=proj(F.silu(proj(x,'w1'))*proj(x,'w3'),'w2')*co[ranks,None]
         for i,v in enumerate(outputs):
             f=a.out/f'{i}.npy';np.save(f,v.cpu().numpy()[None],allow_pickle=False);report.append(sha256_file(f))
-    save(a.out/'report.json',dict(sha=report,lib=LIB,package=SET_SHA,routes=ROUTES))
+    save(a.out/'report.json',dict(sha=report,lib=LIB,package=SET_SHA,routes=routes))
 
 
 def audit(a):
