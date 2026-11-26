@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import json
 import os
 import sys
+from time import perf_counter_ns
 from pathlib import Path
 from types import MethodType,SimpleNamespace
 
@@ -63,8 +64,9 @@ def dense_package(block,folder,names,p,layout,crc):
         require(set(src.layouts)==set(names),'unexpected oracle package')
         for n in names:
             l=src.layout(n)
-            q=reassemble_chunks(l,{(s,c):src.read_chunk(n,s,c) for s in range(p) for c in range(l.chunk_count)},prefix=p)
-            set_weight(block,n,torch.from_numpy(dequantize_prefix(q,p)),layout)
+            depth=p[n] if isinstance(p,dict) else p
+            q=reassemble_chunks(l,{(s,c):src.read_chunk(n,s,c) for s in range(depth) for c in range(l.chunk_count)},prefix=depth)
+            set_weight(block,n,torch.from_numpy(dequantize_prefix(q,depth)),layout)
 
 
 def all_experts_forward(moe,hidden):
@@ -82,22 +84,28 @@ def all_experts_forward(moe,hidden):
     return out.reshape_as(hidden),logits
 
 
-def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None):
+def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None,elapsed_ns=None):
+    require(x.dtype in (torch.float32,torch.bfloat16) and
+            (elapsed_ns is None or witness_prefix is None),'invalid block timing or dtype')
     cache=DynamicCache();pos=0;h=[];router=[];top=[];old=None
     for size in groups:
         z=x[:,pos:pos+size].contiguous();t=torch.arange(pos,pos+size,device=x.device)
-        mask=torch.zeros((size,pos+size),device=x.device).masked_fill_(
-            torch.arange(pos+size,device=x.device)[None,:]>t[:,None],torch.finfo(torch.float32).min)[None,None]
+        mask=torch.zeros((size,pos+size),device=x.device,dtype=x.dtype).masked_fill_(
+            torch.arange(pos+size,device=x.device)[None,:]>t[:,None],torch.finfo(x.dtype).min)[None,None]
         if witness_prefix is not None:
             print('harpq_moe_begin',witness_prefix,pos,file=sys.stderr,flush=True)
             before=block_bytes()
+        if elapsed_ns is not None:
+            torch.cuda.synchronize();start=perf_counter_ns()
         y,logits=block(z,attention_mask=mask,position_ids=t[None],cache_position=t,
                        past_key_value=cache,use_cache=True,output_router_logits=True,
                        position_embeddings=rotary(z,t[None]))
+        if elapsed_ns is not None:
+            torch.cuda.synchronize();elapsed_ns.append(perf_counter_ns()-start)
         ids=logits.softmax(-1,dtype=torch.float32).topk(2,dim=-1).indices
         pos+=size;k,v=cache.key_cache[0],cache.value_cache[0]
         require(cache.get_seq_length()==pos and k.shape==v.shape==(1,cfg.num_key_value_heads,pos,
-                cfg.hidden_size//cfg.num_attention_heads) and all(t.is_cuda and t.dtype==torch.float32
+                cfg.hidden_size//cfg.num_attention_heads) and all(t.is_cuda and t.dtype==x.dtype
                 for t in (k,v,y,logits)), 'KV not active on CUDA or incorrect shape')
         if old is not None:
             require(torch.equal(k[:,:,:-size],old[0]) and torch.equal(v[:,:,:-size],old[1]),'prior KV overwritten')
@@ -110,7 +118,7 @@ def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None):
                 print('harpq_moe_end',witness_prefix,pos-size,file=sys.stderr,flush=True)
             check(routes,block_delta)
         h.append(y[0]);router.append(logits);top.append(ids)
-    return {k:v.detach().cpu().numpy() for k,v in dict(hidden=torch.cat(h),router=torch.cat(router),
+    return {k:(v.float() if v.dtype==torch.bfloat16 else v).detach().cpu().numpy() for k,v in dict(hidden=torch.cat(h),router=torch.cat(router),
              top2=torch.cat(top),key=cache.key_cache[0],value=cache.value_cache[0]).items()}
 
 
