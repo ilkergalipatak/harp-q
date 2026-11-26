@@ -37,3 +37,18 @@ değildir. CPU LRU ve RTX 4090'da bağımsız son-kullanım sırası hesabı
 tüm istekler için tam eşit olmalıdır. Veri hazır kullanıldığı için bu,
 önceden görülmemiş dil kalite testi veya yayıncının tekrarından bağımsız
 bir model üretimi değildir.
+
+**Fiziksel takip koşusu (sonuçlar alınmadan sabit):** İlk istek (en küçük
+kimlik), ilk katman, ilk 32 decode konumu, ilkinde boş önbellek. GPU/RAM
+koltukları ve iki politika aynen korunur. Ayrı bir özel banka dosyasında
+256 uzmanın her biri için gerçek boyut ve biçimde fakat **sentetik**
+üç projeksiyon × iki aşama: uzman ağırlığı modelden gelmez. Bütün
+bankayı GPU'ya veya RAM'e koyma. SSD'den her eksik uzman için tek
+bitişik hizalı extent'i `O_DIRECT` ile gerçek pinned RAM koltuğuna al,
+gerçek CUDA kopyalarıyla yalnız mantıksal paket baytlarını GPU koltuğuna
+gönder. Kimliklerin sırası değişmesin. Her istenen uzmanın GPU'dan geri
+okunan tam paket içeriği bağımsız kaynak SHA-256'sını vermeli. Dört
+koşunun istek ve bayt sayıları o seçilen 32 konumun CPU hesabına birebir
+uymalı. Ortalama tüm izdeki yüzdeyi bu alt örnekte şart koşma. Bu bir
+aktarım mikrodeneyi; native `io_uring` serving, FFN hesaplama, dil kalitesi
+veya gecikme ölçümü değildir. Geri okuma yalnız doğrulama içindir.

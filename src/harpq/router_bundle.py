@@ -4,6 +4,26 @@ import numpy as np
 from .chunk_codec import plan_chunks
 
 
+class ExpertSeats:
+    """Own concrete slots; return the slot to read/upload for each current expert."""
+    def __init__(self,capacity):
+        if type(capacity) is not int or capacity<=0:raise ValueError('invalid capacity')
+        self.capacity=capacity;self.used=OrderedDict()
+
+    def token(self,ids,protect):
+        if (not 0<len(ids)<=self.capacity or len(set(ids))!=len(ids)
+                or any(type(i) is not int or i<0 for i in ids) or type(protect) is not bool):
+            raise ValueError('invalid token bundle')
+        pinned=set(ids) if protect else set();events=[]
+        for e in ids:
+            miss=e not in self.used
+            if not miss:slot=self.used.pop(e)
+            elif len(self.used)<self.capacity:slot=len(self.used)
+            else:slot=self.used.pop(next(v for v in self.used if v not in pinned))
+            self.used[e]=slot;events.append((slot,miss))
+        return events
+
+
 def packet_price(hidden,intermediate):
     """Three routed FFN projections, two complete stages; return wire/index prices, not measurements."""
     chunks=[c for shape in ((intermediate,hidden),(intermediate,hidden),(hidden,intermediate))

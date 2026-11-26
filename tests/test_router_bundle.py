@@ -5,6 +5,16 @@ from harpq.router_bundle import count_stream, packet_price
 
 
 class RouterBundleTests(unittest.TestCase):
+    def test_protect_keeps_live_contents_not_merely_an_initial_hit_count(self):
+        from harpq.router_bundle import ExpertSeats
+        s=ExpertSeats(2);self.assertEqual(s.token([0,1],True),[(0,True),(1,True)])
+        self.assertEqual(s.token([2,0],True),[(1,True),(0,False)])
+        self.assertEqual(s.token([0,2],True),[(0,False),(1,False)])
+        u=ExpertSeats(2);u.token([0,1],False)
+        self.assertEqual(u.token([2,0],False),[(0,True),(1,True)])
+        for bad in ([1,1],[0,1,2],[],[True,1]):
+            with self.assertRaises(ValueError):s.token(bad,True)
+
     def test_incoming_miss_must_not_evict_this_tokens_known_hit(self):
         rows=np.array([[0,1],[2,0],[0,2],[3,4]],dtype=np.int16)
         r=count_stream(rows,5,(2,4))
