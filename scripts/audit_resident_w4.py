@@ -32,7 +32,7 @@ def clocks_match(b):
     return len({tuple(v['clocks'][off:off+2]) for v in b for off in (0,2)})==1
 
 
-def shape(root,r,k):
+def shape(root,r,k,*,wide=False):
     plain=wall(root/'plain.log',r,k);trace=wall(root/'trace.log',r,k)
     f=root/'trace.sqlite';require(f.is_file(),'missing trace')
     with sqlite3.connect(f.as_uri()+'?mode=ro',uri=True) as db:
@@ -42,7 +42,7 @@ def shape(root,r,k):
               if name and name.startswith('w4/')]
         require([n for _,_,n in rows]==list(trace),'NVTX order differs from workload')
         for lo,hi,label in rows:
-            trace[label].update(interval(db,lo,hi,int(label.rsplit('/',1)[1]),256))
+            trace[label].update(interval(db,lo,hi,int(label.rsplit('/',1)[1]),256,wide_rows=r if wide else None))
     result={}
     for mode in (0,1):
         ratios=[];whole=[];walls=[];matched=[]
@@ -60,6 +60,7 @@ def shape(root,r,k):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('study',type=Path);p.add_argument('out',type=Path)
+    p.add_argument('--wide',action='store_true',help='require 64 physical threads per row in the HARP arm')
     a=p.parse_args()
-    data={f'{r}x{k}':shape((a.study/f'{r}x{k}').resolve(),r,k) for r,k in SHAPES}
+    data={f'{r}x{k}':shape((a.study/f'{r}x{k}').resolve(),r,k,wide=a.wide) for r,k in SHAPES}
     with a.out.open('x') as f:json.dump(data,f,sort_keys=True,allow_nan=False)

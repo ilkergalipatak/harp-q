@@ -26,6 +26,27 @@ class W4TraceTests(unittest.TestCase):
         self.db.execute('INSERT INTO CUPTI_ACTIVITY_KIND_MEMCPY VALUES (6,7)')
         with self.assertRaises(ValueError):interval(self.db,5,50,1,2)
 
+    def test_wide4_requires_the_expected_dispatch_and_geometry_in_every_multiply(self):
+        self.db.executescript("""delete from CUPTI_ACTIVITY_KIND_KERNEL;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column gridX integer;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column gridY integer;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column gridZ integer;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column blockX integer;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column blockY integer;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column blockZ integer;
+          alter table CUPTI_ACTIVITY_KIND_KERNEL add column shortName integer;
+          insert into StringIds values(4,'void harp::WideResidentW4Kernel(float const*, ...)');
+          insert into StringIds values(5,'WideResidentW4Kernel');
+          insert into CUPTI_ACTIVITY_KIND_KERNEL values(10,15,4,0,1024,1,1,256,1,1,5);
+          insert into CUPTI_ACTIVITY_KIND_KERNEL values(16,22,4,0,1024,1,1,256,1,1,5);""")
+        self.assertEqual(interval(self.db,5,24,0,2,wide_rows=4096),dict(multiply=11,total=11))
+        with self.assertRaises(ValueError):interval(self.db,5,24,0,2)
+        for changes in ('gridX=128','blockX=64','shortName=3'):
+            self.db.execute('savepoint original')
+            self.db.execute(f'update CUPTI_ACTIVITY_KIND_KERNEL set {changes} where start=16')
+            with self.assertRaises(ValueError):interval(self.db,5,24,0,2,wide_rows=4096)
+            self.db.execute('rollback to original');self.db.execute('release original')
+
     def test_one_bad_pair_or_unmatched_clocks_cannot_pass(self):
         self.assertEqual(verdict([.85]*6,[True]*6),'pass')
         self.assertEqual(verdict([.86]*5+[.84],[True]*6),'below')

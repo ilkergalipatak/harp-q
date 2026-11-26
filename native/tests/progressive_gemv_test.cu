@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <iostream>
 #include <limits>
@@ -535,6 +536,47 @@ void TestCanonicalPacketStrides() {
   }
 }
 
+// A four-byte-aligned but not 16-byte-aligned activation forces the general
+// launch. Rounded activations and unequal scales make reassociation visible.
+void TestResidentW4Roundoff() {
+  for (const auto& dims : {std::pair{4096U,4096U},std::pair{14336U,4096U},std::pair{4096U,14336U}}) {
+    const unsigned rows=dims.first, cols=dims.second, elements=rows*cols;
+    std::vector<float> x(cols),bias(rows),generic(rows),actual(rows);
+    std::vector<std::uint8_t> codes(elements/4);
+    std::vector<std::uint16_t> scales(elements/128);
+    std::uint32_t rng=613721;
+    auto next=[&](){rng=1664525U*rng+1013904223U;return rng;};
+    for (auto& a:x) a=(int(next()>>12)-524288)/193811.0F;
+    for (auto& b:bias) b=(int(next()>>16)-32768)/9371.0F;
+    auto upload=[](auto* dst,const auto& v){
+      RequireCudaSuccess(cudaMemcpy(dst,v.data(),v.size()*sizeof(v[0]),cudaMemcpyHostToDevice),"W4 upload");
+    };
+    TestDeviceBuffer<float> dx(cols),offset(cols+1),db(rows),dy(rows);
+    upload(dx.get(),x);upload(offset.get()+1,x);upload(db.get(),bias);
+    TestDeviceBuffer<std::uint8_t> c0(codes.size()),c1(codes.size());
+    TestDeviceBuffer<std::uint16_t> s0(scales.size()),s1(scales.size());
+    ProgressiveGemvDeviceView v{};v.geometry={rows,cols,rows,cols,128,128,128};v.stage_count=2;
+    for (unsigned j=0;j<2;++j) {
+      for (auto& c:codes) c=static_cast<std::uint8_t>(next()>>24);
+      for (auto& s:scales) s=static_cast<std::uint16_t>((next()>>16)%0x4800U);
+      auto* c=j?c1.get():c0.get();auto* s=j?s1.get():s0.get();
+      upload(c,codes);upload(s,scales);v.stages[j]={c,codes.size(),s,scales.size()};
+    }
+    for (bool with_bias:{false,true}) {
+      ProgressiveGemvIoDeviceView io{offset.get()+1,cols,with_bias?db.get():nullptr,
+                                      with_bias?rows:0U,dy.get(),rows};
+      auto run=[&](std::vector<float>& dst){
+        RequireCudaSuccess(LaunchProgressiveGemv(io,v,2,nullptr),"W4 differential launch");
+        RequireCudaSuccess(cudaMemcpy(dst.data(),dy.get(),rows*sizeof(float),cudaMemcpyDeviceToHost),"W4 output");
+      };
+      run(generic);io.input=dx.get();run(actual);
+      if (std::memcmp(generic.data(),actual.data(),rows*sizeof(float))!=0 ||
+          !std::all_of(actual.begin(),actual.end(),[](float v){return std::isfinite(v);}))
+        throw std::runtime_error("aligned resident W4 changed generic floating-point reduction");
+    }
+  }
+}
+
 void TestProductionViewValidation() {
   const std::size_t padded_elements =
       golden::kGeometry.padded_rows * golden::kGeometry.padded_columns;
@@ -691,6 +733,7 @@ int main() {
     TestWideReductionStrides();
     TestRawFp16ScaleBits();
     TestCanonicalPacketStrides();
+    TestResidentW4Roundoff();
     TestProductionViewValidation();
     std::cout << "fused progressive GEMV tests passed\n";
     return 0;
