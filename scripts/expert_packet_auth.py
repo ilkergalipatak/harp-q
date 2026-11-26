@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import re
+import sys
+from time import perf_counter_ns
 
 import numpy as np
 from budget_scope import cold_private,read_bytes,save
@@ -14,6 +16,7 @@ from check_lazy_experts import SET_SHA
 from check_routed_experts import bind_experts,fixture_matrix,inputs,make_router,require
 from harpq.chunk_container import ChunkedContainerReader
 from harpq.integrity import sha256_file
+from harpq.guard_clock import expert_open_clock
 from harpq.lazy_experts import LazyExperts,bound_bytes
 from harpq.mixtral_plan import CONFIG_SHA
 from harpq.moe_open_trace import audit_reads
@@ -55,30 +58,40 @@ def worker(a):
     device_settings();pins=pinned(a);require(sha256_file(a.meta/'config.json')==CONFIG_SHA,'wrong config')
     gold=json.loads(bound_bytes(a.gold,GOLD,64000))['results']['opportunity']
     require(gold['pairs']==PAIRS,'wrong audited vectors')
+    clock=a.mode=='clock-worker'
+    if clock:
+        require(sha256_file(a.lib)==a.lib_pin and
+                re.search(r'^TracerPid:\s+0$',Path('/proc/self/status').read_text(),re.M),'wrong clock build or traced')
+    pairs=PAIRS+[PAIRS[-1]] if clock else PAIRS
     events=[];steps=[];a.out.mkdir(mode=0o700)
     def native(path):
-        before=read_bytes();s=ProjectionSession(a.lib,path,256<<20,0,reuse_stage_source=True,
+        before=None if clock else read_bytes();s=ProjectionSession(a.lib,path,256<<20,0,reuse_stage_source=True,
                        trusted_demand_sha256=pins[path.name] if a.arm=='demand' else None)
-        events.append([path.name,read_bytes()-before]);return s
+        events.append([path.name,None if clock else read_bytes()-before]);return s
     with torch.inference_mode():
-        xs=[inputs(i+2,[pair]) for i,pair in enumerate(PAIRS)]
+        xs=[inputs(i+2,[pair]).unsqueeze(0) for i,pair in enumerate(PAIRS)]
+        if clock:xs.append(xs[-1])
         raw=make_router(a.meta)
         files=sorted(f for f in a.packages.rglob('*') if f.is_file())
         require(len(files)==65,'wrong sealed corpus');pages=cold_private(a.packages,files)
         (a.out/'capture-start').touch(exist_ok=False)
         with LazyExperts(a.packages,SET_SHA,torch.cuda.current_device(),native) as pool:
             st=bind_experts(raw,pool);st.prefix=3;block=GuardedMixtralMoE(raw,pool)
-            for i,(x,pair) in enumerate(zip(xs,PAIRS,strict=True)):
+            for i,(x,pair) in enumerate(zip(xs,pairs,strict=True)):
                 st.counts.clear();st.names.clear();j=len(events);before=read_bytes()
-                y,g=block(x.unsqueeze(0));torch.cuda.synchronize();proc=read_bytes()-before
-                require(torch.equal(g,x[:,:8]) and g.softmax(-1).topk(2).indices.tolist()==[pair]
+                if clock:torch.cuda.synchronize();start=perf_counter_ns()
+                y,g=block(x);torch.cuda.synchronize()
+                if clock:elapsed=perf_counter_ns()-start
+                proc=read_bytes()-before
+                require(torch.equal(g,x[0,:,:8]) and g.softmax(-1).topk(2).indices.tolist()==[pair]
                         and torch.isfinite(y).all().item(),'wrong route/output')
                 require(st.names==[fixture_matrix(e,w) for e in sorted(pair) for w in ('w1','w3','w2')],
                         'wrong expert projections')
                 f=a.out/f'{i}.npy';np.save(f,y[0].cpu().numpy(),allow_pickle=False)
-                h=sha256_file(f);require(h==gold['hashes'][i],'output differs from audited native vector')
+                h=sha256_file(f);require(h==gold['hashes'][min(i,1)],'output differs from audited native vector')
                 steps.append(dict(sha=h,opens=events[j:],counts=dict(st.counts),process=proc))
-            require(block.decisions==2,'missing guarded call')
+                if clock:steps[-1]['ns']=elapsed
+            require(block.decisions==len(pairs),'missing guarded call')
     save(a.out/'report.json',dict(arm=a.arm,lib=sha256_file(a.lib),pin=a.pin,steps=steps,pages=pages))
 
 
@@ -172,9 +185,47 @@ def audit(a):
          negative=n['result'],arms=summary))
 
 
+TRACE_PROOF='b0675243134f421349476c4b79257952d55a2c4d5f6359ebdbac6b8d1e7d4e4d'
+ORDER=(('eager','demand'),('demand','eager'),('demand','eager'),('eager','demand'))
+
+
+def clocks(a):
+    """Fresh processes; fixed balanced order; compare against the separately traced witnesses."""
+    proof=json.loads(bound_bytes(a.proof/'audit.json',TRACE_PROOF,65536))
+    require(proof['seal']==a.pin and a.lib_pin==sha256_file(a.lib) and proof['lib']!=a.lib_pin,'wrong evidence')
+    a.out.mkdir(mode=0o700)
+    times={'eager':[],'demand':[]};workers={}
+    for rep,order in enumerate(ORDER):
+        for arm in order:
+            ref=proof['arms'][arm]
+            old=json.loads(bound_bytes(a.proof/arm/'report.json',ref['worker'],65536))['steps']
+            d=a.out/f'{rep}-{arm}'
+            subprocess.run([sys.executable,__file__,'clock-worker',a.packages,d,'--lib',a.lib,'--lib-pin',a.lib_pin,
+                '--meta',a.meta,'--gold',a.gold,'--seal',a.seal,'--pin',a.pin,'--arm',arm],check=True)
+            r=json.loads((d/'report.json').read_bytes());steps=r['steps']
+            require((r['arm'],r['lib'],r['pin'],r['pages'],len(steps))==(arm,a.lib_pin,a.pin,ref['pages'],3),
+                    'clock setup differs')
+            for i,s in enumerate(steps):
+                require(s['sha']==sha256_file(d/f'{i}.npy')==ref['output_shas'][min(i,1)],'clock output differs')
+                if i<2:
+                    require(s['counts']==old[i]['counts'] and [g for g,_ in s['opens']]==[g for g,_ in old[i]['opens']],
+                            'clock route, cache or traffic differs')
+                else:
+                    c=s['counts']
+                    require(not s['opens'] and c['requests']==c['gpu_hits']==1728 and c['ssd_physical']==c['weight_h2d']==0
+                            and not c.get('fallback_projections'),'negative control not fully GPU resident')
+            times[arm].append([s['ns'] for s in steps]);workers[d.name]=sha256_file(d/'report.json')
+            print(d.name,'verified',flush=True)
+    save(a.out/'clock.json',dict(proof=TRACE_PROOF,lib=a.lib_pin,seal=a.pin,workers=workers,
+         results=expert_open_clock(times['eager'],times['demand'])))
+
+
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('prepare','worker','negative','audit'))
+    modes=dict(prepare=prepare,worker=worker,negative=negative,audit=audit,clocks=clocks)
+    modes['clock-worker']=worker
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=modes)
     for n in ('packages','out'):p.add_argument(n,type=Path)
-    for n in ('lib','seal','meta','gold'):p.add_argument('--'+n,type=Path)
+    for n in ('lib','seal','meta','gold','proof'):p.add_argument('--'+n,type=Path)
+    p.add_argument('--lib-pin')
     p.add_argument('--pin');p.add_argument('--arm',choices=('eager','demand'))
-    a=p.parse_args();dict(prepare=prepare,worker=worker,negative=negative,audit=audit)[a.mode](a)
+    a=p.parse_args();modes[a.mode](a)

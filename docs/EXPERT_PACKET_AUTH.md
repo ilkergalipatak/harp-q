@@ -26,3 +26,18 @@ denetlenir. Bu bir bütünlük denetimini atlama seçeneği değildir.
   üretilmesin; ilk residual eksikse W8 sağlam W2'ye dönsün. Son residual'ın
   yalnız fiziksel dolgusunu boz: W6 sağlam kalsın ve W8 sağlam W6'ya
   dönsün. Dosya biçimi ve varsayılan açılış değişmeyecek.
+
+## Ayrı, izsiz zaman deneyi: önceden belirlenen karar
+
+İzli koşu sayısal ve dosya/ofset kapılarını geçtiğinde, iki kolu aynı izsiz
+Release kitaplığında karşılaştır. Normal tam taramada OpenSSL hızlı SHA açık
+olsun. Her taze süreçte yalnız özel paket dosyalarının sayfalarını soğut;
+ısınma yok, batch=1. FP32 aktivasyon ve router girdileri hazırken GPU'yu
+senkronize et; router, uzman açma, doğrulama, transfer ve FFN dönüşünden
+sonraki GPU senkronizasyonuna kadar duvar süresini ölç. Süre içine Python
+başlatma, soğutma veya sonucun diske kopyalanması girmez. Birinci ve ikinci
+çağrının süre toplamı birincil ölçüt: dört eşin **her birinde** en az %5
+azalma. Normal/talep sırası AB, BA, BA, AB. İkinci girdiyi üçüncü kez değil,
+üçüncü çağrı olarak aynen tekrarla: açma, SSD ve ağırlık H2D sıfır ve 1.728
+GPU isabeti olmalı. Bu kontrolü birincil toplamın dışında tut. Hız kapısı
+geçilmezse genel varsayılanı değiştirme; açılış I/O bulgusunu ayrı kaydet.
