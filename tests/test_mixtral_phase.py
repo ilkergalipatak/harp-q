@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 
-from harpq.mixtral_phase import GROUPS, choose, depths, check_history, gate
+from harpq.mixtral_phase import GROUPS, choose, depths, check_history, gate, packet_plan
 
 
 class PhaseTests(unittest.TestCase):
@@ -31,3 +31,19 @@ class PhaseTests(unittest.TestCase):
         self.assertTrue(gate(7,9,100,98,[100]*3,[99]*3)['pass'])
         self.assertFalse(gate(7,10,100,98,[100]*3,[99]*3)['pass'])
         self.assertFalse(gate(7,9,100,98,[100]*3,[99,100,98])['pass'])
+
+    def test_direct_trace_high_stages_only_in_prefill_even_for_late_decode(self):
+        from types import SimpleNamespace
+        from harpq.checkpoint_block import ATTN,expert_names
+        names=[*ATTN,*expert_names(1),*expert_names(2)]
+        layouts={n:SimpleNamespace(chunk_count=1) for n in names}
+        packets={(n,s,0):('harpq_extent',1,j,s*4096,4096) for j,n in enumerate(names) for s in range(4)}
+        rows=[[2,1]]*14
+        stream=list(packet_plan(42,3,rows,layouts,packets))
+        marker=('harpq_moe_end',42,0)
+        pages=packets[ATTN[2],3,0],packets[ATTN[3],2,0]
+        for page in pages:
+            self.assertIn(page,stream[:stream.index(marker)])
+            self.assertNotIn(page,stream[stream.index(marker):])
+        self.assertEqual(stream[-1],('harpq_moe_end',42,13))
+        with self.assertRaises(ValueError):list(packet_plan(42,3,rows[:-1],layouts,packets))

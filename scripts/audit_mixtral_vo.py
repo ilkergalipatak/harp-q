@@ -24,17 +24,17 @@ from mixtral_panel_inputs import LIB,RECEIPT,TABLE,select_ids
 SHAPES=dict(hidden=(4,4096),router=(4,8),top2=(4,2),key=(1,8,4,128),value=(1,8,4,128))
 
 
-def outcomes(root,mode,p,pin):
+def outcomes(root,mode,p,pin,count=13):
     r=json.loads((root/'report.json').read_bytes())
     require((r['mode'],r['p'],r['panel'],r['lib'],r['receipt'],r['device'],len(r['data']))==
-            (mode,p,pin,FAST_LIB if mode=='clock' else LIB,RECEIPT,'NVIDIA GeForce RTX 4090',13),
+            (mode,p,pin,FAST_LIB if mode=='clock' else LIB,RECEIPT,'NVIDIA GeForce RTX 4090',count),
             'wrong worker identity or incomplete panel')
     return r['data']
 
 
-def checked(path,row):
+def checked(path,row,shapes=SHAPES):
     with np.load(path,allow_pickle=False) as f:out=dict(f)
-    require(set(out)==set(SHAPES) and all(v.shape==SHAPES[k] and
+    require(set(out)==set(shapes) and all(v.shape==shapes[k] and
             v.dtype==(np.int64 if k=='top2' else np.float32) and np.isfinite(v).all() and
             sha256(v.tobytes()).hexdigest()==row['hashes'][k] for k,v in out.items()),'changed tensor')
     return out
