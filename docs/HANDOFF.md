@@ -11,8 +11,11 @@ latency cell exceeded 5%; last-token reduction 6.26–7.30% at 2 GiB and
 6.79–7.55% at 4 GiB, versus generic HARP-Q only. Raw audit mirrored at
 `build/packet-clock-ebxxf5-audit.json`, SHA-256
 `074b88f6d5f5b21fa401022e53b487114a426e8a0e6aa21aba6c65dd970b13e2`.
-Separate, untimed dense verification should write `dense/summary.json`
-only after validating that receipt; it is not a new latency trial.
+Independent, untimed dense verification passed all 4 trajectories:
+246 full-vocabulary positions, 128/128 greedy IDs; worst absolute logit
+error 3.96e-5. `dense/summary.json` SHA-256
+`f96366ad950e320b39d1b066b1070254a376c740ceb8cdc0ab00a0a1f232df2e`.
+This replay uses quantized weights, not the original checkpoint.
 
 **Resident W4 candidate:** [frozen counterfactual and reproduction](RESIDENT_W4_WIDE.md).
 Ubuntu private root `/home/ilkergalipatak/harpq-wide-w4.dsYivM`;

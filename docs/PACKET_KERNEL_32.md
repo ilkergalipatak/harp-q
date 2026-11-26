@@ -99,6 +99,18 @@ PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 "$PY" scripts/replay_packet_clock.py \
     "$NEW_PANEL" "$NEW_REPORT" "$MATCHED_PACKET_STUDY" "$NEW_DENSE_DIR"
 ```
 
+**Yoğun tekrar sonucu:** Önce Ubuntu'da 496 CPU testi geçti. Bağımsız
+RTX 4090 hesabı dört geçmişin her birinde 224 projeksiyonun tamamından
+geçti. Köprüde 57, veritabanında 66 konum (her bütçe için); toplam
+246 konum × 32.000 sözlük girdisi = 7.872.000 FP32 skor tolerans içinde.
+Her konumun birinci seçimi aynı, dolayısıyla 128/128 üretilen token aynı.
+En büyük mutlak fark köprüde 2/4 GiB için sırasıyla 0,00001526 /
+0,00002575; veritabanında 0,00003958 / 0,00003147. Bu sonuç profilli
+veya zamanlı yolun kendi çıktısını kendisiyle karşılaştırması değildir;
+sayısal yakınlık bit düzeyinde özdeşlik olarak yorumlanmamalı.
+`dense/summary.json` SHA-256:
+`f96366ad950e320b39d1b066b1070254a376c740ceb8cdc0ab00a0a1f232df2e`.
+
 ### Özgün checkpoint ile dil davranışı (ayrı tanı)
 
 Yukarıdaki hız eşiği değişmez. Eşli panel ve kuantize yoğun tekrar
