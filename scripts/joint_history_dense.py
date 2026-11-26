@@ -1,5 +1,6 @@
 """Independent causal dense replay of the repeat case; prior dense witness covers the plain control."""
 import argparse
+import os
 from pathlib import Path
 
 from audit_joint_history import CONTROL, PROMPTS, TRAFFIC, audit
@@ -12,7 +13,13 @@ from packet_clock import check_builds,library
 from second_ram_study import TEXT_GOLD
 
 
+def deterministic_workspace():
+    require(os.environ.get('CUBLAS_WORKSPACE_CONFIG')==':4096:8',
+            'set CUBLAS_WORKSPACE_CONFIG=:4096:8 before starting the dense replay')
+
+
 def replay(a):
+    deterministic_workspace()
     import numpy as np
     import torch
     from transformers import AutoTokenizer

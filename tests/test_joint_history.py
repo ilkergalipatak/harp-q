@@ -7,6 +7,16 @@ from check_budget_history_cli import observed
 
 
 class JointHistoryTests(unittest.TestCase):
+    def test_dense_replay_requires_the_same_deterministic_workspace_before_cuda(self):
+        import os
+        from unittest.mock import patch
+        from joint_history_dense import deterministic_workspace
+        for val in ('',':16:8'):
+            with patch.dict(os.environ,CUBLAS_WORKSPACE_CONFIG=val),self.assertRaisesRegex(ValueError,'CUBLAS'):
+                deterministic_workspace()
+        with patch.dict(os.environ,CUBLAS_WORKSPACE_CONFIG=':4096:8'):
+            deterministic_workspace()
+
     def test_groups_use_only_history_and_include_rejected_trial_rows(self):
         from audit_joint_history import inputs_for
         prompt=[10,11,12,13,10,11];tokens=[12,777,88,99]
