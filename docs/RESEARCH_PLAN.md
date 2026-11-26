@@ -5,7 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [token-adaptive fourth-stage row selection](ROW_REFINEMENT.md)
+**Latest decision:** [protect current-token expert hits](MOE_ROUTE_REPLAY.md)
+passed the full external Sage trace gate and cut actual disk and CUDA copy
+bytes at both budgets on a small, synthetic-payload replay. Integrate first
+as an opt-in at the native routed-expert boundary; count session opens
+separately from weight transfers. Not a local Sage inference or a pretrained
+Mixtral result. No serving default, latency or language-quality claim.
+
+**Earlier decision:** [token-adaptive fourth-stage row selection](ROW_REFINEMENT.md)
 was better than optimal-on-training static rows in every pretrained Mistral-7B
 layer but missed the effect-size gate (0.4373 vs 1.00 percentage points of
 local correction energy). Four adjacent tokens needed 24.78 of 32 rows on

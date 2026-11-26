@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+**Finished: [trained MoE routing replay and measured transfer probe](MOE_ROUTE_REPLAY.md).**
+Ubuntu `harpq-router-replay.G4AKZf`; external Sage-A1.5 decode trace, not
+a local Sage or Mixtral model run. 5,120 tokens across 40 layers: protecting
+this token's resident experts cut modeled H2D admissions 13.72% / 4.46%.
+A separate cold physical SSD→RAM→RTX 4090 replay of 32 positions used
+synthetic W4 packets at the published expert shape. H2D bytes fell 4.08% /
+2.17%, direct reads 3.61% / 1.94%; all four runs reproduced exact bytes.
+CPU and CUDA independently agree on all full-trace counts. 552 Python
+tests passed on both hosts. Native decoder integration and trained Mixtral
+quality/latency remain open; do not conflate these measures.
+
 **Finished: [equal-packet fourth-stage row selection on pretrained Mistral-7B](ROW_REFINEMENT.md).**
 On the Ubuntu RTX 4090 all 32 layers favored token-adaptive rows, but the
 held-out reduction in missing local correction energy was only 0.4373 percentage
