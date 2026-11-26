@@ -127,6 +127,21 @@ def run(a):
     pin=getattr(a,'demand_set_sha256',None)
     if not packed and (opening!='stage' or pin is not None):raise ValueError('opening policy requires native block')
     options=group_options(d,a.receipt_sha,opening,pin)
+    panel=getattr(a,'panel',None)
+    panel_pin=getattr(a,'panel_sha',None)
+    panel_ids=getattr(a,'panel_ids',None)
+    prefix=getattr(a,'panel_prefix',None)
+    if panel is not None:
+        from mixtral_panel_inputs import LIB, RECEIPT, TABLE, load_panel
+        require(panel_pin and panel_ids and a.kind=='pretrained' and a.receipt_sha==RECEIPT and
+                sha256_file(a.library)==LIB and
+                ((a.mode=='original' and prefix==0) or (a.mode in ('stream','oracle') and prefix in (1,2,3,4)))
+                and (not packed or (protected and opening=='demand-stage' and pin==TABLE and a.io_witness)),
+                'panel requires bound inputs, fixed prefix and verified native routing')
+        ids,rows=load_panel(panel,panel_pin,panel_ids)
+        panel_rows=torch.from_numpy(rows)
+    elif any(v is not None for v in (panel_pin,panel_ids,prefix)):
+        raise ValueError('incomplete panel arguments')
     a.out.mkdir(mode=0o700)
     witness=getattr(a,'io_witness',False)
     require(not witness or packed,'I/O witness requires native packet execution')
@@ -135,7 +150,7 @@ def run(a):
     def native(path):return ProjectionSession(a.library,path,0,0,**options(path))
     with torch.inference_mode():
         x=shared['input_rows'].cuda()[None];rotary=MixtralRotaryEmbedding(cfg,device='cuda')
-        for p in ([0] if a.mode=='original' else range(1,5)):
+        for p in ([prefix] if panel is not None else [0] if a.mode=='original' else range(1,5)):
             with torch.device('meta'):block=MixtralDecoderLayer(cfg,layer_idx=0)
             for n in SHARED:set_weight(block,n,shared[n+'.weight'],layout)
             steps=[]
@@ -173,6 +188,9 @@ def run(a):
                             set_weight(block,n,w,layout)
                         rows=src.get_slice('model.embed_tokens.weight')
                         require(torch.equal(torch.cat([rows[i:i+1].float() for i in TOKEN_IDS]),x[0].cpu()),'input embedding differs')
+                        if panel is not None:
+                            raw=torch.cat([rows[i:i+1].float() for i in ids.ravel().tolist()])
+                            require(torch.equal(raw.reshape_as(panel_rows),panel_rows),'panel embedding differs from shard')
                 def check(ids,block_delta):
                     calls=attention.calls.copy()
                     require([(c['name'],c['rows']) for c in calls]==checkpoint_calls(ids,all_experts=a.mode=='all-experts') and all(
@@ -183,18 +201,27 @@ def run(a):
                     attention.block_deltas.clear()
                     attention.calls.clear();moe.calls.clear()
                 block.eval()
-                values=forward(block,rotary,cfg,x,[3,1] if packed else [4],check if packed else None,p if witness else None)
-                if protected:require(block.block_sparse_moe.decisions==1,'guard must skip prefill and see one decode')
-                require(all(np.isfinite(v).all() for v in values.values()),'nonfinite block result')
-                hashes={}
-                for k,v in values.items():
-                    path=a.out/f'p{p}-{k}.npy';np.save(path,v,allow_pickle=False);hashes[k]=sha256_file(path)
-                data[p]=dict(hashes=hashes,steps=steps)
+                samples=[]
+                for i in range(len(panel_rows) if panel is not None else 1):
+                    steps=[]
+                    z=panel_rows[i:i+1].cuda() if panel is not None else x
+                    if witness and panel is not None:print('harpq_panel_case',p,i,file=sys.stderr,flush=True)
+                    values=forward(block,rotary,cfg,z,[3,1] if packed else [4],check if packed else None,p if witness else None)
+                    if protected:require(block.block_sparse_moe.decisions==i+1,'guard must skip prefill and see one decode per case')
+                    require(all(np.isfinite(v).all() for v in values.values()),'nonfinite block result')
+                    stem=f'c{i:02d}-p{p}' if panel is not None else f'p{p}'
+                    hashes={}
+                    for k,v in values.items():
+                        path=a.out/f'{stem}-{k}.npy';np.save(path,v,allow_pickle=False);hashes[k]=sha256_file(path)
+                    samples.append(dict(hashes=hashes,steps=steps))
+                    if panel is not None:print(a.mode,p,'case',i,flush=True)
+                data[p]=samples if panel is not None else samples[0]
             del block
             print(a.mode,'prefix',p,flush=True)
     report=dict(mode=a.mode,kind=a.kind,receipt=a.receipt_sha,device=torch.cuda.get_device_name(),
         torch=torch.__version__,library=sha256_file(a.library),data=data,opening=opening,demand_set=pin)
-    if protected:report.update(protect_current=True,route_id_control_d2h=4*2*8)
+    if panel is not None:report.update(panel_sha=panel_pin,panel_prefix=prefix)
+    if protected:report.update(protect_current=True,route_id_control_d2h=(len(panel_rows) if panel is not None else 4)*2*8)
     dump(a.out/'report.json',report)
 
 
@@ -206,5 +233,9 @@ if __name__=='__main__':
     parser.add_argument('--demand-set-sha256',help='externally trusted nine-group index pin for demand opening')
     parser.add_argument('--kind',choices=('fixture','pretrained'),required=True)
     parser.add_argument('--receipt-sha',required=True)
+    parser.add_argument('--panel',type=Path,help='sealed offline four-position input panel')
+    parser.add_argument('--panel-ids',type=Path)
+    parser.add_argument('--panel-sha')
+    parser.add_argument('--panel-prefix',type=int,choices=range(5))
     for k in ('library','out','package','metadata','shard'):parser.add_argument('--'+k,type=Path,required=k in ('library','out','package'))
     run(parser.parse_args())
