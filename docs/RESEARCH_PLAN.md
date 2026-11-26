@@ -19,8 +19,13 @@ The [matched static W4 kernel panel](RESIDENT_W4.md) changes the optimization
 priority: hot/rotating median relative throughput is 0.0345–0.1200×, not
 close to 0.85. Test a two-stage, canonical 128×128 specialized CUDA path
 against the same inputs, rotation, stock kernels and numerical oracle.
-Keep the generic implementation as a control; do not infer from the resident
-microbenchmark that compute alone accounts for the end-to-end latency.
+Keep the generic implementation as a control. For actual decode,
+`DeviceIo::ComputeChunk` (in `native/src/device_projection.cpp`)
+calls `LaunchPacketRows(..., 1, ...)` on a single authenticated stage;
+a resident-only prefix=2 specialization cannot change that call. Benchmark
+canonical **single-stage** packet launches separately under the same cache,
+I/O and activation settings; retain candidate-stage rollback on missing
+residuals. Do not infer that compute alone accounts for end-to-end latency.
 
 [Blind dense decision (six prompts)](BLIND_DENSE.md): history verification
 reduced Mistral-7B response time against serial HARP-Q at both caps with

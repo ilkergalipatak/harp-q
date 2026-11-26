@@ -104,3 +104,15 @@ verdi. Kalan iki şeklin ham dosyaları geçici kopyadan işlendi ve asıl
 hash'ler önce/sonra aynı kaldı. Yardımcı kaynak `b4738f8`; denetim
 `repair-b4738f8/panel/audit.json` SHA-256:
 `6be83cba3e53ef7b2f95907e520d61caace6c150888f37dc81aed33fa0508102`.
+
+**Sonraki optimizasyon için tanı (çalışma zamanı sayacı değil):**
+Yukarıda zamanlanan `bench` SHA-256
+`b9adfa927d2606853c0fa98e685b2e433dfdaee460f55114d5140886b9bc7cb5`.
+`cuobjdump --dump-resource-usage`: 40 register, 32 bayt shared,
+sıfır stack/local. Genel kernelin SM89 SASS'ında iki hedefe beşer
+statik çağrı yeri; paketli PTX'te beş `div.u64` ve beş `div.u32`
+yeri var. Bunlar çağrı sıklığı veya toplam sürenin bölmelere atfedilen
+oranı değildir. Önce yalnız W4 ve tile/group=128 için sabit geometri ve
+iki ordered-stage açma denenmeli; giriş/çıkış FP32, toplama doğruluğu
+ve genel geometri kontrolü korunmalı. Yeni yol önce aynı sayısal ve cihaz
+izinden, sonra ayrıca gerçek model testinden geçmeden varsayılan olmasın.
