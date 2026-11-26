@@ -42,4 +42,23 @@ int main() {
     throw std::runtime_error("compact gap must fit smaller available tail, not an unavailable packet");
   if (!detail::SelectBaseResidency(matrices,0,0,127).compact.empty())
     throw std::runtime_error("over-budget compact admission");
+  matrices[1].chunks[2].stages[0]->available=true;
+  matrices[0].chunks[0].stages[0]->request.logical_bytes=6000;
+  for (auto& matrix:matrices) for (auto& c:matrix.chunks) {
+    c.stages[1]=ContainerStage{}; c.stages[1]->available=true;
+    c.stages[1]->request.logical_bytes=129;
+  }
+  matrices[1].chunks[0].stages[1]->available=false;
+  constexpr std::size_t base_bytes=8000+4*6016;
+  auto spare=detail::SelectBaseResidency(matrices,1,0,base_bytes+192,true);
+  const auto* slot=spare.Compact(a[1],1);
+  if (spare.occupied || !slot || slot->resident || slot->offset!=base_bytes || slot->span!=192 ||
+      spare.Compact(a[0],1) || spare.Compact(a[2],1) || spare.Compact(a[1],2))
+    throw std::runtime_error("wrong second stage, tie order, offset, or eager payload");
+  for (auto budget:{base_bytes-1,base_bytes+191}) {
+    auto no_credit=detail::SelectBaseResidency(matrices,1,0,budget,true);
+    if (no_credit.Compact(a[1],1)) throw std::runtime_error("base first, second slot must fit exactly");
+  }
+  if (detail::SelectBaseResidency(matrices,1,0,base_bytes+192).Compact(a[1],1))
+    throw std::runtime_error("second stage must be opt-in");
 }
