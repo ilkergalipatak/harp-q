@@ -5,7 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [native routed-session protection](MIXTRAL_SESSION_GUARD.md)
+**Latest decision:** [public Mixtral partial routes and matched cold-process clocks](MIXTRAL_CENSORED_TRACE.md)
+establish that the premature eviction occurs in genuine prefill routes and
+costs time when replayed in our full-size expert fixture. Reversing the same
+route did not pass the time gate. No point estimate for generated tokens,
+no serving-default change. Separate demand-verification cost and complete
+autoregressive traces are still needed; no new checkpoint was used.
+
+**Earlier decision:** [native routed-session protection](MIXTRAL_SESSION_GUARD.md)
 is now opt-in. Zero retention separates fewer opens from actual byte savings;
 GPU/RAM retention cut direct traffic only on the controlled transitions.
 Count the exact two-seat eviction opportunity on request-separated trained

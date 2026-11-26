@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Finished: [native single-token Mixtral session guard](MIXTRAL_SESSION_GUARD.md).**
+**Finished: [partial pretrained Mixtral prefill trace and matched RTX clocks](MIXTRAL_CENSORED_TRACE.md).**
+CPU/CUDA bounds agree on all 12,100 request–layer paths. At least 1,179 and
+at most 1,007,391 of 1,524,600 transitions could avoid one open under serial
+single-token replay; missing IDs preclude a rate estimate. An observed pair
+and its reverse were replayed with the real-size W6 Mistral expert fixtures:
+second-call medians 1702.0→899.9 ms, versus 893.0→889.2 ms in the negative
+control. Only the first passed the predeclared four-pair gate. 32 native
+outputs agreed with dense W6; no pretrained Mixtral latency/quality claim.
+Ubuntu `harpq-guard-clock.StmrdF`, sources `ef0ed3c`/`8a89952`, 559 portable
+tests. Next: complete per-token generated routes (not prefill) for prevalence;
+separately isolate session-open verification before attributing the clocks to I/O.
+
+**Earlier: [native single-token Mixtral session guard](MIXTRAL_SESSION_GUARD.md).**
 Opt-in `run_mixtral_block.py stream --protect-current` keeps the current top-2
 sessions and leaves multi-token prefill alone. Four-prefix full miniature
 decoder outputs, decisions and KV were unchanged. On controlled, full-size
