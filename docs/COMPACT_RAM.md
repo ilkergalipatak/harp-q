@@ -115,6 +115,8 @@ Genişte tüm tabanlar tutulduktan sonra ayrılmış 1.280 MiB içinde
 343.474.176 B boşluk var. İlk kullanımda doğrulanmış 1.360 ikinci-aşama
 paketi burada tutulabilirse, izleyen bir W4+ geçişte **345.419.776 B
 (329,42 MiB)** hizalı disk okuması önlenebilir. Bu, tüm ilgili paketlerin
-önceki geçişte okunmuş olmasına bağlı; yeni cache henüz uygulanmadı.
+önceki geçişte okunmuş olmasına bağlı. Bu tahmini üreten araç hâlâ yalnızca
+indeks okur; ayrı [native uygulama ve RTX 4090 deneyi](SECOND_STAGE_RAM.md#rtx-4090-sonucu)
+tahmini iki bütçede de doğruladı.
 2 GiB süreçte karşılık gelen öngörü sıfır. RAM isabeti hâlâ H2D aktarımı
 gerektireceği için bu baytları PCIe kazancı sayma.

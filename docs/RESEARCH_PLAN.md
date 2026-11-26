@@ -5,6 +5,16 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
+**Latest real-model decision:** [second-stage RAM retention](SECOND_STAGE_RAM.md#rtx-4090-sonucu)
+preserved the complete dense-verified quantized score arrays. At 4 GiB on
+the RTX 4090 it cut warm total reads 8.53% but did not reduce H2D. Four-token
+finishes improved by less than 0.4% in two pairs; first tokens got slower.
+At 2 GiB the second stage had no seats. Keep it optional. Prioritize a
+change that reduces weights moved per emitted token (e.g. actual routed
+experts), with separate quality, transfer, TTFT and sustained latency gates.
+Neither dense cache placement nor synthetic expert routing is a pretrained
+MoE or a GGUF win.
+
 [Exact input-row placement](ROW_EMBEDDING.md) now removes a 500 MiB GPU
 table from repaired Mistral and reuses 448 MiB for projection packets.
 The single capped W4 pilot passed the predeclared byte and memory gates.

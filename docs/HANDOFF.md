@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Finished: [live Mistral-7B precision redistribution](MISTRAL_MLP_STREAM.md).**
+**Finished: [retaining the second stage in spare host RAM, Mistral-7B](SECOND_STAGE_RAM.md#rtx-4090-sonucu).**
+Ubuntu `harpq-second-ram.FS0bDq`: native `5195370` (33/33 tests, no skips),
+isolated fixed-input panel `eb964bf`, public CLI and text panel `2392e07`.
+Both finished: 8 native trials and 8 cold four-token requests. Under the
+4 GiB host / 2.5 GiB GPU cap, spare RAM served 1,360 additional packets
+per warm step, avoiding 329.42 MiB of actual reads (8.53% including row and
+head), with 327.52 MiB more occupied RAM and identical H2D and scores.
+At 2 GiB there was no read benefit. Wide: first token 1.54–1.68% slower,
+warm median interval 1.17–1.32% shorter, four-token finish just 0.23–0.37%
+earlier. One prompt, two pairs; keep the feature opt-in. Next bottleneck is
+bytes per emitted token, not merely where the same bytes wait. No model download.
+Replay digests and commands are in the linked report; the original interrupted
+supervisor run is preserved separately and never counted.
+
+**Earlier: [live Mistral-7B precision redistribution](MISTRAL_MLP_STREAM.md).**
 Ubuntu `harpq-mlp-stream.bm5eL6/study`, source `2b65ef1`: 8 isolated
 native runs (2/4 GiB, AB/BA). 10 positions × 32,000 logits per run; all
 match independent references, no fallback. At 4 GiB warm, 10 MiB less
@@ -11,12 +25,10 @@ beating GGUF or proving sustained serving speed.
 The public CLI opt-in is also confirmed (source `72c0250`): two fresh
 four-token requests, one per envelope, both reconstructed independently
 without native kernels or cached KV; text proof `677b7cda05f7fabca14d23b62c3a4048e1abdbe9576066cc733fc9e98e7e1d94`.
-All units have finished. For the next independent experiment, the
+All units have finished. The subsequent
 [index-only RAM headroom check](COMPACT_RAM.md#sonraki-deney-boş-kalmış-ayrılmış-ram)
-matches the measured base occupancy in all eight trials. Up to 329.42 MiB
-warm aligned reads per W4+ forward might be avoided at 4 GiB; zero at
-2 GiB. No residual cache implementation or latency result yet. Preserve
-the opt-in and existing source receipts as the baseline.
+matched the measured base occupancy in all eight trials. The new experiment
+above confirms the former index-only prediction without changing this baseline.
 
 **Finished, rejected:** [warp table results](RESIDENT_W4_TABLE.md). 0/6 cells
 passed; no runtime switch retained. Ubuntu `harpq-w4-table.Te4OOy/study`,

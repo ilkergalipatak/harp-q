@@ -832,6 +832,19 @@ future reads an exemption from verification. Missing optional stages still
 fall back; a missing base is fatal to the selected projection. The v2 pack
 format is unchanged. [Validation protocol and threat boundary](MOE_DEMAND_OPEN.md).
 
+## D-051 — Keep verified second-stage host retention optional
+
+Status: accepted for the measured Mistral profile; not a serving default.
+
+In verified compact-extent sessions, allocate no additional host or device
+cache budget. Give every base packet priority; only otherwise spare host
+space may retain an ordered second-stage packet, after successful completion
+of its matrix stage. Do not credit that packet for W2, move active KV to
+disk, change the v2 format, or assume a RAM hit avoids H2D. The base-only
+path remains the control. Making residual retention automatic was rejected:
+it increased occupied host memory and first-token latency at 4 GiB, and
+had no spare slots at 2 GiB. [Matched traffic, output and timing](SECOND_STAGE_RAM.md#rtx-4090-sonucu).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;
