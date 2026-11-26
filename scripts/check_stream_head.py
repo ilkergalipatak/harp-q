@@ -29,9 +29,9 @@ def worker(a):
             and torch.cuda.get_device_name()=='NVIDIA GeForce RTX 4090','wrong sources or device')
     pages=cold_private(WEIGHTS,sorted(f for f in WEIGHTS.rglob('*') if f.is_file()))
     pages+=cold_private(a.index.parent,[a.index])+cold_private(a.seal,[a.seal/n for n in ('head.safetensors','probe.json')])
-    streamed=a.lane=='stream'
+    streamed=a.lane!='resident'
     options=SimpleNamespace(model='mistral-repaired',prefix=2,assets=WEIGHTS.parent,library=LIB,budget=None,
-        cache_mib=[704,256 if a.host==2 else 1280],context_limit=32,max_new_tokens=4,prompt_rows=8,
+        cache_mib=[1152 if a.lane=='reinvest' else 704,256 if a.host==2 else 1280],context_limit=32,max_new_tokens=4,prompt_rows=8,
         aligned_read_budget_bytes=CAP if streamed else CAP-HEAD,eligible_prefixes=[2,3],compact_ram=True,extent_reads=True,
         trusted_demand_sha256=DEMAND_TABLE,embedding_row_index=a.index,spread_w6_layers=True,
         stream_output_head=a.seal if streamed else None)
@@ -110,7 +110,7 @@ def audit(out):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=['worker','audit'])
     p.add_argument('out',type=Path);p.add_argument('--index',type=Path);p.add_argument('--seal',type=Path)
-    p.add_argument('--host',type=int,choices=(2,4));p.add_argument('--lane',choices=['resident','stream'])
+    p.add_argument('--host',type=int,choices=(2,4));p.add_argument('--lane',choices=['resident','stream','reinvest'])
     a=p.parse_args()
     if a.mode=='worker':worker(a)
     else:audit(a.out)

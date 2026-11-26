@@ -123,3 +123,13 @@ Ubuntu kanıtı: `harpq-stream-head.ZCt1D2/{panel,trace}`. Panel raporu SHA-256
 `bc1969186305b262e1b99c578e466e3555b23beb51e5e3ed18f34f98a03708a5`.
 Bağımsız eşik iz denetiminin SHA-256'sı
 `810d9aeaa9a10bad33a43bbe28fce2ac68897fa7d33912c53ad439aff3296509`.
+
+**İkinci kapı, ölçüm öncesi:** başlığın serbest bıraktığı alanın 448 MiB'ını
+GPU paket önbelleğine ver (704 → 1152 MiB). İki yeni soğuk süreç; önceki
+panellerden SHA ile bağlı yerleşik-704 ve akışlı-704 kollarının ikisi de bu
+kez **tam 4 GiB** gerçek tavan kullanır. Aynı istem, MPS, RAM ve swap sınırları.
+Önemsiz ek hassasiyetin dil kalitesini yükselttiğini varsaymadan, her geçişin
+W6 katman sayısını, gerçek hizalı okuma ve H2D ağırlık trafiğini raporla.
+Eşit hassasiyet geçmişinde skorlar birebir aynı olmalı; her yeni kol ayrıca
+KV ve native projeksiyon kullanmayan yoğun replay ile sınanmalı. İyileşme
+çıkmazsa da olduğu gibi raporlanır; eski koşularla zaman karşılaştırılmaz.

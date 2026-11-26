@@ -12,6 +12,10 @@ of the released VRAM to base packets at equal **actual** read limits, separately
 from work on the slower native W4 kernel. This is not a general speedup or
 evidence for a trained MoE.
 
+Next offline runner: append the prior stream and full-cap resident panel
+directories to `scripts/stream_head_pilot.sh` to test reclaiming 448 MiB;
+`audit.json` checks traffic and `dense.json` is the independent logits gate.
+
 **All four studies below have finished.** Do not relaunch their waiters.
 The output-head result is [bit-exact BF16, not general FP16](OUTPUT_HEAD.md#ubuntu-gerçek-ağırlıkta-kayıpsızlık-doğrulandı):
 131,072,000 values checked by the independent reader. `head.safetensors`
