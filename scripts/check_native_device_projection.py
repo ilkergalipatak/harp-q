@@ -10,9 +10,9 @@ from check_native_chunks import corrupt_chunk, fixture, np, progressive_matmul
 from check_native_prefill import suite as prefill_suite
 
 
-def run(probe, path, calls, gpu=0, ram=0):
+def run(probe, path, calls, gpu=0, ram=0, *, cap=8192):
     proc = subprocess.run([str(probe.resolve()), str(path)], text=True, capture_output=True,
-                          input=json.dumps(dict(cap=8192, gpu=gpu, ram=ram, calls=calls)), timeout=180)
+                          input=json.dumps(dict(cap=cap, gpu=gpu, ram=ram, calls=calls)), timeout=180)
     if proc.returncode:
         raise RuntimeError(proc.stderr)
     values = json.loads(proc.stdout)
@@ -60,6 +60,35 @@ def cache_cases(probe, root):
                 prefix=2, bias=c['bias']), atol=2e-4, rtol=2e-4)
             n += 1
     print(f'{n} cache/rollback calls across four budgets, including invalid-input retries')
+
+
+def canonical_rollback(probe,root):
+    # Owned fixture only. A down-projection tile band has TWO canonical
+    # launches per stage, so the corrupt second packet tests real partial work.
+    from harpq.chunk_container import ChunkedContainerReader
+    path=root/'canonical-down';cap=256<<10
+    matrices,samples=fixture(path,shapes=[('down',(128,14336))],group=128,cap=cap)
+    with ChunkedContainerReader(path) as reader:
+        assert sorted(r.length for r in reader.records if r.stage==0)==[226324,261140]
+    sample=samples['down']
+    calls=[dict(id='down',x=sample['input'],bias=sample['bias'],prefix=p) for p in (1,2,3,4)]
+    good=run(probe,path,calls,cap=cap)
+    for p,v in enumerate(good,1):
+        assert (v['prefix'],v['stop'],v['chunks'])==(p,0,2*p)
+        ref=progressive_matmul(sample['input'],matrices['down'],prefix=p,bias=sample['bias'])
+        np.testing.assert_allclose(v['output'],ref,atol=2e-4,rtol=2e-4)
+    corrupt_chunk(path,'down',2,1)
+    bad,=run(probe,path,[calls[-1]],cap=cap)
+    assert (bad['prefix'],bad['stop'],bad['discarded'])==(2,2,1)
+    np.testing.assert_array_equal(bad['output'],good[1]['output'])
+    (path/'refine-1.pack').rename(path/'withheld-residual')
+    absent,=run(probe,path,[calls[-1]],cap=cap)
+    assert (absent['prefix'],absent['stop'],absent['discarded'])==(1,1,0)
+    np.testing.assert_array_equal(absent['output'],good[0]['output'])
+    print('canonical down packets: all four prefixes, late corruption rollback, missing first residual passed')
+    from hashlib import sha256
+    return dict(good=[sha256(np.asarray(v['output'],dtype='<f4').tobytes()).hexdigest() for v in good],
+                late=[bad['prefix'],bad['stop'],bad['discarded']],missing=[absent['prefix'],absent['stop'],absent['discarded']])
 
 
 def hard_failures(probe, root):
@@ -127,6 +156,7 @@ def main():
         chain_case(args.probe, path, matrices, samples)
         cache_cases(args.probe, Path(tmp))
         hard_failures(args.probe, Path(tmp))
+        canonical_rollback(args.probe, Path(tmp))
 
 
 if __name__ == '__main__':
