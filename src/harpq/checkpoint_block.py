@@ -54,6 +54,12 @@ def resident_call(cold,tier):
             'weight_h2d':0 if tier=='gpu' else cold['weight_h2d']}
 
 
+def session_opportunity(previous,current):
+    """Extra serial open on two successive single-token routes with two HF-ordered seats."""
+    expected_calls([previous,current])  # two distinct expert IDs per token, 0..7
+    return int(max(current)==min(previous))
+
+
 def route_geometry(layout):
     """Zero-retention aligned projection reads, not a measured route or a cache lower bound."""
     from math import prod

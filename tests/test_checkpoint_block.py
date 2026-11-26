@@ -60,6 +60,19 @@ class CheckpointBlockTests(unittest.TestCase):
             bad={**v,key:v[key].copy()};bad[key].flat[0]+=1
             with self.assertRaises(ValueError):compare_block(bad,v,v,256,4,2)
 class SessionOracleTests(unittest.TestCase):
+    def test_guard_opportunity_matches_all_784_adjacent_top2_sets_in_dispatch_order(self):
+        from itertools import combinations
+        from harpq.checkpoint_block import expect_sessions, session_opportunity
+        pairs=list(combinations(range(8),2));hits=serial=guarded=0
+        for a in pairs:
+            for b in pairs:
+                base=expect_sessions(a,[b],False);guard=expect_sessions(a,[b],True)
+                self.assertEqual(base[0],guard[0])
+                n=len(base[1])-len(guard[1]);self.assertEqual(session_opportunity(a,b),n)
+                self.assertEqual(session_opportunity(a[::-1],b[::-1]),n)
+                hits+=n;serial+=len(base[1]);guarded+=len(guard[1])
+        self.assertEqual((hits,serial,guarded),(56,1232,1176))
+
     def test_warm_lookups_still_count_requests_but_only_ram_needs_h2d(self):
         from harpq.checkpoint_block import resident_call
         base=dict(requests=336,chunks=336,gpu_hits=0,ram_hits=0,weight_h2d=46799424,
