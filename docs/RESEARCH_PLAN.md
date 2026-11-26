@@ -15,6 +15,16 @@ tests latency at equal output; a separate [layer-spread pilot](LAYER_SPREAD.md)
 tests whether spare read budget can promote complete layers without violating
 the cap or changing the intended numerical calculation.
 
+The [streamed vocabulary head](OUTPUT_HEAD.md#gerçek-üretim-üç-kaynağın-ortak-okuma-tavanı)
+extends the same hard cap to a third source. The equal-precision pilot
+saved 497.16 MiB of peak PyTorch allocation but reread 250 MiB for every
+forward. Reassigning 448 MiB to packet cache recovered the five missing
+warm W6 layers at 2 GiB and cut warm H2D by 238.03 MiB at 4 GiB relative
+to the streamed-head control. It did not recover cold precision or beat the
+resident head on warm H2D. Both new paths passed dense score replay.
+Keep resident head as the default; no general accuracy or speed advantage
+over GGUF has been shown.
+
 The [matched static W4 kernel panel](RESIDENT_W4.md) changes the optimization
 priority: hot/rotating median relative throughput is 0.0345–0.1200×, not
 close to 0.85. Test a two-stage, canonical 128×128 specialized CUDA path

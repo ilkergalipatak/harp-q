@@ -31,6 +31,11 @@ kullanıldığında hem bu satırların hem de projeksiyon paketlerinin hizalı
 disk maliyeti, o geçişin hassasiyeti seçilmeden hesaba katılır.
 Deneysel [`--spread-w6-layers`](docs/LAYER_SPREAD.md) aynı bütçe tüm modeli
 W6 yapmaya yetmiyorsa yalnız sığan tam katmanların üçüncü aşamasını getirir.
+[`--stream-output-head`](docs/OUTPUT_HEAD.md#gerçek-üretim-üç-kaynağın-ortak-okuma-tavanı)
+ile giriş ve projeksiyonlara ek olarak çıkış ağırlıkları da SSD'den
+gelir. Mistral-7B'de 500 MiB'lık çıkış matrisi yerine 3 MiB GPU ağırlık
+tamponu kullanılır. Tam sözlüğün skoru gerektiği için her ileri geçişte
+250 MiB ek okuma ve aktarım yapılır. Bu yol varsayılan değildir.
 [Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
 isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
 (gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.

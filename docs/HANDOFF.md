@@ -7,14 +7,19 @@ resident FP32, 7×32000 logits per host cap, max abs 1.72e-5; 497.16 MiB lower
 peak PyTorch allocation. A required 250 MiB additional SSD/H2D per forward.
 Ubuntu `harpq-stream-head.ZCt1D2/panel/audit.json`; mirrored in
 `build/row-clock-psnrkq/stream-head-audit.json`. The two extra CLI traces in
-`trace/` are completed; do not relaunch waiters. Next: assess reassigning some
-of the released VRAM to base packets at equal **actual** read limits, separately
-from work on the slower native W4 kernel. This is not a general speedup or
-evidence for a trained MoE.
+`trace/` are completed; do not relaunch waiters.
 
-Next offline runner: append the prior stream and full-cap resident panel
-directories to `scripts/stream_head_pilot.sh` to test reclaiming 448 MiB;
-`audit.json` checks traffic and `dense.json` is the independent logits gate.
+**The 448 MiB reinvestment and its independent dense replay also finished.**
+[Equal actual 4 GiB caps, all traffic and scores](OUTPUT_HEAD.md#448-mibı-ağırlık-önbelleğine-geri-verme).
+Source `ecc39cc`, data in `harpq-stream-head.ZCt1D2/reinvest-ecc39cc/panel`;
+small SHA-verified mirrors `build/row-clock-psnrkq/head-reinvest-{audit,dense}.json`.
+2 GiB: 18→23 warm W6 layers; 4 GiB: same 32 layers, 238.03 MiB less warm
+H2D vs the 704 MiB streamed-head lane. Against the resident head we still
+lose five cold W6 layers at both caps. Max errors in the two independent
+replays 1.72e-5 and 1.53e-5. No GPU experiments pending in this series.
+Next: measure a canonical single-stage packet CUDA kernel against the generic
+one on the real execution path (see RESEARCH_PLAN.md). This is not a general
+speedup or evidence for a trained MoE.
 
 **All four studies below have finished.** Do not relaunch their waiters.
 The output-head result is [bit-exact BF16, not general FP16](OUTPUT_HEAD.md#ubuntu-gerçek-ağırlıkta-kayıpsızlık-doğrulandı):
