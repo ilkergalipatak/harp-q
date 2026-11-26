@@ -1,23 +1,24 @@
 # HARP-Q handoff
 
-**New offline RTX gate:** `--stream-output-head SEALED_DIR` adds verified
-BF16 vocabulary slabs to the existing input-row + projection direct-read
-budget. The default remains resident. Run `bash scripts/stream_head_pilot.sh
-PYTHON ROW_INDEX SEALED_HEAD NEW_OUTPUT` on Ubuntu; four serial fresh no-swap
-workers use the same W4/W6 choices at each host cap, then audit all 7×32000
-scores and PyTorch peak allocated bytes. A lower read allowance on the
-resident control matches precision; this is not the latency panel. Read
-`panel/audit.json` before claiming the GPU gate passed. No new model required.
+**Finished: direct output head in real generation.** [RTX evidence, exact
+limits and reproduction](OUTPUT_HEAD.md#gerçek-üretim-üç-kaynağın-ortak-okuma-tavanı).
+All four cold processes passed, source `d95a056`: streamed head vs equal-precision
+resident FP32, 7×32000 logits per host cap, max abs 1.72e-5; 497.16 MiB lower
+peak PyTorch allocation. A required 250 MiB additional SSD/H2D per forward.
+Ubuntu `harpq-stream-head.ZCt1D2/panel/audit.json`; mirrored in
+`build/row-clock-psnrkq/stream-head-audit.json`. The two extra CLI traces in
+`trace/` are completed; do not relaunch waiters. Next: assess reassigning some
+of the released VRAM to base packets at equal **actual** read limits, separately
+from work on the slower native W4 kernel. This is not a general speedup or
+evidence for a trained MoE.
 
 **All four studies below have finished.** Do not relaunch their waiters.
 The output-head result is [bit-exact BF16, not general FP16](OUTPUT_HEAD.md#ubuntu-gerçek-ağırlıkta-kayıpsızlık-doğrulandı):
 131,072,000 values checked by the independent reader. `head.safetensors`
 and the externally pinned per-slab table remain in
 `harpq-row-clock.psnrkq/head-exact-7989b39`; only the small proof is mirrored in
-`build/row-clock-psnrkq/head-proof.json`. The output head is **not yet streamed**
-in generation. Next model integration needs direct slab reads plus a single
-reservation covering packets, input rows and the entire required vocabulary,
-then full-model score and actual peak-memory checks at 2/4 GiB.
+`build/row-clock-psnrkq/head-proof.json`. This earlier seal is the source
+used by the now-tested opt-in streaming path above.
 On this host `doctor --native-build /home/ilkergalipatak/harpq-stageio.TTTuRI/src/build/cuda`
 reported device visible, ready-to-run, benchmarks_executed=false.
 
