@@ -21,6 +21,13 @@ The separate `harpq-wide-trained-dsyivm` check is ordered after that
 unit and needs its completed audit and static archive. Expected output:
 `trained/summary.json` in the same private root; no new model download.
 
+**Original Mistral on the four sustained histories:** `harpq-packet-lang-ebxxf5`
+follows the wide/trained unit to avoid any interference. Scientific inputs
+are the completed packet and dense receipts, not the W4 timing result.
+Output at `harpq-sustained-packet.ebxxF5/language.json`, with independent
+score files in `language/`. The two prompt losses use identical labels;
+free-response distributions must not be paired past the first different ID.
+
 **Finished: [real streamed packet CUDA gate](PACKET_KERNEL.md#rtx-4090-sonucu).**
 Ubuntu `harpq-packet-kernel.Tj09tB`, timed source `a83c618`, separate
 copy referee `669df08`, extra canonical fault witness `ab2d636`. Both builds 33/33 native tests; 12 full Mistral

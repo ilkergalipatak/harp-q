@@ -60,3 +60,31 @@ kalitesi testi değildir. Deney ve ilk denetim bitmeden GPU'yu çalıştırma.
 PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 "$PY" scripts/replay_packet_clock.py \
     "$NEW_PANEL" "$NEW_REPORT" "$MATCHED_PACKET_STUDY" "$NEW_DENSE_DIR"
 ```
+
+### Özgün checkpoint ile dil davranışı (ayrı tanı)
+
+Yukarıdaki hız eşiği değişmez. Eşli panel ve kuantize yoğun tekrar
+doğrulandıktan sonra, mevcut iki resmî Mistral shard'ının SHA'ları kontrol
+edilir. Kaynak ağırlıklar matris matris FP32'ye açılır; 224 projeksiyonun
+tamamıyla KV'siz nedensel hesap yapılır. Bu işlem zamanlanmaz. Yeni model
+veya veri kümesi indirilmez.
+
+1. **Aynı etiketlerde:** iki istemin kendi tokenları kullanılır. BOS hedef
+   değildir; son istem konumundan tahmin edilen ilk üretilmiş token da bu
+   hesaba girmez. İstem ve bellek sınırı bazında özgün ve HARP-Q ortalama
+   negatif log-olasılığı (nat/token) ayrı raporlanır.
+2. **Üretilen metinde:** her HARP-Q cevabının gerçek geçmişinde özgün
+   modelin top-1 seçimi ve KL(özgün‖HARP-Q) hesaplanır. İki bellek sınırı
+   farklı metne yönelirse eşli karşılaştırma ilk farklı karar **dahil** o
+   noktada biter; sonraki geçmişlerin ölçüleri yalnız kendi cevabına aittir.
+   Özgün modelin ortak konumlardaki skorları ayrıca karşılaştırılır.
+
+Ters sıra tekrarları yeni dil örneği sayılmaz. İki istem; genel dil
+kalitesini, kör korpus perplexity'sini veya rakiplere Pareto üstünlüğünü
+kanıtlamaz. Bu, aynı kuantize ağırlıklara karşı kernel doğrulamasından ayrıdır.
+
+```sh
+PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 "$PY" \
+  scripts/score_packet_language.py score "$STUDY" "$NEW_OUTPUT" "$NEW_REPORT" \
+  --pilot "$ORIGINAL_PILOT" --matched "$MATCHED_PACKET_STUDY"
+```
