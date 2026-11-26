@@ -72,7 +72,7 @@ class DeviceIo final : public detail::SessionProjectionIo {
     float* slice = candidate_ + chunk.row_offset;
     ProgressiveGemvIoDeviceView partial{io_.input + chunk.column_offset, chunk.geometry.original_columns,
                                         slice, rows, scratch_->data, rows};
-    Check(detail::LaunchPacketRows(partial, weights, 1, tokens_, columns_, rows_, stream));
+    Check(detail::LaunchPacketRows(partial, weights, 1, tokens_, columns_, rows_, stream, true));
     if (tokens_ == 1) {
       Check(cudaMemcpyAsync(slice, scratch_->data, rows*sizeof(float), cudaMemcpyDeviceToDevice, stream));
     } else {

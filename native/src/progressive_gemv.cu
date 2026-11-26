@@ -415,6 +415,30 @@ __global__ void ProgressiveGemvKernel(const float* input,
   }
 }
 
+#ifdef HARPQ_CANONICAL_PACKET
+// Exactly one 128-row tile band, group size 128, no edge padding. Only
+// packet-local indices are narrowed; token strides belong to the full matrix.
+__global__ void CanonicalPacketKernel(const float* input, const std::uint8_t* codes,
+                                      const std::uint16_t* scales, unsigned columns,
+                                      const float* bias, float* output,
+                                      std::uint64_t input_stride, std::uint64_t bias_stride) {
+  const unsigned row = blockIdx.x;
+  input += blockIdx.y * input_stride;
+  codes += row * (columns / 4);
+  const unsigned shift = 2 * (threadIdx.x % 4);
+  float sum = 0.0F;
+  for (unsigned col = threadIdx.x; col < columns; col += kThreadsPerBlock) {
+    const int bits = (codes[col / 4] >> shift) & 3;
+    const float scale = __half2float(__ushort_as_half(scales[(col & ~127U) + row]));
+    const float w = fmaf(static_cast<float>(bits >= 2 ? bits - 4 : bits), scale, 0.0F);
+    sum = fmaf(input[col], w, sum);
+  }
+  sum = BlockSum(sum);
+  if (threadIdx.x == 0)
+    output[blockIdx.y * 128 + row] = sum + (bias ? bias[blockIdx.y * bias_stride + row] : 0.0F);
+}
+#endif
+
 std::uint16_t EncodeFp16(float value) {
   const __half_raw encoded = __float2half_rn(value);
   return encoded.x;
@@ -431,7 +455,8 @@ cudaError_t LaunchProgressiveGemv(const ProgressiveGemvIoDeviceView& io,
 
 cudaError_t detail::LaunchPacketRows(const ProgressiveGemvIoDeviceView& io,
     const ProgressiveGemvDeviceView& matrix, std::size_t prefix, unsigned tokens,
-    std::uint64_t input_stride, std::uint64_t bias_stride, cudaStream_t stream) noexcept {
+    std::uint64_t input_stride, std::uint64_t bias_stride, cudaStream_t stream,
+    bool single_stage_packet) noexcept {
   if (!ValidateDeviceView(io, matrix, prefix) || !tokens || tokens > kMaxPrefillRows ||
       input_stride < io.input_count || bias_stride < io.bias_count) {
     return cudaErrorInvalidValue;
@@ -443,6 +468,19 @@ cudaError_t detail::LaunchPacketRows(const ProgressiveGemvIoDeviceView& io,
   if (prior_error != cudaSuccess) {
     return prior_error;
   }
+#ifdef HARPQ_CANONICAL_PACKET
+  const auto& g = matrix.geometry;
+  if (single_stage_packet && prefix == 1 && matrix.stage_count == 1 &&
+      g.original_rows == 128 && g.tile_rows == 128 && g.tile_columns == 128 && g.group_size == 128 &&
+      (g.original_columns == 4096 || g.original_columns == 6656 || g.original_columns == 7680)) {
+    CanonicalPacketKernel<<<dim3(128,tokens), kThreadsPerBlock, 0, stream>>>(
+        io.input, matrix.stages[0].packed_codes, matrix.stages[0].scale_fp16_bits,
+        static_cast<unsigned>(g.original_columns), io.bias, io.output, input_stride, bias_stride);
+    return cudaGetLastError();
+  }
+#else
+  (void)single_stage_packet;
+#endif
   const unsigned int blocks = static_cast<unsigned int>(
       std::min<std::uint64_t>(matrix.geometry.original_rows, kMaximumBlocks));
   ProgressiveGemvKernel<<<dim3(blocks,tokens), kThreadsPerBlock, 0, stream>>>(

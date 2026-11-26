@@ -1,4 +1,5 @@
 #include "harpq/progressive_gemv.hpp"
+#include "../src/prefill_packet.hpp"
 
 #include "generated/golden_vectors.hpp"
 #include "harpq/cuda_oracle.hpp"
@@ -494,6 +495,46 @@ void TestRawFp16ScaleBits() {
   }
 }
 
+// Exactly representable dyadic terms: integer accumulation is independent of
+// both CUDA kernels. Deliberately use larger activation and bias row strides.
+void TestCanonicalPacketStrides() {
+  constexpr unsigned rows=128, tokens=8, bias_stride=153;
+  for (const unsigned cols : {4096U,6656U,7680U}) {
+    const unsigned stride=cols+19;
+    std::vector<float> x(tokens*stride), bias(tokens*bias_stride), output(tokens*rows);
+    std::vector<std::uint8_t> codes(rows*cols/4);
+    std::vector<std::uint16_t> scales(cols);
+    for (unsigned i=0;i<x.size();++i) x[i]=(int((i*31+i/17)%23)-11)/32.0f;
+    for (unsigned i=0;i<bias.size();++i) bias[i]=(int(i%37)-18)/64.0f;
+    for (unsigned i=0;i<codes.size();++i) codes[i]=static_cast<std::uint8_t>(i*29+i/11);
+    for (unsigned i=0;i<cols;++i) scales[i]=static_cast<std::uint16_t>(0x3400U+((i/3)%4)*0x400U);
+    TestDeviceBuffer<float> dx(x.size()), db(bias.size()), dy(output.size());
+    TestDeviceBuffer<std::uint8_t> dc(codes.size());TestDeviceBuffer<std::uint16_t> ds(cols);
+    RequireCudaSuccess(cudaMemcpy(dx.get(),x.data(),x.size()*4,cudaMemcpyHostToDevice),"packet x");
+    RequireCudaSuccess(cudaMemcpy(db.get(),bias.data(),bias.size()*4,cudaMemcpyHostToDevice),"packet bias");
+    RequireCudaSuccess(cudaMemcpy(dc.get(),codes.data(),codes.size(),cudaMemcpyHostToDevice),"packet codes");
+    RequireCudaSuccess(cudaMemcpy(ds.get(),scales.data(),cols*2,cudaMemcpyHostToDevice),"packet scales");
+    ProgressiveGemvDeviceView v{};v.geometry={rows,cols,rows,cols,128,128,128};v.stage_count=1;
+    v.stages[0]={dc.get(),codes.size(),ds.get(),cols};
+    for (const bool with_bias : {false,true}) {
+      ProgressiveGemvIoDeviceView io{dx.get(),cols,with_bias?db.get():nullptr,with_bias?rows:0U,dy.get(),rows};
+      RequireCudaSuccess(harpq::native_runtime::detail::LaunchPacketRows(io,v,1,tokens,stride,bias_stride,nullptr,true),"packet launch");
+      RequireCudaSuccess(cudaMemcpy(output.data(),dy.get(),output.size()*4,cudaMemcpyDeviceToHost),"packet outputs");
+      for (unsigned t=0;t<tokens;++t) for (unsigned r=0;r<rows;++r) {
+        int exact=0;
+        for (unsigned c=0;c<cols;++c) {
+          unsigned off=r*cols+c;
+          int code=(codes[off/4]>>(2*(off%4)))&3;
+          if (code>=2) code-=4;
+          exact+=int(x[t*stride+c]*32)*code*int(1U<<(((128*(c/128)+r)/3)%4));
+        }
+        if (output[t*rows+r]!=exact/128.0f+(with_bias?bias[t*bias_stride+r]:0.0f))
+          throw std::runtime_error("canonical packet result differs from integer oracle");
+      }
+    }
+  }
+}
+
 void TestProductionViewValidation() {
   const std::size_t padded_elements =
       golden::kGeometry.padded_rows * golden::kGeometry.padded_columns;
@@ -649,6 +690,7 @@ int main() {
     TestHostValidation();
     TestWideReductionStrides();
     TestRawFp16ScaleBits();
+    TestCanonicalPacketStrides();
     TestProductionViewValidation();
     std::cout << "fused progressive GEMV tests passed\n";
     return 0;

@@ -4,6 +4,7 @@ project(HARPQ VERSION 0.1.0 LANGUAGES CXX)
 
 option(HARPQ_FORCE_PORTABLE_CRC32C "Disable CRC32C ISA dispatch for differential testing" OFF)
 option(HARPQ_SCALE_TABLE "Use an exact process-local FP16 scale conversion table" OFF)
+option(HARPQ_CANONICAL_PACKET "Specialize single-stage Mistral packet multiplication on CUDA" OFF)
 option(HARPQ_PARALLEL_EXTENT_AUTH "Use one session-local helper for large authenticated direct reads" OFF)
 option(HARPQ_FAST_EAGER_SHA "Use streaming OpenSSL SHA-256 for complete v2 pack scans (Linux only)" OFF)
 if(HARPQ_FAST_EAGER_SHA AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")

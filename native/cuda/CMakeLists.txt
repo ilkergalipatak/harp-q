@@ -43,6 +43,9 @@ add_library(harpq_progressive_gemv STATIC
   ../src/progressive_gemv.cu
 )
 add_library(HARPQ::progressive_gemv ALIAS harpq_progressive_gemv)
+if(HARPQ_CANONICAL_PACKET)
+  target_compile_definitions(harpq_progressive_gemv PRIVATE HARPQ_CANONICAL_PACKET=1)
+endif()
 target_include_directories(harpq_progressive_gemv
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
