@@ -35,3 +35,18 @@ def packet_plan(p,case,rows,layouts,packets):
                 for c in range(layouts[n].chunk_count):
                     yield packets[n,s,c]
         yield ('harpq_moe_end',p,pos)
+
+
+def decision(base,arm,base_bytes,arm_bytes,ref_ms,arm_ms):
+    x,y=np.asarray(base),np.asarray(arm)
+    t,u=np.asarray(ref_ms,dtype=float),np.asarray(arm_ms,dtype=float)
+    if (x.shape!=y.shape or x.shape!=(48,) or x.dtype!=bool or y.dtype!=bool
+            or t.shape!=(3,) or u.shape!=(3,) or not np.isfinite([t,u]).all()
+            or min(t.min(),u.min(),base_bytes,arm_bytes)<=0):
+        raise ValueError('incomplete paired pilot')
+    rescued=int((x & ~y).sum());broken=int((~x & y).sum())
+    checks=dict(routes=rescued-broken>=4,bytes=100*arm_bytes<=115*base_bytes,
+                latency=bool((100*u<=115*t).all()))
+    return {'rescued':rescued,'broken':broken,'extra_bytes':arm_bytes-base_bytes,
+            'byte_delta_pct':100*(arm_bytes/base_bytes-1),'decode_delta_pct':((u/t-1)*100).tolist(),
+            'checks':checks,'pass':all(checks.values())}

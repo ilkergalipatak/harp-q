@@ -6,6 +6,17 @@ from harpq.mixtral_vo import panel, stage, packet_plan, CLOCK_ORDER
 
 
 class MixedVOTests(unittest.TestCase):
+    def test_pilot_gate_is_paired_and_one_slow_round_vetoes_the_candidate(self):
+        from harpq.mixtral_vo import decision
+        base=np.zeros(48,dtype=bool);base[:10]=True
+        other=base.copy();other[:5]=False;other[-1]=True
+        d=decision(base,other,100,115,[100]*3,[115,112,110])
+        self.assertEqual((d['rescued'],d['broken'],d['pass']), (5,1,True))
+        self.assertFalse(decision(base,other,100,115,[100]*3,[116,112,110])['pass'])
+        self.assertFalse(decision(base,other,100,116,[100]*3,[100]*3)['pass'])
+        with self.assertRaises(ValueError):
+            decision(base[:-1],other,100,115,[100]*3,[110]*3)
+
     def test_disjoint_measured_slices_and_separate_warmup(self):
         prompts = np.arange(96, dtype=np.int64).reshape(6,16)
         old = np.arange(1000,1064).reshape(16,4)
