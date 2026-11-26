@@ -1,0 +1,39 @@
+# RTX 4090: Mistral-7B paket çekirdeğinin uzun üretim sınaması
+
+Ön kayıt: [dört tokenlık deneyde](PACKET_KERNEL.md) değişen tek şey GPU'nun
+paketi işleyen çekirdeğiydi. Bu sınamada aynı iki derlenmiş kütüphaneyi,
+aynı onarılmış Mistral-7B ağırlıklarını ve [önceden seçilmiş iki
+istemi](ROW_CLOCK.md) kullanıyoruz. Eski yerleşik çıkış katmanının
+süreleri kontrol olarak kullanılamaz.
+
+Her istem × 2 veya 4 GiB host sınırı × iki ters sıra × iki çekirdek =
+16 ayrı soğuk süreç. Batch 1, bağlam tavanı 128, prefill sekizer token,
+greedy, ilk EOS veya en fazla 32 yeni token. GPU paket cache'i 1152 MiB;
+RAM paket cache'i 256 / 1280 MiB; swap kapalı, denetlenmiş CUDA MPS sınırı
+2560 MiB. Her forward için **girdi satırları + ağırlık paketleri + 250 MiB
+çıkış katmanı** birleşik hizalı okuma tavanı 4 GiB. Katman bazlı W4/W6.
+Aktif KV GPU'da. Yeni ağırlık indirme ve Nsight profillemesi yok.
+
+Gözlemci Python işçisini başlatmadan önce saati başlatır; yayımlanan her
+tokenı dış süreçte zamanlar. Python açılışı ve prefill ilk tokendadır;
+skorlar son token yayımlandıktan sonra CPU'ya kopyalanır. Her istem ve
+bütçede dört koşunun bütün FP32 skorları, tokenları, model girdileri,
+katman seçimleri ve uygulama aktarım sayaçları birebir aynı olmalıdır.
+Her forward için üç kaynağın fiziksel okuma muhasebesi ayrıca denetlenir.
+Eksik, hatalı veya farklı işi yapan koşulardan sonuç çıkarılmaz.
+
+Her bütçe ve metrik için (ilk token, son token, ilk tokendan sonraki
+aralıkların medyanı) dört eşli karşılaştırmanın **her birinde en az %5**
+azalma gerekiyor. Tek tokenlık EOS olursa aralık ölçüsü o bütçede geçmez.
+Tüm eşli değerler, olumsuz sonuçlar ve gerçek uzunluklar korunur. Bu test
+genel kalite, ggml hızı veya farklı kartlara taşınabilirlik testi değildir.
+
+Ubuntu'da yeni bir çıkış diziniyle, mevcut özel model kopyaları üzerinden:
+
+```sh
+PYTHONPATH=src:scripts "$PY" scripts/row_clock_run.py panel "$ROW_INDEX" "$NEW_PANEL" \
+    --packet "$MATCHED_PACKET_STUDY" "$SEALED_HEAD"
+```
+
+Kaynak kimliği, kütüphane parmak izleri, süreç kanıtları ve token saatleri
+kaydedilir; başarısız koşunun üstüne yazılmaz.

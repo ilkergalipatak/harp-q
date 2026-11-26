@@ -1,5 +1,9 @@
 # HARP-Q handoff
 
+**Sustained packet check:** [frozen protocol](PACKET_KERNEL_32.md).
+Use the matched, digest-pinned generic/canonical libraries; 16 fresh
+external-clock trials, EOS/32. Do not start a second panel while one runs.
+
 **Finished: [real streamed packet CUDA gate](PACKET_KERNEL.md#rtx-4090-sonucu).**
 Ubuntu `harpq-packet-kernel.Tj09tB`, timed source `a83c618`, separate
 copy referee `669df08`, extra canonical fault witness `ab2d636`. Both builds 33/33 native tests; 12 full Mistral
