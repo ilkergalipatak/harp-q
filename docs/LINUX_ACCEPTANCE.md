@@ -15,6 +15,11 @@ ve rakibe karşı genel bir kazanım ayrı iddialardır.
 
 ### Kısa istek: dosyanın hangi kısmını gerçekten okuduk?
 
+[Aynı çıktıda uzun yerleşim karşılaştırması](ROW_CLOCK.md#rtx-4090-sonucu):
+Mistral 2 GiB zarfında üç gecikme ölçüsü de %5 eşiğini geçti; 4 GiB'de
+geçmedi. İki kol da HARP-Q'dur; bu sonuç yukarıdaki rakip karşısında
+kalite–gecikme kabul ölçütünü kapatmaz.
+
 Donanım: RTX 4090 / Samsung 980 PRO / ext4. Tek istek, 16 girdi tokenı,
 soğuk dosyalar, ısınma yok. Payda yalnız **SSD'den istenen** paketlerin
 faydalı bayt toplamıdır; GPU ve RAM isabetlerini tekrar saymaz.

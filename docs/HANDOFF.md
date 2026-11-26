@@ -1,5 +1,21 @@
 # HARP-Q handoff
 
+[Sustained row-placement result](ROW_CLOCK.md#rtx-4090-sonucu):
+16/16 cold RTX 4090 runs, 512 generated tokens. Paired median reductions
+in first / last / typical subsequent-token time: 5.43/5.67/5.72% at
+2 GiB (all pass), 4.05/3.59/3.48% at 4 GiB (below the 5% gate).
+Both placements gave identical logits within each prompt/envelope.
+Audited JSON in `harpq-row-clock.psnrkq/audit.json` and Mac mirror
+`build/row-clock-psnrkq/audit.json`, SHA-256 `4fb21899f38747c8fffcaf4ac55948f124784eb104e9e660809be960b95cea9d`.
+Do not restart the completed panel. The static W4 job launched, invocation
+`e4b63b5bf4374af3b8e29761de27582c`; inspect its real study below.
+
+[Exact tiled output head](OUTPUT_HEAD.md): source `7989b39`, 479 Mac tests.
+Mac-side waiter `45418` runs the offline seal + independent safetensors/Torch
+bit comparison only after the layer-spread study succeeds. Expected host
+subdirectory `head-exact-7989b39`; an optional 250 MiB weight stays on Ubuntu.
+Only `proof.json` establishes real weight equality, not model output parity.
+
 [Layer-selective residual admission](LAYER_SPREAD.md), opt-in source
 `b4afcfc`. Public single-request generator: `--spread-w6-layers` with
 the joint read cap. Native 4-token validation and independent position-

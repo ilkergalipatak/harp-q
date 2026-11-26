@@ -61,3 +61,42 @@ Ayrıca küçük kaynak paketleri aktarıldı ve SSH ile durum okundu. Model
 üzerinde ikinci bir GPU işi başlatılmadı. Eşlerden sonuç seçilmez;
 bu denetim trafiği nedeniyle özellikle ilk çift, tamamen boş makinede
 yapılmış bağımsız gecikme tekrarı olarak sunulmamalıdır.
+
+## RTX 4090 sonucu
+
+16/16 koşu tamamlandı; her biri 32 yeni token üretti, toplam 512 token.
+İstemler BOS dahil 26 ve 35 tokendı. Her istem/zarfın her iki yerleşimi ve
+iki tekrarında aynı ID'ler, aynı W4/W6 sırası ve **birebir aynı FP32 skor
+dosyası** elde edildi (57 veya 66 konum × 32.000 sınıf). Denetleyici
+her dosyayı yeniden hash'ledi. 16 ayrı no-swap cgroup'da OOM olmadı.
+Ubuntu 24.04, RTX 4090/SM89, sürücü 580.178.04, CUDA 12.0 toolkit,
+Samsung 980 PRO/ext4; batch 1, her koşuda yeni süreç, soğuk dosyalar ve
+ısınma yok. Aktif KV GPU'da kaldı.
+
+| Host RAM | Ölçü | A: yerleşik giriş, medyan (s) | B: satır + ek paket cache'i, medyan (s) | Dört eşte medyan azalma | Ön kayıt |
+|---|---|---:|---:|---:|---|
+| 2 GiB | İlk token | 21,055 | 19,914 | %5,43 | Geçti |
+| 2 GiB | 32. token | 129,271 | 122,124 | %5,67 | Geçti |
+| 2 GiB | Sonraki token aralığı | 3,491 | 3,295 | %5,72 | Geçti |
+| 4 GiB | İlk token | 26,746 | 25,676 | %4,05 | Geçmedi |
+| 4 GiB | 32. token | 177,719 | 171,279 | %3,59 | Geçmedi |
+| 4 GiB | Sonraki token aralığı | 4,865 | 4,697 | %3,48 | Geçmedi |
+
+Yüzdeler dört ayrı eşin `1 − B/A` değerlerinin medyanıdır; yan sütunlardaki
+medyanların oranı değildir. Her zarfta dört eşin dördünde de üç süre kısaldı.
+Ancak **yalnız 2 GiB zarfı** üç ölçüde de %5 eşiğini geçti. 4 GiB'nin
+mutlak süreleri, ısındığında daha yüksek hassasiyet seçilen ayrı bir
+çalışmayı gösterir; 2/4 GiB arasında aynı hassasiyette hız kıyası değildir.
+
+32 tokenın tamamında, hizalı projeksiyon + giriş satırı okumalarının
+eşli medyan azalması %10,36 / %6,06 (2/4 GiB). Native projeksiyon
+H2D baytlarında %9,55 / %6,27; süreç blok okumalarında %10,71 / %6,38.
+Bunlar SSD'nin iç NAND trafiği değildir. Sonuç, giriş tablosunu satır
+satır okuma **ve** boşalan GPU belleğini paketlere ayırmanın birlikte
+etkisidir. İki yeni nesil model veya iki ayrı donanım yok; Q4_K_M'ye
+karşı hız veya dil kalitesi üstünlüğü buradan çıkmaz.
+
+Ubuntu deney kökü: `/home/ilkergalipatak/harpq-row-clock.psnrkq`.
+Denetimli `audit.json` SHA-256:
+`4fb21899f38747c8fffcaf4ac55948f124784eb104e9e660809be960b95cea9d`.
+Ubuntu'da sabit denetim kaynağının 464 Python testi ve iki golden kontrolü geçti.
