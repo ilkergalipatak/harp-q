@@ -32,6 +32,22 @@ def checkpoint_calls(routes,*,all_experts=False):
                                            for e,w,rows in chosen]
 
 
+def route_geometry(layout):
+    """Zero-retention aligned projection reads, not a measured route or a cache lower bound."""
+    from math import prod
+    from .chunk_codec import plan_chunks
+    expert=[layout[n] for n in expert_names(0)]
+    if any([layout[n] for n in expert_names(i)]!=expert for i in range(1,8)):
+        raise ValueError('route union requires equal expert projection geometry')
+    attn=[layout[n] for n in ATTN]
+    def stage(shapes):return sum(c.physical_bytes for s in shapes for c in plan_chunks(s).chunks())
+    a,e=stage(attn),stage(expert)
+    return dict(attention_one_stage=a,expert_one_stage=e,
+                active_projection_elements=sum(map(prod,attn))+2*sum(map(prod,expert)),
+                w4_per_layer=dict(one_expert_dense_shape=2*(a+e),one_position=2*(a+2*e),
+                                  four_identical_routes=2*(a+2*e),four_disjoint_routes=2*(a+8*e)))
+
+
 def export_sizes(layout):
     """Exact payload forecast; excludes per-container JSON/index and OS allocation metadata."""
     from math import prod

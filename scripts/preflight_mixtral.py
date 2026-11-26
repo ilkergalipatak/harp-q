@@ -7,7 +7,7 @@ import torch
 import transformers
 from transformers import MixtralConfig,MixtralForCausalLM
 from harpq.integrity import sha256_file
-from harpq.checkpoint_block import block_layout,export_sizes
+from harpq.checkpoint_block import block_layout,export_sizes,route_geometry
 from harpq.mixtral_plan import REVISION,INDEX_SHA,CONFIG_SHA,FIRST,FIRST_SIZE,FIRST_SHA,block_shards,block_tensors
 
 
@@ -42,7 +42,7 @@ def inspect(root):
     return dict(revision=REVISION,config_sha256=CONFIG_SHA,index_sha256=INDEX_SHA,transformers=transformers.__version__,
                 storage_assumption='two bytes per checkpoint element, verified against index payload total',
                 parameters=n,weight_names=len(params),all_meta=True,shards=shards,all_file_bytes=total,
-                block0_prepared_payload=export_sizes(layout),
+                block0_prepared_payload=export_sizes(layout),block0_route_geometry=route_geometry(layout),
                 first_shard=FIRST,block0_payload_bytes=2*sum(params[k].numel() for k in block_tensors(0)),
                 expert_payload_bytes=2*sum(params[k].numel() for k in block_tensors(0) if '.experts.0.' in k))
 

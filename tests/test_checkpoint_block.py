@@ -5,6 +5,17 @@ from harpq.mixtral_plan import block_tensors
 
 
 class CheckpointBlockTests(unittest.TestCase):
+    def test_router_union_bounds_use_attention_once_and_distinct_experts_once(self):
+        from harpq.checkpoint_block import route_geometry
+        layout=block_layout(256,512,4,2)
+        g=route_geometry(layout)
+        a,e=g['attention_one_stage'],g['expert_one_stage']
+        self.assertEqual(g['w4_per_layer']['one_position'],2*(a+2*e))
+        self.assertEqual(g['w4_per_layer']['four_disjoint_routes'],2*(a+8*e))
+        self.assertEqual(g['w4_per_layer']['four_identical_routes'],2*(a+2*e))
+        self.assertEqual(2*g['w4_per_layer']['four_disjoint_routes'],export_sizes(layout)['aligned_pack_bytes'])
+        self.assertGreater(g['w4_per_layer']['one_position'],g['w4_per_layer']['one_expert_dense_shape'])
+
     def test_complete_real_checkpoint_namespace_and_gqa_geometry(self):
         s=block_layout(4096,14336,32,8)
         self.assertEqual({n+'.weight' for n in s},block_tensors(0))
