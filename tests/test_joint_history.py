@@ -7,6 +7,13 @@ from check_budget_history_cli import observed
 
 
 class JointHistoryTests(unittest.TestCase):
+    def test_dense_natural_replay_right_pads_only_after_last_consumed_id(self):
+        from joint_history_dense import causal_batch
+        batch,slices=causal_batch([([1,10,11],[12,13,14]),([1,20],[21,2])])
+        self.assertEqual(batch,[[1,10,11,12,13],[1,20,21,2,2]])
+        self.assertEqual(slices,[(2,5),(1,3)])
+        with self.assertRaises(ValueError):causal_batch([([1],[])])
+
     def test_natural_series_uses_fixed_rows_not_their_continuations(self):
         import numpy as np
         from joint_history_inputs import selection
