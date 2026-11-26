@@ -3,7 +3,10 @@
 set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-if (( $# != 3 )); then echo 'usage: run_resident_w4.sh LLAMA_STUDY PYTHON NEW_EVIDENCE_DIRECTORY' >&2; exit 2; fi
+wide=OFF; audit_args=()
+if [[ $# == 4 && $4 == --wide ]]; then wide=ON; audit_args=(--wide); elif [[ $# != 3 ]]; then
+    echo 'usage: run_resident_w4.sh LLAMA_STUDY PYTHON NEW_EVIDENCE_DIRECTORY [--wide]' >&2; exit 2
+fi
 llama=$(realpath -e -- "$1"); py=$(realpath -s -- "$2"); out=$(realpath -m -- "$3")
 test -x "$py"; mkdir -- "$out"
 vendor=$llama/llama; bin=$llama/llama-build/bin; src=$PWD
@@ -20,10 +23,17 @@ git rev-parse HEAD >"$out/source"
 nsys --version >"$out/nsys-version"; nvcc --version >"$out/nvcc-version"; g++-12 --version >"$out/compiler"
 nvidia-smi -q >"$out/device-before"
 sha256sum "$bin/libggml-cuda.so" "$bin/libggml-base.so" "$bin/libggml-cpu.so" "$bin/libggml.so" >"$out/libraries.sha256"
-cmake -S . -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+cmake -S . -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING="$wide" -DHARPQ_WIDE_RESIDENT_W4="$wide" \
+    -DPython3_EXECUTABLE="$py" \
     -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
     -DCMAKE_CUDA_ARCHITECTURES=89 -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=ON >"$out/configure.log" 2>&1
-cmake --build "$out/build" --target harpq_progressive_gemv --parallel 2 >"$out/build.log" 2>&1
+if [[ $wide == ON ]]; then
+    cmake --build "$out/build" --parallel 4 >"$out/build.log" 2>&1
+    idle; ctest --test-dir "$out/build" --output-on-failure >"$out/ctest.log" 2>&1
+    if grep -Eq 'Not Run|\(Skipped\)' "$out/ctest.log"; then exit 1; fi
+else
+    cmake --build "$out/build" --target harpq_progressive_gemv --parallel 2 >"$out/build.log" 2>&1
+fi
 g++-12 -std=c++17 -O3 -Wall -Wextra -Werror scripts/resident_w4_bench.cpp -I native/include \
     -I "$vendor/ggml/include" "$out/build/native/cuda/libharpq_progressive_gemv.a" "$out/build/native/libharpq_native.a" \
     -L "$bin" -Wl,-rpath,"$bin" -lggml-cuda -lggml-base -lcudart -lnvidia-ml -lnvToolsExt -o "$out/bench" \
@@ -46,4 +56,4 @@ for spec in '4096 4096 2f78a3b6f7855976c0b20419217f6a9add06caaf73428673848416bcc
     test -s "$report"; nsys export --type sqlite --output "$d/trace.sqlite" "$report" >"$d/export.log" 2>&1
 done
 nvidia-smi -q >"$out/device-after"; sha256sum -c "$out/libraries.sha256" >"$out/verified-libraries"
-"$py" scripts/audit_resident_w4.py "$out" "$out/audit.json"; sha256sum "$out/audit.json"
+"$py" scripts/audit_resident_w4.py "$out" "$out/audit.json" "${audit_args[@]}"; sha256sum "$out/audit.json"

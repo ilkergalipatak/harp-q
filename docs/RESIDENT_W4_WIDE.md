@@ -27,3 +27,15 @@ Tüm metrikler raporlanır; eski genel ölçüm tarihsel bağlamdır, taze eş d
 
 Deney anahtarı varsayılan olarak kapalıdır. Ölçülen çekirdek hakkında
 uçtan uca token hızı, dil kalitesi veya GGUF'a genel üstünlük iddiası yapılmaz.
+
+Ön kayıt ve negatif iz testi: `5a71300`. Yeni, boş bir hedef yoluyla Ubuntu'da:
+
+```sh
+bash scripts/run_resident_w4.sh /home/ilkergalipatak/harpq-scaling.jt8xOD "$PY" "$NEW_STUDY" --wide
+PYTHONPATH=src:scripts "$PY" scripts/audit_resident_w4.py "$NEW_STUDY" "$NEW_AUDIT" --wide
+```
+
+İlk komut testleri açık Release/SM89 ile derler. Herhangi bir CUDA testinin
+atlanması yürütmeyi durdurur; bir iz dosyasının dışa aktarılması başarısız
+olursa ölçümün üstüne yazılmaz. Ana model paneli ve yoğun referans
+çalışırken bu komutu çalıştırma.

@@ -11,6 +11,13 @@ waits for the timed GPU unit, runs CPU tests and writes `audit.json`.
 Separate, untimed dense verification should write `dense/summary.json`
 only after validating that receipt; it is not a new latency trial.
 
+**Resident W4 candidate:** [frozen counterfactual and reproduction](RESIDENT_W4_WIDE.md).
+Ubuntu private root `/home/ilkergalipatak/harpq-wide-w4.dsYivM`;
+`harpq-wide-w4-dsyivm.service` is intended to run **after** the sustained
+oracle (`harpq-sustained-oracle-ebxxf5`), never alongside the timed panel.
+Require `study/ctest.log`, the three device traces and `study/audit.json`.
+Merely building the kernel does not pass any throughput gate.
+
 **Finished: [real streamed packet CUDA gate](PACKET_KERNEL.md#rtx-4090-sonucu).**
 Ubuntu `harpq-packet-kernel.Tj09tB`, timed source `a83c618`, separate
 copy referee `669df08`, extra canonical fault witness `ab2d636`. Both builds 33/33 native tests; 12 full Mistral

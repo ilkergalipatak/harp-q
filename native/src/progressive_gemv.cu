@@ -439,6 +439,49 @@ __global__ void CanonicalPacketKernel(const float* input, const std::uint8_t* co
 }
 #endif
 
+#ifdef HARPQ_WIDE_RESIDENT_W4
+__global__ void WideResidentW4Kernel(const float4* input, unsigned columns,
+                                     const std::uint8_t* c0, const std::uint8_t* c1,
+                                     const std::uint16_t* s0, const std::uint16_t* s1,
+                                     const float* bias, float* output) {
+  static_assert(kThreadsPerBlock == 256);
+  constexpr unsigned kRowThreads = 64;
+  const unsigned t = threadIdx.x % kRowThreads, local_row = threadIdx.x / kRowThreads;
+  const unsigned row = blockIdx.x * 4 + local_row, words = columns / 4;
+  const unsigned scale_base = (row >> 7) * columns + (row & 127);
+  float sums[4]{};
+  for (unsigned word = t; word < words; word += kRowThreads) {
+    const unsigned a = c0[row * words + word], b = c1[row * words + word];
+    const unsigned si = scale_base + (word >> 5) * 128;
+    const float scale0 = __half2float(__ushort_as_half(s0[si]));
+    const float scale1 = __half2float(__ushort_as_half(s1[si]));
+    const float4 x = input[word];
+    const float activation[4] = {x.x,x.y,x.z,x.w};
+#pragma unroll
+    for (unsigned j = 0; j < 4; ++j) {
+      const int qa = static_cast<int>(((a >> (2*j)) & 3U) ^ 2U) - 2;
+      const int qb = static_cast<int>(((b >> (2*j)) & 3U) ^ 2U) - 2;
+      const float weight = fmaf(static_cast<float>(qb),scale1,fmaf(static_cast<float>(qa),scale0,0.0F));
+      sums[j] = fmaf(activation[j],weight,sums[j]);
+    }
+  }
+  // Eight physical lanes hold one generic 32-thread warp. Preserve its
+  // 16,8,4 reductions before combining register pairs at offsets 2 and 1.
+#pragma unroll
+  for (int off = 4; off; off >>= 1) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) sums[j] += __shfl_down_sync(0xffffffffU,sums[j],off,8);
+  }
+  __shared__ float warps[4][8];
+  if ((t & 7) == 0) warps[local_row][t >> 3] = (sums[0]+sums[2])+(sums[1]+sums[3]);
+  __syncthreads();
+  if (t < 32) {
+    const float sum = WarpSum(t < 8 ? warps[local_row][t] : 0.0F);
+    if (!t) output[row] = sum + (bias ? bias[row] : 0.0F);
+  }
+}
+#endif
+
 std::uint16_t EncodeFp16(float value) {
   const __half_raw encoded = __float2half_rn(value);
   return encoded.x;
@@ -480,6 +523,20 @@ cudaError_t detail::LaunchPacketRows(const ProgressiveGemvIoDeviceView& io,
   }
 #else
   (void)single_stage_packet;
+#endif
+#ifdef HARPQ_WIDE_RESIDENT_W4
+  const auto& w = matrix.geometry;
+  if (!single_stage_packet && prefix == 2 && tokens == 1 && w.tile_rows == 128 &&
+      w.tile_columns == 128 && w.group_size == 128 &&
+      ((w.original_rows == 4096 && (w.original_columns == 4096 || w.original_columns == 14336)) ||
+       (w.original_rows == 14336 && w.original_columns == 4096)) &&
+      reinterpret_cast<std::uintptr_t>(io.input) % alignof(float4) == 0) {
+    WideResidentW4Kernel<<<static_cast<unsigned>(w.original_rows/4),kThreadsPerBlock,0,stream>>>(
+        reinterpret_cast<const float4*>(io.input),static_cast<unsigned>(w.original_columns),
+        matrix.stages[0].packed_codes,matrix.stages[1].packed_codes,
+        matrix.stages[0].scale_fp16_bits,matrix.stages[1].scale_fp16_bits,io.bias,io.output);
+    return cudaGetLastError();
+  }
 #endif
   const unsigned int blocks = static_cast<unsigned int>(
       std::min<std::uint64_t>(matrix.geometry.original_rows, kMaximumBlocks));
