@@ -29,3 +29,45 @@ ayrı soğuk süreçlerde A/B ve B/A. Diske KV yazılmaz; varsayılan değişmez
 - Süreler senkronize host saatiyle tek ileri geçiş için; işlem süresi,
   kurulum ve serbest metin üretim hızıyla karıştırma. İki ters sıra
   sadece işlevsel pilot; daha hızlı model veya Q4_K_M üstünlüğü ilan etme.
+
+## Sonuç: canlı paket yolunda doğrulandı
+
+Ubuntu 24.04, RTX 4090/SM89, sürücü 580.178.04, Torch 2.7.1+cu126,
+kanonik paket çekirdeği `d096ba0f…`. Batch=1, her koşuda bağımsız süreç,
+dosyalar soğuk, ek ısınma yok; ilk sekiz konum birlikte, sonraki ikisi
+birer konum. MPS tavanı 2.560 MiB; iki host bütçesinde swap kapalı.
+Tüm 8 koşuda 224 projeksiyon/geçiş istenen hassasiyette çalıştı; KV GPU'da
+kaldı, fallback yok. Her tekrar kendi referansının 10 argmax'ını da buldu.
+Her bir koşudaki 320.000 skor için en büyük mutlak hata **0,00004387**.
+
+| Sıcak tek konum, aynı geçmiş | 2 GiB: standart ve aday | 4 GiB: standart | 4 GiB: aday |
+|---|---:|---:|---:|
+| Hizalı projeksiyon okuması (B) | 2.649.415.680 | 3.795.845.120 | 3.785.359.360 |
+| Embedding ve çıkış dahil hizalı okuma (B) | 2.911.580.160 | 4.058.009.600 | 4.047.523.840 |
+| Mantıksal paket isteği | 23.552 | 35.328 | 33.792 |
+| Projeksiyon H2D (B) | 2.852.505.600 | 4.706.623.488 | 4.706.592.768 |
+
+İlk geçiş iki yolda da W4 ve toplam 4.058.148.864 B. Darda bütün
+skor dizileri yollar arasında bit düzeyinde aynı. Geniş bütçede her iki
+iki-adımlı tekrarda da adım başına tam 10 MiB daha az hizalı SSD talebi,
+ama H2D'de yalnız 30 KiB düşüş vardı. Paket isteği sürücü/NVMe komutu
+sayısı değildir. Senkronize sıcak geçişler geniş bütçede standart
+4,540–4,548 s, aday 4,370–4,395 s: tek geçmiş, dört sıcak ölçüm/kol;
+genel token hızı sonucu değil. Açılış ve raporlama bu saatin dışında.
+
+Kaynak `2b65ef1`, Ubuntu `harpq-mlp-stream.bm5eL6/study`, bağımsız
+W4 referansı `c4b795f3ef2c44a43dcba457ab0725e6a2ebbfe4de3511195ba08c3a8b800bd3`;
+`audit.json` SHA-256 `c659897f20d16a51a5345fe23b2f1ddb57d2c9be65f3ced858b1a5b4bb5ff1a9`.
+Yeniden üretim (yalnız mevcut dosyalar, çıktı dizini yeni olmalı):
+
+```sh
+bash scripts/mlp_stream_pilot.sh "$PY" "$MLP_HOLDOUT" "$PACKET_KERNEL_ROOT/study" \
+  "$ROW_INDEX" "$SEALED_HEAD" "$NEW_STUDY"
+```
+
+Metin üretiminde isteğe bağlı `--redistribute-mlp-w6` aynı kabul kuralını
+kullanır; olağan W4 veya W6 seçimi varsayılan kalır. Bayrak yalnız tek istekli
+`mistral-repaired`, `--eligible-prefixes 2 3`, 4 GiB birleşik okuma tavanı,
+doğrulanmış satır/başlık kaynakları ve iki sınanmış cache yerleşimiyle çalışır.
+`read_steps` her adımın fiilen ödenen okumasını verir; karma adımda
+`prefix=null, policy=gate4_up6_down8`. Katman yayma ile birleştirilemez.

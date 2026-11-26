@@ -6,6 +6,23 @@ from harpq.repaired_envelope import PACKAGE
 
 
 class MlpReadTests(unittest.TestCase):
+    def test_generator_profile_only_accepts_validated_single_stream_placements(self):
+        from harpq.mlp_read_limit import check_down_profile
+        from harpq.repaired_envelope import DEMAND_TABLE
+        base=dict(model='mistral-repaired',prefix=2,budget=None,cache_mib=[1152,1280],
+                  history_verify=False,spread_w6_layers=False,aligned_read_budget_bytes=4<<30,
+                  eligible_prefixes=[2,3],embedding_row_index='rows.idx',extent_reads=True,compact_ram=True,
+                  stream_output_head='head',trusted_demand_sha256=DEMAND_TABLE)
+        for mem in ([1152,256],[1152,1280]):
+            check_down_profile(SimpleNamespace(**(base|dict(cache_mib=mem))),False)
+        for key,bad in [('model','tiny'),('cache_mib',[704,1280]),('budget','zero'),('compact_ram',False),
+                        ('aligned_read_budget_bytes',3<<30),('eligible_prefixes',[2,3,4]),('extent_reads',False),
+                        ('stream_output_head',None),('embedding_row_index',None),('trusted_demand_sha256','wrong'),
+                        ('spread_w6_layers',True),('history_verify',True),('prefix',4)]:
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                check_down_profile(SimpleNamespace(**(base|{key:bad})),False)
+        with self.assertRaises(ValueError):check_down_profile(SimpleNamespace(**base),True)
+
     def test_exact_w6_boundary_does_not_spend_savings_on_an_unadmitted_layer(self):
         costs=[STAGE*i for i in (1,2,3,4)];rows=4096;combined=[v+rows for v in costs]
         state=SimpleNamespace(prefix=2)

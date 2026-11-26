@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from types import MappingProxyType
 
-from .forward_read_limit import ForwardReadLimit
+from .forward_read_limit import ForwardReadLimit, check_layer_profile
 from .mistral_spec import names
 from .repaired_envelope import PACKAGE
 
@@ -11,6 +11,17 @@ STAGE=1897922560
 SAVED=32*(16056320-15728640)
 PREFIXES=MappingProxyType({n:2 if n.endswith('.gate_proj') else 4 if n.endswith('.down_proj') else 3
                            for n in names(True)[0]})
+
+
+def check_down_profile(a,cohort):
+    """Public opt-in: do not silently extrapolate the two measured placements."""
+    check_layer_profile(a,cohort=cohort)
+    if (a.prefix!=2 or a.aligned_read_budget_bytes!=4<<30 or a.budget is not None
+            or tuple(a.cache_mib or ()) not in ((1152,256),(1152,1280))
+            or not getattr(a,'compact_ram',False) or not getattr(a,'stream_output_head',None)
+            or getattr(a,'spread_w6_layers',False)):
+        raise ValueError('MLP W6 redistribution requires the 4 GiB joint read limit, streamed head, '
+                         'compact cache 1152/256 or 1152/1280 MiB and no layer spreading')
 
 
 @contextmanager

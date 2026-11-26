@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+**Finished: [live Mistral-7B precision redistribution](MISTRAL_MLP_STREAM.md).**
+Ubuntu `harpq-mlp-stream.bm5eL6/study`, source `2b65ef1`: 8 isolated
+native runs (2/4 GiB, AB/BA). 10 positions × 32,000 logits per run; all
+match independent references, no fallback. At 4 GiB warm, 10 MiB less
+aligned projection I/O and 30 KiB less projection H2D on each paired
+forward; tight unchanged. Separately, the 4,096-label quality experiment
+is [reported here](MISTRAL_MLP_CONFIRM.md); never equate either test with
+beating GGUF or proving sustained serving speed.
+
 **Finished, rejected:** [warp table results](RESIDENT_W4_TABLE.md). 0/6 cells
 passed; no runtime switch retained. Ubuntu `harpq-w4-table.Te4OOy/study`,
 source `219a72e`, 33/33 native tests (no skips). Replay the existing
