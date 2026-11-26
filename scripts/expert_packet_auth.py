@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import sys
+import re
 
 import numpy as np
 from budget_scope import cold_private,read_bytes,save
@@ -65,6 +65,7 @@ def worker(a):
         raw=make_router(a.meta)
         files=sorted(f for f in a.packages.rglob('*') if f.is_file())
         require(len(files)==65,'wrong sealed corpus');pages=cold_private(a.packages,files)
+        (a.out/'capture-start').touch(exist_ok=False)
         with LazyExperts(a.packages,SET_SHA,torch.cuda.current_device(),native) as pool:
             st=bind_experts(raw,pool);st.prefix=3;block=GuardedMixtralMoE(raw,pool)
             for i,(x,pair) in enumerate(zip(xs,PAIRS,strict=True)):
@@ -103,7 +104,8 @@ def negative(a):
             dest=a.out/case
             shutil.copytree(source,dest,ignore=(shutil.ignore_patterns(omit) if omit else None))
             if case=='no-base':
-                result[case]=fails(lambda:calc(dest,1,pin),'base.pack');continue
+                require(not (dest/'base.pack').exists(),'base control must omit the base pack')
+                result[case]=fails(lambda:calc(dest,1,pin),'cannot open container file');continue
             if case=='bad-padding':
                 with ChunkedContainerReader(source,trusted_demand_sha256=pin) as rd:
                     rec=next(r for r in rd.records if r.stage==3 and r.metadata['matrix_id']==name
@@ -137,8 +139,15 @@ def audit(a):
     for arm in ('eager','demand'):
         report=json.loads((a.out/arm/'report.json').read_bytes())
         require(report['arm']==arm and report['pin']==a.pin and report['lib']==sha256_file(a.lib),'wrong arm')
-        with (a.out/f'{arm}.strace').open() as f:
-            sync=audit_reads(f,root=root,sizes=sizes,opens=opens,tables=tables,mode='extent' if arm=='eager' else arm)
+        # Exclude mincore/mmap used only to verify the cold start. Account for all
+        # successful synchronous read variants and mappings after the marker.
+        trace=(a.out/f'{arm}.strace').read_text().splitlines()
+        mark=[i for i,s in enumerate(trace) if str(a.out/arm/'capture-start') in s and 'openat(' in s]
+        require(len(mark)==1,'missing/duplicate cold-start boundary');phase=trace[mark[0]+1:]
+        for g in GROUPS:
+            if not opens[g]:require(not any(str(root/g)+'/' in s for s in phase),'idle expert accessed')
+        reads=(s for s in phase if re.search(r'\b(?:pread64|read|readv|preadv|preadv2|mmap)\(',s))
+        sync=audit_reads(reads,root=root,sizes=sizes,opens=opens,tables=tables,mode='extent' if arm=='eager' else arm)
         lines=(a.out/f'{arm}.direct').read_text().splitlines()
         require(not any(s.startswith('harpq_readv') for s in lines),'unexpected extent mode')
         seq=[tuple(map(int,s.split()[1:])) for s in lines if s.startswith('harpq_extent ')]
