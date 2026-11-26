@@ -1,7 +1,9 @@
 """Bounded, read-only losslessness probe for a packed model's FP32 output matrix."""
 from hashlib import sha256
 import json
+import os
 import struct
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 
@@ -60,16 +62,48 @@ def inspect_head(path,source_sha,shape,*,slab_rows=128):
                 slab_sha256=slabs[chosen] if chosen else [])
 
 
+def export_head(source,report,dest):
+    """Publish a standard safetensors file after a second verified pass, never replacing dest."""
+    if dest.exists() or dest.is_symlink():raise FileExistsError(dest)
+    fmt=report['exact_format'];shape=report['shape'];step=report['slab_rows']
+    if fmt not in ('BF16','F16'):raise ValueError('no exact compact output format')
+    rows,cols=shape;size=rows*cols*2
+    if size!=report['compact_payload_bytes'] or (step*cols*2)%4096 or size%4096:
+        raise ValueError('compact output slabs must be 4096-byte aligned')
+    header=json.dumps({'lm_head.weight':dict(dtype=fmt,shape=list(shape),data_offsets=[0,size])},
+                      separators=(',',':')).encode()
+    frame=struct.pack('<Q',4088)+header.ljust(4088,b' ')
+    whole=sha256(frame);payload=sha256()
+    with NamedTemporaryFile(dir=dest.parent,prefix='.head-') as tmp, source.open('rb') as f:
+        tmp.write(frame)
+        for a,pin in zip(_slabs(f,shape,step,report['source_sha256']),report['slab_sha256'],strict=True):
+            packed,wrong=_candidate(a,fmt)
+            if wrong or sha256(packed).hexdigest()!=pin:raise ValueError('output slab differs from lossless probe')
+            whole.update(packed);payload.update(packed);tmp.write(packed)
+        if tmp.tell()!=4096+size or payload.hexdigest()!=report['compact_sha256']:
+            raise ValueError('incomplete or changed compact output matrix')
+        tmp.flush();os.fsync(tmp.fileno())
+        os.link(tmp.name,dest)
+    return whole.hexdigest()
+
+
 if __name__=='__main__':
     import argparse
     from pathlib import Path
     from .lazy_experts import bound_bytes
     from .repaired_envelope import PACKAGE
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('full_package',type=Path)
-    p.add_argument('new_report',type=Path);args=p.parse_args()
+    p.add_argument('new_report',type=Path)
+    p.add_argument('--compact-file',type=Path,help='publish a new aligned safetensors file only if bit-exact')
+    args=p.parse_args()
+    if args.new_report.exists() or args.new_report.is_symlink():raise FileExistsError(args.new_report)
+    if args.compact_file is not None and args.compact_file.resolve()==args.new_report.resolve():
+        raise ValueError('report and compact file must be distinct')
     receipt=json.loads(bound_bytes(args.full_package/'receipt.json',PACKAGE,1<<20))
     source=receipt['shared']['lm_head.weight']
     file='shared/lm_head.weight.safetensors'
     if source['file']!=file or source['bytes']!=524288000:raise ValueError('wrong Mistral output head')
     report=inspect_head(args.full_package/file,source['sha256'],(32000,4096))
+    if args.compact_file is not None:
+        report['file_sha256']=export_head(args.full_package/file,report,args.compact_file)
     with args.new_report.open('x') as f:json.dump(dict(package=PACKAGE,**report),f,sort_keys=True,allow_nan=False)

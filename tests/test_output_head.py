@@ -43,3 +43,31 @@ class OutputHeadTests(unittest.TestCase):
         for kwargs in [dict(key='model.embed_tokens.weight'),dict(pin='f'*64),dict(suffix=b'x')]:
             with self.assertRaises(ValueError):self.inspect([1,0],**kwargs)
         with self.assertRaises(ValueError):self.inspect([np.inf,0])
+
+    def test_compact_file_is_standard_aligned_and_never_overwrites(self):
+        from harpq.output_head import export_head
+        for fmt in ('BF16','F16'):
+            with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);source=root/'src';out=root/'compact';shape=(3,2048)
+                vals=[-0.,1.5] if fmt=='BF16' else [-0.,1+2**-10]
+                a=np.resize(np.array(vals,dtype='<f4'),shape)
+                header=json.dumps({'lm_head.weight':dict(dtype='F32',shape=list(shape),data_offsets=[0,a.nbytes])}).encode()
+                src=struct.pack('<Q',len(header))+header+a.tobytes()
+                source.write_bytes(src)
+                pin=hashlib.sha256(src).hexdigest();r=inspect_head(source,pin,shape,slab_rows=2)
+                with self.assertRaises(ValueError):export_head(source,r|{'slab_sha256':['f'*64]*2},out)
+                self.assertFalse(out.exists())
+                digest=export_head(source,r,out);raw=out.read_bytes()
+                self.assertEqual(hashlib.sha256(raw).hexdigest(),digest)
+                size,=struct.unpack('<Q',raw[:8])
+                self.assertEqual(8+size,4096)
+                self.assertEqual(json.loads(raw[8:4096]),{'lm_head.weight':dict(dtype=fmt,shape=list(shape),
+                                                                               data_offsets=[0,a.size*2])})
+                words=np.frombuffer(raw[4096:],dtype='<u2')
+                back=((words.astype('<u4')<<16).view('<f4') if fmt=='BF16' else words.view('<f2').astype('<f4'))
+                self.assertEqual(back.tobytes(),a.tobytes())
+                with self.assertRaises(FileExistsError):export_head(source,r,out)
+                self.assertEqual(out.read_bytes(),raw)
+                source.write_bytes(src+b'x')
+                with self.assertRaises(ValueError):export_head(source,r,root/'unpublished')
+                self.assertEqual({p.name for p in root.iterdir()},{'src','compact'})

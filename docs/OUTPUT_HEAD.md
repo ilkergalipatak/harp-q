@@ -20,6 +20,13 @@ model çalıştırmaz ve yeni model indirmez.
 PYTHONPATH=src "$PY" -m harpq.output_head "$FULL_PACKAGE" "$NEW_REPORT"
 ```
 
+İsteğe bağlı `--compact-file "$NEW_HEAD"` ayrı ve yeni bir safetensors
+dosyası yazar. Tek tensörün veri başlangıcı 4.096 bayttır. Her 128 satır
+için 1 MiB'lık veri, bağımsız dilim SHA-256'sıyla eşleşmelidir. Dışa
+aktarıcı kaynak dosyayı ikinci defa doğrular ve bütün kontroller bitene
+kadar hedef dosyayı yayımlamaz. Mevcut dosyayı değiştirmez; eski modelin
+makbuzu, ağırlıkları veya varsayılan çalışma biçimi değişmez.
+
 **Neden doğrudan FP32 okumuyoruz?** [Gerçek soğuk W4 kaydında](JOINT_ROW_BUDGET.md)
 “The sky is” için projeksiyonlar + dört giriş satırı 3.795.927.040 B.
 500 MiB başlık da her geçişte okunursa toplam **4.320.215.040 B**;
