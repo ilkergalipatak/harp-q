@@ -30,7 +30,7 @@ from run_packet_prefill import TINY_RECEIPT
 
 
 def checked_placement(a,cohort):
-    if getattr(a,'redistribute_mlp_w6',False):check_down_profile(a,cohort)
+    if getattr(a,'redistribute_mlp_w6',False) or getattr(a,'second_stage_ram',False):check_down_profile(a,cohort)
     if getattr(a,'stream_output_head',None) is not None:check_head_profile(a,cohort)
     if getattr(a,'spread_w6_layers',False):check_layer_profile(a,cohort=cohort)
     budget,gpu,ram=cache_limits(a.budget,getattr(a,'cache_mib',None))
@@ -66,9 +66,10 @@ def open_generator(a, *, cohort=False, observe_forward=None):
     device_settings()
     io_limit=getattr(a,'aligned_read_budget_bytes',None)
     verify=getattr(a,'history_verify',False)
+    second=getattr(a,'second_stage_ram',False)
     if verify and tokenizer.eos_token_id!=2:raise ValueError('history verification requires the pinned EOS')
     def policy():
-        if getattr(a,'redistribute_mlp_w6',False):return DownReadLimit(io_limit,receipt)
+        if getattr(a,'redistribute_mlp_w6',False):return DownReadLimit(io_limit,receipt,second_ram=second)
         if spread:return LayerReadLimit(io_limit,net.model.layers,stage_bytes)
         return None if io_limit is None else ForwardReadLimit(io_limit,a.eligible_prefixes)
     def precision(p):
@@ -86,7 +87,7 @@ def open_generator(a, *, cohort=False, observe_forward=None):
             ProjectionSession(a.library,root/'weights',gpu,ram,
                                                    selective_base=bool(gpu or ram),compact_ram=compact,
                                                    reuse_stage_source=extent or getattr(a,'reuse_stage_source',False),
-                                                   extent_reads=extent,**opening) as session:
+                                                   extent_reads=extent,second_ram=second,**opening) as session:
         if mistral: net,state,order=build(root,True,session,a.library,embedding_store=store,head_store=head)
         else:
             state=PilotModel(root,session);net,order=state.net,state.order
@@ -176,7 +177,7 @@ def open_generator(a, *, cohort=False, observe_forward=None):
                     gpu_weight_scratch_bytes=3*head.slab_bytes)
             return dict(model=a.model,**precision(reads),**opening_meta,budget=budget,prompt_tokens=len(ids),
                         **({'cache_mib':[gpu>>20,ram>>20]} if budget=='custom' else {}),
-                        **({'ram_layout':'compact'} if compact else {}),
+                        **({'ram_layout':'compact'} if compact else {}),**({'second_stage_ram':True} if second else {}),
                         **({'direct_source':'extent'} if extent else
                            {'direct_source':'stage'} if getattr(a,'reuse_stage_source',False) else {}),
                         **evidence,prompt_groups=[hi-lo for lo,hi in spans],token_ids=tokens,
@@ -216,6 +217,8 @@ if __name__=='__main__':
     parser.add_argument('--prompt-rows',type=int,choices=range(1,9),default=8)
     placement=parser.add_mutually_exclusive_group()
     parser.add_argument('--compact-ram',action='store_true',help='store selected base packets in variable-size RAM slots')
+    parser.add_argument('--second-stage-ram',action='store_true',
+                        help='opt in with --redistribute-mlp-w6: keep verified W4 packets in remaining compact RAM')
     parser.add_argument('--reuse-stage-source',action='store_true',help='reuse the direct file/queue on misses within a projection stage')
     parser.add_argument('--extent-reads',action='store_true',
                         help='reuse the stage source and read up to four contiguous misses (1 MiB pinned staging)')
@@ -231,7 +234,7 @@ if __name__=='__main__':
                         help='maximum input positions including decode; active KV stays on GPU')
     args=parser.parse_args()
     if args.prefix is None:args.prefix=2
-    if args.history_verify or args.spread_w6_layers or args.redistribute_mlp_w6 or args.stream_output_head is not None:
+    if args.history_verify or args.spread_w6_layers or args.redistribute_mlp_w6 or args.second_stage_ram or args.stream_output_head is not None:
         try:checked_placement(args,args.cohort_width is not None)
         except ValueError as exc:parser.error(str(exc))
     if (args.aligned_read_budget_bytes is None)!=(args.eligible_prefixes is None):

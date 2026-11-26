@@ -10,6 +10,12 @@ from second_ram_study import compare
 
 
 class SecondRamStudyTests(unittest.TestCase):
+    def test_token_clock_separates_first_and_last_from_inter_token_median(self):
+        from second_ram_study import token_times
+        self.assertEqual(token_times([10,12,17,21,22]),dict(first_ns=10,last_ns=21,gap_ns=4))
+        for clock in ([10,12,17,21],[0,12,17,21,22],[10,12,11,21,22]):
+            with self.assertRaises(ValueError):token_times(clock)
+
     def test_mps_quit_observes_exited_worker_even_after_failure(self):
         from second_ram_study import scoped_process
         lock='import fcntl,os; f=open(os.environ["CUDA_MPS_LOG_DIRECTORY"]+"/owner","a"); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);'

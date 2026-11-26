@@ -15,6 +15,8 @@ PREFIXES=MappingProxyType({n:2 if n.endswith('.gate_proj') else 4 if n.endswith(
 
 def check_down_profile(a,cohort):
     """Public opt-in: do not silently extrapolate the two measured placements."""
+    if getattr(a,'second_stage_ram',False) and not getattr(a,'redistribute_mlp_w6',False):
+        raise ValueError('second-stage RAM requires the verified redistribute-mlp-w6 profile')
     check_layer_profile(a,cohort=cohort)
     if (a.prefix!=2 or a.aligned_read_budget_bytes!=4<<30 or a.budget is not None
             or tuple(a.cache_mib or ()) not in ((1152,256),(1152,1280))

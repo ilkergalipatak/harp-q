@@ -23,6 +23,9 @@ class MlpReadTests(unittest.TestCase):
                   stream_output_head='head',trusted_demand_sha256=DEMAND_TABLE)
         for mem in ([1152,256],[1152,1280]):
             check_down_profile(SimpleNamespace(**(base|dict(cache_mib=mem))),False)
+        check_down_profile(SimpleNamespace(**base,second_stage_ram=True,redistribute_mlp_w6=True),False)
+        with self.assertRaisesRegex(ValueError,'redistribut'):
+            check_down_profile(SimpleNamespace(**base,second_stage_ram=True),False)
         for key,bad in [('model','tiny'),('cache_mib',[704,1280]),('budget','zero'),('compact_ram',False),
                         ('aligned_read_budget_bytes',3<<30),('eligible_prefixes',[2,3,4]),('extent_reads',False),
                         ('stream_output_head',None),('embedding_row_index',None),('trusted_demand_sha256','wrong'),

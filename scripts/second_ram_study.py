@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from statistics import median
 
 from budget_scope import save
 from embedding_row_pilot import require
@@ -15,6 +16,13 @@ from mistral_spare_ram import LIVE
 PRED='b2f0de2b05e0a09dd1b75df6fd4756be7108f15c6337fbbc277f37949f53182c'
 ORDER=('base','second','second','base')
 CREDIT=345419776
+TEXT_GOLD='677b7cda05f7fabca14d23b62c3a4048e1abdbe9576066cc733fc9e98e7e1d94'
+
+
+def token_times(clock):
+    require(len(clock)==5 and all(type(t) is int and t>0 for t in clock)
+            and all(y>x for x,y in zip(clock,clock[1:])),'missing or unordered CLI events')
+    return dict(first_ns=clock[0],last_ns=clock[3],gap_ns=median(y-x for x,y in zip(clock[:3],clock[1:4])))
 
 
 def compare(a,b,host,step):
@@ -59,12 +67,15 @@ def scoped_process(d,command,*,control=('nvidia-cuda-mps-control',)):
 
 
 def scope(a):
-    scoped_process(a.out,[sys.executable,__file__,'compute',a.root,a.out,a.prior,a.hold,
+    scoped_process(a.out,[sys.executable,__file__,'text-compute' if a.mode=='text-scope' else 'compute',a.root,a.out,a.prior,a.hold,
                           a.matched,a.index,a.seal,'--host',str(a.host),'--layout',a.layout])
 
 
 def compute(a):
     lib,build=identity(a.root);a.lane='down'
+    if a.mode=='text-compute':
+        from mlp_text_check import generate
+        return generate(a,trial_library=(lib,build['binary']),second_ram=a.layout=='second')
     worker(a,native_build=(lib,build['binary']),second_ram=a.layout=='second')
 
 
@@ -113,8 +124,54 @@ def audit(a):
     save(a.out/'audit.json',dict(source=LIVE,index=PRED,panel=PANEL,build=build,hosts=hosts))
 
 
+def text_audit(a):
+    import numpy as np
+    from mlp_text_check import emitted
+    _,build=identity(a.root)
+    bound(a.root/'isolated/audit.json',a.traffic_proof)
+    prior=a.prior/'text';gold=read(bound(prior/'text-proof.json',TEXT_GOLD))
+    groups=set();hosts={}
+    for h in (2,4):
+        witness=gold['cases'][str(h)];p=prior/f'h{h}'
+        old_events=[json.loads(v) for v in bound(p/'events.jsonl',witness['events']).read_text().splitlines()]
+        tokens=emitted(old_events,h);old=old_events[-1]['result']
+        scores=np.load(bound(p/'gold.npy',witness['dense_scores']),allow_pickle=False)
+        require(scores.shape==(7,32000) and np.isfinite(scores).all()
+            and scores[3:].argmax(-1).tolist()==tokens==witness['tokens'],'wrong independent greedy decisions')
+        cases=[]
+        for i,layout in enumerate(ORDER):
+            d=a.out/f'h{h}-{i}-{layout}';r=read(d/'text.json')
+            events=[json.loads(v) for v in bound(d/'events.jsonl',r['events']).read_text().splitlines()]
+            on=layout=='second';result=events[-1]['result'];cut=CREDIT if on and h==4 else 0
+            require(emitted(events,h)==tokens==r['tokens'] and r['host']==h and r['second_ram'] is on
+                and r['group'] not in groups and r['probe']==[0,2,0] and not r['oom'] and 0<r['peak']<=h<<30
+                and r['pages']>0 and r['library']==build['binary'] and r['package']==gold['package']
+                and result.get('second_stage_ram',False) is on and all(result[k]==old[k] for k in
+                ('embedding_rows','output_head','token_ids','continuation','ram_layout','prompt_groups')),
+                'wrong text history, profile or process boundary')
+            groups.add(r['group'])
+            for j,(v,w) in enumerate(zip(result['read_steps'],old['read_steps'],strict=True)):
+                expected=cut if j else 0
+                require(w['combined_charged']-v['combined_charged']==w['completed']-v['completed']==expected
+                        and [x-y for x,y in zip(w['quotes'],v['quotes'],strict=True)]==[0,expected,expected,expected]
+                        and w['row_io']==v['row_io'] and w['head_io']==v['head_io'],'text forward credit differs')
+            for phase,num in (('prompt',0),('decode',3)):
+                x,y=old['traffic'][phase],result['traffic'][phase]
+                require(x['ssd_physical']-y['ssd_physical']==cut*num and x['weight_h2d']==y['weight_h2d']
+                    and x['requests']==y['requests'] and y['ram_hits']-x['ram_hits']==(1360*num if cut else 0),
+                    'text projection traffic differs')
+            cases.append(dict(layout=layout,report=sha256_file(d/'text.json'),events=r['events'],peak=r['peak'],
+                    **token_times(r['clock_ns'])))
+        gains=[{k:1-cases[y][k]/cases[x][k] for k in ('first_ns','gap_ns','last_ns')}
+               for x,y in ((0,1),(3,2))]
+        hosts[h]=dict(tokens=tokens,continuation=old['continuation'],cases=cases,paired_reductions=gains)
+    save(a.out/'audit.json',dict(build=build,native=a.traffic_proof,dense=TEXT_GOLD,hosts=hosts))
+
+
 def panel(a):
     identity(a.root);bound(a.prior/'study/audit.json',LIVE);bound(a.prior/'index-spare.json',PRED)
+    text=a.mode=='text'
+    if text:bound(a.root/'isolated/audit.json',a.traffic_proof);bound(a.prior/'text/text-proof.json',TEXT_GOLD)
     os.umask(0o077);a.out.mkdir(mode=0o700)
     repo=Path(__file__).resolve().parents[1]
     os.environ.update(PYTHONPATH=f'{repo}/src:{repo}/scripts',HF_HUB_OFFLINE='1',CUBLAS_WORKSPACE_CONFIG=':4096:8',
@@ -127,12 +184,16 @@ def panel(a):
                  ('PYTHONPATH','HF_HUB_OFFLINE','CUBLAS_WORKSPACE_CONFIG','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS')]
             subprocess.run(['systemd-run','--user','--wait','--collect','--pipe','--expand-environment=no',
                 *env,'-p',f'MemoryMax={h}G','-p','MemorySwapMax=0',f'--working-directory={repo}',sys.executable,
-                __file__,'scope',a.root,d,a.prior,a.hold,a.matched,a.index,a.seal,'--host',str(h),'--layout',layout],check=True)
-    audit(a)
+                __file__,'text-scope' if text else 'scope',a.root,d,a.prior,a.hold,a.matched,a.index,a.seal,
+                '--host',str(h),'--layout',layout],check=True)
+    (text_audit if text else audit)(a)
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('compute','scope','panel','audit'))
+    modes=dict(compute=compute,scope=scope,panel=panel,audit=audit,text=panel)
+    modes.update({'text-scope':scope,'text-compute':compute,'text-audit':text_audit})
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=modes)
     for k in ('root','out','prior','hold','matched','index','seal'):p.add_argument(k,type=Path)
     p.add_argument('--host',choices=(2,4),type=int);p.add_argument('--layout',choices=('base','second'))
-    a=p.parse_args();{'compute':compute,'scope':scope,'panel':panel,'audit':audit}[a.mode](a)
+    p.add_argument('--traffic-proof',help='sealed SHA-256 of the completed native panel (text study)')
+    a=p.parse_args();modes[a.mode](a)

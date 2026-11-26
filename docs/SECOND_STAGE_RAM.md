@@ -32,3 +32,15 @@ Python, kendi MPS kapanış komutunu bekliyordu. Bu bir model ölçümü sayılm
 çıktısı korundu. Düzeltilmiş taşıyıcıda CUDA istemcisi ayrı alt süreçtir;
 başarı veya hata durumunda süreç tamamen çıktıktan sonra özel MPS kapatılır.
 Yeni AB/BA örnekleri farklı bir dizinde baştan alınır.
+
+**Ayrı serbest metin ölçümü:** Doğrulanmış iki bütçeli yerleşim için üretim
+komutuna `--second-stage-ram` açıkça eklenir; önceki
+`--redistribute-mlp-w6` profilini, kompakt RAM'i, kapalı ağ modunu ve
+doğrulanmış extent kaynağını gerektirir. Bayrak yoksa eski yol değişmez.
+`The sky is` girdisiyle aynı modele gerçek CLI'dan dört greedy token;
+her iki bellek sınırında AB/BA, her defasında yeni süreç ve soğuk dosyalar.
+Dış saat CLI süreç açılışından başlar, seri NDJSON satırının gözlemciye
+varışıyla ölçülür; cgroup/MPS kurulumu, dosyaları soğutma ve denetim hariç.
+İlk token, üç token aralığının koşu içi medyanı ve dördüncü token ayrı.
+Özgün model değil, daha önce sabitlenmiş aynı kuantize yoğun referansın
+tüm dört seçimi ve standart CLI'nin hassasiyet geçmişi doğrulanır.

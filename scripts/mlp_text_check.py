@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from time import perf_counter_ns
 
 from budget_scope import cgroup, cold_private, save, witness
 from embedding_row_pilot import WEIGHTS, require
@@ -37,22 +38,33 @@ def emitted(events,host):
     return tokens
 
 
-def generate(a):
+def generate(a,*,trial_library=None,second_ram=False):
     cg=cgroup(a.host);probe=witness();check_builds(a.matched)
     bound(WEIGHTS/'receipt.json',PACKAGE);bound(a.index,MISTRAL_INDEX);bound(a.seal/'probe.json',MISTRAL_HEAD_PROBE)
     pages=cold_private(WEIGHTS,sorted(p for p in WEIGHTS.rglob('*') if p.is_file()))
     pages+=cold_private(a.index.parent,[a.index])+cold_private(a.seal,[a.seal/n for n in ('head.safetensors','probe.json')])
     events=a.out/'events.jsonl';ram=256 if a.host==2 else 1280
+    lib=bound(*trial_library) if trial_library else library(a.matched,'canonical')
+    require(not second_ram or trial_library,'unidentified second-stage library')
+    stamps=[]
     with events.open('xb') as f:
-        subprocess.run([sys.executable,'-u','scripts/generate_packed.py','--model','mistral-repaired',
-             '--library',str(library(a.matched,'canonical')),'--assets',str(WEIGHTS.parent),'--redistribute-mlp-w6',
+        cmd=[sys.executable,'-u','scripts/generate_packed.py','--model','mistral-repaired','--library',str(lib),
+             *(['--second-stage-ram'] if second_ram else []),'--assets',str(WEIGHTS.parent),'--redistribute-mlp-w6',
              '--aligned-read-budget-bytes',str(CAP),'--eligible-prefixes','2','3','--cache-mib','1152',str(ram),
              '--compact-ram','--extent-reads','--trusted-demand-sha256',DEMAND_TABLE,'--embedding-row-index',str(a.index),
-             '--stream-output-head',str(a.seal),'--stream','--prompt','The sky is','--max-new-tokens','4'],stdout=f,check=True)
+             '--stream-output-head',str(a.seal),'--stream','--prompt','The sky is','--max-new-tokens','4']
+        if trial_library:
+            start=perf_counter_ns()
+            with subprocess.Popen(cmd,stdout=subprocess.PIPE) as job:
+                for line in job.stdout:
+                    stamps.append(perf_counter_ns()-start);f.write(line)
+                if job.wait()!=0:raise subprocess.CalledProcessError(job.returncode,cmd)
+        else:subprocess.run(cmd,stdout=f,check=True)
     tokens=emitted([json.loads(line) for line in events.read_text().splitlines()],a.host)
     peak=int((cg/'memory.peak').read_text());oom=int(dict(l.split() for l in (cg/'memory.events').read_text().splitlines())['oom'])
     require(pages>0 and 0<peak<=a.host<<30 and not oom,'invalid text generation envelope')
     save(a.out/'text.json',dict(host=a.host,probe=probe,group=cg.name,peak=peak,oom=oom,pages=pages,
+         **(dict(clock_ns=stamps,library=sha256_file(lib),second_ram=second_ram) if trial_library else {}),
          package=PACKAGE,tokens=tokens,events=sha256_file(events)))
 
 
