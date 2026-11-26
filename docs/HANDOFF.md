@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+[Packet kernel gate](PACKET_KERNEL.md): matched numerical, kernel and full-model
+criteria are frozen before the candidate runs. RTX work is isolated in
+`harpq-packet-kernel.Tj09tB`; use the existing repaired package and exact output
+head only. No trained MoE or new checkpoint download is part of this panel.
+
 **Finished: direct output head in real generation.** [RTX evidence, exact
 limits and reproduction](OUTPUT_HEAD.md#gerçek-üretim-üç-kaynağın-ortak-okuma-tavanı).
 All four cold processes passed, source `d95a056`: streamed head vs equal-precision
