@@ -62,6 +62,46 @@ lisans](LARGE_MODEL_PILOT.md). İlk deney için toplam disk planı **16 GiB**
 Tam model üretimi ya da bir dergi için kalite/performans sonucu bu kapının
 dışındadır.
 
+### Dört konumu gruplayınca kaç uzman okunur?
+
+`preflight_mixtral.py` resmî config ve indeks SHA'larını kontrol ettikten
+sonra ilk blok için `block0_route_geometry` de verir. Aşağıdaki sayıların
+tamamı **paket geometrisi**: aynı v2 düzeni, W4 (iki aşama), sıfır ağırlık
+tutma, her gerekli paketi geçişte bir kez okuma. Süre, gözlenen router
+kararı, eğitilmiş ağırlık çıktısı veya gerçek SSD sayacı değildir.
+Embedding, vocabulary head, router, norm, KV ve açılış baytları dahil değil.
+
+| İlk bloktaki durum | Farklı FFN uzmanı | Hizalı projeksiyon okuması (B) |
+|---|---:|---:|
+| Aynı şekilli tek FFN'li dense kontrol | 1 | 118.620.160 |
+| Bir Mixtral konumu, gerçek top-2 kuralı | 2 | 214.302.720 |
+| Dört konum aynı uzman çiftine giderse | 2 | 214.302.720 |
+| Dört konum tamamen ayrık çiftlere giderse | 8 | 788.398.080 |
+
+Sebep: bir 2-bit aşamada attention 11.468.800 B, **bir** uzmanın üç
+projeksiyonu 47.841.280 B. Üstteki dense geometrisinin 32 katman × tek
+aşaması, mevcut gerçek Mistral paketinin 1.897.922.560 B aşama boyuyla
+eşleşir. Sekizde iki seçmek tüm uzmanları açmaktan ucuzdur; **Mistral-7B'den
+az veri taşımak anlamına gelmez**: bu aynı W4/sıfır-cache varsayımında
+top-2 kolu token başına yaklaşık 1,81 kat fazla projeksiyon baytı gerektirir.
+32 katmanda seçilen projeksiyonlar 12.616.466.432 ağırlık elemanına karşılık
+gelir; bu tüm checkpoint parametrelerinin veya token başına ölçülmüş
+belleğin sayısı değildir.
+
+Dört doğru konumu ayrı çalıştırma 857.210.880 B/blok eder. Tek geçişte
+uzman çiftleri aynıysa %75, tamamen ayrıysa yalnız %8,03 hizalı bayt
+tasarrufu mümkün. Reddedilen adaylarda yayımlanan token başına maliyet
+daha yüksek olabilir. Bu yüzden gerçek shard geldiğinde yalnız top-2
+doğruluğunu değil, aynı geçişte seçilen **farklı uzman sayısını**, gerçek
+SSD/H2D baytını ve yayımlanan token sayısını birlikte kaydet.
+Dense modeldeki [geçmişten öneri deneyi](JOINT_HISTORY.md) bu kanıtın yerini tutmaz.
+
+Ubuntu'da kaynak `b859d5e`, 995 parametre adı ve şekli `meta` üzerinde;
+CUDA görünmez, yeni ağırlık yok. `harpq-second-ram.FS0bDq/mixtral-route-geometry.json`
+SHA-256 `9eebc522ffc297be15ec7438cbcd6fd7e2c7772918edd93239b569d2b36ff6ae`.
+Sabit ilk shard geldiğinde gerçek blok deneyi bu metadata çıktısından
+ayrı bir kanıt üretmelidir.
+
 Ubuntu'da kaynak `dda800b`, çalışma `/home/ilkergalipatak/harpq-mixblock.lzQO1n`.
 Aşağıdaki komut **ağa çıkmaz**. `SHARD` sadece kullanıcı tarafından sağlanan
 veya ayrıca kapsamı belirlenmiş, sabit ilk dosya olduğunda kullanılabilir:

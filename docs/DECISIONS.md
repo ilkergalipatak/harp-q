@@ -845,6 +845,20 @@ path remains the control. Making residual retention automatic was rejected:
 it increased occupied host memory and first-token latency at 4 GiB, and
 had no spare slots at 2 GiB. [Matched traffic, output and timing](SECOND_STAGE_RAM.md#rtx-4090-sonucu).
 
+## D-052 — Group verified tokens only when the complete read budget preserves precision
+
+Status: accepted for the opt-in repaired Mistral second-stage-RAM profile.
+
+One packet pass may serve the actual history token and up to three past-text
+proposals. Admit a group only if the prior pass completed without fallback,
+packet quotes are unchanged, and one through four input rows plus the full
+streamed head all select the same ordinary precision. The cheaper MLP split
+cannot justify a group that would not admit ordinary W6. Keep real read
+charges, target greedy verification and GPU KV rollback; do not publish a
+guess or skip its cost on rejection. Fixed precision, ordinary promotion and
+other direct-row profiles retain their old restrictions. [Boundary and actual
+traffic controls](JOINT_HISTORY.md). This is not a routing policy for MoE.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

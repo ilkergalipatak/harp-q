@@ -1,5 +1,22 @@
 # HARP-Q handoff
 
+**Finished: [joint-budget Mistral history verification](JOINT_HISTORY.md).**
+Ubuntu `harpq-second-ram.FS0bDq`, runtime `6afab5a`, eight controls
+`a1574c5`, traffic and dense oracle `a1891a9`, four natural runs `6751498`.
+Same second-stage RAM and GPU KV on both arms. Repeat: 4/4 proposals accepted,
+seven to three decode passes at both host caps. Short plain prompt: zero
+proposals. Both matched independent quantized dense decisions. The two
+prospectively fixed 2 GiB natural requests each emitted 16 tokens and made
+no proposals. Exactly 87,347,404,800 total decode SSD bytes in either arm:
+no-go for expanding this specific timing study. A separate batch of fully
+causal dense W4 forwards reproduced 32/32 natural IDs, source `df0b568`
+(543 Python tests on both hosts). All study units are terminal. Do not rerun the failed
+environment-only launchers; committed receipts and fresh-output commands in report.
+The new [Mixtral top-2 union cost](MIXTRAL_CHECKPOINT_BLOCK.md#dört-konumu-gruplayınca-kaç-uzman-okunur)
+is a metadata-only shape result, not pretrained execution. At zero weight
+retention four positions span two to eight distinct experts. Measure that
+union with a real router before assuming the dense grouping benefit transfers.
+
 **Finished: [retaining the second stage in spare host RAM, Mistral-7B](SECOND_STAGE_RAM.md#rtx-4090-sonucu).**
 Ubuntu `harpq-second-ram.FS0bDq`: native `5195370` (33/33 tests, no skips),
 isolated fixed-input panel `eb964bf`, public CLI and text panel `2392e07`.

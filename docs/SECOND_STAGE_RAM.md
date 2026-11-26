@@ -103,6 +103,8 @@ yalnız tasarım hedefi içindir: bu baytları her tokenda taşımaya devam eden
 bir seri yol için kernel hızlandırması tek başına yeterli olamaz. Eğitilmiş
 bir MoE'de yalnız yönlendirilen uzmanları taşımak veya bir ağırlık geçişinden
 birden çok doğrulanmış token elde etmek bu varsayımı değiştirir.
+İkinci olasılık artık [aynı paket, aynı RAM ve aynı hassasiyetle](JOINT_HISTORY.md)
+ayrı olarak sınandı; tekrarlı istem ile tekrarsız kontrolün sonucu farklıdır.
 
 ### Kanıt ve yeniden üretim
 

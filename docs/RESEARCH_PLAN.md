@@ -5,7 +5,15 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest real-model decision:** [second-stage RAM retention](SECOND_STAGE_RAM.md#rtx-4090-sonucu)
+**Latest decision:** [verified grouped reads under the joint RAM/SSD budget](JOINT_HISTORY.md)
+reduced SSD and H2D decode bytes by 57% on a deliberately repeating prompt,
+but not at all on the short natural control or the two prospectively selected
+16-output WikiText prompts. The 2 GiB 10% follow-up gate failed. Do not enlarge
+that timing panel or enable grouping by default on the strength of the repeat.
+For MoE distinguish per-token top-2 from the [union of routed experts in a
+group](MIXTRAL_CHECKPOINT_BLOCK.md#dört-konumu-gruplayınca-kaç-uzman-okunur).
+
+**Earlier decision:** [second-stage RAM retention](SECOND_STAGE_RAM.md#rtx-4090-sonucu)
 preserved the complete dense-verified quantized score arrays. At 4 GiB on
 the RTX 4090 it cut warm total reads 8.53% but did not reduce H2D. Four-token
 finishes improved by less than 0.4% in two pairs; first tokens got slower.

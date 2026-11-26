@@ -11,7 +11,9 @@ Hazır TinyLlama ve Mistral paketleriyle [kendi prompt'undan çevrimdışı üre
 yapılabilir. Aynı ağırlık paketi GPU'dayken en fazla sekiz prompt tokenına
 uygulanır. Varsayılan decode seridir. Sabit W4 Mistral'da isteğe bağlı
 [`--history-verify`](docs/HISTORY_VERIFY32.md), geçmişle eşleşen olası
-tokenları aynı paket okumasında birlikte sınar; yalnız doğrulanan greedy
+tokenları aynı paket okumasında birlikte sınar. [Ayrılmış ikinci-aşama RAM'i ve
+ortak SSD bütçesi](docs/JOINT_HISTORY.md) ile de kullanılabilir: tek ve çok
+konum aynı hassasiyeti ödeyemiyorsa sistem seri devam eder; yalnız doğrulanan greedy
 kararları sırasıyla yayımlar. [Sekiz istemlik kontrol](docs/CONFIRM_EIGHT.md)
 seri yolu referans alır; özgün model kalitesi ve llama.cpp hızı ayrı sorulardır.
 [Kör Mistral karşılaştırması](docs/BLIND_DENSE.md) bu iki soruyu, önceden ayrılmış
