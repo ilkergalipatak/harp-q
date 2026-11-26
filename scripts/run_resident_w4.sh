@@ -42,7 +42,7 @@ for spec in '4096 4096 2f78a3b6f7855976c0b20419217f6a9add06caaf73428673848416bcc
     idle; nsys profile --trace=cuda,nvtx --sample=none --cpuctxsw=none --cuda-graph-trace=node \
         --capture-range=cudaProfilerApi --capture-range-end=stop -o "$d/capture" \
         "$out/bench" "$d/fixture" "$rows" "$cols" trace >"$d/trace.log" 2>"$d/trace.err"
-    report="$d/capture.nsys-rep"; if [[ ! -s "$report" ]]; then report="$d/capture.qdrep"; fi
+    report=$("$py" scripts/export_w4_trace.py "$d")
     test -s "$report"; nsys export --type sqlite --output "$d/trace.sqlite" "$report" >"$d/export.log" 2>&1
 done
 nvidia-smi -q >"$out/device-after"; sha256sum -c "$out/libraries.sha256" >"$out/verified-libraries"
