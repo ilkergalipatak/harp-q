@@ -1,5 +1,15 @@
 # HARP-Q handoff
 
+[Production W4 measurement completed](RESIDENT_W4.md#rtx-4090-sonucu-85-kapısı-geçmedi).
+Use Ubuntu `harpq-row-clock.psnrkq/w4-next-job/repair-b4738f8/panel/audit.json`
+or Mac `build/row-clock-psnrkq/w4-audit.json`. Do not retry the first
+shape or the old importer waiters. GPU outputs exact, six conditions,
+relative multiply throughput medians 0.0345–0.1200×; no 0.85 pass, 28/36
+matched-clock pairs. The layer study started under invocation
+`2b7d9e14929c4d3fa1c246025ed94914` after the new audit. Old Mac waiter
+`38381` exited before copying anything. The head-export waiter still
+follows this same layer unit and checks for its complete numerical audit.
+
 [Sustained row-placement result](ROW_CLOCK.md#rtx-4090-sonucu):
 16/16 cold RTX 4090 runs, 512 generated tokens. Paired median reductions
 in first / last / typical subsequent-token time: 5.43/5.67/5.72% at

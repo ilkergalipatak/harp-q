@@ -15,6 +15,13 @@ tests latency at equal output; a separate [layer-spread pilot](LAYER_SPREAD.md)
 tests whether spare read budget can promote complete layers without violating
 the cap or changing the intended numerical calculation.
 
+The [matched static W4 kernel panel](RESIDENT_W4.md) changes the optimization
+priority: hot/rotating median relative throughput is 0.0345–0.1200×, not
+close to 0.85. Test a two-stage, canonical 128×128 specialized CUDA path
+against the same inputs, rotation, stock kernels and numerical oracle.
+Keep the generic implementation as a control; do not infer from the resident
+microbenchmark that compute alone accounts for the end-to-end latency.
+
 [Blind dense decision (six prompts)](BLIND_DENSE.md): history verification
 reduced Mistral-7B response time against serial HARP-Q at both caps with
 identical tokens, but hybrid Q4_K_M was both faster and more accurate.

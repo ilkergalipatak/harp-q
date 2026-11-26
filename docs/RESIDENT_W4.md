@@ -62,3 +62,45 @@ kilidi uygulandığı iddiası değildir. Bütün donanımlara veya GEMM'e
 genellenebilecek bir sonuç için bu mikrodeney tek başına yeterli değildir.
 Hata durumunda `link.log`, şekil klasöründeki `plain.err`, `trace.err`
 ve Nsight dışa aktarımı korunur. Rapor oluşmadan eşik sonucu yoktur.
+
+## RTX 4090 sonucu: %85 kapısı geçmedi
+
+Üç şeklin her bankasındaki bütün satırlar, üç hesap yolunda da bağımsız
+tam-sayı referansına **tam eşit** çıktı. Aşağıdaki değerler statik yolun
+çarpma süresi / HARP-Q çarpma süresidir (yani HARP-Q'nun göreli verimi).
+Payda her tekrarda gerçek Q4_0/Q4_1 CUDA çarpmalarından hızlı olanıdır;
+FP32 → Q8_1 hazırlığı bu sütunda yoktur. Her hücrede altı dengeli eşin
+medyanı gösterilir.
+
+| Matris (çıktı × girdi) | Aynı matrisi tekrar kullanma | L2'yi aşan dönüşümlü bankalar | Saatleri eşleşen eş sayısı (sıcak / dönüşümlü) |
+|---|---:|---:|---:|
+| 4096 × 4096 | %5,53 | %12,00 | 5/6 · 5/6 |
+| 14336 × 4096 | %3,93 | %11,56 | 5/6 · 4/6 |
+| 4096 × 14336 | %3,45 | %11,83 | 5/6 · 4/6 |
+
+Örneğin 4096² sıcak çarpmada medyan cihaz süreleri HARP-Q **90,018 µs**,
+Q4_0 **5,170 µs**, Q4_1 **4,982 µs**. Dönüşümlü bankalarda
+96,831 / 11,579 / 12,642 µs. Q8_1 hazırlığı dahil tüm kernel süresi
+kullanılsa bile altı koşulun medyan verim oranları %3,83–13,09.
+Matris dosyası okuma, GPU aktarımı veya model token gecikmesi bu ölçüme
+dahil değildir. Gerçek eğitilmiş ağırlıkların kalitesini sınamaz.
+
+**Karar:** 36/36 gözlenen oran 0,85'in altında. Başlangıç/bitiş saatleri
+eşleşen 28 eşte aralık 0,0344–0,1303. Her koşulda en az bir eşte saat
+değiştiği için önkayıtlı denetçinin altı etiketi de `inconclusive-clocks`;
+hiçbir koşul `pass` değil. Saatleri uyuşmayan eşleri çıkarıp yeni bir resmi
+sonuç üretmedik. Bu fark üretim W4 yakınlığı iddiasına izin vermiyor.
+
+**Tekrar ve ham iz:** Ubuntu çalışma kökü `harpq-row-clock.psnrkq/w4-next-job`,
+ölçüm kaynağı `2ff7a29`; aynı Release b6000 kütüphaneleri, aynı derlenmiş
+HARP-Q programı. Paketlenmiş Nsight Systems 2022.4.2.50 ham izi kaydetti
+ancak kendiliğinden içe aktaramadı. İlk kare ölçüm **tekrarlanmadı**.
+Aynı sürümün `QdstrmImporter` aracı ilk içe aktarmada girdi dosyasını
+da değiştirdi (3.834.126 → 3.834.155 B); önceki ve sonraki SHA'lar
+`finish_w4_capture.sh` içinde kayıtlı, ham dosyanın değişmediği iddia
+edilmiyor. Korunan rapor ve ayrı kopyadan ikinci import, bütün tekil
+ölçüm aralıklarında aynı çarpma/toplam sürelerini, saatleri ve kararları
+verdi. Kalan iki şeklin ham dosyaları geçici kopyadan işlendi ve asıl
+hash'ler önce/sonra aynı kaldı. Yardımcı kaynak `b4738f8`; denetim
+`repair-b4738f8/panel/audit.json` SHA-256:
+`6be83cba3e53ef7b2f95907e520d61caace6c150888f37dc81aed33fa0508102`.
