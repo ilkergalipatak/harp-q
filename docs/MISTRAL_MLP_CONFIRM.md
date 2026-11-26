@@ -31,3 +31,14 @@ Geçerse, aynı soğuk aşama bütçesinin **gerçek** SSD→RAM→GPU yolunda i
 bellek tavanında nasıl harcandığı ayrı kapı: GPU KV, tam logit eşliği,
 isteğe göre paketler, SSD/H2D baytları ve gecikme. Buradaki yoğun hesap
 bu sonucu sağlamaz. Varsayılan çizelge değişmez.
+
+Ubuntu `harpq-mlp-confirm.X9PiWh`: girdi protokolü
+`695f24cec5dfe914646f973e2b51948258c48762d2e360e0fb29e9a1c4a5f32c`,
+girdiyi donduran kaynak `ebb6379`. Ölçümü yeni, boş bir hedefte tekrarlamak için:
+
+```sh
+PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+  CUBLAS_WORKSPACE_CONFIG=:4096:8 "$PY" scripts/score_mlp_holdout.py \
+  "$STUDY/inputs" "$ORIGINAL_MISTRAL_PILOT" "$PACKET_KERNEL_ROOT/study" \
+  "$GGML_SCORE_CONTROL" "$Q4_K_M_GGUF" "$NEW_OUTPUT"
+```
