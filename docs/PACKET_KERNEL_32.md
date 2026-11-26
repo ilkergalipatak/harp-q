@@ -83,6 +83,21 @@ Ters sıra tekrarları yeni dil örneği sayılmaz. İki istem; genel dil
 kalitesini, kör korpus perplexity'sini veya rakiplere Pareto üstünlüğünü
 kanıtlamaz. Bu, aynı kuantize ağırlıklara karşı kernel doğrulamasından ayrıdır.
 
+**İlk sıra: yerleşim gözlemi, hız sonucu değil.** Ubuntu
+`harpq-sustained-packet.ebxxF5/panel/case-00` … `case-07` kayıtlarında,
+iki istem × iki bellek sınırındaki dört çiftin tamamında iki çekirdeğin
+32 çıktı ID'si, bütün skor dosyasının SHA'sı, gerçek girişleri ve okuma
+kararları aynı. Sıcak decode sırasında dar zarfta 23/32 katman W6
+(kalan dokuz W4), geniş zarfta 32/32 katman W6. İki bellek sınırının
+cevapları köprü isteminde ikinci, veritabanı isteminde altıncı çıktı
+ID'sinde ayrılıyor. Bu nedenle farklı geçmişleri aynı kalite örneği gibi
+eşlemiyoruz. Bu sekiz koşuda üç kaynağa toplam yüklenen hizalı okuma
+geçiş başına 4.058.009.600–4.275.855.360 B (3,78–3,98 GiB).
+Bu, NAND donanım sayacı veya token başına sabit maliyet değildir; çok
+tokenlı prefill de dahildir. Dense modelin tüm katmanları her geçişte
+hesaplanır; JIT yerleşimin kanıtı, küçük bir SSD trafiği garantisi değil.
+Ters sıra, tüm izlerin bağımsız denetimi ve kalite hakemi bu gözlemden ayrıdır.
+
 ```sh
 PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 "$PY" \
   scripts/score_packet_language.py score "$STUDY" "$NEW_OUTPUT" "$NEW_REPORT" \
