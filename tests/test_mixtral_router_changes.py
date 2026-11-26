@@ -1,9 +1,27 @@
 import unittest
+import sys
+from pathlib import Path
+import numpy as np
 
 from harpq.router_changes import classify, compare_window
 
 
 class RouterChangeTests(unittest.TestCase):
+    def test_endpoint_replay_rejects_a_single_wrong_route_even_with_close_scores(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
+        from audit_mixtral_router import verify_endpoint
+        scores = np.zeros((16,4,8), dtype=np.float32)
+        pairs = np.tile([3,5], (16,4,1))
+        self.assertEqual(verify_endpoint(scores,pairs,scores,pairs), 0.)
+        bad = pairs.copy()
+        bad[-1,-1] = [5,3]
+        with self.assertRaises(ValueError):
+            verify_endpoint(scores,pairs,scores,bad)
+        wrong = scores.copy()
+        wrong[2,1,0] = .01
+        with self.assertRaises(ValueError):
+            verify_endpoint(scores,pairs,wrong,pairs)
+
     def test_top_two_separates_swaps_from_one_and_two_replacements(self):
         z = [8, 7, 6, 5, 4, 3, 2, 1]
         for pair, kind in [((0, 1), 'same'), ((1, 0), 'swap'),
