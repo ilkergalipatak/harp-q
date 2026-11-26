@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+**Finished: [held-out V/O packet prefixes on the actual Mixtral first block](MIXTRAL_VO_PREFIX.md).**
+RTX 4090, existing shard only. Across 48 new tested positions, top-2 set
+mismatches versus BF16 were 10/6/1 for W4/VO6/VO8, all during prefill.
+Extra total direct payload +5.78%/+6.35%; three untraced paired decode
+median increases +2.77–3.25%/+6.46–8.16%. Both passed the frozen screen;
+VO6 first by the byte tie-break, not a default, full-model speed or quality result.
+Next: longer held-out decode with prefill-only vs always-on V/O, preserving
+actual KV history. Ubuntu `harpq-vo-prefix.f31DHi`, evidence audit `336fe6c`.
+
 **Finished: [why the first Mixtral router changes experts](MIXTRAL_ROUTER_CAUSES.md).**
 Same first shard and 64 positions; true BF16 3+1 source versus observed JIT.
 W2/W4/W6/W8 order-only swaps: 7/4/0/0; different expert sets: 39/21/13/7.
