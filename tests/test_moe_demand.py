@@ -29,11 +29,14 @@ class MoeDemandTests(unittest.TestCase):
         opts=group_options(self.d,self.r,'demand',h)
         for g in GROUPS:
             self.assertEqual(opts(self.d/g),dict(reuse_stage_source=True,extent_reads=True,trusted_demand_sha256=pins[g]))
+            packet=group_options(self.d,self.r,'demand-stage',h)
+            self.assertEqual(packet(self.d/g),dict(reuse_stage_source=True,trusted_demand_sha256=pins[g]))
         with self.assertRaises(ValueError):opts(self.d/'unexpected')
         for mode in ('stage','extent'):
             with self.assertRaises(ValueError): group_options(self.d,self.r,mode,h)
         for pin in (None,'0'*64):
             with self.assertRaises(ValueError):group_options(self.d,self.r,'demand',pin)
+            with self.assertRaises(ValueError):group_options(self.d,self.r,'demand-stage',pin)
         for change in (dict(receipt='b'*64),dict(version=True),dict(groups={**pins,'../x':self.r}),
                        dict(groups={}),dict(groups={**pins,'attention':'bad'})):
             with self.assertRaises(ValueError):group_options(self.d,self.r,'demand',put(f,{**doc,**change}))

@@ -19,11 +19,12 @@ def _digest(value):
 def group_options(root,receipt,mode,pin):
     """Read only the external index. Group manifest/table checks happen at native session open."""
     root=Path(root)
-    if mode not in ('stage','extent','demand') or not _digest(receipt) or (
-            (pin is not None)!=(mode=='demand')):
+    authenticated=mode in ('demand','demand-stage')
+    if mode not in ('stage','extent','demand','demand-stage') or not _digest(receipt) or (
+            (pin is not None)!=authenticated):
         raise ValueError('invalid MoE opening policy or receipt')
     pins={}
-    if mode=='demand':
+    if authenticated:
         doc=json.loads(bound_bytes(root/'demand-set.json',pin,65536))
         if (set(doc)!={'version','receipt','groups'} or type(doc['version']) is not int or
                 doc['version']!=1 or doc['receipt']!=receipt or not isinstance(doc['groups'],dict)
@@ -34,8 +35,8 @@ def group_options(root,receipt,mode,pin):
         group=Path(path).relative_to(root).as_posix()
         if group not in GROUPS:raise ValueError('unknown group')
         settings=dict(reuse_stage_source=True)
-        if mode!='stage':settings['extent_reads']=True
-        if mode=='demand':settings['trusted_demand_sha256']=pins[group]
+        if mode in ('extent','demand'):settings['extent_reads']=True
+        if authenticated:settings['trusted_demand_sha256']=pins[group]
         return settings
     return options
 

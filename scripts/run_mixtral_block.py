@@ -202,7 +202,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=('stream','all-experts','oracle','original'))
     parser.add_argument('--io-witness',action='store_true',help='mark forward ranges in direct SQE stderr and record Linux block reads')
     parser.add_argument('--protect-current',action='store_true',help='reserve existing single-token top-2 sessions; leave prefill unchanged')
-    parser.add_argument('--opening',choices=('stage','extent','demand'),default='stage')
+    parser.add_argument('--opening',choices=('stage','extent','demand','demand-stage'),default='stage')
     parser.add_argument('--demand-set-sha256',help='externally trusted nine-group index pin for demand opening')
     parser.add_argument('--kind',choices=('fixture','pretrained'),required=True)
     parser.add_argument('--receipt-sha',required=True)
