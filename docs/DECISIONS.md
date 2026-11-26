@@ -859,6 +859,20 @@ guess or skip its cost on rejection. Fixed precision, ordinary promotion and
 other direct-row profiles retain their old restrictions. [Boundary and actual
 traffic controls](JOINT_HISTORY.md). This is not a routing policy for MoE.
 
+## D-053 — Authenticate on cache miss without changing expert placement or read granularity
+
+Status: accepted as an opt-in research mode, not a new default.
+
+The two-session routed decoder can use `--opening demand-stage` with D-050's
+external nine-group pin. Use the existing single registered slot and reused
+stage source; retain the same all-stage LRU. Do not turn on extent coalescing
+or change cache placement as a side effect of choosing an integrity policy.
+Authenticate each actual read before publishing it. A GPU cache hit reuses
+previously accepted bytes, not permission to trust new bytes from disk.
+Whole-pack scanning remains available, with its different detection time
+for corruption of an unused residual. No pack rewrite or default change.
+[Matched transfer, integrity and timing evidence](EXPERT_PACKET_AUTH.md).
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

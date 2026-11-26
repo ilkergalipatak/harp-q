@@ -5,7 +5,15 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [cross-task fixed-total expert placement](MIXTRAL_RESIDENCY.md)
+**Latest decision:** [verify only the packets a selected expert actually reads](EXPERT_PACKET_AUTH.md).
+At identical W6, cache and read granularity, three full-size Mistral expert
+opens eliminated the 574 MB synchronous pack scan without changing the
+required direct reads, transfer or outputs. Four cold matched pairs beat
+fast whole-pack SHA by 17.55–17.92% for two expert calls together; no gain
+in the all-hot control. Keep opt-in. Do not extrapolate to full pretrained
+MoE latency or quality; those require the scoped Mixtral checkpoint.
+
+**Earlier decision:** [cross-task fixed-total expert placement](MIXTRAL_RESIDENCY.md)
 did not pass its primary gate at 16 or 32 slots. Compared with training-only
 previous-pair placement, the mixed policy tied or increased test misses;
 do not promote it. Preserve the simple control. Next separate the cost of

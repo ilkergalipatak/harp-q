@@ -1,5 +1,20 @@
 # HARP-Q handoff
 
+**Finished: [authenticated just-in-time expert packets and matched clocks](EXPERT_PACKET_AUTH.md).**
+On the Ubuntu RTX 4090, cold W6 on full-size pretrained Mistral FFNs in
+controlled top-2 routes: 574,095,360 → 0 synchronous pack-scan bytes;
+110,724 table bytes instead. The exact same 2,592 direct reads, 421,186,176
+weight H2D bytes and output hashes were preserved. In eight fresh untraced
+workers against optimized whole-pack SHA, the first two block calls together
+took median 1047.77 → 862.92 ms, 17.55–17.92% lower in all four pairs.
+All-GPU-hit control: 62.32 → 62.34 ms. Miniature integrated decoder: 20/20
+arrays exact. Wrong trust/base rejected, invalid residual fell back. Not
+pretrained Mixtral or end-to-end speed. Default unchanged. Ubuntu root
+`harpq-expert-packet-auth.a5Vzzl`, native `d0c0562`, trace `bdce4d1`,
+clocks `eb14eb2`: 33/33 native, 566 portable tests. Reuse the proven
+path for a real routed checkpoint when its source is available; do not
+count another controlled fixture as an independent model.
+
 **Finished: [fixed total expert retention, cross-task](MIXTRAL_RESIDENCY.md).**
 Across 21,176,768 EOS-limited expert accesses, CPU and RTX counts agree
 per request/layer. With 16/32 slots the mixed placement beats static
