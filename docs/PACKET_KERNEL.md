@@ -105,6 +105,43 @@ izole paneli kullan.
 | `rollback.json` | `e72cf2b406d55073bdf6ab17b873aca75a81de45f9c3325b85d800256cdbf356` |
 | `tiny-summary.json` | `dfda872d031882a5b1b7cf84403ac4912c7c10c6af058db529f107f4dff08a9e` |
 
+### Dört baytlık durum okumaları nerede zaman harcıyor?
+
+Yukarıdaki aynı dört SQLite izinin salt okunur analizi; yeni bir GPU
+koşusu değil. Tek sıcak W6 geçişinde 35.328 paket ve 224 girdi denetimi
+var. Her 4 B D2H için CUPTI korelasyon kimliğiyle başarılı bir
+`cudaMemcpyAsync` host çağrısı bulundu (tek üretici thread). Üç adet
+8 B okuma bu sayıya dahil değil. Süreler milisaniye:
+
+| Çekirdek / sıra | İlk–son aygıt olayı aralığı | Kaydedilmiş GPU işi (birleşim) | Durum çağrılarında host | Bunun GPU işiyle çakışanı | Çakışmayanı | 4 B aygıt kopyalarının toplamı |
+|---|---:|---:|---:|---:|---:|---:|
+| Genel A | 5.003,1 | 806,9 | 881,7 | 473,3 | 408,5 | 29,05 |
+| Yeni A | 4.687,9 | 542,2 | 565,9 | 219,1 | 346,8 | 29,10 |
+| Yeni B | 4.705,2 | 543,0 | 567,9 | 221,6 | 346,2 | 29,08 |
+| Genel B | 5.029,5 | 823,2 | 894,0 | 483,0 | 411,0 | 29,16 |
+
+GPU işi, aynı süreç/bağlamdaki tüm kernel, kopya ve memset aralıklarının
+birleşimidir. Host çağrısının **içinde** harcanan süre, hemen ardından
+gelen stream beklemesini içermez. 346–347 ms, host durum çağrısındayken
+izlenen GPU işlerinin hiçbirinin çalışmadığı süredir; bunun tümünü
+kaldırabileceğimizi göstermez. İz boşluğuna “SSD beklemesi” demiyoruz.
+İzli süreler profillemesiz token gecikmesi veya GPU kullanım yüzdesi değildir.
+
+**Sonraki uygulanabilir hipotez:** Durum sözcüğünü sayfalanabilir host
+belleğinden sabitlenmiş host belleğine taşımak ayrı denenebilir. Yalnız
+host çağrısını kısaltıp hemen sonraki beklemeyi uzatması mümkündür. Bu
+yüzden kabul ölçüsü çağrı süresi değil, aynı skor, trafik, sonluluk ve
+bozuk residual geri dönüşüyle **profillemesiz token aralığı** olmalı.
+[Kopya ve memset sayısını düşürme deneyi](CHECKED_PACKET_STORE.md)
+bu soruya cevap vermedi; o aday %5 hız eşiğini geçmemişti.
+
+```sh
+PYTHONPATH=src:scripts "$PY" scripts/packet_status_trace.py "$ROOT/study" "$NEW_REPORT"
+```
+
+Ubuntu: `harpq-status-timeline.dtZrBx/timeline.json`, SHA-256
+`448a4f4025d172eeaf3db3dc9aa43b37be35c6f119127eaa29f4fff98030fdc9`.
+
 **İkinci gerçek model:** aynı aday kütüphanesiyle mevcut TinyLlama-1.1B
 paketi de Ubuntu/4090'da çalıştı. 22 katman ve 154 projeksiyon; bu pakette
 özelleştirme koşuluna uyan **0** paket var. Dolayısıyla bu bir genel-yol
