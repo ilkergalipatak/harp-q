@@ -5,7 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [protect current-token expert hits](MOE_ROUTE_REPLAY.md)
+**Latest decision:** [native routed-session protection](MIXTRAL_SESSION_GUARD.md)
+is now opt-in. Zero retention separates fewer opens from actual byte savings;
+GPU/RAM retention cut direct traffic only on the controlled transitions.
+Count the exact two-seat eviction opportunity on request-separated trained
+Mixtral routes, then time the complete call including the extra top-2 control
+sync. Keep batch prefill and serving defaults unchanged.
+
+**Earlier decision:** [protect current-token expert hits](MOE_ROUTE_REPLAY.md)
 passed the full external Sage trace gate and cut actual disk and CUDA copy
 bytes at both budgets on a small, synthetic-payload replay. Integrate first
 as an opt-in at the native routed-expert boundary; count session opens

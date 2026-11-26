@@ -1,5 +1,16 @@
 # HARP-Q handoff
 
+**Finished: [native single-token Mixtral session guard](MIXTRAL_SESSION_GUARD.md).**
+Opt-in `run_mixtral_block.py stream --protect-current` keeps the current top-2
+sessions and leaves multi-token prefill alone. Four-prefix full miniature
+decoder outputs, decisions and KV were unchanged. On controlled, full-size
+W6 Mistral FFNs, session opens fell 8→6. Zero cache saved no packet traffic;
+GPU retention saved 25% direct weight reads and H2D, host RAM saved 25% reads
+and no H2D. Six workers, 30 vectors, independent dense max error 2.61e-8.
+Not pretrained Mixtral, not natural prevalence or a latency claim. The
+56/784 transition test identifies exactly what to count on a real top-2 trace.
+Ubuntu `harpq-protect-experts.erFL2L`; final receipt and replay in report.
+
 **Finished: [trained MoE routing replay and measured transfer probe](MOE_ROUTE_REPLAY.md).**
 Ubuntu `harpq-router-replay.G4AKZf`; external Sage-A1.5 decode trace, not
 a local Sage or Mixtral model run. 5,120 tokens across 40 layers: protecting
