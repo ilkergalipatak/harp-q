@@ -1,5 +1,13 @@
 # HARP-Q handoff
 
+**Finished: shared Mistral outlier.** [Fixed-history intervention](MISTRAL_SPIKE.md)
+source `142b693`, Ubuntu `/home/ilkergalipatak/harpq-mistral-spike.A8lI7e`,
+unit exited successfully. Quantized MLP alone reproduced the spike; quantized
+attention alone did not. Both 40-position controls passed; all four outputs
+independently rechecked. See `build/mistral-spike-a8li7e.json` (SHA-256
+`82054e35ceee284fc0f175946203c0d6670f71cae5d2a9e5505c213bf8c75dd4`).
+This is one history, not a new default or a corpus-wide finding.
+
 **Finished: sustained packet timing.** [Full pairs and frozen protocol](PACKET_KERNEL_32.md#sonuç-16-soğuk-mistral-7b-süreci).
 Ubuntu study `/home/ilkergalipatak/harpq-sustained-packet.ebxxF5`, timed
 source `b15f5e7`, unit `harpq-sustained-packet-ebxxf5.service`. It writes
