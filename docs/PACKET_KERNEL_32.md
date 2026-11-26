@@ -48,6 +48,44 @@ sisteminin kütüphane okumaları da bu sayaca dahildir. Bunlar ayrı raporlanı
 PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 "$PY" scripts/audit_packet_clock.py "$NEW_PANEL" "$NEW_REPORT"
 ```
 
+## Sonuç: 16 soğuk Mistral-7B süreci
+
+Ubuntu 24.04.4 LTS, Linux 6.11.0-28, RTX 4090/SM89, sürücü 580.178.04,
+CUDA toolkit 12.0, Samsung 980 PRO/ext4. Batch 1, ek ısınma yok; 26 ve
+35 tokenlık iki istem. 16/16 süreç bellek sınırları içinde, OOM olmadan
+32 token üretti. Her istem ve bütçenin dört koşusunda çıktılar, bütün
+FP32 skorları, hassasiyet kararları ve uygulama trafiği birebir aynıydı.
+Toplam 984 konum × 32.000 skor kontrol edildi; tekrarlar bağımsız dil
+örnekleri değil. Ubuntu denetleyicisinin 494 CPU testi geçti.
+
+| Host sınırı | Ölçü | Genel çekirdek (s) | Özelleştirilmiş (s) | Eşli gecikme azalması (%) |
+|---|---|---:|---:|---|
+| 2 GiB | İlk token | 22,477–27,959 | 19,913–24,537 | 11,27 / 11,50 / 12,24 / 12,51 |
+| 2 GiB | 32. token | 168,021–174,047 | 156,872–162,294 | 6,26 / 6,64 / 6,53 / 7,30 |
+| 2 GiB | Sıcak token aralığı | 4,691–4,710 | 4,416–4,438 | 5,50 / 5,85 / 5,56 / 6,21 |
+| 4 GiB | İlk token | 23,284–28,878 | 20,573–25,161 | 11,65 / 11,92 / 12,54 / 13,01 |
+| 4 GiB | 32. token | 173,122–178,711 | 161,372–165,579 | 6,79 / 7,03 / 7,18 / 7,55 |
+| 4 GiB | Sıcak token aralığı | 4,827–4,849 | 4,517–4,542 | 6,02 / 6,32 / 6,25 / 6,49 |
+
+Saniye sütunları dört ayrı sürecin en küçük ve en büyük değeridir; sıcak
+ölçü, süreç içindeki 31 aralığın medyanıdır. Yüzdeler aralık uçlarından
+değil, **aynı istem ve sıradaki** genel çekirdeğe göre hesaplandı:
+köprü (iki sıra), veritabanı (iki sıra). Altı hücrenin her birinde dört
+çift de önceden seçilen %5 eşiğini geçti. Bu, aynı SSD→RAM→GPU yolunda
+çekirdek değişiminin etkisidir. llama.cpp'ye üstünlük, genel dil kalitesi
+veya yerleşik W4'te statik çekirdeğin %85'ine ulaşıldığı anlamına gelmez.
+
+İki istemde de 32 çıktı üretilmesine rağmen, giriş + projeksiyon + çıkış
+için istem başına toplam hizalı okuma 132,44–143,32 GiB, GPU'ya toplam
+ağırlık aktarımı 144,68–165,82 GiB oldu. Bunlar **birikimli trafik**,
+aynı anda tutulması gereken bellek değil. Swap kapalı cgroup'un ölçülen
+tepesi 2 GiB sınırında 1,1156–1,1170 GiB, 4 GiB'de 1,7973–1,7981 GiB.
+
+Özel Ubuntu kökü: `/home/ilkergalipatak/harpq-sustained-packet.ebxxF5`.
+Plan SHA-256: `32672b175403653f6d55bf2b6c31d9ffe4870e32472b1b239c7feef20dc65c3e`.
+Bağımsız `audit.json` SHA-256:
+`074b88f6d5f5b21fa401022e53b487114a426e8a0e6aa21aba6c65dd970b13e2`.
+
 **Bağımsız sayısal kontrol (zamanlamanın dışında):** Her istem ve bütçenin
 ortak yolunu bir kez daha çözer. Yerleşik giriş/çıkış, tek tek yoğun FP32'ye
 açılan kuantize matrisler, KV kullanmadan tek nedensel geçiş. Her katmanda
@@ -97,6 +135,25 @@ Bu, NAND donanım sayacı veya token başına sabit maliyet değildir; çok
 tokenlı prefill de dahildir. Dense modelin tüm katmanları her geçişte
 hesaplanır; JIT yerleşimin kanıtı, küçük bir SSD trafiği garantisi değil.
 Ters sıra, tüm izlerin bağımsız denetimi ve kalite hakemi bu gözlemden ayrıdır.
+
+**RAM artınca hangi veri hareketi değişti?** İlk sekiz sürecin
+`model.json → result.traffic.decode` sayaçlarını süreç başına 31 sıcak
+geçişe böldük. İlk çıktı prefill'den gelir; payda 32 değildir. Her bütçede
+iki istem ve iki çekirdek aşağıdaki aynı ortalamayı verdi. Tablo **yalnız
+projeksiyonları** sayar; giriş satırları ve çıkış matrisi dahil değildir.
+
+| Sıcak geçiş başına ortalama | 2 GiB host | 4 GiB host |
+|---|---:|---:|
+| İstenen paket parçası | 32.016 | 35.328 |
+| GPU / RAM önbelleği isabeti (adet) | 4.608 / 1.926 | 4.608 / 7.168 |
+| SSD'den hizalı okuma (B) | 4.013.547.520 | 3.795.845.120 |
+| GPU'ya ağırlık aktarımı (B) | 4.185.152.832 | 4.706.623.488 |
+
+Geniş bütçede daha çok katman W6'ya yükseldi. Daha çok RAM isabetiyle
+SSD okuması %5,42 **azaldı**, fakat GPU'ya giden ağırlık %12,46 **arttı**.
+Üç katmanı tek bir “taşınan bayt” sayısı olarak yorumlamak bu karşıt
+değişimi gizler. Bunlar uygulamanın tamamlanan istek sayaçlarıdır; SSD
+bekleme süresini, fiziksel NAND trafiğini veya PCIe kullanım yüzdesini ölçmez.
 
 ```sh
 PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 "$PY" \

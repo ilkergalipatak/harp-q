@@ -1,13 +1,16 @@
 # HARP-Q handoff
 
-**Sustained packet check:** [frozen protocol](PACKET_KERNEL_32.md).
+**Finished: sustained packet timing.** [Full pairs and frozen protocol](PACKET_KERNEL_32.md#sonuç-16-soğuk-mistral-7b-süreci).
 Ubuntu study `/home/ilkergalipatak/harpq-sustained-packet.ebxxF5`, timed
 source `b15f5e7`, unit `harpq-sustained-packet-ebxxf5.service`. It writes
 `panel/case-*/{tokens.jsonl,model.json,scope.json}`. Never rerun a trial
 to replace its outcome or launch another GPU workload alongside this unit.
-The paired verdict only exists once the independent audit has consumed all 16.
-Verifier source `54f4071`; the transient `harpq-sustained-referee-ebxxf5`
-waits for the timed GPU unit, runs CPU tests and writes `audit.json`.
+Independent verifier `54f4071` consumed all 16: 32 outputs each, identical
+scores and transfers within each prompt/budget. All four pairs in every
+latency cell exceeded 5%; last-token reduction 6.26–7.30% at 2 GiB and
+6.79–7.55% at 4 GiB, versus generic HARP-Q only. Raw audit mirrored at
+`build/packet-clock-ebxxf5-audit.json`, SHA-256
+`074b88f6d5f5b21fa401022e53b487114a426e8a0e6aa21aba6c65dd970b13e2`.
 Separate, untimed dense verification should write `dense/summary.json`
 only after validating that receipt; it is not a new latency trial.
 

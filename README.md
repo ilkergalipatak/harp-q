@@ -39,6 +39,10 @@ tamponu kullanılır. Tam sözlüğün skoru gerektiği için her ileri geçişt
 [Mistral paketleri için isteğe bağlı CUDA çekirdeği](docs/PACKET_KERNEL.md#rtx-4090-sonucu)
 aynı ağırlık trafiği ve aynı skorlarla dört tokenlık RTX 4090 pilotunda sıcak
 token gecikmesini %5,9–6,6 azalttı. Payda HARP-Q'nun genel çekirdeğidir.
+[32 tokenlık doğrulamada](docs/PACKET_KERNEL_32.md#sonuç-16-soğuk-mistral-7b-süreci)
+16 soğuk sürecin tamamı sonuç verdi. İki istemde de deneme sırası ters
+çevrilerek karşılaştırma tekrarlandı. Aynı hassasiyet ve skorlarla
+32. token 2 GiB host sınırında %6,26–7,30, 4 GiB'de %6,79–7,55 daha erken geldi.
 [Tek yardımcıyla talep üzerine doğrulama](docs/AUTH_WORKER.md), aynı Mistral
 isteğinde seri talep yoluna göre devam tokenlarını %14,8–16,6 hızlandırdı
 (gecikmedeki azalma); modelin çıktısı ve SSD–GPU trafik planı değişmedi.
