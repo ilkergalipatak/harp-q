@@ -1,5 +1,7 @@
 # HARP-Q
 
+[Çalışan prototip: iki tam model, RTX 4090 sonuçları ve tekrar komutları](docs/RTX_PROTOTYPE_MILESTONE.md).
+
 HARP-Q (Hierarchy-Aware Residual Progressive Quantization), büyük dil modeli ağırlıklarını tek
 seferde GPU belleğine yüklemek yerine GPU–RAM–SSD hiyerarşisinde kademeli olarak sunmayı araştıran
 bir prototiptir. Ağırlıklar `128 x 128` tile'lara ve sıralı `2+2+2+2` bit residual katmanlarına

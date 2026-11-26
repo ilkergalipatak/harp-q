@@ -1,5 +1,11 @@
 # HARP-Q handoff
 
+**Ubuntu prototype milestone:** the [two-model end-to-end receipt and replay](RTX_PROTOTYPE_MILESTONE.md)
+uses shipped generation commands at `7871a31`. TinyLlama-1.1B and Mistral-7B
+each generated four fresh W4 tokens with zero weight retention. All eight
+matched independently reconstructed argmaxes from the archived dense logits.
+No new checkpoint, no speed claim for these generations.
+
 **Finished: [authenticated just-in-time expert packets and matched clocks](EXPERT_PACKET_AUTH.md).**
 On the Ubuntu RTX 4090, cold W6 on full-size pretrained Mistral FFNs in
 controlled top-2 routes: 574,095,360 → 0 synchronous pack-scan bytes;
