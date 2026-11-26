@@ -60,6 +60,16 @@ class CheckpointBlockTests(unittest.TestCase):
             bad={**v,key:v[key].copy()};bad[key].flat[0]+=1
             with self.assertRaises(ValueError):compare_block(bad,v,v,256,4,2)
 class SessionOracleTests(unittest.TestCase):
+    def test_warm_lookups_still_count_requests_but_only_ram_needs_h2d(self):
+        from harpq.checkpoint_block import resident_call
+        base=dict(requests=336,chunks=336,gpu_hits=0,ram_hits=0,weight_h2d=46799424,
+                  ssd_physical=48168960,ssd_logical=46799424)
+        for tier in ('gpu','ram'):
+            w=resident_call(base,tier)
+            self.assertEqual((w['requests'],w['chunks'],w[tier+'_hits'],w['ssd_physical'],w['ssd_logical']),
+                             (336,336,336,0,0))
+            self.assertEqual(w['weight_h2d'],0 if tier=='gpu' else 46799424)
+
     def test_protected_single_route_and_unguarded_prefill(self):
         from harpq.checkpoint_block import expect_sessions
         self.assertEqual(expect_sessions([2,6],[[0,2]],False),([0,2],[0,2]))

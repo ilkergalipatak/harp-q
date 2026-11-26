@@ -47,6 +47,13 @@ def expect_sessions(previous,routes,protected):
     return lru,opens
 
 
+def resident_call(cold,tier):
+    """A logical lookup still counts on a hit; only the miss does physical storage I/O."""
+    if tier not in ('gpu','ram'):raise ValueError('expected resident tier')
+    return {**cold,tier+'_hits':cold['chunks'],'ssd_physical':0,'ssd_logical':0,
+            'weight_h2d':0 if tier=='gpu' else cold['weight_h2d']}
+
+
 def route_geometry(layout):
     """Zero-retention aligned projection reads, not a measured route or a cache lower bound."""
     from math import prod

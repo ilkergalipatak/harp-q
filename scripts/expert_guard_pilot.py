@@ -7,7 +7,7 @@ import numpy as np
 from budget_scope import cold_private, read_bytes, save
 from check_lazy_experts import SET_SHA
 from check_routed_experts import CountedSession, bind_experts, inputs, make_router, nominal, read, require
-from harpq.checkpoint_block import expect_sessions
+from harpq.checkpoint_block import expect_sessions, resident_call
 from harpq.chunk_codec import ChunkLayout, reassemble_chunks
 from harpq.chunk_container import ChunkedContainerReader
 from harpq.integrity import sha256_file
@@ -95,12 +95,15 @@ def audit(a):
     gold=read(a.out/'oracle/report.json')
     require(gold['lib']==LIB and gold['package']==SET_SHA and gold['routes']==list(map(list,ROUTES)),
             'foreign dense oracle')
-    sums={};hashes=None;worst=0.;lab=('sessions','setup_reads','process','ssd_physical','weight_h2d','gpu_hits','ram_hits')
+    receipts={};sums={};hashes=None;worst=0.;lab=('sessions','setup_reads','process','ssd_physical','weight_h2d','gpu_hits','ram_hits')
+    pages=sum((p.stat().st_size+4095)//4096 for p in a.packages.rglob('*') if p.is_file())
     for tier in TIERS:
         for guard in (False,True):
             key=tier+str(int(guard));d=a.out/key;r=read(d/'report.json')
+            receipts[key]=sha256_file(d/'report.json')
             require((r['guard'],r['tier'],r['lib'],r['package'],r['routes'],r['route_id_d2h'])==
                     (guard,tier,LIB,SET_SHA,list(map(list,ROUTES)),80 if guard else 0)
+                    and (r['pages'],r['device'])==(pages,'NVIDIA GeForce RTX 4090')
                     and len(r['steps'])==len(ROUTES),'wrong trial or routing controls')
             lru=[];v=dict.fromkeys(lab,0);h=[]
             for i,(s,pair) in enumerate(zip(r['steps'],ROUTES,strict=True)):
@@ -112,14 +115,12 @@ def audit(a):
                     name=fixture_matrix(e,w);full=nominal(layouts[name],3)
                     require(c['name']==name and c['rows']==rows and c['effective']==3 and not any(c[k]
                             for k in ('stop','discarded','activation_h2d','activation_d2h')),'wrong compute path')
-                    if e in opens or tier=='zero':want=full
-                    else:
-                        want={**full,'requests':0,'ssd_physical':0,'ssd_logical':0}
-                        if tier=='gpu':want.update(gpu_hits=full['chunks'],weight_h2d=0)
-                        else:want.update(ram_hits=full['chunks'])
+                    want=full if e in opens or tier=='zero' else resident_call(full,tier)
                     require(all(c[k]==v0 for k,v0 in want.items()),f'wrong packet source {key}/{i}/{name}: {c}')
                     for k in lab[3:]:v[k]+=c[k]
                 v['sessions']+=len(opens);v['setup_reads']+=sum(b for _,b in s['opens']);v['process']+=s['process']
+                require(s['process']>=sum(c['ssd_physical'] for c in counted)+sum(b for _,b in s['opens']),
+                        'missing process block charges')
                 p=d/f'{i}.npy';g=a.out/'oracle'/f'{i}.npy'
                 require(sha256_file(p)==s['sha'] and sha256_file(g)==gold['sha'][i],'file changed')
                 y,ref=(np.load(k,allow_pickle=False) for k in (p,g))
@@ -129,7 +130,8 @@ def audit(a):
             require(hashes is None or h==hashes,'different native outputs');hashes=h
             sums[key]=v
     save(a.out/'audit.json',dict(lib=LIB,package=SET_SHA,routes=ROUTES,totals=sums,native_vectors=30,
-         dense_max_abs=worst,hashes=hashes,guard_route_id_bytes=80))
+         dense_max_abs=worst,hashes=hashes,guard_route_id_bytes=80,cold_pages=pages,
+         workers=receipts,oracle=sha256_file(a.out/'oracle/report.json')))
     print(sums,worst,flush=True)
 
 
