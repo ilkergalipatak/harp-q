@@ -27,6 +27,11 @@ aktarıcı kaynak dosyayı ikinci defa doğrular ve bütün kontroller bitene
 kadar hedef dosyayı yayımlamaz. Mevcut dosyayı değiştirmez; eski modelin
 makbuzu, ağırlıkları veya varsayılan çalışma biçimi değişmez.
 
+İkinci süreçte `PYTHONPATH=src "$PY" scripts/check_output_head.py "$FULL_PACKAGE"
+"$NEW_REPORT" "$NEW_HEAD" "$NEW_PROOF"` her iki dosyayı kurulu safetensors
+okuyucusuyla açar. Tüm dilimlerde PyTorch FP32 bit desenlerini ve kompakt
+bayt SHA'larını bağımsız karşılaştırır. Bu kontrol de yalnız CPU'da çalışır.
+
 **Neden doğrudan FP32 okumuyoruz?** [Gerçek soğuk W4 kaydında](JOINT_ROW_BUDGET.md)
 “The sky is” için projeksiyonlar + dört giriş satırı 3.795.927.040 B.
 500 MiB başlık da her geçişte okunursa toplam **4.320.215.040 B**;
