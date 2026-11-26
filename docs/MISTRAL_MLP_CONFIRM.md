@@ -53,7 +53,7 @@ PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
 | HARP-Q gate=W4/up=W6/down=W8 | 3,11309 | 22,490 | 3.399 | 1.743 | 46 (46) |
 
 Birincil fark **−0,02132 nat/hedef**, eşlenik %95 aralık
-**[−0,03696; −0,00621]**. 37/64 pencere kazandı. Standart yolun 65 ağır
+**[−0,03696; −0,00621]**. 37/64 pencere kazandı. Standart yoldaki 65 ağır
 hatanın 19'u kalktı; kalan 46 aynı konumlarda, yeni ağır hata yok.
 21984 seçimi 14'ten 0'a indi. Ortak 512 W4 konumunda en büyük mutlak
 logit farkı sıfır. Bu, standart HARP-Q'ya karşı doğrulama; Q4_K_M'ye

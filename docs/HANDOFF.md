@@ -31,8 +31,12 @@ has 64 new windows and no scores at freeze. Ubuntu `harpq-mlp-confirm.X9PiWh`;
 Scoring source `fd2f9cb`, Ubuntu unit `harpq-mlp-confirm-x9piwh`;
 522 Python tests + smoke and goldens passed before launch. Check
 `scores/summary.json`, both ggml reports and three full-vocabulary score
-files. Do not replace a failed or unfinished observation. This is quality
-only: no new native policy or benchmark claim until that gate is closed.
+files. **Completed:** independent verifier `b669f11` reproduced the
+4,096-target decision: 22.9751 → 22.4904 PPL, severe errors 65 → 46,
+ggml Q4_K_M 18.7411. No superiority over the external control. Summary
+`c159ef7df74ec8db5779350ec068570096dd95a7f7b2003e8f35ea8276c7dd86`;
+proof `0c798f001be9d570b08ae23205119f2ab93c8c063cfa2ebb470a9d65bb9d5bd8`.
+Native transfer is a separate experiment: [two-budget streaming protocol](MISTRAL_MLP_STREAM.md).
 For future source snapshots use full bundles (~2 MiB) and check
 `git fsck --connectivity-only`; chaining shared clones reached Git's alternate
 depth limit. Te4OOy's self-contained `independent` checkout passed 519 tests.
