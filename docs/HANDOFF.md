@@ -13,7 +13,9 @@ all final ranks, gaps and picks. Mirrored `build/mistral-factor-gikjfu.json`
 SHA-256 `dc93ca71329c0c0752c58fa38c4371212d00d80335bdb1c5b7c22de4d4268c28`.
 
 **Next: [train-only MLP budget screen](MISTRAL_MLP_BUDGET.md)**, preregistered
-source `f34a8bc`, same private Ubuntu root, unit `harpq-mlp-budget-gikjfu`.
+source `f34a8bc`, same private Ubuntu root, unit `harpq-mlp-budget-verified-gikjfu`.
+The earlier unit without `verified` exited at the build hash check before
+producing scores: pass the packet root's `study` child, not its parent.
 Use `budget/{standard,down,up}.npy` and `budget/summary.json`. Only down
 is the predeclared primary. Do not select a replacement if it fails.
 

@@ -49,3 +49,8 @@ PYTHONPATH=src:scripts HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8 \
   OPENBLAS_NUM_THREADS=1 "$PY" scripts/mistral_mlp_budget.py \
   "$TRAIN_IDS" "$W4_TRAIN_STUDY" "$PACKET_STUDY" "$NEW_OUTPUT"
 ```
+
+Asıl Ubuntu'da `PACKET_STUDY=/home/ilkergalipatak/harpq-packet-kernel.Tj09tB/study`.
+Önce `PYTHONPATH=src:scripts "$PY" -c 'import sys; from pathlib import Path; from packet_clock import check_builds; check_builds(Path(sys.argv[1]))' "$PACKET_STUDY"`.
+İlk başlatmada üst klasör verilince SHA kontrolünde, skor üretilmeden durdu;
+başarısız çağrı günlüğü korundu. İkinci çağrıda yalnız bu dizin düzeltildi.
