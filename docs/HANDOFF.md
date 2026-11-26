@@ -1,5 +1,17 @@
 # HARP-Q handoff
 
+**All four studies below have finished.** Do not relaunch their waiters.
+The output-head result is [bit-exact BF16, not general FP16](OUTPUT_HEAD.md#ubuntu-gerçek-ağırlıkta-kayıpsızlık-doğrulandı):
+131,072,000 values checked by the independent reader. `head.safetensors`
+and the externally pinned per-slab table remain in
+`harpq-row-clock.psnrkq/head-exact-7989b39`; only the small proof is mirrored in
+`build/row-clock-psnrkq/head-proof.json`. The output head is **not yet streamed**
+in generation. Next model integration needs direct slab reads plus a single
+reservation covering packets, input rows and the entire required vocabulary,
+then full-model score and actual peak-memory checks at 2/4 GiB.
+On this host `doctor --native-build /home/ilkergalipatak/harpq-stageio.TTTuRI/src/build/cuda`
+reported device visible, ready-to-run, benchmarks_executed=false.
+
 **Verified four-token layer admission:** both capped cold Mistral processes
 at `c428a1b` and an independent dense replay passed. [Exact layers, bytes
 and logits](LAYER_SPREAD.md#gerçek-model-sonucu). The 2 GiB trajectory
