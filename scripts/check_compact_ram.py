@@ -47,4 +47,6 @@ def run(probe):
             print(case,'passed',flush=True)
 
 
-if __name__=='__main__':run(Path(sys.argv[1]).resolve())
+if __name__=='__main__':
+    from check_second_ram import run as second
+    probe=Path(sys.argv[1]).resolve();run(probe);second(probe)

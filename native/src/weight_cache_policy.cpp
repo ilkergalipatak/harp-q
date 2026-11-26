@@ -26,6 +26,7 @@ bool VictimLess(const CachePolicyEntry& a, const CachePolicyEntry& b) noexcept {
 }  // namespace
 
 void WeightCacheConfig::Validate() const {
+  if (second_ram && !compact_ram) throw std::invalid_argument("second stage needs compact RAM");
   if (extent_reads && (!reuse_stage_source || (!selective_base && (gpu_cache_bytes || ram_cache_bytes)) ||
       packet_capacity_bytes > 262144)) throw std::invalid_argument("extent reads require bounded slots and stable cache membership");
   if (compact_ram && (!selective_base || !ram_cache_bytes)) {

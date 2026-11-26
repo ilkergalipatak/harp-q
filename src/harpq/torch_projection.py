@@ -14,8 +14,10 @@ def checked(error):
 
 class ProjectionSession:
     def __init__(self, library, root, gpu, ram, *, selective_base=False, compact_ram=False,reuse_stage_source=False,
-                 extent_reads=False,trusted_demand_sha256=None):
+                 extent_reads=False,trusted_demand_sha256=None,second_ram=False):
         demand=trusted_demand_sha256 is not None
+        if second_ram and not (compact_ram and demand and extent_reads and reuse_stage_source):
+            raise ValueError('second stage RAM needs verified demand extents and compact RAM')
         if demand and (not extent_reads or not isinstance(trusted_demand_sha256,str) or
                        len(trusted_demand_sha256)!=64 or any(c not in '0123456789abcdef' for c in trusted_demand_sha256)):
             raise ValueError('demand mode requires extent reads and an external lowercase SHA-256')
@@ -33,7 +35,7 @@ class ProjectionSession:
         extras=()
         if reuse_stage_source:
             open_name='hq_open_extent_source' if extent_reads else 'hq_open_stage_source'
-            extras=(2 if compact_ram else int(selective_base),)
+            extras=(3 if second_ram else 2 if compact_ram else int(selective_base),)
         if demand:
             open_name='hq_open_demand_extent_source'
             extras+= (trusted_demand_sha256.encode('ascii'),)

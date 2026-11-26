@@ -58,7 +58,8 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
   const auto cap = static_cast<std::size_t>(config.packet_capacity_bytes);
   if (config.selective_base) {
     base_plan = detail::SelectBaseResidency(reader.matrices(), config.gpu_cache_bytes / cap,
-        config.compact_ram ? 0 : config.ram_cache_bytes / cap, config.compact_ram ? config.ram_cache_bytes : 0);
+        config.compact_ram ? 0 : config.ram_cache_bytes / cap, config.compact_ram ? config.ram_cache_bytes : 0,
+        config.second_ram);
   }
   const std::size_t slots = config.extent_reads ? 4 : 1;
   ring = std::make_unique<CudaPacketRing>(PacketRingConfig{slots, cap, 4096});
@@ -85,7 +86,7 @@ CachedChunkSession::Impl::Impl(const std::string& directory, WeightCacheConfig r
   if (config.compact_ram) {
     // Account for plan records; allocator/hash-node overhead is not an exact RSS measure.
     memory.bookkeeping_bytes = Add(memory.bookkeeping_bytes,
-        Bytes(base_plan->compact.size(), sizeof(decltype(base_plan->compact)::value_type)));
+        Bytes(Add(base_plan->compact.size(),base_plan->second.size()), sizeof(decltype(base_plan->compact)::value_type)));
   }
   if (memory.registered_host_bytes != cap * slots || memory.streaming_device_bytes != cap ||
       memory.gpu_reserved_bytes != config.gpu_cache_bytes || memory.ram_reserved_bytes != config.ram_cache_bytes) {
@@ -143,6 +144,9 @@ std::vector<std::uint64_t> CachedChunkSession::AlignedReadQuotes() const {
   std::vector<std::uint64_t> quotes;
   std::uint64_t cumulative=0;
   for (std::size_t stage=0; stage<4; ++stage) {
+    // A verified second packet only credits W4 and higher, never the standalone base.
+    if (stage==1 && s.config.second_ram) for (const auto& item:s.base_plan->second)
+      if (item.second.resident) retained=Add(retained,item.first->stages[1]->request.physical_bytes);
     for (const auto& m:s.reader.matrices()) for (const auto& c:m.chunks) {
       if (!c.stages[stage] || !c.stages[stage]->available) {
         if (!stage) throw ContainerError("required base unavailable");

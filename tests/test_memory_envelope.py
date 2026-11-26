@@ -3,6 +3,12 @@ from harpq.memory_envelope import measured_intervals
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_second_stage_ram_requires_verified_compact_extents(self):
+        from harpq.torch_projection import ProjectionSession
+        for args in ({},{'compact_ram':True,'selective_base':True}):
+            with self.assertRaisesRegex(ValueError,'second stage'):
+                ProjectionSession(None,None,0,32768,second_ram=True,**args)
+
     def test_single_dense_pass_relaxes_alignment_and_per_packet_admission(self):
         from harpq.memory_envelope import dense_cache_floor
         r=dense_cache_floor(1000,100,200,711,768,909)

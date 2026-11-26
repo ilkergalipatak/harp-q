@@ -16,6 +16,7 @@ struct WeightCacheConfig {
   bool compact_ram = false;     // Variable-length slots only for statically selected bases.
   bool reuse_stage_source = false;  // No speculative reads; close at each matrix-stage boundary.
   bool extent_reads = false;        // Four pinned slots; only zero-cache or static base admission.
+  bool second_ram = false;          // Optional second stage in unused compact RAM; never evict a base.
   void Validate() const;
 };
 

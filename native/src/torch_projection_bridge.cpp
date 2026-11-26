@@ -81,8 +81,8 @@ extern "C" const char* hq_open_extent_source(const char* directory, std::uint64_
 extern "C" const char* hq_open_demand_extent_source(const char* directory, std::uint64_t gpu, std::uint64_t ram,
                                                     unsigned layout, const char* pin, void** handle) noexcept {
   return guarded([&] {
-    if (!directory || !handle || !pin || layout>2) throw std::invalid_argument("invalid demand configuration");
-    *handle=new CachedChunkSession(directory,WeightCacheConfig{262144,gpu,ram,layout!=0,layout==2,true,true},
+    if (!directory || !handle || !pin || layout>3) throw std::invalid_argument("invalid demand configuration");
+    *handle=new CachedChunkSession(directory,WeightCacheConfig{262144,gpu,ram,layout!=0,layout>=2,true,true,layout==3},
                                    {},std::string(pin));
   });
 }

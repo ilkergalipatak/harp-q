@@ -58,6 +58,12 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
     call.ram.*field += amount;
     state.counters.ram.*field += amount;
   };
+  const auto publish_compact = [&](detail::BaseResidency::CompactSlot& slot) {
+    slot.resident=true;
+    state.base_plan->occupied+=slot.span;
+    state.memory.ram_high_water_bytes=std::max<std::uint64_t>(state.memory.ram_high_water_bytes,state.base_plan->occupied);
+    record_ram(&CachePolicyCounters::admissions,1);
+  };
   const auto discard_stage = [&] {
     record(&WeightCacheCounters::discarded_chunks, call.computed_chunks - stage_before.computed_chunks);
     record(&WeightCacheCounters::discarded_logical_bytes, call.ssd_logical_bytes - stage_before.ssd_logical_bytes);
@@ -136,7 +142,8 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
             (stage == 0 && state.base_plan->gpu.count(&chunk)));
         const bool allow_ram = state.ram_policy && (!state.base_plan ||
             (stage == 0 && state.base_plan->ram.count(&chunk)));
-        auto* compact = stage == 0 && state.config.compact_ram ? state.base_plan->Compact(chunk) : nullptr;
+        auto* compact = state.config.compact_ram && (stage==0 || (stage==1 && state.config.second_ram))
+            ? state.base_plan->Compact(chunk,stage) : nullptr;
         if (compact && (compact->span > state.config.ram_cache_bytes ||
             compact->offset > state.config.ram_cache_bytes - compact->span ||
             descriptor.request.logical_bytes > compact->span)) {
@@ -213,13 +220,17 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
                 if (desc.pack_index!=descriptor.pack_index ||
                     desc.request.file_offset!=descriptor.request.file_offset+group_bytes ||
                     desc.request.physical_bytes>(1u<<20)-group_bytes) break;
-                // Only disjoint, static base placements are admitted in this mode:
+                // Only disjoint, static placements are admitted in this mode:
                 // consuming one miss cannot change another chunk's residency.
                 if (stage==0 && state.base_plan) {
                   const CacheKey nk{id,next.index,stage};
                   const auto* entry=state.config.compact_ram ? state.base_plan->Compact(next) : nullptr;
                   if ((state.gpu_policy && state.gpu_policy->Contains(nk)) || (entry && entry->resident) ||
                       (state.ram_policy && state.ram_policy->Contains(nk))) break;
+                }
+                if (stage==1 && state.config.second_ram) {
+                  const auto* slot=state.base_plan->Compact(next,1);
+                  if (slot && slot->resident) break;
                 }
                 group[group_count++]=&desc.request;
                 group_bytes+=desc.request.physical_bytes;
@@ -301,11 +312,8 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
               if (compact) {
                 HARPQ_DIAG_SET(packet_phase, RamCopy);
                 std::copy(payload.begin(), payload.end(), state.ram_payload.get() + compact->offset);
-                compact->resident = true;  // Publish only after the same SSD CRC and codec gates as fixed slots.
-                state.base_plan->occupied += compact->span;
-                state.memory.ram_high_water_bytes = std::max<std::uint64_t>(
-                    state.memory.ram_high_water_bytes, state.base_plan->occupied);
-                record_ram(&CachePolicyCounters::admissions, 1);
+                if (!stage) publish_compact(*compact);
+                // Second-stage bytes remain private until *all* chunks pass; failed stages get no credit.
               } else if (allow_ram) {
                 HARPQ_DIAG_SET(packet_phase, Policy);
                 const auto ram_plan = state.ram_policy->Plan(key);
@@ -404,6 +412,12 @@ CachedChunkGemvResult CachedChunkSession::Impl::Execute(const std::string& id, s
       }
       if (r.stop == ContainerGemvStop::kInvalidResidual) { discard_stage(); break; }
       projection.CommitStage();  // Sole whole-matrix stage commit.
+      if (stage==1 && state.config.second_ram && !state.base_plan->second.empty()) {
+        for (const auto& c:matrix.chunks) {
+          auto* slot=state.base_plan->Compact(c,1);
+          if (slot && !slot->resident) publish_compact(*slot);
+        }
+      }
       ++r.effective_prefix;
       record(&WeightCacheCounters::committed_logical_bytes, stage_applied);
       stage_active = false;

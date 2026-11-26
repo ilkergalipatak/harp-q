@@ -414,7 +414,8 @@ void Gemv(const std::string& path) {
   std::optional<std::string> pin;
   if (request.contains("demand_sha256")) pin=request.at("demand_sha256").get<std::string>();
   ChunkedContainerReader serial_reader(path,{},pin);
-  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false),ext},{},pin);
+  const bool second=request.value("second_ram",false);
+  CachedChunkSession session(path, {cap, gpu_budget, ram_budget, compact, compact, request.value("reuse_stage_source",false),ext,second},{},pin);
   auto& state = CachedChunkSessionTestAccess::State(session);
   const auto session_fds = FileCount();
   std::size_t observed_vector_high_water = 0;
@@ -509,8 +510,8 @@ void Gemv(const std::string& path) {
           const auto& chunk = state.reader.matrix(id).chunks.at(key.chunk_index);
           std::size_t offset;
           if (compact) {
-            auto* slot = state.base_plan->Compact(chunk);
-            Require(key.stage == 0 && slot && slot->resident, "compact corruption needs resident base");
+            auto* slot = state.base_plan->Compact(chunk,key.stage);
+            Require(slot && slot->resident, "compact corruption needs resident packet");
             offset = slot->offset;
           } else {
             Require(state.ram_policy && state.ram_policy->Contains(key), "RAM corruption needs resident packet");
@@ -614,6 +615,7 @@ void Gemv(const std::string& path) {
     response["gpu_total"] = PolicyCounters(stats.counters.gpu);
     response["ram_total"] = PolicyCounters(stats.counters.ram);
     if (!stats.poisoned) {
+      if (second) response["quotes"]=session.AlignedReadQuotes();
       auto residents = Json::array();
       if (state.gpu_policy) {
         const auto policy = state.gpu_policy->Snapshot();

@@ -33,16 +33,19 @@ def _split(state):
 
 
 class DownReadLimit(ForwardReadLimit):
-    def __init__(self,limit,package_sha):
+    def __init__(self,limit,package_sha,*,second_ram=False):
         if package_sha!=PACKAGE:raise ValueError('split quote requires the sealed repaired package')
         super().__init__(limit,(2,3))
+        self.second_ram=second_ram
 
     def stable_for_draft(self,session):
         return False
 
     def _admit(self,costs,combined,state):
-        # Native quotes are supported only for zero cache or verified base-only retention.
-        if not 1<=len(costs)<=4 or any(b-a!=STAGE for a,b in zip(costs,costs[1:])):
+        # All compared schedules include W4. Only its increment may carry second-stage credit.
+        diffs=[b-a for a,b in zip(costs,costs[1:])]
+        if (not 1<=len(costs)<=4 or any(d!=STAGE for d in diffs[1:]) or diffs and
+            (not 0<=diffs[0]<=STAGE or diffs[0]%4096 or (not self.second_ram and diffs[0]!=STAGE))):
             raise ValueError('unexpected native residual cost')
         charge,choice,scope=super()._admit(costs,combined,state)
         if choice['prefix']!=3 or len(costs)<4:

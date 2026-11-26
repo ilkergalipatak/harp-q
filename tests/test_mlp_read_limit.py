@@ -6,6 +6,14 @@ from harpq.repaired_envelope import PACKAGE
 
 
 class MlpReadTests(unittest.TestCase):
+    def test_second_credit_is_only_on_the_first_refinement_not_the_next_two(self):
+        costs=[0,STAGE-345419776,2*STAGE-345419776,3*STAGE-345419776]
+        p=DownReadLimit(4<<30,PACKAGE,second_ram=True);s=SimpleNamespace(prefix=2)
+        self.assertEqual(p._admit(costs,costs,s)[0],costs[2]-SAVED)
+        for invalid in ([0,STAGE+4096], [0,-4096], [0,STAGE-1], [*costs[:2],costs[2]-4096]):
+            with self.assertRaises(ValueError):p._admit(invalid,invalid,s)
+        with self.assertRaises(ValueError):DownReadLimit(4<<30,PACKAGE)._admit(costs,costs,s)
+
     def test_generator_profile_only_accepts_validated_single_stream_placements(self):
         from harpq.mlp_read_limit import check_down_profile
         from harpq.repaired_envelope import DEMAND_TABLE
