@@ -7,6 +7,19 @@ from check_budget_history_cli import observed
 
 
 class JointHistoryTests(unittest.TestCase):
+    def test_groups_use_only_history_and_include_rejected_trial_rows(self):
+        from audit_joint_history import inputs_for
+        prompt=[10,11,12,13,10,11];tokens=[12,777,88,99]
+        groups,stats=inputs_for(prompt,tokens,4,True,start_stable=True)
+        self.assertEqual(groups,[[12,13],[777],[88]])
+        self.assertEqual(stats,dict(decode_passes=3,proposed=1,accepted=0))
+        groups,stats=inputs_for(prompt,tokens,4,True,start_stable=False)
+        self.assertEqual(groups,[[12],[777],[88]])
+        self.assertEqual(stats['proposed'],0)
+        groups,stats=inputs_for(prompt,[12,13,2],4,True,start_stable=True)
+        self.assertEqual(groups,[[12,13]])
+        self.assertEqual(stats,dict(decode_passes=1,proposed=1,accepted=1))
+
     def test_only_ordered_observed_events_count_as_output(self):
         events=[dict(event='token',request=0,position=i,id=t) for i,t in enumerate([12,34],1)]
         final=dict(event='done',request=0,result=dict(token_ids=[12,34]))
