@@ -38,7 +38,7 @@ def emitted(events,host):
     return tokens
 
 
-def generate(a,*,trial_library=None,second_ram=False):
+def generate(a,*,trial_library=None,second_ram=False,request=None):
     cg=cgroup(a.host);probe=witness();check_builds(a.matched)
     bound(WEIGHTS/'receipt.json',PACKAGE);bound(a.index,MISTRAL_INDEX);bound(a.seal/'probe.json',MISTRAL_HEAD_PROBE)
     pages=cold_private(WEIGHTS,sorted(p for p in WEIGHTS.rglob('*') if p.is_file()))
@@ -46,13 +46,16 @@ def generate(a,*,trial_library=None,second_ram=False):
     events=a.out/'events.jsonl';ram=256 if a.host==2 else 1280
     lib=bound(*trial_library) if trial_library else library(a.matched,'canonical')
     require(not second_ram or trial_library,'unidentified second-stage library')
+    prompt,limit,history=request or ('The sky is',4,False)
+    require(request is None or trial_library and second_ram,'joint history request requires matched second-stage cache')
     stamps=[]
     with events.open('xb') as f:
         cmd=[sys.executable,'-u','scripts/generate_packed.py','--model','mistral-repaired','--library',str(lib),
              *(['--second-stage-ram'] if second_ram else []),'--assets',str(WEIGHTS.parent),'--redistribute-mlp-w6',
              '--aligned-read-budget-bytes',str(CAP),'--eligible-prefixes','2','3','--cache-mib','1152',str(ram),
              '--compact-ram','--extent-reads','--trusted-demand-sha256',DEMAND_TABLE,'--embedding-row-index',str(a.index),
-             '--stream-output-head',str(a.seal),'--stream','--prompt','The sky is','--max-new-tokens','4']
+             '--stream-output-head',str(a.seal),'--stream','--prompt',prompt,'--max-new-tokens',str(limit),
+             *(['--history-verify'] if history else [])]
         if trial_library:
             start=perf_counter_ns()
             with subprocess.Popen(cmd,stdout=subprocess.PIPE) as job:
@@ -60,7 +63,11 @@ def generate(a,*,trial_library=None,second_ram=False):
                     stamps.append(perf_counter_ns()-start);f.write(line)
                 if job.wait()!=0:raise subprocess.CalledProcessError(job.returncode,cmd)
         else:subprocess.run(cmd,stdout=f,check=True)
-    tokens=emitted([json.loads(line) for line in events.read_text().splitlines()],a.host)
+    records=[json.loads(line) for line in events.read_text().splitlines()]
+    if request is None:tokens=emitted(records,a.host)
+    else:
+        from check_budget_history_cli import observed
+        tokens=observed(records,limit)['token_ids']
     peak=int((cg/'memory.peak').read_text());oom=int(dict(l.split() for l in (cg/'memory.events').read_text().splitlines())['oom'])
     require(pages>0 and 0<peak<=a.host<<30 and not oom,'invalid text generation envelope')
     save(a.out/'text.json',dict(host=a.host,probe=probe,group=cg.name,peak=peak,oom=oom,pages=pages,

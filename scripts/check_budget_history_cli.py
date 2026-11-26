@@ -9,11 +9,12 @@ from harpq.repaired_envelope import DEMAND_TABLE
 PROMPT_IDS=[1,624,989,1712,28725,624,989,1712,28725,624,989]
 
 
-def observed(events):
+def observed(events,limit=8):
     if not events or events[-1].get('event')!='done' or events[-1].get('request')!=0:
         raise ValueError('missing single-request completion')
     row=events[-1]['result'];ids=row['token_ids']
-    if (not 1<=len(ids)<=8 or 2 in ids[:-1] or (len(ids)<8 and ids[-1]!=2) or
+    if (not 1<=len(ids)<=limit or any(type(t) is not int or not 0<=t<32000 for t in ids)
+            or 2 in ids[:-1] or (len(ids)<limit and ids[-1]!=2) or
             events[:-1]!=[dict(request=0,event='token',position=i,id=t) for i,t in enumerate(ids,1)]):
         raise ValueError('live events differ from completed response')
     return row
