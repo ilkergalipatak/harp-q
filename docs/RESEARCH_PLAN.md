@@ -5,7 +5,14 @@ Last updated: 2026-11-26
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest decision:** [complete published Mixtral-Instruct decode routes](MIXTRAL_DECODE_ROUTES.md)
+**Latest decision:** [cross-task fixed-total expert placement](MIXTRAL_RESIDENCY.md)
+did not pass its primary gate at 16 or 32 slots. Compared with training-only
+previous-pair placement, the mixed policy tied or increased test misses;
+do not promote it. Preserve the simple control. Next separate the cost of
+authenticating a newly selected expert from the packets actually needed
+for its precision prefix, at matched cache/read settings.
+
+**Earlier decision:** [complete published Mixtral-Instruct decode routes](MIXTRAL_DECODE_ROUTES.md)
 confirm the opening opportunity on both XSum and WMT16. It accounts for
 5.89% / 6.14% of cold-inclusive serial opens at two seats per layer; not a
 model speedup. Two fixed physical witness sequences saved no traffic. Test

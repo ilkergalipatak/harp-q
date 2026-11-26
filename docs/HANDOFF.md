@@ -1,5 +1,15 @@
 # HARP-Q handoff
 
+**Finished: [fixed total expert retention, cross-task](MIXTRAL_RESIDENCY.md).**
+Across 21,176,768 EOS-limited expert accesses, CPU and RTX counts agree
+per request/layer. With 16/32 slots the mixed placement beats static
+pins, but ties the previous-pair control twice and incurs 0.61% / 0.82%
+more misses twice. Gate 0/4; do not deploy or retune on these archives.
+Ubuntu `harpq-residency.wQHP9r`, source `ef02b1b`, 564 Python tests.
+Next systems gate: isolate packet-on-demand authentication versus full
+expert scans on the same cache/read path, without relaxing integrity.
+Authentic local pretrained Mixtral numerics still need a scoped source shard.
+
 **Finished: [complete Mixtral-Instruct generated-token routes](MIXTRAL_DECODE_ROUTES.md).**
 21,334 public XSum/WMT16 rows, 32 layers, 16 positions. CPU and RTX 4090
 agree at every position. Before EOS, two sessions per layer prevent
