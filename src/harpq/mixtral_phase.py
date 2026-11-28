@@ -5,6 +5,7 @@ import numpy as np
 from .lazy_experts import bound_bytes
 from .checkpoint_block import checkpoint_calls
 from .mixtral_vo import stage
+from . import mixtral_horizon as horizon
 
 PANEL='695f24cec5dfe914646f973e2b51948258c48762d2e360e0fb29e9a1c4a5f32c'
 GROUPS=(6,)+(1,)*8
@@ -20,37 +21,39 @@ def choose(data):
     return xs
 
 
-def read_panel(folder):
+def read_panel(folder,*,long_decode=False):
     info=json.loads(bound_bytes(folder/'protocol.json',PANEL,65536))
-    return choose(np.load(BytesIO(bound_bytes(folder/'ids.npy',info['files']['ids'],65536)),allow_pickle=False))
+    data=np.load(BytesIO(bound_bytes(folder/'ids.npy',info['files']['ids'],65536)),allow_pickle=False)
+    return horizon.choose(data) if long_decode else choose(data)
 
 
-def depths(arm,pos):
-    if arm not in ARMS or pos not in (0,*range(6,14)):raise ValueError('invalid phase or position')
+def depths(arm,pos,length=14):
+    if (length not in (14,horizon.LENGTH) or arm not in (ARMS if length==14 else horizon.ARMS)
+            or not (pos==0 or 6<=pos<length)):raise ValueError('invalid phase or position')
     return arm//10 if pos==0 else arm%10
 
 
-def frames(rows):
-    if len(rows)!=14:raise ValueError('expected fourteen positions')
+def frames(rows,length=14):
+    if length not in (14,horizon.LENGTH) or len(rows)!=length:raise ValueError('unexpected position count')
     pos=0
-    for size in GROUPS:
+    for size in (GROUPS if length==14 else horizon.GROUPS):
         yield pos,rows[pos:pos+size]
         pos+=size
 
 
-def packet_plan(arm,case,rows,layouts,packets):
+def packet_plan(arm,case,rows,layouts,packets,length=14):
     yield ('harpq_vo_case',arm,case)
-    for pos,sub in frames(rows):
+    for pos,sub in frames(rows,length):
         yield ('harpq_moe_begin',arm,pos)
         for n,_ in checkpoint_calls(sub):
-            for s in range(stage(n,depths(arm,pos))):
+            for s in range(stage(n,depths(arm,pos,length))):
                 for c in range(layouts[n].chunk_count):yield packets[n,s,c]
         yield ('harpq_moe_end',arm,pos)
 
 
-def check_history(mixed,high,low):
+def check_history(mixed,high,low,length=14):
     v,h,l=(a['value'] for a in (mixed,high,low))
-    if (v.ndim!=4 or v.shape[2]!=14 or v.shape!=h.shape or v.shape!=l.shape or
+    if (length not in (14,horizon.LENGTH) or v.ndim!=4 or v.shape[2]!=length or v.shape!=h.shape or v.shape!=l.shape or
         not all(np.array_equal(mixed['key'],a['key']) for a in (high,low)) or
         not np.array_equal(v[:,:,:6],h[:,:,:6]) or not np.array_equal(v[:,:,6:],l[:,:,6:]) or
         np.array_equal(h[:,:,:6],l[:,:,:6]) or np.array_equal(h[:,:,6:],l[:,:,6:])):

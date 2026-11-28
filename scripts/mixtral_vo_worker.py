@@ -24,6 +24,7 @@ from harpq.mistral_packing import native_checksum
 from harpq.mixtral_plan import FIRST,FIRST_SHA,FIRST_SIZE
 from harpq.mixtral_vo import FAST_LIB, panel, stage
 from harpq.mixtral_phase import ARMS, GROUPS, depths, read_panel
+from harpq import mixtral_horizon as horizon
 from harpq.moe_demand import group_options
 from harpq.streamed_expert import GuardedMixtralMoE, RoutedPacketLinear
 from harpq.streamed_tinyllama import PacketLinear
@@ -75,17 +76,18 @@ def bind(block,layout,receipt,a,stack,p):
 
 class DenseSplit(torch.nn.Module):
     """One causal full-sequence oracle: select V/O weight by input position."""
-    def __init__(self,high,low):
+    def __init__(self,high,low,length):
         super().__init__()
         self.high,self.low=high,low
+        self.length=length
 
     def forward(self,x):
-        require(x.ndim==3 and x.shape[:2]==(1,14),'wrong phase-oracle shape')
+        require(x.ndim==3 and x.shape[:2]==(1,self.length),'wrong phase-oracle shape')
         return torch.cat((torch.nn.functional.linear(x[:,:6],self.high),
                           torch.nn.functional.linear(x[:,6:],self.low)),dim=1)
 
 
-def dense_attention(block,folder,layout,crc,hi,lo):
+def dense_attention(block,folder,layout,crc,hi,lo,length):
     if hi!=lo:
         dense_package(block,folder,ATTN,dict(zip(ATTN,(2,2,lo,lo))),layout,crc)
         lower=[block.get_submodule(n.removeprefix(BASE)).weight for n in ATTN[2:]]
@@ -93,7 +95,7 @@ def dense_attention(block,folder,layout,crc,hi,lo):
     if hi!=lo:
         for n,w in zip(ATTN[2:],lower,strict=True):
             par,leaf=n.removeprefix(BASE).rsplit('.',1)
-            setattr(block.get_submodule(par),leaf,DenseSplit(block.get_submodule(n.removeprefix(BASE)).weight,w))
+            setattr(block.get_submodule(par),leaf,DenseSplit(block.get_submodule(n.removeprefix(BASE)).weight,w,length))
 
 
 @torch.inference_mode()
@@ -107,9 +109,11 @@ def run(a):
     lib=sha256_file(a.library)
     require(lib==(FAST_LIB if clock else LIB),'changed library')
     phase=a.phase_panel is not None
+    require(not a.long_decode or (phase and not clock and (bf16 or a.p in horizon.ARMS)),
+            'long fidelity panel requires BF16, dense or traced phase arm')
     if phase:
         require((a.p in ARMS or bf16) and a.prompts is None and a.old is None,'invalid phase arm')
-        ids=read_panel(a.phase_panel)
+        ids=read_panel(a.phase_panel,long_decode=a.long_decode)
         hi,lo=divmod(a.p,10)
     else:
         require(a.p in (0,2,3,4) and a.prompts and a.old and sha256_file(a.prompts)==PROMPTS
@@ -137,7 +141,7 @@ def run(a):
         elif not bf16:
             crc=native_checksum(a.library)
             # Independent of the native scheduler; Q/K and all experts stay at W4.
-            dense_attention(block,a.package/'attention',layout,crc,hi,lo)
+            dense_attention(block,a.package/'attention',layout,crc,hi,lo,ids.shape[1])
             for e in range(8):
                 path=a.package/'experts'/f'expert-{e}'
                 bound_bytes(path/'manifest.json',catalog[e]['manifest_sha256'],65536)
@@ -156,9 +160,9 @@ def run(a):
                     state.names.clear();state.counts.clear()
                 steps.append(step)
             if trace:print('harpq_vo_case',a.p,i,file=sys.stderr,flush=True)
-            groups=[z.shape[1]] if a.mode=='dense' else GROUPS if phase else [3,1]
+            groups=[z.shape[1]] if a.mode=='dense' else horizon.GROUPS if a.long_decode else GROUPS if phase else [3,1]
             def switch(pos):
-                sa.matrix_prefixes={n:stage(n,depths(a.p,pos)) for n in ATTN}
+                sa.matrix_prefixes={n:stage(n,depths(a.p,pos,z.shape[1])) for n in ATTN}
             values=forward(block,rotary,cfg,z,groups,check if trace or clock else None,
                            a.p if trace else None,clocks if clock else None,
                            switch if phase and (trace or clock) else None)
@@ -174,6 +178,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('mode',choices=('bf16','dense','trace','clock'))
     p.add_argument('p',type=int,choices=(0,2,3,4,*ARMS))
+    p.add_argument('--long-decode',action='store_true')
     for key in ('package','library','old','prompts','inputs','out','shard','phase-panel'):
         p.add_argument('--'+key,type=Path,required=key in ('package','library','inputs','out'))
     run(p.parse_args())
