@@ -39,6 +39,18 @@ class HorizonTests(unittest.TestCase):
             self.assertEqual(['--shard' in c for c in commands],[True]+[False]*6)
             self.assertTrue(all('--long-decode' in c for c in commands))
 
+    def test_handoff_wrapper_only_plans_on_mac_and_uses_existing_assets(self):
+        import json,os,subprocess,sys
+        from pathlib import Path
+        repo=Path(__file__).resolve().parents[1]
+        r=subprocess.run(['/bin/bash',str(repo/'scripts/mixtral_horizon_linux.sh'),'--plan'],
+                         env=dict(os.environ,PYTHON=sys.executable),cwd=repo,text=True,capture_output=True)
+        self.assertEqual(r.returncode,0,r.stderr)
+        cmds=json.loads(r.stdout)
+        self.assertEqual(len(cmds),7)
+        self.assertTrue(cmds[0][-1].endswith('model-00001-of-00019.safetensors'))
+        self.assertTrue(all('--fast' not in c for c in cmds))
+
     def test_new_requests_warmup_and_all_56_decode_positions_are_fixed(self):
         source=np.arange(64*65,dtype=np.int64).reshape(64,65)
         ids=h.choose(source)

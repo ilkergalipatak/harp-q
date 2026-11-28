@@ -31,3 +31,37 @@ veriyoruz; dil kalitesi, üst katmanlarda hata birikimi veya serbest üretim tes
   istek azdır; eşiği geçmek kalite eşdeğerliği, geçmemek nedensel zarar kanıtı
   değildir. Rota sayıları ve doğrudan okuma baytları yardımcı ölçütlerdir.
   İzli hata çalışmasından gecikme iddiası çıkarılmayacak.
+
+## Devir ve çalıştırma
+
+Mac'te `make check` geçti: 589 Python testi, smoke ve golden kontrolleri;
+native testlerde 13 başarılı, 20 Linux/CUDA'ya özgü açık atlama. Sentetik
+denetimde yalnız geç adımlara eklenen 0,09 göreli hata farkı geri bulundu;
+son paket tanığı kaldırılınca denetim başarısız oldu. Bunlar **model ölçümü
+değil**, denetleyicinin kontrolleridir. Komut planı 7 ayrı işçiden
+oluşur: bir BF16 referansı ve 22/33/32 kollarının her biri için bir yoğun,
+bir gerçek paketli işçi. Yalnız BF16 işçisi shard yolunu alır. Sadece planı
+görmek için (GPU, ağ, model dosyası ve çıktı oluşturma gerekmez):
+
+```sh
+bash scripts/mixtral_horizon_linux.sh --plan
+```
+
+Eski Ubuntu çalışma ağacına veya GitHub'a otomatik olarak yazılmaz.
+Mac'te hazırlanan bağımsız Git bundle'ını Ubuntu'ya aktar; bundle'ın yanında
+bildirilen SHA-256 ile dosyayı karşılaştır. Ubuntu'da yeni bir dizine
+`git clone -b codex/crc32c-acceleration /tam/yol/dosya.bundle YENI_DIZIN`
+ile klonla. Yeni kaynak ağacında aşağıdaki komut mevcut proje venv'ini,
+ilk shard'ı ve sertifikalı CUDA iz kütüphanesini kullanır:
+
+```sh
+bash scripts/mixtral_horizon_linux.sh --run
+```
+
+Makine ve GPU hazır değilse durur; eksik bileşenleri indirmez. Yeni çalışma
+dizini terminalde yazılır. İlk işçi başlamadan Linux CPU testleri çalışır.
+Başarılı koşuda `audit.json` ve `replay.json` aynı olmalıdır. `fidelity`
+alanında üç eşik, istek bazında farklar ve yedi dilimin hata ortalamaları;
+`arms` içinde oracle karşılaştırması, her decode konumunun hatası, rotalar,
+bayt sayaçları ve okuma izi SHA-256 bulunur. Yarıda kalan çalışmanın dosyalarını
+silme veya tamamlanmış sayma. Varsayılan runtime politikası değişmedi.
