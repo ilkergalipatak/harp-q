@@ -8,6 +8,11 @@ The Ubuntu host was reported offline; no SSH, downloads or GPU results for
 this experiment. When the user confirms it is on, transfer the local source
 bundle, clone into a fresh directory, run `bash scripts/mixtral_horizon_linux.sh --run`,
 and record audited quality gates in the study report before drawing conclusions.
+Mac transfer artifact: `build/harpq-horizon-7b486c2.bundle` (standalone Git
+bundle, runner revision `7b486c2188fba43a2be3953a487d94541f85baea`),
+SHA-256 `dd2e07362f73f123f388eb3d7d135a37f6085a2cc3ac79dd65cea5441542cf5b`.
+Verified by cloning from this exact bundle on Mac, enumerating its seven
+workers offline, and passing all 589 Python tests again in the fresh clone.
 
 **Finished: [prefill-only V/O with real GPU KV](MIXTRAL_PHASE_VO.md).**
 Six new held-out requests, 6 prefill + 8 consecutive decode positions each;
