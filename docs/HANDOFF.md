@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [single-staging Mistral transfer overlap](ANCHOR_TRANSFER_FENCE.md).**
+**Latest: [Mistral private cold-file and live-client audit](ANCHOR_CLIENT_ADMISSION.md).**
+12 developer requests, 160/160 predictions equal to independently archived
+score argmaxes. No new model download. The 32-token Q4_K_M control at 4 GiB
+read only 4,345,856 process bytes across all 31 warm intervals, versus
+75,450,155,008 for HARP. Even perfect packet placement in the frozen HARP
+pools cannot bridge that gap. Verified guest-page-cache cold start, not
+physical SSD cold. All scopes had max events; 2 GiB long Q4 exceeded the
+strict peak by 260 KiB. No speed or equal-VRAM verdict. WSL and Mac audits
+match. WSL `$r/anchor-admit.FKCAXB`, local `build/anchor-admit-FKCAXB`.
+Next: native MPS client/peak validation; any changed representation must
+go through its own quality and systems gates. No cross-family promotion.
+
+**Previous: [single-staging Mistral transfer overlap](ANCHOR_TRANSFER_FENCE.md).**
 Compared with the four-worker authenticated blocking path, GPU 0 passed
 8/8 development pairs: mean warm seconds/token 3.264 → 2.237 (2 GiB),
 2.050 → 1.402 (4 GiB), at identical bytes and packet allocations.
