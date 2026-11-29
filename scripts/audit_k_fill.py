@@ -14,16 +14,16 @@ SEAL='3cd40cabbd176dd6ef6967fef7beff3d08145ccdba2179a37ad6744d800016dd'
 POLICY='0535bf9e260a5f89f00ea80b2002e19ccbbd7670274d86cc3b576faa7c3f84a6'
 
 
-def verify_ids(a,seal):
+def verify_ids(a,seal,previous=(FIRST,SECOND,THIRD,FOURTH),seeds=(620321,620322)):
     seen=set();spans=[(i*2811494//512-64,i*2811494//512+65) for i in range(1,512)]
     def grams(row):return {row[i:i+12].tobytes() for i in range(len(row)-11)}
-    for p,h in zip(a.prior,(FIRST,SECOND,THIRD,FOURTH),strict=True):
+    for p,h in zip(a.prior,previous,strict=True):
         m=bounded(p/'seal.json',h)
         for n,v in m.get('panels',m).items():
             rows=npfile(p/(n+'.npy'),v.get('file',v.get('ids')))
             for row in rows:seen.update(grams(row))
             if n not in ('wiki','play'):spans.extend((s,s+65) for s in v['starts'])
-    for n,count,seed in [('fit',32,620321),('screen',64,620322)]:
+    for n,count,seed in [('fit',32,seeds[0]),('screen',64,seeds[1])]:
         v=seal[n];rows=npfile(a.root/'panels'/(n+'.npy'),v['file'])
         need(rows.shape==(count,65) and rows.dtype==np.int64 and v['source']==TRAIN_SHA and
              v['seed']==seed and len(v['starts'])==count,'panel')

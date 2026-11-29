@@ -62,7 +62,7 @@ class Fill(Engine):
 
 
 @torch.inference_mode()
-def run(a):
+def run(a,engine_type=Fill,seal_sha=SEAL):
     tag=a.mode;training=tag=='fit';fitted=tag in ('learned','probe')
     if (not any(l.split()[4]==str(a.parent) and ' - tmpfs ' in l
             for l in Path('/proc/self/mountinfo').read_text().splitlines()) or
@@ -78,16 +78,16 @@ def run(a):
             len(drop)!=16 or sorted(p.name for p in a.packs.iterdir())!=
             visible_files(manifest,[] if tag in ('fit','full','probe') else drop)):
         raise ValueError('wrong packet view')
-    split='fit' if training else 'screen';seal=json.loads(bound_bytes(a.panels/'seal.json',SEAL,65536))
+    split='fit' if training else 'screen';seal=json.loads(bound_bytes(a.panels/'seal.json',seal_sha,65536))
     if sorted(p.name for p in a.panels.iterdir())!=sorted(['seal.json',split+'.npy']):
         raise ValueError('wrong text view')
     if fitted:
         fit=json.loads(bound_bytes(a.fit/'fit.json',a.fit_sha,1<<20))
-        if fit['policy']!=POLICY or fit['seal']!=SEAL or sorted(fit['coeff'])!=drop:raise ValueError('unbound fit')
+        if fit['policy']!=POLICY or fit['seal']!=seal_sha or sorted(fit['coeff'])!=drop:raise ValueError('unbound fit')
     elif a.fit.exists():raise ValueError('unneeded side packets visible')
     a.out.mkdir(mode=0o700)
     mapping={f'model.layers.{i}.{v}':f'blk.{i}.{k}.weight' for i in range(32) for k,v in ROLES.items()}
-    e=Fill(a.packs,manifest['index'],mapping,native_checksum(a.lib))
+    e=engine_type(a.packs,manifest['index'],mapping,native_checksum(a.lib))
     e.drop=set(drop);e.fit=a.fit;e.out=a.out;e.coeff=fit['coeff'] if fitted else {};e.side=[]
     net,state,order=attach_k_model(a.packs,manifest,e);aux=e.traffic.copy();e.reset()
     ids=panel(a.panels/(split+'.npy'),seal[split]['file'],32 if training else 64)
@@ -106,9 +106,10 @@ def run(a):
     if tag=='learned' and sorted(s[0] for s in e.side)!=drop:raise ValueError('side packet fallback in measurement')
     p=a.out/'loss.npy'
     with p.open('xb') as f:np.save(f,loss,allow_pickle=False)
-    write(a.out/(tag+'.json'),dict(tag=tag,seal=SEAL,policy=POLICY,manifest=MANIFEST,cert=CERT,
+    write(a.out/(tag+'.json'),dict(tag=tag,seal=seal_sha,policy=POLICY,manifest=MANIFEST,cert=CERT,
           panel=seal[split]['file'],gpu=GPU,idle=idle,traffic=e.traffic,side=e.side,aux=aux,coeff=e.coeff,
-          loss=sha256_file(p),windows=loss.mean(1).tolist(),fit=a.fit_sha if fitted else None))
+          loss=sha256_file(p),windows=loss.mean(1).tolist(),fit=a.fit_sha if fitted else None,
+          **({'details':e.details} if hasattr(e,'details') else {})))
     print(tag,sha256_file(a.out/(tag+'.json')),flush=True)
 
 
