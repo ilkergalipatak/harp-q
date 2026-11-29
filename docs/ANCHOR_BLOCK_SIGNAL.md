@@ -93,3 +93,6 @@ Her panel ayrı: önceki aday−W6 ve aday−döndürülmüş karar eşikleri ay
 korunur, ayrıca aday−Q4_K_M için tek yönlü %95 üst sınır ≤ln(1,01).
 Her iki panelde üç koşul da geçmeden adayı sistem deneyine terfi ettirme.
 Yalnız yeni pencereler kördür; bunlar yeni birer korpus veya yeni donanım değildir.
+
+Kör panel mührü (çıkarımdan önce):
+`68e6826aa11ef7884fb6c193d2b9801c3426f80eb589005b41035cf1c6e1b359`.

@@ -15,10 +15,10 @@ from score_llama_control import GGUF
 from screen_mistral_gram import GPU,check
 
 
-def run(a):
+def run(a,*,panel_seal=SEAL):
     idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     check(sha256_file(a.gguf)==GGUF,'conventional weight bytes differ')
-    archive=json.loads(bound_bytes(a.archive,ARCHIVE,1<<20));seal=json.loads(bound_bytes(a.panels/'seal.json',SEAL,65536))
+    archive=json.loads(bound_bytes(a.archive,ARCHIVE,1<<20));seal=json.loads(bound_bytes(a.panels/'seal.json',panel_seal,65536))
     a.out.mkdir(mode=0o700)
     for key,path,h in [('replay',a.old,PANEL)]+[(k,a.panels/(k+'.npy'),seal[k]['file']) for k in ('wiki','play')]:
         ids=panel(path,h,64); losses=[];reports=[]

@@ -20,8 +20,8 @@ def window_losses(z,ids):
     return np.array(values)
 
 
-def verify(a):
-    seal=json.loads(bound_bytes(a.root/'panels/seal.json',SEAL,65536));result={}
+def verify(a,*,panel_seal=SEAL):
+    seal=json.loads(bound_bytes(a.root/'panels/seal.json',panel_seal,65536));result={}
     for k in ('replay','wiki','play'):
         base=a.root/'external';summary=json.loads((base/(k+'.json')).read_bytes())
         ids_file=a.old if k=='replay' else a.root/'panels'/(k+'.npy')

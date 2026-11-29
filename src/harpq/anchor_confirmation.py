@@ -3,6 +3,9 @@ import math
 import numpy as np
 from .anchor_allocation import stratified
 
+SEAL='68e6826aa11ef7884fb6c193d2b9801c3426f80eb589005b41035cf1c6e1b359'
+EXECUTABLE='b5d784f30c435ab742eaecaa5d4ec0c3771a34b3ed278147bd158f36894eeebf'
+
 
 def choose_panels(wiki,play,wiki_spans,play_spans,seen):
     starts={};rows={}
