@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+**Alternate four-4090 Windows host: [WSL2 runtime check](WSL4090_PREFLIGHT.md).**
+This is a single-GPU functional check with generated packets, not the held-out
+Mixtral run. Use an ext4 scratch directory and validate the chosen CUDA UUID.
+The long-decode WSL entry point is now `scripts/mixtral_horizon_wsl.sh`.
+Its runbook lists the asset layout, model-free probe, transfer check and real run.
+The original single-card Linux protocol and its binary pin remain separate.
+
 **Prepared on Mac, not run on RTX: [long decode output fidelity](MIXTRAL_LONG_DECODE.md).**
 Fresh test rows, 6 + 56 steps, BF16 vs W4 / always V/O-W6 / prefill-only V/O-W6.
 Frozen before GPU inference: protocol `9e8d222`, runner `f13e38b`, offline audit
