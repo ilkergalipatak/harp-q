@@ -1,6 +1,7 @@
 """Authenticated aligned HQKA reads and nested, demand-filled placement for one immutable model."""
 import os
 import stat
+from time import perf_counter_ns
 from fractions import Fraction
 from hashlib import sha256
 import numpy as np
@@ -36,11 +37,12 @@ class StageReader:
         self.buf=memoryview(raw[off:off+cap]);self.root=root;self.index=index
         self.flags=os.O_RDONLY|os.O_NOFOLLOW|(os.O_DIRECT if direct else 0);self.checksum=checksum
 
-    def load(self,name,depth):
+    def load(self,name,depth,*,observe=None):
         m=self.index[name];kind=m['kind'];r,c=m['shape'];parent=bytes(32);parts=[];bill=0
         if type(depth)!=int or not 1<=depth<=len(WIDTH[kind]):raise ValueError('invalid prefix')
         for i in range(depth):
             size,total=layout(name,kind,r,c,i);raw=self.buf[:total]
+            if observe is not None:t0=perf_counter_ns()
             try:fd=os.open(self.root/f'{name}.{i}',self.flags)
             except FileNotFoundError:
                 if not i:raise
@@ -49,9 +51,11 @@ class StageReader:
                 s=os.fstat(fd)
                 if not stat.S_ISREG(s.st_mode) or s.st_size!=total or f.readinto(raw)!=total:
                     raise ValueError('short read or wrong frame size')
+            if observe is not None:t1=perf_counter_ns()
             body=bytes(raw[4096:4096+size]);h=header(name,kind,r,c,i,body,parent,self.checksum)
             digest=sha256(raw).digest()
             if (raw[:4096]!=h.ljust(4096,b'\0') or any(raw[4096+size:]) or digest.hex()!=m['sha'][i]):
                 raise ValueError('invalid frame identity, checksum or dependency')
             parts.append(body);bill+=total;parent=digest
+            if observe is not None:observe(t1-t0,perf_counter_ns()-t1)
         return parts,bill

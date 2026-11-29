@@ -37,3 +37,25 @@ uygulamayla paylaşma. Bu resmi dış motor veya geniş metin kıyası değil.
 * OOM, tepe aşımı, sayaç farkı ve eksik testler saklanır. GPU paket
   kotası tüm istemci VRAM'i değildir. Native kabul + karşı motorlar
   ayrı; bu çalışma çalışma-zamanı varsayılanını değiştirmez.
+
+**Ayrı tanı (ana saatlere dahil değil):** Ana 16 süreç ve bağımsız
+skor referansından sonra her bütçede yalnız büyük önbellek, satır 0,
+aynı dört adım. Projeksiyon sınırlarında kasıtlı GPU senkronizasyonu.
+Birbirinin üzerine sayılmayan süreler: O_DIRECT aç/oku/kapat,
+gövde kopyası ve CRC/SHA doğrulama, diğer yükleme/H2D, matrisin FP32'ye
+açılması, doğrusal çarpım ve gerekiyorsa Q/K satır düzeni, modelin geri
+kalanı. Paket ve skorlar normal saatle aynı olmalı; tanı zamanlarından
+üretim süresi veya bağımsız disk bant genişliği çıkarılmayacak.
+
+**Ayrı kapasite deneyi, ilk tur cgroup zirvelerinden sonra ve yeni
+koşul ölçülmeden önce:** İki RAM bütçesinde de normal büyük GPU
+kolunda ≥512 MiB cgroup boşluğu görülür ve ana denetim bellek/çıktı
+kontrollerini geçerse, mevcut bütün RAM ve GPU yuvalarını aynen koru.
+Kalan projeksiyonlar için ≤512 MiB yeni RAM yuvasını en sona ekle; her
+iki geliştirme girdisinde birer taze süreç. GPU ve model aynı, hard
+RAM/swap değişmez. İlk istek gerçek O_DIRECT okumalı; son üç adımda
+H2D değişmemeli, yeni RAM isabetleri kadar doğrudan ve süreç okuması
+azalmalı. 4 GiB'de **sıfır projeksiyon dosya baytı** hedef; 2 GiB'de
+kalan gerçek dosya ihtiyacını sakla. Tam logits ve cgroup peak/oom
+kontrolü zorunlu. Bunlar sonradan belirlenmiş *geliştirme* koşullarıdır,
+ek hız iddiası veya bilinmeyen metinlerde doğrulama değildir.
