@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest: [matched Mistral token-clock qualification](ANCHOR_CLOCK.md).**
+**Latest: [Mistral demand-read frame verification on GPU 0](ANCHOR_FRAME_AUTH.md).**
+Frozen model/placement and byte plan unchanged. Eight of eight developer A/B
+pairs passed; mean warm seconds/token 4.378 → 3.256 at 2 GiB, 2.840 → 2.027
+at 4 GiB. All serial/parallel logits bit-identical; independently checked
+38 × 32,000 scores against no-KV dense-expanded packet reference. Physical
+GPU rejected a damaged residual before upload. Two original shards already
+present in WSL, SHA-verified again. No download, no workers left running.
+Code `59244d8`, WSL `$r/anchor-phase.FuXhGg`, Mac `build/anchor-phase-FuXhGg`.
+Default still serial. Next: verified transfer overlap on developer inputs;
+official cold/total-client-capped comparison requires native Linux.
+
+**Previous: [matched Mistral token-clock qualification](ANCHOR_CLOCK.md).**
 GPU 0 completed eight four-step and four 32-step real requests on a
 development prompt, not the publication timing panels. Under the 2 GiB
 host limit both engines' 32 shared-history choices agreed (15/32 match the
