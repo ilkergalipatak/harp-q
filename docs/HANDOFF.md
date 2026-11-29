@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [demand-filled compressed GPU/RAM residency](ANCHOR_RESIDENCY.md).**
+**Latest: [matched Mistral token-clock qualification](ANCHOR_CLOCK.md).**
+GPU 0 completed eight four-step and four 32-step real requests on a
+development prompt, not the publication timing panels. Under the 2 GiB
+host limit both engines' 32 shared-history choices agreed (15/32 match the
+actual next token); free histories diverged on token four. All 128 long
+emissions matched independent score replays. WSL/Mac audits match; no job
+left running. Evidence: WSL `$r/anchor-wire.61eSaJ`, local `build/anchor-wire-61eSaJ`.
+Full 768-pair/1,536-process schedule sealed but NOT run. Native-only MPS
+probe rejects WSL; native Ubuntu 192.168.0.36 returned no route. Next:
+native private cap/cold fixture qualification in the actual two clients;
+no speed or cross-family gate has passed. Do not substitute WSL clock values.
+
+**Previous: [demand-filled compressed GPU/RAM residency](ANCHOR_RESIDENCY.md).**
 Same Mistral quality table, physical WSL GPU 0, two series of six fresh
 processes, real 2/4 GiB RAM scopes, zero swap. All native logits byte-identical.
 Warm direct packet reads fell 17.65% / 55.55% vs no cache; H2D fell 10.04%
