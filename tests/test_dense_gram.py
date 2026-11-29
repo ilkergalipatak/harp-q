@@ -1,12 +1,19 @@
 import unittest
 import numpy as np
 
-from harpq.dense_gram import gram_sweep, gram_pair, screen_gate, check_original_replay
+from harpq.dense_gram import gram_sweep, gram_pair, screen_gate, check_original_replay, cpu_window_mse
 from harpq.quantization import quantize_progressive
 from harpq.group_balance import balanced_w4
 
 
 class DenseGramTests(unittest.TestCase):
+    def test_cpu_error_projection_reproduces_output_difference_by_window(self):
+        rng=np.random.default_rng(491)
+        x=rng.normal(size=(8,3,12)).astype('f4')
+        w=rng.normal(size=(7,12)).astype('f4'); q=w.round()
+        expect=((x@w.T-x@q.T).astype('f8')**2).mean((1,2))
+        np.testing.assert_allclose(cpu_window_mse(x,w-q),expect,rtol=2e-6)
+
     def test_original_replay_cannot_cancel_window_errors(self):
         old = np.ones(64)
         new = old.copy(); new[:2] += [.01,-.01]

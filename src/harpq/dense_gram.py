@@ -72,3 +72,12 @@ def check_original_replay(reference, actual):
     if delta>2e-4:
         raise ValueError(f'original checkpoint window NLL mismatch: {delta}')
     return delta
+
+
+def cpu_window_mse(activations, weight_error):
+    """Independent linearity check; process at most four windows at once."""
+    x,e=map(np.asarray,(activations,weight_error))
+    if x.ndim!=3 or e.ndim!=2 or 0 in x.shape or 0 in e.shape or x.shape[-1]!=e.shape[1]:
+        raise ValueError('incompatible activation/error geometry')
+    return np.concatenate([np.square(x[i:i+4]@e.T,dtype=np.float64).mean((1,2))
+                           for i in range(0,len(x),4)])
