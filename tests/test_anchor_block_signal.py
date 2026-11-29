@@ -1,9 +1,22 @@
 import unittest
 import numpy as np
-from harpq.anchor_block_signal import best_pair, depth_groups, single, pair_plan
+from harpq.anchor_block_signal import best_pair, depth_groups, single, pair_plan, apply_grouped
 
 
 class BlockSignal(unittest.TestCase):
+    def test_projection_preserves_world_sample_and_position_order(self):
+        x=np.arange(4*3*2*5).reshape(12,2,5)
+        plans=[single(7,d) if d!=3 else single() for d in (4,3,2,4)]
+        # Each requested matrix has a different depth but only one copy is required per group.
+        reads=[]
+        def project(a,d):
+            reads.append(d)
+            return a[...,:2]*d
+        y=apply_grouped(x,plans,7,project,np.concatenate)
+        np.testing.assert_array_equal(y,np.concatenate([v[...,:2]*p[7] for v,p in zip(np.split(x,4),plans)]))
+        self.assertEqual(sorted(reads),[2,3,4])
+        with self.assertRaises(ValueError):apply_grouped(x[:11],plans,7,project,np.concatenate)
+
     def test_exact_pair_excludes_collisions_and_breaks_ties(self):
         base=np.arange(32.)/4
         down=np.tile(base,(32,1))+0.05; up=np.tile(base,(32,1))-0.02

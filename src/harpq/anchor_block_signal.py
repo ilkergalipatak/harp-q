@@ -33,3 +33,19 @@ def best_pair(base, down, up):
     value,i,j=min((float(d[i].mean()+u[j].mean()),i,j)
                   for i in range(32) for j in range(32) if i!=j)
     return i,j,value
+
+
+def apply_grouped(x, plans, layer, project, concatenate):
+    """A world is a complete contiguous minibatch. Never concatenate along the token axis."""
+    groups=depth_groups(plans,layer)
+    if x.ndim!=3 or not len(x) or len(x)%len(plans):
+        raise ValueError('incomplete or flattened world minibatch')
+    if len(groups)==1:
+        return project(x,next(iter(groups)))
+    chunk=len(x)//len(plans)
+    per_world=x.reshape(len(plans),chunk,*x.shape[1:])
+    outputs=[None]*len(plans)
+    for d,which in groups.items():
+        y=project(per_world[which].reshape(-1,*x.shape[1:]),d)
+        for i,k in enumerate(which):outputs[k]=y[i*chunk:(i+1)*chunk]
+    return concatenate(outputs)
