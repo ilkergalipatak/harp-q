@@ -11,6 +11,28 @@ from harpq.anchor_shared import shared_shapes, verified_bf16
 
 
 class NativePrefix(unittest.TestCase):
+    def test_staging_fence_runs_once_after_base_admission_before_any_destination_write(self):
+        with TemporaryDirectory() as t:
+            root=Path(t);parts=encode_stripe(np.ones((128,128),'f4'));files=[];parent=bytes(32)
+            for i,b in enumerate(parts):
+                blob=frame('q',0,128,i,parent,b);files.append(blob);parent=hashlib.sha256(blob).digest()
+                (root/f'q.{i}').write_bytes(blob)
+            idx={'q':dict(shape=[128,128],size=list(map(len,files)),sha=[hashlib.sha256(b).hexdigest() for b in files])}
+            r=CompactReader(root,idx,direct=False);out=np.full(r.max_payload,211,'u1');seen=[]
+            def fence():
+                self.assertIn(('q',0,idx['q']['sha'][0]),r.receipts)
+                self.assertTrue(np.all(out==211))
+                seen.append(True)
+            r.load('q',4,out,before_write=fence)
+            self.assertEqual(seen,[True]);self.assertEqual(out.tobytes(),b''.join(parts))
+            out.fill(211)
+            def fail():raise RuntimeError('copy still owns staging')
+            with self.assertRaises(RuntimeError):r.load('q',1,out,before_write=fail)
+            self.assertTrue(np.all(out==211))
+            (root/'q.0').write_bytes(bytes(len(files[0])))
+            with self.assertRaises(ValueError):r.load('q',1,out,before_write=fence)
+            self.assertEqual(seen,[True]);self.assertTrue(np.all(out==211))
+
     def test_trace_inputs_do_not_grow_when_generation_history_is_extended(self):
         history=[1,2,3,4]
         first=step_inputs(history,0,True);history.append(7)

@@ -51,7 +51,7 @@ class CompactReader:
             wait(jobs)
         return ok and all(f.result() for f in jobs)
 
-    def load(self,name,depth,out):
+    def load(self,name,depth,out,*,before_write=None):
         m=self.index[name];rows,c=m['shape'];stripes=rows//128
         if (type(depth)!=int or depth not in range(1,5) or out.ndim!=1 or out.dtype!=np.uint8 or
                 not out.flags.c_contiguous or not out.flags.writeable or
@@ -87,6 +87,8 @@ class CompactReader:
             parents=self.receipts[key]
             body=np.ndarray((stripes,B),dtype='u1',buffer=raw,offset=HDR.size,strides=(F,1))
             end=offset+stripes*B
+            # All preceding work uses self.raw, never the DMA-owned destination.
+            if i==0 and before_write is not None:before_write()
             out[offset:end].reshape(stripes,B)[:]=body
             offset=end;total+=size;used+=1
         return used,total,offset

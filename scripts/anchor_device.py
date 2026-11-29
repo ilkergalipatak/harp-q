@@ -48,7 +48,8 @@ class Fused:
 
 
 class DirectEngine:
-    def __init__(self,root,index,lib,crc,*,plan=None,gpu_bytes=0,ram_bytes=0,auth_workers=1):
+    def __init__(self,root,index,lib,crc,*,plan=None,gpu_bytes=0,ram_bytes=0,auth_workers=1,
+                 fenced_upload=False,observe_fence=False):
         self.index=index;self.reader=CompactReader(root,index,direct=True,checksum=crc,auth_workers=auth_workers)
         self.op=Fused(lib);self.stream=torch.cuda.current_stream()
         self.host=torch.empty(self.reader.max_payload,dtype=torch.uint8,pin_memory=True)
@@ -62,9 +63,37 @@ class DirectEngine:
             count=sum(size for where,_,size in self.slots.values() if where==tier)
             self.pools[tier]=torch.empty(count,dtype=torch.uint8,device=dev)
         self.filled=set()
+        self.event=torch.cuda.Event() if fenced_upload else None
+        self.pending=False
+        self.observing_disk=False
+        self.fence_counts=dict(uploads=0,releases=0,disk_pending=0,disk_finished=0) if observe_fence else None
+
+    def release_host(self):
+        if self.pending:
+            if self.fence_counts is not None:
+                self.fence_counts['releases']+=1
+                if self.observing_disk and self.event.query():self.fence_counts['disk_finished']+=1
+            self.event.synchronize()
+            self.pending=False
+        self.observing_disk=False
+
+    def close(self):
+        try:self.release_host()
+        finally:self.reader.close()
 
     def upload(self,buf,nh2d):
-        buf.copy_(self.host[:nh2d],non_blocking=False)
+        if self.event is None:
+            buf.copy_(self.host[:nh2d],non_blocking=False)
+            return
+        if self.pending:raise RuntimeError('previous copy still owns host staging')
+        try:
+            buf.copy_(self.host[:nh2d],non_blocking=True)
+            self.event.record(self.stream)
+        except BaseException:
+            self.stream.synchronize()
+            raise
+        self.pending=True
+        if self.fence_counts is not None:self.fence_counts['uploads']+=1
 
     def linear(self,n,x,prefix):
         if x.device!=self.stream.device or self.stream!=torch.cuda.current_stream(x.device):
@@ -79,14 +108,19 @@ class DirectEngine:
         else:
             if source=='ram':
                 nread,nh2d=0,size
+                if self.event is not None:self.release_host()
                 self.host[:size].copy_(slot)
             else:
-                depth,nread,nh2d=self.reader.load(n,depth,self.host.numpy())
+                if self.event is not None and self.fence_counts is not None:
+                    self.observing_disk=self.pending and not self.event.query()
+                    self.fence_counts['disk_pending']+=int(self.observing_disk)
+                depth,nread,nh2d=self.reader.load(n,depth,self.host.numpy(),
+                    before_write=self.release_host if self.event is not None else None)
             # A missing optional stage is usable but cannot populate the full-prefix slot.
             admit=source=='disk' and tier is not None and depth==prefix[n]
             if admit and size!=nh2d:raise ValueError('cache slot length mismatch')
             buf=slot if admit and tier=='gpu' else self.device[:nh2d]
-            # Blocking H2D protects pinned staging reuse; all GPU accesses use one stream.
+            # Copy and kernel share the stream. The next CPU write must also wait for DMA.
             self.upload(buf,nh2d)
             if admit:
                 if tier=='ram':slot.copy_(self.host[:nh2d])

@@ -38,7 +38,8 @@ def run(a):
     if (not quality['verdict']['advance'] or check_table(index,table,4,1)!=quality['bill']
             or sha256_file(a.crc)!=LIB or sha256_file(a.fused)!=FUSED):raise ValueError('unsealed runtime')
     e=DirectEngine(a.packs,index,a.fused,native_checksum(a.crc),plan=plan,gpu_bytes=512<<20,
-                   ram_bytes=(384 if a.gib==2 else 2304)<<20,auth_workers=a.auth_workers)
+                   ram_bytes=(384 if a.gib==2 else 2304)<<20,auth_workers=a.auth_workers,
+                   fenced_upload=a.fenced_upload,observe_fence=a.fenced_upload and a.score_evidence is not None)
     net,state,order,shared,dev_shared=attach_shared(a.shared,index,e);state.prefix=plan
     cache=DynamicCache();sent=prompt
     probe=None
@@ -79,7 +80,11 @@ def run(a):
     if probe:proof['instrumented_steps']=probe.steps
     if witness:proof['score_witness']=witness.steps
     proof['auth_workers']=a.auth_workers
-    e.reader.close()
+    e.close()
+    proof['fenced_upload']=a.fenced_upload
+    proof['packet_allocations']=[e.reader.raw.nbytes,e.host.nbytes,e.device.nbytes,
+                                 e.pools['ram'].nbytes,e.pools['gpu'].nbytes]
+    if e.fence_counts is not None:proof['fence_counts']=e.fence_counts
     with a.proof.open('x') as f:json.dump(proof,f,sort_keys=True)
 
 
@@ -90,5 +95,6 @@ if __name__=='__main__':
     p.add_argument('hidden',type=Path,nargs=2)
     p.add_argument('--profile-warm',action='store_true')
     p.add_argument('--auth-workers',type=int,choices=(1,4),default=1)
+    p.add_argument('--fenced-upload',action='store_true',help='release pinned staging at first reuse')
     p.add_argument('--score-evidence',type=Path,help='untimed evidence only: directory for all FP32 score rows')
     run(p.parse_args())

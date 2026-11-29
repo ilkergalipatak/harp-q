@@ -7,7 +7,7 @@ import unittest
 
 
 class DeviceResidency(unittest.TestCase):
-    def _assert_corrupt_residual_rejected(self,lib):
+    def _assert_corrupt_residual_rejected(self,lib,fenced=False):
         # Called from the already-admitted physical GPU session, while its lock is held.
         import numpy as np
         import torch
@@ -25,7 +25,7 @@ class DeviceResidency(unittest.TestCase):
                     blob=frame('q',128*stripe,128,i,parent,body);parts[i].extend(blob);parent=sha256(blob).digest()
             idx={'q':dict(shape=[512,128],size=list(map(len,parts)),sha=[sha256(b).hexdigest() for b in parts])}
             for i,b in enumerate(parts):(root/f'q.{i}').write_bytes(b)
-            e=DirectEngine(root,idx,lib,crc32c,auth_workers=4);plan={'q':2}
+            e=DirectEngine(root,idx,lib,crc32c,auth_workers=4,fenced_upload=fenced);plan={'q':2}
             try:
                 x=torch.from_numpy(rng.standard_normal((1,1,128),dtype='f4')).cuda()
                 admitted=e.linear('q',x,plan).cpu()
@@ -35,7 +35,7 @@ class DeviceResidency(unittest.TestCase):
                     copy.assert_not_called();op.assert_not_called()
                 self.assertEqual(len(e.history),1)
                 stage.write_bytes(parts[1]);self.assertTrue(torch.equal(admitted,e.linear('q',x,plan).cpu()))
-            finally:e.reader.close()
+            finally:e.close()
 
     @unittest.skipUnless(os.environ.get('HARPQ_RESIDENCY_CUDA_LIB'),
                          'requires WSL physical RTX 4090 GPU 0, ext4 O_DIRECT and compiled HQRA library')
@@ -85,5 +85,30 @@ class DeviceResidency(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):e.linear('c',dev,plan)
             with self.assertRaises(ValueError):e.linear('a',dev,dict(plan,a=1))
             e.reader.close()
-            with self.subTest('warm corrupt residual never reaches upload or kernel'):
-                self._assert_corrupt_residual_rejected(lib)
+            for fenced in (False,True):
+                with self.subTest(corrupt_residual=True,fenced=fenced):
+                    self._assert_corrupt_residual_rejected(lib,fenced)
+            # No .cpu() or synchronization between projections. Back-to-back writes
+            # target the same pinned bytes and the same GPU scratch each time.
+            for depth in (1,2,3,4):
+                fixed=dict.fromkeys(plan,depth);size=sum(map(len,bodies['a'][:depth]))
+                q=DirectEngine(root,index,lib,crc32c,plan=fixed,gpu_bytes=size,ram_bytes=size,
+                               auth_workers=4,fenced_upload=True,observe_fence=True)
+                try:
+                    seq='abccbacab'
+                    # For depth four the first call falls back to three; the next must retry.
+                    outs=[q.linear(n,dev,fixed) for n in seq]
+                    used=min(3,depth)
+                    for n,out in zip(seq,outs,strict=True):
+                        np.testing.assert_allclose(out.cpu().numpy(),x@decode_stripe(bodies[n][:used],128).T,
+                                                   atol=2e-4,rtol=1e-4)
+                    if depth==4:
+                        self.assertFalse(q.filled)
+                        (root/'a.3').write_bytes(frames['a'][3])
+                        out=q.linear('a',dev,fixed)
+                        np.testing.assert_allclose(out.cpu().numpy(),x@decode_stripe(bodies['a'],128).T,
+                                                   atol=2e-4,rtol=1e-4)
+                        self.assertEqual(q.filled,{'a'})
+                    else:self.assertEqual(set(q.sources),{'disk','gpu','ram'})
+                finally:q.close()
+                self.assertEqual(q.fence_counts['uploads'],q.fence_counts['releases'])
