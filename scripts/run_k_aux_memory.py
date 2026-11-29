@@ -1,5 +1,6 @@
 """Four real shared-history Mistral forwards with allocator memory receipts in a fresh process."""
 import argparse,json
+from time import perf_counter_ns
 from pathlib import Path
 import numpy as np
 import torch
@@ -10,7 +11,7 @@ from audit_anchor_wire import CAL
 
 
 @torch.inference_mode()
-def run(a):
+def run(a,engine_factory=Engine,monitor=None):
     if (not any(l.split()[4]==str(a.parent) and ' - tmpfs ' in l for l in Path('/proc/self/mountinfo').read_text().splitlines())
             or any(p.exists() for p in a.hidden) or sha256_file(a.lib)!=LIB):raise ValueError('source visibility')
     cert=json.loads(bound_bytes(a.cert,CERT,1<<20));m=json.loads(bound_bytes(a.packs/'manifest.json',MANIFEST,1<<20))
@@ -18,37 +19,51 @@ def run(a):
     wsl.verify_cuda_mask(GPU);idle=wsl.check_idle(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
     mapping={f'model.layers.{i}.{v}':f'blk.{i}.{k}.weight' for i in range(32) for k,v in ROLES.items()}
-    e=Engine(a.packs,m['index'],mapping,native_checksum(a.lib))
-    ids=panel(a.cal,CAL,16)[0].tolist();cache=DynamicCache()
+    row_index=getattr(a,'row',0)
+    ids=panel(a.cal,CAL,16)[row_index].tolist();cache=DynamicCache()
     def mem():
         torch.cuda.synchronize()
         return [torch.cuda.memory_allocated(),torch.cuda.max_memory_allocated(),
                 torch.cuda.memory_reserved(),torch.cuda.max_memory_reserved()]
     torch.cuda.init();torch.cuda.reset_peak_memory_stats();start=mem()
+    setup_start=perf_counter_ns()
+    e=engine_factory(a.packs,m['index'],mapping,native_checksum(a.lib))
     net,state,order=attach_k_model(a.packs,m,e,PackedAux if a.mode=='packed' else None)
     ready=mem();aux=e.traffic.copy();modules=(net.model.embed_tokens,net.lm_head)
+    setup_ns=perf_counter_ns()-setup_start
+    if monitor is not None:initial=monitor.scope();empty=e.occupancy()
     storage=[sum(v.nbytes for v in list(mod.parameters())+list(mod.buffers())) for mod in modules]
     sent=ids[:16];steps=[];rows=[]
     for i in range(4):
         e.reset();state.names.clear();state.prefix='full'
+        if monitor is not None:
+            io0=monitor.read_bytes();torch.cuda.synchronize();t0=perf_counter_ns()
         ret=net(input_ids=torch.tensor([sent],device='cuda'),use_cache=True,past_key_values=cache)
+        if monitor is not None:
+            token=int(ret.logits[0,-1].argmax().item());torch.cuda.synchronize()
+            elapsed=perf_counter_ns()-t0;io1=monitor.read_bytes()
         if state.names!=order or ret.past_key_values is not cache:raise ValueError('incorrect decoder')
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if len(kv)!=64 or any(not a.is_cuda or a.shape!=(1,8,16+i,128) for a in kv):raise ValueError('bad KV')
         row=ret.logits[0,-1].cpu().numpy().copy();del ret
         steps.append(dict(input=sent[-1],count=len(sent),token=int(row.argmax()),kv=sum(v.nbytes for v in kv),
                           memory=mem(),traffic=e.traffic.copy()))
+        if monitor is not None:
+            if token!=steps[-1]['token']:raise ValueError('emission mismatch')
+            steps[-1].update(ns=elapsed,io=[io0,io1],sources=e.sources.copy(),occupied=e.occupancy(),scope=monitor.scope())
         rows.append(row);sent=[ids[16+i]]
     stats=[[mod.expanded_rows,mod.peak_rows] for mod in modules] if a.mode=='packed' else []
     final=mem();p=a.out/'scores.npy'
     with p.open('xb') as f:np.save(f,np.stack(rows),allow_pickle=False)
     write(a.out/'run.json',dict(mode=a.mode,seal=MANIFEST,cert=CERT,cal=CAL,gpu=GPU,idle=idle,
-          start=start,ready=ready,final=final,aux=aux,storage=storage,steps=steps,rows=stats,scores=sha256_file(p)))
+          start=start,ready=ready,final=final,aux=aux,storage=storage,steps=steps,rows=stats,scores=sha256_file(p),
+          **(dict(initial=initial,empty=empty,setup_ns=setup_ns,slots=e.slots,row=row_index,gib=a.gib,extra=a.extra,
+                  pid=monitor.pid,scope=monitor.path.name) if monitor is not None else {})))
     print(a.mode,ready,final,flush=True)
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('mode',choices=['dense','packed'])
     for n in ('parent','packs','cert','cal','lib','out'):p.add_argument(n,type=Path)
-    p.add_argument('hidden',nargs=3,type=Path);a=p.parse_args()
+    p.add_argument('hidden',nargs=3,type=Path);p.add_argument('--row',type=int,choices=(0,1),default=0);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
