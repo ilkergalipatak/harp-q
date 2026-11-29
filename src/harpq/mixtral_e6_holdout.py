@@ -5,8 +5,8 @@ PREFILL, DECODE, WINDOWS = 6, 32, 24
 LENGTH = PREFILL + DECODE
 
 
-def select_windows(corpus, old, count=WINDOWS):
-    rng = np.random.Generator(np.random.PCG64(620291))
+def select_windows(corpus, old, count=WINDOWS, *, seed=620291):
+    rng = np.random.Generator(np.random.PCG64(seed))
     used = list(old)
     def grams(s, n):
         return {tuple(corpus[j:j+12]) for j in range(s, s+n-11)}

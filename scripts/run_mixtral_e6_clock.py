@@ -24,6 +24,7 @@ from harpq.mixtral_e6_budget import SLOT,placement
 from harpq.mixtral_e6_clock import ORDER
 from harpq.mixtral_e6_holdout import WINDOWS,LENGTH
 from harpq.mixtral_e6_residual import expert_depths
+from harpq.mixtral_e6_replica import FRESH_SEAL,expected_reads
 from harpq.mixtral_plan import CONFIG_SHA,FIRST_SHA
 from harpq.mixtral_vo import stage
 from harpq.torch_projection import ProjectionSession
@@ -83,10 +84,15 @@ def lane(a,cfg,layout,pins,rotary,emb,ids,arm,mode,reference,*,warm):
                 hi.update(h.cpu().contiguous().numpy().tobytes()); hl.update(l1.cpu().contiguous().numpy().tobytes())
                 rows.append(dict(window=j,pos=pos,token=int(ids[j,pos]),ns=elapsed,
                                  read=bytecount()-before,route=ids1[-1].tolist()))
+                if a.replica: rows[-1]['q0']=routes  # outside the clock, including all six prefill routes
         counts={k:dict(owner.counts) for k,owner in [('attention0',a0),('attention1',a1),('experts0',e0)]}
     if not warm:
-        require((hi.hexdigest(),hl.hexdigest(),counts)==(reference['inputs'],reference['logits'],reference['counts']),
-                'clock path diverged from verified numerical or I/O reference')
+        if a.replica:
+            require(expected_reads([r['q0'] for r in rows],mode)==[r['read'] for r in rows],
+                    'actual per-step direct reads disagree with the packet plan')
+        else:
+            require((hi.hexdigest(),hl.hexdigest(),counts)==(reference['inputs'],reference['logits'],reference['counts']),
+                    'clock path diverged from verified numerical or I/O reference')
         require(sum(opened.values())==5120*SLOT and set(opened)==set(slots),'changed total VRAM reservation')
     return dict(rows=rows,inputs=hi.hexdigest(),logits=hl.hexdigest(),counts=counts,
                 opened=opened,before=board,after=telemetry())
@@ -100,7 +106,8 @@ def run(a):
             re.search(r'^TracerPid:\s+0$',Path('/proc/self/status').read_text(),re.M),'invalid timing runtime')
     previous=json.loads(bound_bytes(a.reference/'result.json',BUDGET_SHA,1<<20))
     require(previous['gpu']==GPU and previous['panel']==SEAL and previous['plan']['donor']==3,'wrong archive')
-    seal=json.loads(bound_bytes(a.panel/'seal.json',SEAL,65536))
+    panel=FRESH_SEAL if a.replica else SEAL
+    seal=json.loads(bound_bytes(a.panel/'seal.json',panel,65536))
     ids=np.load(BytesIO(bound_bytes(a.panel/'ids.npy',seal['ids'],1<<20)),allow_pickle=False)
     require(ids.shape==(WINDOWS,LENGTH) and ids.dtype==np.int64,'input shape mismatch')
     cd=json.loads(bound_bytes(a.meta/'config.json',CONFIG_SHA,65536)); layout=geometry(cd)
@@ -111,17 +118,20 @@ def run(a):
     with safe_open(a.first,framework='pt',device='cpu') as f:
         tab=f.get_slice('model.embed_tokens.weight')
         emb=torch.stack([torch.cat([tab[int(i):int(i)+1] for i in row]) for row in ids]).float().cuda()
-    a.out.mkdir(mode=0o700); files=[]
+    a.out.mkdir(mode=0o700); files=[]; checks={}
     for rep,order in enumerate(ORDER):
         for arm,mode in order:
             args=(a,cfg,layout,pins,rotary,emb,ids,arm,mode,previous['arms'][arm][mode])
             lane(*args,warm=True)
             print('start',rep,arm,mode,flush=True)
             result=lane(*args,warm=False)
+            if a.replica:
+                signature=(result['inputs'],result['logits'],[(r['route'],r['q0']) for r in result['rows']])
+                require(signature==checks.setdefault(arm,signature),'placement/repeat changed fresh-panel numerics')
             name=f'{rep}-{arm}-{mode}.json'
             dump(a.out/name,result); files.append([name,sha256_file(a.out/name)])
             print('verified',name,flush=True)
-    dump(a.out/'result.json',dict(gpu=GPU,library=CLOCK_SHA,prior=BUDGET_SHA,panel=SEAL,idle=idle,
+    dump(a.out/'result.json',dict(gpu=GPU,library=CLOCK_SHA,prior=BUDGET_SHA,panel=panel,idle=idle,
          clock='perf_counter_ns+cuda_device_synchronize',warmup='fresh separate cache: 6 prefill + 4 decode',
          script=sha256_file(Path(__file__)),files=files))
 
@@ -130,4 +140,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('lib','reference','panel','meta','first','packs','base-package','out'):
         p.add_argument('--'+n,type=Path,required=True)
+    p.add_argument('--replica',action='store_true',help='pinned independent panel; verify direct reads and paired logit identity')
     with wsl.gpu_lock(GPU): run(p.parse_args())
