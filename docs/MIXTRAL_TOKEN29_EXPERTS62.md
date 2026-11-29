@@ -1,5 +1,7 @@
 # Blok 0'da uzman 6, uzman 2 ve karışım katsayıları: 29. token
 
+Takip: [24 yeni metinde, 768 konumluk ön kayıtlı test](MIXTRAL_E6_HOLDOUT.md).
+
 **Sonuç:** Bu konumda iki V/O politikasında da blok 1'de uzman 3'ün
 seçimde kalıp kalmamasını blok 0'daki **uzman 6'nın ağırlıklandırılmamış
 çıktısı** belirledi. Uzman 6 kuantize yoldan gelince bütün hücrelerde

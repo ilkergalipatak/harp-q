@@ -10,7 +10,10 @@ localized the route-changing signal to the MoE output: the same block-0 experts 
 propagated the upstream attention difference in both arms. The [eight-cell expert test](MIXTRAL_TOKEN29_EXPERTS62.md)
 isolated the raw block-0 E6 output: replacing it removed block-1 E3 in every paired
 condition. The mixing pair altered scores but never removed E3 without replacing E6.
-Next: check frequency on held-out positions before proposing a precision policy.
+The [pre-sealed 768-position holdout](MIXTRAL_E6_HOLDOUT.md) repaired 19/212 vs 13/238
+wrong block-1 sets (sustained V/O-W6 vs W6→W4), breaking two correct sets in each.
+Next: test E6 with additional progressive stages on the *quantized* input, without a
+BF16 teacher activation, before claiming a deployable precision or I/O benefit.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
