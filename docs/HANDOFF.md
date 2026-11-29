@@ -16,6 +16,9 @@ The [real E6-W6 residual experiment](MIXTRAL_E6_RESIDUAL.md) retained 4/17 and 1
 of the matched-history oracle net gain; live histories gained 13 and 4 routes / 768.
 Extra direct reads: 13,730,447,360 / 15,739,781,120 B at fixed cache, or 47,841,280 B
 in either arm with 72 MiB more E6 GPU slots. No runtime default change.
+The [equal-VRAM transfer](MIXTRAL_E6_EQUAL_BUDGET.md) retained both gains with an observed
+1,280 MiB packet pool: donating 28 MiB of attention slack and 44 MiB from E3 reduced
+total reads versus unchanged E6-W6 by 28.93% / 39.86%, still above the E6-W4 control.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
