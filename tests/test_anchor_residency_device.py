@@ -7,6 +7,36 @@ import unittest
 
 
 class DeviceResidency(unittest.TestCase):
+    def _assert_corrupt_residual_rejected(self,lib):
+        # Called from the already-admitted physical GPU session, while its lock is held.
+        import numpy as np
+        import torch
+        from unittest.mock import patch
+        from anchor_device import DirectEngine
+        from harpq.anchor_packets import frame,encode_stripe
+        from harpq.integrity import crc32c
+
+        rng=np.random.default_rng(4139)
+        with TemporaryDirectory() as temp:
+            root=Path(temp);parts=[bytearray() for _ in range(4)]
+            for stripe in range(4):
+                parent=bytes(32)
+                for i,body in enumerate(encode_stripe(rng.standard_normal((128,128),dtype='f4'))):
+                    blob=frame('q',128*stripe,128,i,parent,body);parts[i].extend(blob);parent=sha256(blob).digest()
+            idx={'q':dict(shape=[512,128],size=list(map(len,parts)),sha=[sha256(b).hexdigest() for b in parts])}
+            for i,b in enumerate(parts):(root/f'q.{i}').write_bytes(b)
+            e=DirectEngine(root,idx,lib,crc32c,auth_workers=4);plan={'q':2}
+            try:
+                x=torch.from_numpy(rng.standard_normal((1,1,128),dtype='f4')).cuda()
+                admitted=e.linear('q',x,plan).cpu()
+                stage=root/'q.1';bad=parts[1].copy();bad[-1]^=1;stage.write_bytes(bad)
+                with patch.object(e,'upload',wraps=e.upload) as copy,patch.object(e,'op',wraps=e.op) as op:
+                    with self.assertRaisesRegex(ValueError,'admitted'):e.linear('q',x,plan)
+                    copy.assert_not_called();op.assert_not_called()
+                self.assertEqual(len(e.history),1)
+                stage.write_bytes(parts[1]);self.assertTrue(torch.equal(admitted,e.linear('q',x,plan).cpu()))
+            finally:e.reader.close()
+
     @unittest.skipUnless(os.environ.get('HARPQ_RESIDENCY_CUDA_LIB'),
                          'requires WSL physical RTX 4090 GPU 0, ext4 O_DIRECT and compiled HQRA library')
     def test_demand_fill_partial_retry_and_independent_tiers(self):
@@ -54,3 +84,6 @@ class DeviceResidency(unittest.TestCase):
             run('a',2,'gpu',0,0);run('b',2,'ram',0,row)
             with self.assertRaises(FileNotFoundError):e.linear('c',dev,plan)
             with self.assertRaises(ValueError):e.linear('a',dev,dict(plan,a=1))
+            e.reader.close()
+            with self.subTest('warm corrupt residual never reaches upload or kernel'):
+                self._assert_corrupt_residual_rejected(lib)

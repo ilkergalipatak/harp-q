@@ -38,17 +38,29 @@ def run(a):
     if (not quality['verdict']['advance'] or check_table(index,table,4,1)!=quality['bill']
             or sha256_file(a.crc)!=LIB or sha256_file(a.fused)!=FUSED):raise ValueError('unsealed runtime')
     e=DirectEngine(a.packs,index,a.fused,native_checksum(a.crc),plan=plan,gpu_bytes=512<<20,
-                   ram_bytes=(384 if a.gib==2 else 2304)<<20)
+                   ram_bytes=(384 if a.gib==2 else 2304)<<20,auth_workers=a.auth_workers)
     net,state,order,shared,dev_shared=attach_shared(a.shared,index,e);state.prefix=plan
     cache=DynamicCache();sent=prompt
+    probe=None
+    if a.profile_warm:
+        from anchor_step_probe import StepProbe
+        probe=StepProbe(e)
+    witness=None
+    if a.score_evidence:
+        from anchor_score_witness import ScoreWitness
+        witness=ScoreWitness(e.reader,a.score_evidence)
     torch.cuda.synchronize();print('READY',monotonic_ns(),flush=True)
     for j in range(h):
+        if witness:witness.start()
+        if probe and j:probe.start()
         ids=torch.tensor([sent],device='cuda',dtype=torch.int64)
         y=net(input_ids=ids,past_key_values=cache,use_cache=True)
         row=y.logits[0,-1]
         if y.past_key_values is not cache or row.shape!=(32000,) or not torch.isfinite(row).all().item():
             raise ValueError('bad scores or KV')
         token=int(row.argmax().item())  # host-visible result before emitting it
+        if probe and j:probe.stop()
+        if witness:witness.end(y.logits)
         print('TOKEN',j,sent[-1],token,monotonic_ns(),flush=True)
         if j+1==h:break
         nxt=token if a.mode=='own' else fixed[j]
@@ -64,6 +76,10 @@ def run(a):
         bills.append(resident_ledger(index,plan,order,e.history[cut],e.sources[cut],e.slots,i!=0))
     proof=dict(quality=QUALITY,table=sha,fused=FUSED,manifest=MANIFEST,shared_manifest=SHARED,
                shared=shared,shared_device=dev_shared,kv_bytes=sum(v.nbytes for v in kv),bills=bills)
+    if probe:proof['instrumented_steps']=probe.steps
+    if witness:proof['score_witness']=witness.steps
+    proof['auth_workers']=a.auth_workers
+    e.reader.close()
     with a.proof.open('x') as f:json.dump(proof,f,sort_keys=True)
 
 
@@ -72,4 +88,7 @@ if __name__=='__main__':
     for k in ('shared','packs','quality','table','crc','fused','proof'):p.add_argument(k,type=Path)
     p.add_argument('gib',type=int,choices=(2,4));p.add_argument('mode',choices=('common','own'))
     p.add_argument('hidden',type=Path,nargs=2)
+    p.add_argument('--profile-warm',action='store_true')
+    p.add_argument('--auth-workers',type=int,choices=(1,4),default=1)
+    p.add_argument('--score-evidence',type=Path,help='untimed evidence only: directory for all FP32 score rows')
     run(p.parse_args())

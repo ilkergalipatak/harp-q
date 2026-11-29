@@ -48,8 +48,8 @@ class Fused:
 
 
 class DirectEngine:
-    def __init__(self,root,index,lib,crc,*,plan=None,gpu_bytes=0,ram_bytes=0):
-        self.index=index;self.reader=CompactReader(root,index,direct=True,checksum=crc)
+    def __init__(self,root,index,lib,crc,*,plan=None,gpu_bytes=0,ram_bytes=0,auth_workers=1):
+        self.index=index;self.reader=CompactReader(root,index,direct=True,checksum=crc,auth_workers=auth_workers)
         self.op=Fused(lib);self.stream=torch.cuda.current_stream()
         self.host=torch.empty(self.reader.max_payload,dtype=torch.uint8,pin_memory=True)
         self.device=torch.empty_like(self.host,device=self.stream.device)
@@ -62,6 +62,9 @@ class DirectEngine:
             count=sum(size for where,_,size in self.slots.values() if where==tier)
             self.pools[tier]=torch.empty(count,dtype=torch.uint8,device=dev)
         self.filled=set()
+
+    def upload(self,buf,nh2d):
+        buf.copy_(self.host[:nh2d],non_blocking=False)
 
     def linear(self,n,x,prefix):
         if x.device!=self.stream.device or self.stream!=torch.cuda.current_stream(x.device):
@@ -84,7 +87,7 @@ class DirectEngine:
             if admit and size!=nh2d:raise ValueError('cache slot length mismatch')
             buf=slot if admit and tier=='gpu' else self.device[:nh2d]
             # Blocking H2D protects pinned staging reuse; all GPU accesses use one stream.
-            buf.copy_(self.host[:nh2d],non_blocking=False)
+            self.upload(buf,nh2d)
             if admit:
                 if tier=='ram':slot.copy_(self.host[:nh2d])
                 self.filled.add(n)

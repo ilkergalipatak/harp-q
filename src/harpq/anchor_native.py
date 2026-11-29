@@ -1,5 +1,6 @@
 """Direct HQRA stage reader. One aligned read buffer, caller-owned compact destination."""
 from hashlib import sha256
+from concurrent.futures import ThreadPoolExecutor,wait
 import os
 import stat
 import numpy as np
@@ -8,7 +9,8 @@ from .integrity import crc32c
 
 
 class CompactReader:
-    def __init__(self, root, index, *, direct=True, checksum=crc32c):
+    def __init__(self, root, index, *, direct=True, checksum=crc32c, auth_workers=1):
+        if type(auth_workers)!=int or auth_workers not in (1,4):raise ValueError('auth_workers must be 1 or 4')
         if direct and not hasattr(os,'O_DIRECT'):raise RuntimeError('O_DIRECT unavailable on this platform')
         largest=payload=0
         for n,m in index.items():
@@ -25,6 +27,29 @@ class CompactReader:
         self.root,self.index,self.direct,self.checksum=root,index,direct,checksum
         self.max_payload=payload
         self.receipts={}
+        self.workers=auth_workers;self.pool=None
+
+    def close(self):
+        if self.pool is not None:self.pool.shutdown(wait=True);self.pool=None
+
+    def _check_frames(self,raw,F,links):
+        # links are per-position digests of complete frames in the manifest-verified
+        # stage. Never use this path to admit new frames. The raw buffer has one owner.
+        def check_slice(lo,hi):
+            return all(sha256(raw[j*F:(j+1)*F]).digest()==links[j] for j in range(lo,hi))
+        n=len(links);w=min(n,self.workers)
+        if w==1:return check_slice(0,n)
+        if self.pool is None:self.pool=ThreadPoolExecutor(max_workers=self.workers-1)
+        jobs=[]
+        try:
+            for k in range(1,w):
+                jobs.append(self.pool.submit(check_slice,n*k//w,n*(k+1)//w))
+            ok=check_slice(0,n//w)
+        finally:
+            # Even on corruption or partial submission, the next load may not overwrite
+            # self.raw while any worker is still reading it.
+            wait(jobs)
+        return ok and all(f.result() for f in jobs)
 
     def load(self,name,depth,out):
         m=self.index[name];rows,c=m['shape'];stripes=rows//128
@@ -44,10 +69,12 @@ class CompactReader:
                 s=os.fstat(f.fileno())
                 if not stat.S_ISREG(s.st_mode) or s.st_size!=size or f.readinto(raw)!=size:
                     raise ValueError('unexpected stage length or short direct read')
-            digest=sha256(raw).hexdigest()
-            if digest!=m['sha'][i]:raise ValueError('stage file no longer matches manifest')
             F,B=frame_size(c,i),length(c,i)
-            key=(name,i,digest)
+            key=(name,i,m['sha'][i])
+            if self.workers>1 and key in self.receipts:
+                if not self._check_frames(raw.toreadonly(),F,self.receipts[key]):
+                    raise ValueError('stage frame no longer matches admitted digest')
+            elif sha256(raw).hexdigest()!=m['sha'][i]:raise ValueError('stage file no longer matches manifest')
             if key not in self.receipts:
                 # Admit CRC, identity, padding and ancestry once. Subsequent identical
                 # byte strings are SHA-verified on every read, never trusted by inode.
