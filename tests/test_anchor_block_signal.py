@@ -1,9 +1,26 @@
 import unittest
 import numpy as np
+from pathlib import Path
+import sys
 from harpq.anchor_block_signal import best_pair, depth_groups, single, pair_plan, apply_grouped
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+from audit_anchor_blocks import choose_by_rows, rank_corr, compare_gate
 
 
 class BlockSignal(unittest.TestCase):
+    def test_independent_pair_enumeration_gate_and_proxy_ranking(self):
+        base=np.arange(32.)/20
+        rows={'w6':base}
+        for k in range(32):
+            rows[f'b{k}-4']=base+(k+1)/100
+            rows[f'b{k}-8']=base-(k+1)/100
+        self.assertEqual(choose_by_rows(rows)[:2],(0,31))
+        self.assertAlmostEqual(rank_corr([1,1,2],[4,4,3]),-1)
+        a=np.arange(64.)/30
+        self.assertTrue(compare_gate(a-.02,a,a-.01,-.02)['pass'])
+        self.assertFalse(compare_gate(a-.02,a,a-.03,-.02)['pass'])
+        self.assertFalse(compare_gate(a-.02,a,a-.01,.001)['pass'])
+
     def test_projection_preserves_world_sample_and_position_order(self):
         x=np.arange(4*3*2*5).reshape(12,2,5)
         plans=[single(7,d) if d!=3 else single() for d in (4,3,2,4)]
