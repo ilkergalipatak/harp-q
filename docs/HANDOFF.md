@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest: [Mistral demand-read frame verification on GPU 0](ANCHOR_FRAME_AUTH.md).**
+**Latest: [single-staging Mistral transfer overlap](ANCHOR_TRANSFER_FENCE.md).**
+Compared with the four-worker authenticated blocking path, GPU 0 passed
+8/8 development pairs: mean warm seconds/token 3.264 → 2.237 (2 GiB),
+2.050 → 1.402 (4 GiB), at identical bytes and packet allocations.
+32 own-history + 32 common-history emissions matched independent
+full-vocabulary no-KV references. Isolated 197-copy control: 187.10 /
+179.62 ms (blocking / queued). WSL and Mac audits identical; no GPU job left.
+WSL `$r/anchor-fence.vFlEmh`, Mac `build/anchor-fence-vFlEmh`.
+Freeze explicit `--auth-workers 4 --fenced-upload` for native-system
+qualification, not a change of default or evidence against Q4_K_M.
+Next: prove both actual native client PIDs' 2,560 MiB VRAM cap and
+private cold-file admission before the sealed system run. Native Ubuntu
+SSH still timed out; do not promote to classic Transformer or full MoE yet.
+
+**Previous: [Mistral demand-read frame verification on GPU 0](ANCHOR_FRAME_AUTH.md).**
 Frozen model/placement and byte plan unchanged. Eight of eight developer A/B
 pairs passed; mean warm seconds/token 4.378 → 3.256 at 2 GiB, 2.840 → 2.027
 at 4 GiB. All serial/parallel logits bit-identical; independently checked
