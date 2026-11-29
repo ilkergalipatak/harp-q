@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest: [smaller progressive K-anchor development control](MISTRAL_K_ANCHOR.md).**
+**Latest: [selective omission of Mistral K residual packets](MISTRAL_K_TAIL_SELECTION.md).**
+GPU 0, no new downloads. Training-only selection of 16 final packets beat
+its equal-byte complement on two fresh 4,096-target panels (PPL −8.98%
+and −10.25%). Chosen vs full: +0.17% / +0.96% PPL. WikiText passed;
+Shakespeare's one-sided 95% upper bounds vs full and external Q4_K_M
+were +1.75% and +1.27%, both above 1%: **reject promotion**.
+125,894,656 fewer aligned projection bytes per forward; not a timing or
+physical-storage measurement. Missing packets physically excluded in
+the workers. WSL `$r/ktail.q0eNje`; Mac `build/ktail-q0eNje`; audits
+byte-identical, 696 tests passed on WSL, GPU idle. Do not reuse these
+panels for tuning or run a deployment benchmark for this candidate.
+Next: training-only test of missing-bit reconstruction, accounting for
+all extra bytes; native equal-total-client system gate remains outstanding.
+
+**Previous: [smaller progressive K-anchor development control](MISTRAL_K_ANCHOR.md).**
 GPU 0 matched all 485 GGML FP32 matrix-prefix hashes, with only packed
 planes visible. The full conventional anchor passed the two open language
 panels at 4,187,357,184 aligned projection bytes per forward (23.53% below
