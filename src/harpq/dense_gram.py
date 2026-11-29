@@ -62,3 +62,13 @@ def screen_gate(control, candidate):
     ci = np.quantile(boot,[.025,.975])
     return dict(ratios=ratio.tolist(),mean=float(ratio.mean()),ci=ci.tolist(),
                 passed=bool(ratio.max()<=1 and ratio.mean()<=.90 and ci[1]<1))
+
+
+def check_original_replay(reference, actual):
+    x,y=(np.asarray(t,dtype=np.float64) for t in (reference,actual))
+    if x.shape!=(64,) or y.shape!=x.shape or not np.isfinite([x,y]).all():
+        raise ValueError('not the archived 64-window panel')
+    delta=float(np.abs(x-y).max())
+    if delta>2e-4:
+        raise ValueError(f'original checkpoint window NLL mismatch: {delta}')
+    return delta

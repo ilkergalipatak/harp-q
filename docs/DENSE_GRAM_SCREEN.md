@@ -42,6 +42,14 @@ sınır; token/katman seçimleri veya yeni temsiller hakkında imkânsızlık is
    katmanlar ve tüm model NLL karşılaştırmasına kaynak ayır. Geçmezse
    bu adayı bu panelde yeniden ayarlama; sonucu sakla.
 
+**Ayrı taşınabilirlik kontrolü:** Taramanın sayısal kararı ne olursa olsun,
+geçerli iki shard ile kaynak modeli WSL'de arşivlenmiş 64×64 gerçek hedefe
+uygula. Tüm 32 katman/224 projeksiyon, özgün ağırlıklar ile TF32 kapalı FP32
+hesap; yalnız bir yoğun projeksiyon GPU'da, ortak başlık/embedding ayrı.
+64 pencerenin her birinin NLL değeri eski Ubuntu kaydına 0,0002 nat içinde
+gelmeli. Bu önceden kullanılmış panelde yalnız referans ortamı doğrulanır:
+yeni adayın tam model kalitesi, native HARP-Q hız/bellek testi değildir.
+
 ## Son hedefin kanıtı
 
 Bir Q/K/V taramasının geçmesi yeterli değildir. Yeni metinle tam Mistral

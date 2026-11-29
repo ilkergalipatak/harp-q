@@ -1,12 +1,19 @@
 import unittest
 import numpy as np
 
-from harpq.dense_gram import gram_sweep, gram_pair, screen_gate
+from harpq.dense_gram import gram_sweep, gram_pair, screen_gate, check_original_replay
 from harpq.quantization import quantize_progressive
 from harpq.group_balance import balanced_w4
 
 
 class DenseGramTests(unittest.TestCase):
+    def test_original_replay_cannot_cancel_window_errors(self):
+        old = np.ones(64)
+        new = old.copy(); new[:2] += [.01,-.01]
+        with self.assertRaises(ValueError):
+            check_original_replay(old,new)
+        self.assertLess(check_original_replay(old,old+1e-6),2e-6)
+
     def test_screen_gates_individual_matrices_not_just_the_mean(self):
         x = np.ones((3,24))
         self.assertTrue(screen_gate(x, .8*x)['passed'])
