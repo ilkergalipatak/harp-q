@@ -54,8 +54,8 @@ def source(block,layout,shared,ids,a):
     return rows
 
 
-def bind(block,layout,receipt,a,stack,p):
-    options=group_options(a.package,RECEIPT,'demand-stage',TABLE)
+def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE):
+    options=group_options(a.package,receipt_pin,'demand-stage',table_pin)
     def open_group(path):
         return ProjectionSession(a.library,path,0,0,**options(path))
     att=stack.enter_context(open_group(a.package/'attention'))

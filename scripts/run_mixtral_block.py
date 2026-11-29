@@ -84,7 +84,8 @@ def all_experts_forward(moe,hidden):
     return out.reshape_as(hidden),logits
 
 
-def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None,elapsed_ns=None,before_group=None):
+def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None,elapsed_ns=None,before_group=None,
+            *,return_device_hidden=False):
     require(x.dtype in (torch.float32,torch.bfloat16) and
             (elapsed_ns is None or witness_prefix is None),'invalid block timing or dtype')
     cache=DynamicCache();pos=0;h=[];router=[];top=[];old=None
@@ -119,8 +120,10 @@ def forward(block,rotary,cfg,x,groups,check=None,witness_prefix=None,elapsed_ns=
                 print('harpq_moe_end',witness_prefix,pos-size,file=sys.stderr,flush=True)
             check(routes,block_delta)
         h.append(y[0]);router.append(logits);top.append(ids)
-    return {k:(v.float() if v.dtype==torch.bfloat16 else v).detach().cpu().numpy() for k,v in dict(hidden=torch.cat(h),router=torch.cat(router),
+    hidden=torch.cat(h)
+    values={k:(v.float() if v.dtype==torch.bfloat16 else v).detach().cpu().numpy() for k,v in dict(hidden=hidden,router=torch.cat(router),
              top2=torch.cat(top),key=cache.key_cache[0],value=cache.value_cache[0]).items()}
+    return (values,hidden.unsqueeze(0)) if return_device_hidden else values
 
 
 def run(a):
