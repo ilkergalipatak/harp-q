@@ -5,6 +5,32 @@ from harpq.mixtral_plan import FIRST, block_tensors
 
 
 class DepthTest(unittest.TestCase):
+    def test_retention_audit_accounts_for_each_request_and_resets_at_layer_boundary(self):
+        from harpq.mixtral_depth import compulsory_reads
+        extent=('harpq_extent',5,7,0,4096); other=('harpq_extent',5,8,0,4096)
+        begin=('harpq_moe_begin',32,0); seen=set()
+        self.assertEqual(list(compulsory_reads([begin,extent,extent,other],seen,[3,1,8192])),[begin,extent,other])
+        self.assertEqual(list(compulsory_reads([extent],seen,[1,1,0])),[])
+        with self.assertRaises(ValueError):list(compulsory_reads([extent],set(),[1,1,0]))
+    def test_extension_uses_block_two_not_zero_as_baseline(self):
+        from harpq.mixtral_depth import extended_summary
+        high=np.ones((5,8,56)); mixed=high.copy()
+        mixed[0]+=.5; mixed[2]+=.125; mixed[3]+=.08; mixed[4]+=.25
+        r=extended_summary(mixed,high)
+        self.assertEqual(r['net']['interval'],[.125,.125])
+        self.assertEqual(r['direction'],'increase')
+        self.assertLess(r['adjacent'][2]['mean'],0)
+
+    def test_new_contexts_reject_repeated_old_text_and_wrong_offsets(self):
+        from harpq.mixtral_depth import fresh_tokens,STARTS
+        corpus=np.random.default_rng(87).integers(0,32000,334660)
+        starts=[3000+5000*i for i in range(64)]
+        old=np.stack([corpus[i:i+65] for i in starts])
+        self.assertEqual(fresh_tokens(corpus,starts,old).shape,(9,62))
+        with self.assertRaises(ValueError):fresh_tokens(corpus,starts,old[::-1])
+        corpus[STARTS[1]:STARTS[1]+12]=old[1,:12]
+        with self.assertRaises(ValueError):fresh_tokens(corpus,starts,old)
+
     def test_layer_inventory_cannot_substitute_block_zero_or_third_shard(self):
         second='model-00002-of-00019.safetensors'
         keys=sorted(block_tensors(1))

@@ -1,4 +1,4 @@
-"""A two-session LRU over immutable, independently verified v2 expert directories."""
+"""A bounded LRU (two sessions by default) over independently verified v2 experts."""
 from collections import OrderedDict
 from contextlib import contextmanager
 from hashlib import sha256
@@ -21,7 +21,9 @@ class LazyExperts:
     open_session must use the ordinary verifying native reader. No expert path check
     is allowed until a nonempty projection requests one of its matrices.
     """
-    def __init__(self,root,digest,device,open_session):
+    def __init__(self,root,digest,device,open_session,*,capacity=2):
+        if type(capacity) is not int or not 2<=capacity<=8:raise ValueError('expected 2..8 expert seats')
+        self.capacity=capacity
         self.root=Path(root)
         doc=json.loads(bound_bytes(self.root/'expert-set.json',digest,65536))
         if set(doc)!={'version','experts'} or type(doc['version']) is not int or doc['version']!=1 or len(doc['experts'])!=8:
@@ -59,7 +61,7 @@ class LazyExperts:
         if i not in self._live:
             path=self.root/f'expert-{i}';manifest=path/'manifest.json'
             bound_bytes(manifest,self.digests[i],16<<20)
-            if len(self._live)==2:
+            if len(self._live)==self.capacity:
                 victim=next(v for v in self._live if self._protected is None or v not in self._protected)
                 self._live.pop(victim).close()
             session=self._open(path)

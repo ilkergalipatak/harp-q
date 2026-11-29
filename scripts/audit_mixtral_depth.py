@@ -10,7 +10,7 @@ from audit_mixtral_traffic import inventory,verify_trace
 from audit_mixtral_vo import checked
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
-from harpq.mixtral_depth import depth_summary
+from harpq.mixtral_depth import depth_summary,extended_summary,compulsory_reads,new_panel,NEW_IDS_SHA
 from harpq.mixtral_horizon import token_errors
 from harpq.mixtral_phase import packet_plan,read_panel
 from harpq.mixtral_wsl import verify_admission
@@ -22,11 +22,12 @@ ANCHOR='13b0c4e4d19eb25e9cf12216ca9f61a9f4441663a97416224f1a60d3a6657e93'
 
 
 def run(a):
+    deep=a.extended; layers=5 if deep else 3
     pins=json.loads(bound_bytes(a.packs/'pins.json',a.pin_sha,65536))
-    require(len(pins)==3 and pins[0]==dict(receipt=RECEIPT,table=TABLE),'receipt chain')
-    old=json.loads(bound_bytes(a.anchor,ANCHOR,1<<20))
-    ids=read_panel(a.panel,long_decode=True);input_dir=a.root/'inputs'
-    require(ids[1:].tolist()==old['ids'] and json.loads((input_dir/'meta.json').read_bytes())==
+    require(len(pins)==layers and pins[0]==dict(receipt=RECEIPT,table=TABLE),'receipt chain')
+    old=None if deep else json.loads(bound_bytes(a.anchor,ANCHOR,1<<20))
+    ids=new_panel(a.panel) if deep else read_panel(a.panel,long_decode=True);input_dir=a.root/'inputs'
+    require((deep or ids[1:].tolist()==old['ids']) and json.loads((input_dir/'meta.json').read_bytes())==
             dict(ids=ids.tolist(),rows=sha256_file(input_dir/'rows.npy'),shard=FIRST_SHA),'wrong panel')
     rows=np.load(input_dir/'rows.npy',allow_pickle=False)
     require(rows.shape==(9,62,4096) and rows.dtype==np.float32 and np.isfinite(rows).all(),'invalid embeddings')
@@ -42,17 +43,17 @@ def run(a):
         r=json.loads((a.root/name/'report.json').read_bytes())
         verify_admission(a.gpu,r['admission'])
         require((r['gpu'],r['pins'],r['mode'],r['arm'],len(r['data']))==
-                (a.gpu,a.pin_sha,'bf16' if name=='bf16' else name[:-2],0 if name=='bf16' else int(name[-2:]),27),
+                (a.gpu,a.pin_sha,'bf16' if name=='bf16' else name[:-2],0 if name=='bf16' else int(name[-2:]),9*layers),
                 'wrong worker identity')
         reports[name]=r['data']
-    errs={p:np.zeros((3,8,56)) for p in (32,33)}
+    errs={p:np.zeros((layers,8,56)) for p in (32,33)}
     maxabs={p:[{} for _ in pins] for p in errs};routes={p:[] for p in errs}
     for j in range(9):
         prior=dict.fromkeys(jobs,inputs[j])
-        for i in range(3):
+        for i in range(layers):
             vals={}
             for name in jobs:
-                rec=reports[name][3*j+i]
+                rec=reports[name][layers*j+i]
                 require((rec['case'],rec['layer'],rec['input'])==(j,i,prior[name]),'broken activation chain')
                 vals[name]=checked(a.root/name/f'{j}-{i}.npz',rec,tensor_shapes(62))
                 prior[name]=rec['hashes']['hidden']
@@ -65,7 +66,7 @@ def run(a):
                 routes[p].append((j,i,dense['top2'].tolist()))
                 if j:
                     err=token_errors(native['hidden'],vals['bf16']['hidden']);errs[p][i,j-1]=err
-                    if i==0:
+                    if i==0 and not deep:
                         expected=old['arms'][str(p)]['cases'][j-1]
                         require(np.allclose(err,expected['decode_relative_l2'],atol=1e-10,rtol=0) and
                             expected['top2']==native['top2'].tolist(),'published block-zero checkpoint differs')
@@ -75,15 +76,22 @@ def run(a):
     trace_hashes={}
     for p,trace in routes.items():
         log=a.root/f'trace{p}.stderr'
+        def expected():
+            seen=[set() for _ in pins]
+            for j,i,rows in sorted(trace,key=(lambda r:(r[1],r[0])) if deep else (lambda r:(r[0],r[1]))):
+                plan=packet_plan(p,j,rows,*catalogs[i],62)
+                if deep:yield from compulsory_reads(plan,seen[i],reports[f'trace{p}'][layers*j+i]['io'])
+                else:yield from plan
         with log.open() as f:
-            verify_trace(f,chain.from_iterable(packet_plan(p,j,rows,*catalogs[i],62) for j,i,rows in trace))
+            verify_trace(f,expected())
         trace_hashes[p]=sha256_file(log)
-    dump(a.out,dict(summary=depth_summary(errs[32],errs[33]),cases=8,decode=56,panel=ids[1:].tolist(),
-                    gpu=a.gpu,pins=a.pin_sha,anchor=ANCHOR,oracle_max=maxabs,traces=trace_hashes))
+    dump(a.out,dict(summary=(extended_summary if deep else depth_summary)(errs[32],errs[33]),
+                    cases=8,decode=56,panel=ids[1:].tolist(),gpu=a.gpu,pins=a.pin_sha,
+                    anchor=NEW_IDS_SHA if deep else ANCHOR,oracle_max=maxabs,traces=trace_hashes))
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('packs','root','panel','base-package','anchor','out'):p.add_argument('--'+k,type=Path,required=True)
-    p.add_argument('--pin-sha',required=True);p.add_argument('--gpu',required=True)
+    p.add_argument('--pin-sha',required=True);p.add_argument('--gpu',required=True);p.add_argument('--extended',action='store_true')
     run(p.parse_args())

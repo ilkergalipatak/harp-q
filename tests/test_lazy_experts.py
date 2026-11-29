@@ -37,6 +37,13 @@ class LazyExpertTests(unittest.TestCase):
         self.assertFalse(self.live)
         with self.assertRaises(RuntimeError):pool.project('1.0',None,1,1)
 
+    def test_retained_layer_does_not_open_unrequested_experts(self):
+        for e in (1,2,7):self.add(e)
+        with LazyExperts(self.root,self.sha,0,self.open,capacity=8) as pool:
+            for e in (1,2,1,7,2):pool.project(f'{e}.0',None,1,1)
+            self.assertEqual(pool.opens,[0,1,1,0,0,0,0,1])
+        with self.assertRaises(ValueError):LazyExperts(self.root,self.sha,0,self.open,capacity=9)
+
     def test_wrong_catalog_or_missing_or_changed_selected_manifest_fails_before_open(self):
         with self.assertRaises(ValueError):LazyExperts(self.root,'0'*64,0,self.open)
         with LazyExperts(self.root,self.sha,0,self.open) as pool:

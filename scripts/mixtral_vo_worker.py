@@ -54,12 +54,14 @@ def source(block,layout,shared,ids,a):
     return rows
 
 
-def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE):
+def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE,retain_layer=False):
     options=group_options(a.package,receipt_pin,'demand-stage',table_pin)
     def open_group(path):
-        return ProjectionSession(a.library,path,0,0,**options(path))
+        slots=(256 if path.name=='attention' else 576) if retain_layer else 0
+        return ProjectionSession(a.library,path,slots*262144,0,**options(path))
     att=stack.enter_context(open_group(a.package/'attention'))
-    experts=stack.enter_context(LazyExperts(a.package/'experts',receipt['catalog'],torch.cuda.current_device(),open_group))
+    experts=stack.enter_context(LazyExperts(a.package/'experts',receipt['catalog'],torch.cuda.current_device(),
+                                            open_group,capacity=8 if retain_layer else 2))
     def owner(session):
         return SimpleNamespace(session=session,prefix=2,prefill=True,names=[],counts=Counter(),memory=Counter())
     sa,se=owner(att),owner(experts)
