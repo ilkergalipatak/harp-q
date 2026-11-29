@@ -54,10 +54,12 @@ def source(block,layout,shared,ids,a):
     return rows
 
 
-def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE,retain_layer=False):
+def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE,retain_layer=False,e6_fit=False):
     options=group_options(a.package,receipt_pin,'demand-stage',table_pin)
     def open_group(path):
         slots=(256 if path.name=='attention' else 576) if retain_layer else 0
+        if e6_fit and retain_layer and path.name=='expert-6':
+            slots=864
         return ProjectionSession(a.library,path,slots*262144,0,**options(path))
     att=stack.enter_context(open_group(a.package/'attention'))
     experts=stack.enter_context(LazyExperts(a.package/'experts',receipt['catalog'],torch.cuda.current_device(),
