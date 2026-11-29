@@ -5,9 +5,22 @@ import sys
 from harpq.anchor_block_signal import best_pair, depth_groups, single, pair_plan, apply_grouped
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from audit_anchor_blocks import choose_by_rows, rank_corr, compare_gate
+from harpq.anchor_confirmation import choose_panels, final_decision
 
 
 class BlockSignal(unittest.TestCase):
+    def test_confirmation_excludes_old_coordinates_and_requires_both_external_gates(self):
+        wiki=np.arange(45000);play=np.arange(60000,105000)
+        starts,rows=choose_panels(wiki,play,[(190,400)],[(2000,2065)],[])
+        for k,lo,hi in [('wiki',190,400),('play',2000,2065)]:
+            self.assertTrue(all(s+129<=lo or s>=hi+64 for s in starts[k]))
+            self.assertEqual(rows[k].shape,(64,65))
+        b=np.arange(64,dtype='f8')/40+1
+        def panel(q):return {'chosen':b-.02,'w6':b,'rotated':b,'q4':q}
+        self.assertTrue(final_decision({'wiki':panel(b),'play':panel(b)})['advance'])
+        failed=final_decision({'wiki':panel(b-.06),'play':panel(b)})
+        self.assertFalse(failed['advance']);self.assertFalse(failed['wiki']['external'])
+
     def test_independent_pair_enumeration_gate_and_proxy_ranking(self):
         base=np.arange(32.)/20
         rows={'w6':base}

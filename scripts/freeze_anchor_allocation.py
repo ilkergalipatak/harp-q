@@ -18,8 +18,19 @@ from prepare_mistral_pilot import checked_git_blob
 PLAY='86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed'
 
 
-def freeze(a):
+def historical_ranges(a):
     def read(p,h):return json.loads(bound_bytes(p,h,65536))
+    w4=read(a.w4,PROTOCOL);upper=read(a.upper,UPPER_PROTOCOL);mlp=read(a.mlp,PANEL)
+    ranges=[tuple(v) for v in w4['excluded']]
+    for starts,width in [(w4['starts']+upper['starts']+mlp['starts'],65),(STARTS,62),
+            ((27864,83640,139417,195194,250970,306747),48),
+            (read(a.e6,'88de50f757e301fc029001e7eeceacb193eea58a2bee87f2a456236ce7a8132a')['starts'],38),
+            (read(a.replica,'268d3f5a27afac418e7057d2c18fedfa167fa0d3e135a914d1ab497d5ab0567a')['starts'],38)]:
+        ranges.extend((s,s+width) for s in starts)
+    return ranges
+
+
+def freeze(a):
     def verify(p,h):
         if sha256_file(p)!=h:raise ValueError(str(p))
     for n,h in TOKENIZER_FILES.items():
@@ -32,13 +43,7 @@ def freeze(a):
     train=wiki(a.train,TRAIN_SHA);test=wiki(a.test,TEST_SHA)
     verify(a.play,PLAY);play=encode(a.play.read_text(encoding='utf-8'))
     if (len(train),len(test))!=(2811494,334660):raise ValueError('tokenizer drift')
-    w4=read(a.w4,PROTOCOL);upper=read(a.upper,UPPER_PROTOCOL);mlp=read(a.mlp,PANEL)
-    ranges=[tuple(v) for v in w4['excluded']]
-    for starts,width in [(w4['starts']+upper['starts']+mlp['starts'],65),(STARTS,62),
-            ((27864,83640,139417,195194,250970,306747),48),
-            (read(a.e6,'88de50f757e301fc029001e7eeceacb193eea58a2bee87f2a456236ce7a8132a')['starts'],38),
-            (read(a.replica,'268d3f5a27afac418e7057d2c18fedfa167fa0d3e135a914d1ab497d5ab0567a')['starts'],38)]:
-        ranges.extend((s,s+width) for s in starts)
+    ranges=historical_ranges(a)
     c,cal=stratified(train,16,[],[],620301)
     t,wt=stratified(test,64,ranges,[cal],620302)
     p,sh=stratified(play,64,[],[cal,wt],620303)
