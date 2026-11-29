@@ -22,6 +22,10 @@ total reads versus unchanged E6-W6 by 28.93% / 39.86%, still above the E6-W4 con
 The [untraced decode clocks](MIXTRAL_E6_DECODE_CLOCK.md) for the same two-block
 path show 8.25% / 13.01% lower mean ms/token at equal cache budget on GPU 0:
 both orders agree, p95 improves, but medians rise. Not a full-model latency claim.
+The [disjoint 768-token clock replication](MIXTRAL_E6_CLOCK_REPLICATION.md) kept
+the donor and quotas frozen: decode reads fell 53.94% / 62.53%, mean latency
+16.79% / 22.85%, and p95 39.33% / 41.54%. Medians again rose. Eight GPU 0
+passes, no new shard; WSL and Mac audits match. No runtime defaults changed.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
