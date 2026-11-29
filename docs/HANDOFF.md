@@ -1,5 +1,13 @@
 # HARP-Q handoff
 
+**Latest: [full dense Mistral RTN-anchored packets](MISTRAL_ANCHOR.md).**
+WSL `$r/mistral-anchor.XdKuDc`: GPU 0 completed all five paths; no run to restart.
+All 224 W4 matrices matched independent static RTN exactly. Against archived
+Q4_K_M only W8 cleared the exploratory language gate; do not equate it with a
+W4-cost win. Keep the original weights and authenticated packs in WSL.
+Next: use separate calibration data to allocate optional residuals under a
+fixed byte budget; two external text panels, native latency and hardware gates remain open.
+
 **Finished: [dense Mistral WSL screen and full precision control](DENSE_GRAM_SCREEN.md).**
 `$r/dense-mistral-goal.4mPGTo/model` contains the **two verified original
 Mistral shards**. No additional download for this model. Original 32-layer
