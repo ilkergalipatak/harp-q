@@ -96,3 +96,62 @@ Yalnız yeni pencereler kördür; bunlar yeni birer korpus veya yeni donanım de
 
 Kör panel mührü (çıkarımdan önce):
 `68e6826aa11ef7884fb6c193d2b9801c3426f80eb589005b41035cf1c6e1b359`.
+
+## Kör test kararı: iki panelde de kalite koşulları geçti
+
+| Panel (4.096 hedef/panel) | llama.cpp Q4_K_M | Sabit W6 | Blok 4 W4 + blok 1 W8 | +13 döndürülmüş |
+|---|---:|---:|---:|---:|
+| WikiText-2 test | 19,3467 | 19,7185 | **19,2130** | 19,7370 |
+| Tiny Shakespeare | 20,4682 | 20,8264 | **20,0807** | 20,8502 |
+
+Perplexity düşükse daha iyi. Aday−kontrol ortalama NLL (tek yönlü eşlenmiş
+%95 üst sınır), nat/hedef:
+
+| Panel | Sabit W6 | Döndürülmüş | Q4_K_M | Q4'ten düşük kayıplı pencere |
+|---|---:|---:|---:|---:|
+| WikiText-2 | −0,025970 (−0,017630) | −0,026908 (−0,018307) | −0,006933 (−0,000339) | 35/64 |
+| Shakespeare | −0,036461 (−0,026789) | −0,037606 (−0,028029) | −0,019114 (−0,011675) | 43/64 |
+
+Eşit paket bütçesinde sabit W6'ya göre PPL kazanımı **%2,56 / %3,58**.
+Dış üretim W4'üne göre ortalama PPL **%0,69 / %1,89 daha düşük**.
+Seçim testten önce yapıldı; 992 olası çift *eğitim* metninde sıralandı,
+kör panellerde yalnız bir aday sınandı. Bu iki kaynak ve 64-token bağlamda
+ölçülen dil kalitesidir; tüm görevlerde, daha uzun bağlamda veya başka
+modellerde üstünlük göstermez. Önceki olumsuz yerel-hata sonucu da geçerli.
+
+**Aynı bütçe yalnız üç HARP kolu arasında.** Her biri aynı 224 B tablo,
+5.475.663.872 hizalı dosya baytı, 5.343.543.296 H2D baytı/panel geçişi.
+Q4_K_M GPU'ya tamamen yüklü kalite kontrolüdür. SHA-bağlı GGUF envanterinde
+aynı 6.979.321.856 katsayı için 192 Q4_K ve 32 Q6_K matrisi var (ikinciler
+16 V ve 16 FFN down); projeksiyon payload toplamı 4.185.391.104 B, tüm dosya
+4.368.439.488 B. Bunlar statik format boyutları, Q4'ün ölçülmüş token
+başına okuması değil. Daha az bit/bayt, daha az toplam VRAM ya da daha hızlı
+decode iddiası yok. Bu seçim eğitimde öğrenilen sabit yerleşimdir; dinamik
+token başına politika veya SSD'ye KV yazma değildir.
+
+**Kanıt:** RTX 4090 GPU 0, üstteki yazılım ortamı ve ölçüm ayarları.
+Mac ve WSL sonuç SHA-256'sı
+`de9edb0e12711b9f45637f42b15b5ed09598aba808f703eefda79792dea65692`.
+Kanonik Q4 dosyası ve çalıştırıcı değişmedi. Önceki kontrolün 64 penceresi
+en fazla 4,09×10⁻¹⁴ nat farkla eşleşti. Yeni iki panel ve replay'in ham
+logitlerinden bağımsız CPU puanlama farkı en fazla 1,20×10⁻¹⁴; altı HARP
+geçişinde bağımsız GPU/CPU puanlayıcı farkı en fazla 8,89×10⁻¹⁶ nat.
+Son 651 taşınabilir test her iki makinede geçti. WSL ve küçük Mac kopyasında
+üstteki kökün `confirmation/` altına bak. Ham GGUF logitleri yalnız WSL'de.
+
+Yeniden yürütme: `freeze_anchor_confirmation.py` → `score_anchor_confirmation.py
+external` / `harp` → `audit_anchor_confirmation.py raw` / `result`.
+Her komutun `--help` çıktısında girdi yolları tanımlı. GPU tarafında aynı
+UUID maskesi ve önceki [GGUF kurulumunu](ANCHOR_ALLOCATION.md) kullan;
+Mac yalnız CPU denetimi yapar. WSL tam kök `$r/anchor-causal.jtPIT7`.
+
+**Sıradaki karar: [sistem kapısı](CROSS_FAMILY_DECISION.md).** Aynı
+224 baytlık tablo ve HQRA0001 payload ile KV'yi cihazda tutan batch-1
+native yürütücüde önce çıktı eşliği, sonra iki gerçek toplam bellek
+bütçesinde TTFT, sıcak ortalama/p50/p95 ve SSD/H2D. Küçük WSL ön
+kontrolünde geçici kapsamlar 2 ve 4 GiB RAM, sıfır swap değerlerini
+gerçekten okudu; bu deneyde çalışan modelin bellek tepesi değildir.
+WSL GPU süreç belleği sorgusu `[N/A]`, MPS kontrol programı geçerli PATH'te
+yoktu. 2.560 MiB GPU istemci tavanı **henüz kanıtlanmadı**. Kanıtlanamazsa
+gecikme karşılaştırması için yerel Linux kullan; kalite sonucunu hız sonucu
+ile değiştirme. Klasik Transformer-base ve tam MoE geçişi henüz açılmadı.

@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [two-corpus dense Mistral allocation verdict](ANCHOR_ALLOCATION.md).**
+**Latest: [dense Mistral single-block signal and blind quality result](ANCHOR_BLOCK_SIGNAL.md).**
+GPU 0 finished the 65-arm fit, ordinary-path training gate and independent
+WikiText/Shakespeare confirmation with the exact llama.cpp Q4_K_M control.
+Frozen donor 4 (W4), receiver 1 (W8), others W6: PPL 19.2130 / 20.0807
+vs Q4_K_M 19.3467 / 20.4682. Both internal equal-byte and external
+quality gates passed; no latency, equal-total-memory or physical SSD claim.
+Same W6 file bill (5,475,663,872 B) and payload (5,343,543,296 B).
+WSL `$r/anchor-causal.jtPIT7/confirmation`; Mac `build/anchor-causal-jtPIT7/confirmation`.
+Audits match; no worker to restart. Next: the *same* policy in an HQRA
+native decode path with resident KV, two enforced RAM/VRAM envelopes and
+matched quality/TTFT/mean/p95 vs Q4. Do not promote to another model yet.
+
+**Previous: [two-corpus dense Mistral allocation verdict](ANCHOR_ALLOCATION.md).**
 GPU 0 finished all HARP arms and the hash-identical llama.cpp Q4_K_M control.
 No job to restart. At the W6 file budget the selected plan reduced calibration
 error by 23.31% but raised held-out perplexity vs W6 by 5.81% (WikiText) and
