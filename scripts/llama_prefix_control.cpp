@@ -10,6 +10,9 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#ifdef HARPQ_ANCHOR_ADMISSION
+extern "C" int hq_client_witness();
+#endif
 #ifdef HARPQ_SCOPE
 #include "llama_scope.hpp"
 #endif
@@ -170,6 +173,9 @@ int main(int argc, char **argv) {
         if (std::cin >> extra) return 2;
         if (std::fflush(stdout)!=0) return 5;
     }
+#ifdef HARPQ_ANCHOR_ADMISSION
+    if (wire && hq_client_witness()) return 8;
+#endif
     llama_free(ctx);
     llama_model_free(model);
     llama_backend_free();

@@ -80,6 +80,10 @@ def run(a):
     if probe:proof['instrumented_steps']=probe.steps
     if witness:proof['score_witness']=witness.steps
     proof['auth_workers']=a.auth_workers
+    if a.client_witness is not None:
+        import ctypes,os
+        if 'HARPQ_ADMISSION_FD' not in os.environ:raise ValueError('missing parent admission channel')
+        if ctypes.CDLL(str(a.client_witness.resolve())).hq_client_witness():raise RuntimeError('model client witness failed')
     e.close()
     proof['fenced_upload']=a.fenced_upload
     proof['packet_allocations']=[e.reader.raw.nbytes,e.host.nbytes,e.device.nbytes,
@@ -96,5 +100,6 @@ if __name__=='__main__':
     p.add_argument('--profile-warm',action='store_true')
     p.add_argument('--auth-workers',type=int,choices=(1,4),default=1)
     p.add_argument('--fenced-upload',action='store_true',help='release pinned staging at first reuse')
+    p.add_argument('--client-witness',type=Path,help='post-token Linux client admission library')
     p.add_argument('--score-evidence',type=Path,help='untimed evidence only: directory for all FP32 score rows')
     run(p.parse_args())
