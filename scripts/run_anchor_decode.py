@@ -7,6 +7,7 @@ from transformers.cache_utils import DynamicCache
 from harpq import mixtral_wsl as wsl
 from harpq.anchor_allocation import load_table
 from harpq.anchor_decode_check import step_inputs
+from harpq.anchor_residency import expected_step
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_packing import native_checksum
@@ -51,7 +52,8 @@ def run(a):
         check(witness['library']==sha256_file(a.fused) and witness['gpu']==GPU and
               [(r['depth'],r['tokens']) for r in witness['rows']]==[(i,j) for i in range(1,5) for j in [1,4]],
               'GPU differential proof absent')
-        engine=DirectEngine(a.packs,index,a.fused,crc)
+        engine=DirectEngine(a.packs,index,a.fused,crc,plan=plan,
+                            gpu_bytes=a.gpu_cache_mib<<20,ram_bytes=a.ram_cache_mib<<20)
     else:engine=Mapped(a.packs,index,crc)
     hidden=None
     if native:
@@ -67,7 +69,7 @@ def run(a):
     steps=[];state.prefix=plan;previous=None
     for i in range(4):
         state.names.clear()
-        if native:engine.history.clear()
+        if native:engine.history.clear();engine.sources.clear()
         else:engine.read=engine.payload=engine.proof_d2h=0
         sent=step_inputs(hist,i,native)
         ids=torch.tensor([sent],device='cuda',dtype=torch.int64)
@@ -85,11 +87,13 @@ def run(a):
             previous=tuple(v.clone() for v in arrays);kvbytes=sum(v.nbytes for v in arrays)
             traffic=engine.history.copy()
             check([v[0] for v in traffic]==order and all(v[1]==plan[v[0]] for v in traffic) and
-                  [sum(v[j] for v in traffic) for j in (2,3)]==bill,'wrong direct reads, prefix fallback or H2D')
+                  [sum(v[j] for v in traffic) for j in (2,3)]==expected_step(index,plan,engine.slots,i>0),
+                  'wrong direct reads, prefix fallback or H2D')
         else:check(y.past_key_values is None and [engine.read,engine.payload]==bill,'oracle mismatch')
         token=int(logits[-1].argmax());p=a.out/f'{i}.npy';np.save(p,logits,allow_pickle=False)
         steps.append(dict(inputs=sent,history=hist.copy(),token=token,logits=sha256_file(p),kv_bytes=kvbytes,
-                          calls=len(order),traffic=traffic,process_read_bytes=reads))
+                          calls=len(order),traffic=traffic,process_read_bytes=reads,
+                          sources=list(engine.sources) if native else None))
         hist.append(token);print(a.mode,i,token,flush=True)
         if token==2:break
     result=dict(mode=a.mode,quality=QUALITY,table=verdict['tables']['chosen'],manifest=MANIFEST,
@@ -97,7 +101,8 @@ def run(a):
                 shared=shared,shared_device=dev_shared,torch_reserved_peak=torch.cuda.max_memory_reserved(),
                 buffers=([engine.reader.raw.nbytes,engine.host.nbytes,engine.device.nbytes] if native else None),
                 library=(sha256_file(a.fused) if native else None),shared_manifest=(SHARED if native else None),
-                hidden_sources=hidden)
+                hidden_sources=hidden,residency=(dict(slots=engine.slots,limits_mib=[a.gpu_cache_mib,a.ram_cache_mib],
+                allocated={k:v.nbytes for k,v in engine.pools.items()}) if native else None))
     write(a.out/'result.json',result)
 
 
@@ -110,4 +115,6 @@ if __name__=='__main__':
         if mode=='native':
             q.add_argument('gib',type=int,choices=(2,4))
             q.add_argument('hidden',type=Path,nargs=2)
+            q.add_argument('--gpu-cache-mib',type=int,default=0)
+            q.add_argument('--ram-cache-mib',type=int,default=0)
     with wsl.gpu_lock(GPU):run(p.parse_args())

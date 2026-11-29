@@ -7,13 +7,23 @@ def step_inputs(history, step, native):
 
 
 def projection_ledger(index, plan, order, traffic):
-    if len(set(order))!=len(order) or set(order)!=set(plan) or len(traffic)!=len(order):
+    return resident_ledger(index,plan,order,traffic,['disk']*len(order),{},False)
+
+
+def resident_ledger(index, plan, order, traffic, sources, slots, warm):
+    if (len(set(order))!=len(order) or set(order)!=set(plan) or len(traffic)!=len(order)
+            or len(sources)!=len(order) or set(slots)-set(order)):
         raise ValueError('incomplete or duplicate projection')
     reads=h2d=0
-    for name,actual in zip(order,traffic,strict=True):
+    for name,actual,source in zip(order,traffic,sources,strict=True):
         m=index[name];r,c=m['shape'];d=plan[name]
         sizes=[r//128*((120+(34 if i==0 else 32)*c+4095)//4096*4096) for i in range(4)]
         file=sum(sizes[:d]);payload=r*c//64+r*c*d//4
+        tier=slots[name][0] if name in slots and warm else 'disk'
+        if source!=tier or tier not in ('disk','ram','gpu'):
+            raise ValueError('unexpected projection source')
+        if tier!='disk':file=0
+        if tier=='gpu':payload=0
         if sizes!=m['size'] or list(actual)!=[name,d,file,payload] or d not in (1,2,3,4):
             raise ValueError('wrong stage, order, framed read or compact H2D')
         reads+=file;h2d+=payload

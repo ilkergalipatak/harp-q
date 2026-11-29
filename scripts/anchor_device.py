@@ -3,6 +3,7 @@ import ctypes as ct
 import json
 import torch
 from harpq.anchor_native import CompactReader
+from harpq.anchor_residency import choose_slots
 from harpq.anchor_shared import SHARED,shared_shapes,verified_bf16
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_spec import SHARDS
@@ -47,19 +48,46 @@ class Fused:
 
 
 class DirectEngine:
-    def __init__(self,root,index,lib,crc):
+    def __init__(self,root,index,lib,crc,*,plan=None,gpu_bytes=0,ram_bytes=0):
         self.index=index;self.reader=CompactReader(root,index,direct=True,checksum=crc)
         self.op=Fused(lib);self.stream=torch.cuda.current_stream()
         self.host=torch.empty(self.reader.max_payload,dtype=torch.uint8,pin_memory=True)
         self.device=torch.empty_like(self.host,device=self.stream.device)
-        self.history=[]
+        self.history=[];self.sources=[]
+        self.plan=None if plan is None else dict(plan)
+        if self.plan is None and (gpu_bytes or ram_bytes):raise ValueError('cache requires fixed prefix table')
+        self.slots={} if self.plan is None else choose_slots(index,self.plan,gpu_bytes,ram_bytes)
+        self.pools={}
+        for tier,dev in [('gpu',self.stream.device),('ram','cpu')]:
+            count=sum(size for where,_,size in self.slots.values() if where==tier)
+            self.pools[tier]=torch.empty(count,dtype=torch.uint8,device=dev)
+        self.filled=set()
 
     def linear(self,n,x,prefix):
         if x.device!=self.stream.device or self.stream!=torch.cuda.current_stream(x.device):
             raise RuntimeError('stage buffer and activations require one stream')
-        depth,nread,nh2d=self.reader.load(n,prefix[n],self.host.numpy())
-        buf=self.device[:nh2d]
-        # Blocking H2D protects pinned staging reuse. Same stream orders device reuse after last GEMV.
-        buf.copy_(self.host[:nh2d],non_blocking=False)
+        depth=prefix[n]
+        if self.plan is not None and self.plan[n]!=depth:raise ValueError('cache session prefix changed')
+        tier,off,size=self.slots.get(n,(None,0,0))
+        slot=None if tier is None else self.pools[tier][off:off+size]
+        source=tier if n in self.filled else 'disk'
+        if source=='gpu':
+            buf=slot;nread=nh2d=0
+        else:
+            if source=='ram':
+                nread,nh2d=0,size
+                self.host[:size].copy_(slot)
+            else:
+                depth,nread,nh2d=self.reader.load(n,depth,self.host.numpy())
+            # A missing optional stage is usable but cannot populate the full-prefix slot.
+            admit=source=='disk' and tier is not None and depth==prefix[n]
+            if admit and size!=nh2d:raise ValueError('cache slot length mismatch')
+            buf=slot if admit and tier=='gpu' else self.device[:nh2d]
+            # Blocking H2D protects pinned staging reuse; all GPU accesses use one stream.
+            buf.copy_(self.host[:nh2d],non_blocking=False)
+            if admit:
+                if tier=='ram':slot.copy_(self.host[:nh2d])
+                self.filled.add(n)
         self.history.append((n,depth,nread,nh2d))
+        self.sources.append(source)
         return self.op(buf,x,*self.index[n]['shape'],depth)
