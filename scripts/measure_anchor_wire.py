@@ -1,0 +1,57 @@
+"""Record a batch-one token stream at its consumer. Diagnostics never authorize the system gate."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+import numpy as np
+
+from budget_scope import cgroup
+from harpq.anchor_wire import encode_request,score_events
+from harpq.integrity import sha256_file
+
+
+def capture(cmd,request,stderr):
+    launch=time.monotonic_ns();events=[]
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=stderr) as proc:
+        try:proc.stdin.write(request.encode('ascii'));proc.stdin.close()
+        except BrokenPipeError:pass
+        for line in proc.stdout:
+            received=time.monotonic_ns()
+            events.append((line.decode('ascii').rstrip('\n'),received))
+        rc=proc.wait()
+    return launch,events,rc
+
+
+def main(a):
+    from harpq import mixtral_wsl as wsl
+    selected=os.environ['CUDA_VISIBLE_DEVICES']
+    g=cgroup(a.gib);a.out.mkdir(mode=0o700)
+    if a.sha!=sha256_file(a.panel):raise ValueError('panel seal mismatch')
+    ids=np.load(a.panel,allow_pickle=False)
+    if ids.ndim!=2 or ids.dtype!=np.int64 or not 0<=a.row<len(ids):raise ValueError('invalid panel')
+    request=encode_request(ids[a.row].tolist(),a.horizon,a.mode)
+    if not a.command or not Path(a.command[0]).is_absolute():raise ValueError('absolute child executable required')
+    with wsl.gpu_lock(selected):
+        idle=wsl.check_idle(selected);wsl.verify_cuda_mask(selected)
+        with (a.out/'stderr').open('xb') as err:launch,events,rc=capture(a.command,request,err)
+    raw=dict(purpose='WSL protocol diagnostic; not a capped comparison',gpu=selected,idle=idle,
+             mode=a.mode,request=request,row=a.row,panel=a.sha,command=a.command,launch=launch,events=events,
+             rc=rc,stderr=sha256_file(a.out/'stderr'),cgroup=g.name,limit=int((g/'memory.max').read_text()),
+             swap=int((g/'memory.swap.max').read_text()),peak=int((g/'memory.peak').read_text()),
+             memory_events=(g/'memory.events').read_text(),client_vram_cap=None,filesystem_cold_verified=False)
+    with (a.out/'raw.json').open('x') as f:json.dump(raw,f,sort_keys=True)
+    if rc:raise RuntimeError(f'child failed ({rc}); retained raw events and stderr')
+    v=score_events(launch,events,request,a.mode)
+    with (a.out/'scores.json').open('x') as f:json.dump(v,f,sort_keys=True)
+    print(a.out.name,v['tokens'],v['stop'],flush=True)
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('panel',type=Path);p.add_argument('sha');p.add_argument('row',type=int)
+    p.add_argument('horizon',type=int);p.add_argument('mode',choices=('own','common'))
+    p.add_argument('gib',type=int,choices=(2,4));p.add_argument('out',type=Path)
+    p.add_argument('command',nargs=argparse.REMAINDER)
+    main(p.parse_args())

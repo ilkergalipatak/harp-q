@@ -83,10 +83,12 @@ int main(int argc, char **argv) {
     const bool short_quality = argc==4 && std::string(argv[3])=="quality64";
     const bool quality = short_quality || (argc==4 && std::string(argv[3])=="quality");
     const bool incremental = argc==4 && std::string(argv[3])=="quality-stream32";
+    const bool common_wire=argc==6 && std::string(argv[5])=="--wire-common";
+    const bool wire=common_wire || (argc==6 && std::string(argv[5])=="--wire-own");
     const bool sustained = argc==6 && std::string(argv[5])=="--sustained";
     const int cohort=argc==6 && std::string(argv[5])=="--cohort-1" ? 1 :
                      argc==6 && std::string(argv[5])=="--cohort-2" ? 2 : 0;
-    if (!quality && !incremental && !sustained && !cohort && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
+    if (!quality && !incremental && !sustained && !cohort && !wire && argc!=5) return 2; // GGUF, GPU layers, prefix length, parent launch timestamp
     const int layers = std::stoi(argv[2]), n = incremental ? 16 : quality ? 128 : std::stoi(argv[3]);
     const int64_t launch = quality || incremental ? 0 : std::stoll(argv[4]);
     if (layers<0 || layers>33 || (n != 16 && n != 32 && n != 64 && n != 128)) return 2;
@@ -96,9 +98,16 @@ int main(int argc, char **argv) {
     if (cohort && n!=16) return 2;
     std::vector<llama_token> prompt(cohort ? 2*n : n);
     int limit=sustained ? 32 : 4;
-    if (incremental && (!(std::cin >> limit) || limit<1 || limit>32)) return 2;
+    if (wire && n!=16) return 2;
+    if ((incremental || wire) && (!(std::cin >> limit) || limit<1 || limit>32)) return 2;
     if (!quality)
         for (auto &id : prompt) if (!(std::cin >> id) || id < 0 || id >= 32000) return 2;
+    std::vector<llama_token> fixed(common_wire ? limit-1 : 0);
+    if (wire) {
+        for (auto &id : fixed) if (!(std::cin>>id) || id<0 || id>=32000) return 2;
+        std::string extra;
+        if (std::cin>>extra) return 2;
+    }
     ggml_backend_load_all();
     llama_backend_init();
     auto mp = llama_model_default_params();
@@ -120,6 +129,7 @@ int main(int argc, char **argv) {
     }
     llama_synchronize(ctx);
     int64_t ready = now_ns();
+    if (wire) std::cout << "READY " << ready << std::endl;
 #ifdef HARPQ_SCOPE
     scope_io();
 #endif
@@ -128,7 +138,7 @@ int main(int argc, char **argv) {
         int result=cohort_run(ctx,prompt,cohort);
         llama_free(ctx);llama_model_free(model);llama_backend_free();return result;
     }
-    if (sustained && llama_vocab_eos(llama_model_get_vocab(model))!=2) return 3;
+    if ((sustained || wire) && llama_vocab_eos(llama_model_get_vocab(model))!=2) return 3;
     for (int step=0; step<limit; ++step) {
         if (incremental && step && (!(std::cin >> token) || token<0 || token>=32000)) return 2;
         auto batch = step ? llama_batch_get_one(&token,1) : llama_batch_get_one(prompt.data(),n);
@@ -140,7 +150,14 @@ int main(int argc, char **argv) {
             if (std::fwrite(logits,sizeof(float),32000,stdout)!=32000) return 5;
             continue;
         }
+        const auto fed=step ? token : prompt.back();
         token = static_cast<llama_token>(std::max_element(logits,logits+32000)-logits);
+        if (wire) {
+            std::cout << "TOKEN " << step << ' ' << fed << ' ' << token << ' ' << now_ns() << std::endl;
+            if (common_wire && step+1<limit) token=fixed[step];
+            if (token==2) break;
+            continue;
+        }
         // Flush on each token, not after the whole continuation.
         std::cout << step << ' ' << token << ' ' << launch << ' ' << ready << ' ' << now_ns() << std::endl;
 #ifdef HARPQ_SCOPE
