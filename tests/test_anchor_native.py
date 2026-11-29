@@ -5,9 +5,27 @@ import unittest
 import numpy as np
 from harpq.anchor_packets import encode_stripe,frame
 from harpq.anchor_native import CompactReader
+from harpq.anchor_decode_check import check_scores
+from harpq.anchor_decode_check import projection_ledger
 
 
 class NativePrefix(unittest.TestCase):
+    def test_native_ledger_detects_overread_and_reordered_equal_size_stages(self):
+        index={n:{'shape':[128,256],'size':[12288]*4} for n in ['a','b']}
+        p={'a':2,'b':3}; ledger=[['a',2,24576,16896],['b',3,36864,25088]]
+        self.assertEqual(projection_ledger(index,p,['a','b'],ledger),[61440,41984])
+        with self.assertRaises(ValueError):projection_ledger(index,p,['a','b'],ledger[::-1])
+        ledger[0][2]+=4096
+        with self.assertRaises(ValueError):projection_ledger(index,p,['a','b'],ledger)
+
+    def test_parity_uses_all_logits_and_all_argmaxes_not_only_generated_ids(self):
+        a=np.zeros((4,32000),'f4');a[:,0]=1
+        b=a.copy();b[0,200]=.1
+        with self.assertRaises(ValueError):check_scores(a,b)
+        b=a.copy();b[1,1]=1.00001;a[1,1]=.99999
+        with self.assertRaises(ValueError):check_scores(a,b)
+        self.assertEqual(check_scores(a,a)['positions'],4)
+
     def test_stage_major_stripes_and_authenticated_fallback(self):
         with TemporaryDirectory() as t:
             root=Path(t);parts=[encode_stripe(np.full((128,256),v,'f4')) for v in (-.25,1.75)]
