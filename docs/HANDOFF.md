@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [native HQRA full-model KV generation](ANCHOR_NATIVE_DECODE.md).**
+**Latest: [demand-filled compressed GPU/RAM residency](ANCHOR_RESIDENCY.md).**
+Same Mistral quality table, physical WSL GPU 0, two series of six fresh
+processes, real 2/4 GiB RAM scopes, zero swap. All native logits byte-identical.
+Warm direct packet reads fell 17.65% / 55.55% vs no cache; H2D fell 10.04%
+at both budgets. Cold direct packet cost unchanged. One initial prefill
+had 110,592 extra process read bytes; keep the strict first audit failure.
+Reverse-order repeat passed 24/24, and all 36 warm steps across series matched
+OS read accounting. Source-absent hit and residual fallback checks passed on GPU.
+WSL `$r/anchor-resident.fYELsX`, local `build/anchor-resident-fYELsX`.
+No benchmark running. Next: matched total-client VRAM + Q4_K_M timing gate;
+native Ubuntu SSH timed out, WSL has no verified total-client cap. No promotion.
+
+**Previous: [native HQRA full-model KV generation](ANCHOR_NATIVE_DECODE.md).**
 GPU 0 completed source-isolated native generation under separate 2/4 GiB
 RAM scopes (zero swap) with the blind-quality-winning table. No jobs to
 restart. Four greedy IDs matched the original packet oracle; max full-vocab
