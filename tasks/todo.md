@@ -4,9 +4,12 @@
 
 - [x] Recheck dense Mistral's matched external baseline and the archive-only
   upper bound for choosing between the two existing per-window MLP policies.
-- [ ] Rehydrate Mistral on WSL: both SHA-256-pinned checkpoint shards; no other model download.
-- [ ] Compare one frozen group-covariance W4 rounding rule on real Q/K/V; audit
-  codes, byte count, GPU projection errors, both panels and full gate.
+- [x] Rehydrate Mistral on WSL: both SHA-256-pinned checkpoint shards; no other model download.
+- [x] Compare one frozen group-covariance W4 rounding rule on real Q/K/V:
+  both MSE screens pass, exact index-size condition fails; CPU replay and
+  static RTN contrast completed. Do not promote; [evidence](../docs/DENSE_GRAM_SCREEN.md).
+- [ ] Test a separate progressively decodable W4 representation anchored to
+  the static reference before another expensive dense Mistral candidate.
 - [ ] Separate full-model quality confirmation on unseen text: NLL vs production
   W4 and calibrated controls, no packed-dense parity substituted for original quality.
 - [ ] Confirm on the real constrained runtime: two budgets, matched workload,

@@ -1,5 +1,12 @@
 # Yoğun Mistral-7B: aynı W4 baytlarıyla ikinci aşama yuvarlama deneyi
 
+**Karar: aday genel kapıyı geçmedi.** GPU 0'da özgün Mistral-7B-v0.1
+referansı başarıyla tekrarlandı. Blok 0'daki grup-kovaryans yuvarlaması
+iki panelde de eski HARP-Q'dan daha düşük projeksiyon hatası verdi, ancak
+tam dosya boyu eşitliği sağlanmadı ve statik RTN daha doğru kaldı.
+Varsayılan kuantizer/format değişmedi. Aşağıdaki kayıt önceden
+sabitlenen karar ile sonradan yapılan teşhisi birbirinden ayırır.
+
 **Gerekçe (arşiv, yeni GPU sonucu değil).** [4.096 hedefin](MISTRAL_MLP_CONFIRM.md)
 SHA-doğrulanmış 64 pencere kaybında, gerçek etiketleri gören bir seçiciye
 her pencere için iki mevcut MLP politikasından iyisini verdik. NLL için
@@ -83,3 +90,75 @@ cd "$s/original-src"  # 708fa30
 "$py" scripts/replay_mistral_original_wsl.py "$s/model" "$r/assets/inputs/ids.npy" \
   "$s/mistral-mlp-confirm-x9piwh-scores.json" "$s/repeat-original.json"
 ```
+
+## RTX 4090 sonucu ve bağımsız denetim
+
+Orijinal iki shard toplam 14.483.498.040 B; tam dosya SHA-256'ları kayıtlı
+revizyonla eşleşti. 64×64 hedefte 32 katman/224 projeksiyon, FP32, TF32
+kapalı. Referans aynı anda bir yoğun projeksiyon için 224 MiB GPU tamponu
+kullandı (toplam süreç VRAM'i değil). NLL **2,916952420375229**, PPL
+**18,4848674**. Ubuntu arşivinden en büyük pencere NLL farkı 2,49e−14
+nat/token. Bu özgün checkpoint sonucudur, adayın tam model kalitesi değil.
+
+| Oran (düşük daha iyi) | 64×65 konum | 24×38 konum |
+|---|---:|---:|
+| Aday / dengelenmiş HARP W4, Q MSE | 0,7427 | 0,7742 |
+| Aday / dengelenmiş HARP W4, K MSE | 0,7687 | 0,7994 |
+| Aday / dengelenmiş HARP W4, V MSE | 0,9267 | 0,9626 |
+| Üç oranın ortalaması [%95] | 0,8127 [0,8014; 0,8253] | 0,8454 [0,8217; 0,8729] |
+| Aday / statik RTN-W4, Q MSE | 36,74 | 37,08 |
+| Aday / statik RTN-W4, K MSE | 38,94 | 39,40 |
+| Aday / statik RTN-W4, V MSE | 1,42 | 1,46 |
+
+RTN kalite farkı bir hız/bellek iddiası değil. Üç projeksiyon da gerçek
+RMSNorm çıktılarında hesaplandı; eğitimli tüm modelin logitleriyle
+karıştırılmamalı. Testin iki paneli de bu araştırmada daha önce kullanıldı.
+
+**Boyut ve SSD kontrolü:** Her iki yerleşimde W4 için tek-vektör native
+tanıkta Q 9.175.040 B SSD, 8.914.176 B H2D; K ve V ayrı ayrı
+2.293.760 B SSD, 2.228.544 B H2D. Sıfır GPU/RAM ağırlık cache'i,
+aktivasyonlar GPU'da. Depolanan base/ikinci aşama pack boyları birebir
+eşit. Ama `index.bin` aday−kontrol farkı **Q +2 B, K +1 B, V −1 B**;
+toplama bakarak veya indeksleri dışarıda bırakarak önceden konmuş tam
+eşitlik şartı geçirilmedi. Q'nun 32 indeks kaydında yalnız ondalık
+CRC32C değişti; yazılan rakam sayılarının toplamı farkı açıklıyor.
+
+İlk çalıştırma (`run1`) Q için bu farkta durdu. Dosyalar ve hata günlüğü
+saklandı. `f0e8b93` aynı adayı, ölçekleri, veriyi ve karar eşiğini korudu:
+dosya boyu ihlalini sonuçta **başarısız** olarak kaydedip diğer matrisleri
+ölçtü. Tamamlanan koşu `run2`; iki koşunun Q base/refine/manifest/indeks
+dosyaları mod başına byte düzeyinde aynı. CPU ispatı altı gerçek W4
+container'ını tekrar açtı; W2 kodları ve ölçekleri eşleşti. Çıktıların
+farkı yerine doğrudan ağırlık hatasını projekte ederek **528** pencere
+MSE'sini doğruladı (en büyük göreli fark 7,54e−7'den küçük).
+
+WSL2 Ubuntu 26.04, ext4, Linux 6.6.87.2, RTX 4090 GPU 0, sürücü
+610.88, PyTorch 2.7.1+cu126. Isınma/latency benchmarkı yok.
+Makinede cgroup RAM için 2/4 GiB, swap=0 doğrulandı; yerel Linux'taki
+GPU/MPS kota aracı bilinen yollar/PATH üzerinde bulunmadı. Bu çalışmadan
+eş VRAM'de rakip hızlanması çıkarılmaz.
+
+Küçük kanıt kopyası: `build/dense-mistral-goal-4mPGTo/`. SHA-256:
+
+- `original.json`: `2f913dddad78bc0f84e851d93504576c9d371d4aaf103ab4115758b3e2238c5d`
+- `run2/result.json`: `412722d975fdff9a08586855655128c19ce03659f852b523a29e5035b4c93c5a`
+- `audit.json`: `f398f5e4293a6ca4a5d246bdd6b0dd121b2076fb43f7a5270763980b286e4327`
+- `rtn.json`: `ce5bf7fbf5239bb9d2d178610f66f7c45362136df7d862ec1491096cd2448396`
+
+Tam rapor için yukarıdaki ilk komutu `$s/complete-src` (`f0e8b93`)
+içinden çalıştır. Aynı checkout'ta CPU ispatı:
+
+```sh
+"$py" scripts/audit_mistral_gram_wsl.py "$s/model" "$s/run2" "$r/assets/inputs/ids.npy" \
+  "$r/e6-replica.c36EIM/panel/ids.npy" "$s/repeat-proof.json"
+"$py" scripts/mistral_gram_rtn_context.py "$s/model" "$s/run2" "$s/repeat-proof.json" \
+  "$r/assets/inputs/ids.npy" "$r/e6-replica.c36EIM/panel/ids.npy" "$s/repeat-rtn.json"
+```
+
+**Sonraki karar:** Bu yuvarlamayı aynı panelde yeniden ayarlama veya W4
+uygulamasını tüm 224 matrise yayma. Yoğun Mistral'da önce **ayrı bir temsil**
+ile W4'te statik RTN değerlerini gerçekten geri kurabilecek iki sıralı
+2-bit paket mümkün mü sınanmalı. W2 tek başına yürümeli; varsa base
+ofseti, metadata, hizalama, ek hesap ve H2D gizlenmemeli. v2 anlamını
+sessizce değiştirme. Matematiksel eşlik geçse bile PPL ve eş bütçeli
+tam-model sistem kapıları açık kalır.

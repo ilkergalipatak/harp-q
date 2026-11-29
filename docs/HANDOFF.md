@@ -1,17 +1,17 @@
 # HARP-Q handoff
 
-**WSL dense Mistral follow-up (2026-11-29):** [frozen equal-byte screen](DENSE_GRAM_SCREEN.md).
-Use the existing `$r/dense-mistral-goal.4mPGTo` study; do not relaunch on an
-observation timeout. Two original dense shards approved, no other model. The
-download validates bytes and SHA-256 before promoting a `.part` file.
-`harpq-dense-gram-4mpgto.service` (source `6baddcb`, invocation
-`a01b0f03d9de4644b82159573660ea40`) waits for both verified files.
-`harpq-dense-original-4mpgto.service` (`708fa30`, invocation
-`f20ba300c2b44568ac0d17032386b5b1`) waits for a valid screen record and
-release of GPU 0, regardless of whether the numerical screen passes.
-Inspect live units, file sizes and `screen.log` / `original.log`, then
-independently audit `run1/result.json` and `original.json`. The original
-source compare uses the archived **per-window** FP64 NLLs, not only their mean.
+**Finished: [dense Mistral WSL screen and full precision control](DENSE_GRAM_SCREEN.md).**
+`$r/dense-mistral-goal.4mPGTo/model` contains the **two verified original
+Mistral shards**. No additional download for this model. Original 32-layer
+NLL replay on GPU 0 matched all 64 Ubuntu window losses. The first screen
+stopped at a two-byte index difference; no jobs remain to be watched or
+restarted. Keep `run1` as evidence. Complete diagnostics: `run2/result.json`,
+`original.json`, `audit.json`, `rtn.json`. The later run did not relax
+the byte gate. MSE improved on Q/K/V vs balanced HARP but not vs static
+RTN, and exact container size failed. Next: investigate a different,
+RTN-anchored progressive W4 representation; do not expand this rounding
+rule. See [full external gates](CROSS_FAMILY_DECISION.md); classic dense
+and full modern MoE validation are still outstanding.
 
 **Completed: [token 29, fixed-input route × expert weights](MIXTRAL_TOKEN29.md).**
 GPU 0, no new shards. Restoring only the BF16 expert IDs removed over 99.7% of
