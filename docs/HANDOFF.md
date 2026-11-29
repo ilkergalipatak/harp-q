@@ -1,5 +1,30 @@
 # HARP-Q handoff
 
+**Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
+`harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
+`harpq-horizon-ktswjz-settle.service`. In WSL set
+`r="$HOME/harpq-wsl-preflight.LPsJWC"`. Check
+`$r/harpq-wsl-horizon.bLmkkY/workers.log` and
+`$r/first-shard-rebuild.KTswJZ/retry.log` before launching anything else.
+Launch verified: 597 portable tests passed on WSL; BF16 and dense W4 finished;
+trace W4 logged actual `harpq_extent` records and the end of its first forward.
+This is a WSL replication of the first block, not a full-model quality or speed test.
+
+The Windows/WSL2 host rebuilt
+the eight-expert block from the official first shard only (4,892,809,584 B).
+Both frozen hashes matched: `receipt.json`
+`d5bb96f3f35d6da017624bf094fceccfd4899b536f9660117cf2d0e56982dd1b`
+and `demand-set.json`
+`015a29db4224bfff54d266e8405346d1dac76545132bd537e2303e31d99d5882`.
+Runner `26cb6ca`, UUID-selected physical GPU 0, 596 portable tests passed.
+BF16 and dense W4 completed the warm-up and eight 6+56 inputs. The initial
+run stopped before trace W4: Windows reported 1% utilization, 386 MiB, then
+later 0%. Keep this partial evidence; it is not a quality decision:
+read `$r/harpq-wsl-horizon.PupYsG/workers.log` and
+`$r/first-shard-rebuild.KTswJZ/job.log` (user unit
+`harpq-horizon-ktswjz.service`). Only report fidelity after the two final
+audits match. Mac launch evidence: `build/wsl-horizon-PupYsG/` (Git-ignored).
+
 **Alternate four-4090 Windows host: [WSL2 runtime check](WSL4090_PREFLIGHT.md).**
 This is a single-GPU functional check with generated packets, not the held-out
 Mixtral run. Use an ext4 scratch directory and validate the chosen CUDA UUID.
@@ -7,7 +32,7 @@ The long-decode WSL entry point is now `scripts/mixtral_horizon_wsl.sh`.
 Its runbook lists the asset layout, model-free probe, transfer check and real run.
 The original single-card Linux protocol and its binary pin remain separate.
 
-**Prepared on Mac, not run on RTX: [long decode output fidelity](MIXTRAL_LONG_DECODE.md).**
+**Original Mac preregistration, before the WSL launch: [long decode output fidelity](MIXTRAL_LONG_DECODE.md).**
 Fresh test rows, 6 + 56 steps, BF16 vs W4 / always V/O-W6 / prefill-only V/O-W6.
 Frozen before GPU inference: protocol `9e8d222`, runner `f13e38b`, offline audit
 `5af66ee`. CPU toy replay checks late drift and rejects a missing last packet.
