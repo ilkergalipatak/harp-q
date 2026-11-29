@@ -1,5 +1,20 @@
 # HARP-Q tasks
 
+## Cross-family evidence gates
+
+- [x] Recheck dense Mistral's matched external baseline and the archive-only
+  upper bound for choosing between the two existing per-window MLP policies.
+- [ ] Rehydrate Mistral on WSL: both SHA-256-pinned checkpoint shards; no other model download.
+- [ ] Compare one frozen group-covariance W4 rounding rule on real Q/K/V; audit
+  codes, byte count, GPU projection errors, both panels and full gate.
+- [ ] Separate full-model quality confirmation on unseen text: NLL vs production
+  W4 and calibrated controls, no packed-dense parity substituted for original quality.
+- [ ] Confirm on the real constrained runtime: two budgets, matched workload,
+  cold/warm latency, p50/p95, useful and physical reads, H2D and observed peaks.
+- [ ] After the Mistral decision: independently validate a classic dense model
+  and a trained modern MoE, including full outputs, expert demand and a second
+  hardware configuration. No positive claim from partial blocks only.
+
 ## Streamed Mistral-7B (RTX 4090)
 
 - [x] [Two frozen 32-token requests](../docs/AUTH32.md) at 2 GiB host

@@ -1,5 +1,19 @@
 # HARP-Q implementation plans
 
+## Dense Mistral decision before cross-family replication (2026-11-29)
+
+Use the [frozen representation screen](../docs/DENSE_GRAM_SCREEN.md) before
+building a new set of 224 packets. Order: pin both original shards → check
+group rounding and unchanged W2/byte layout → screen layer-0 Q/K/V on GPU 0
+→ only surviving candidates enter untouched end-to-end NLL evaluation against
+balanced HARP, static GPTQ/RTN and llama.cpp Q4_K_M. If that succeeds, compare
+real SSD→RAM→GPU execution at **both** existing hard RAM/VRAM envelopes.
+Then test transfer to a separately pinned classic dense Transformer base
+and a modern trained MoE with the same control discipline. These are separate
+model families, not substitutes for the dense Mistral decision. Include a
+distinct GPU/storage setup before claiming transferable systems performance.
+Do not keep retrying a failed policy on the same test set. A negative verdict is evidence.
+
 ## Streamed TinyLlama (approved)
 
 Verify pinned inputs; combine v2 packets without decoding and extract only shared weights.
