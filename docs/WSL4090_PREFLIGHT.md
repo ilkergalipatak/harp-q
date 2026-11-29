@@ -101,3 +101,14 @@ ve prefill W6 → decode W4 kolları aynı 448 decode konumunda değerlendirilir
 İki tekrar denetimi birebir eşleşmelidir; çalışma sonundaki SHA-256 bir
 **kalite eşiğinin geçtiğini** değil, aynı ölçümlerin tekrar denetlendiğini
 gösterir. Kalite kararı `audit.json` içindeki `fidelity` alanındadır.
+
+**Ağırlıksız prova (2026-11-29).** WSL'ye kurulan kaynak `26cb6ca`;
+Python 3.12 ortamında pilot kilidindeki 40 sürümün tamamı eşleşti. WSL'de
+596 taşınabilir test geçti. `--probe` gerçek GPU 0'da W2/W4/W6/W8 çıktısını
+NumPy ile karşılaştırdı; beklenen **10/10** doğrudan okuma, aygıt/inode,
+ofset, boy ve sıra düzeyinde eşleşti. `--check` boş aktarım dizininde
+eksik shard'ı bildirerek durdu. Makinedeki kayıtlar çalışma kökünde
+`wsl-horizon-probe.json`, `wsl-runner-portable.log` ve `wsl-missing-assets.log`;
+Mac kopyası `build/wsl-horizon-runner-26cb6ca/`. Bu bir Mixtral kalite
+sonucu değildir. Dosya tesliminden sonraki paket bütünlük taraması da
+çevrimdışı ön kontroldür; işçi içindeki talep üzerine okuma ölçümüne dahil edilmez.
