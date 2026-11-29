@@ -8,7 +8,7 @@ from audit_mixtral_e6_residual import ARMS, PINS, check
 from harpq.checkpoint_block import ATTN, expert_names
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
-from harpq.mixtral_e6_budget import SLOT, donor, placement
+from harpq.mixtral_e6_budget import SLOT, donor, placement, memory_delta
 from harpq.mixtral_e6_residual import trace_lanes
 
 REFERENCE='598a73479edb6bb93d6cc5c4e8eb9222cc2217bf6e79fd8d4728ca8a25f3e414'
@@ -34,6 +34,10 @@ def identity(a):
             check({k:g['gpu_reserved'] for k,g in mem['groups'].items()}==
                   {k:n*SLOT for k,n in placement(s,mode=='swap').items()} and
                   mem['pool']==5120*SLOT and mem['samples']==792,'bad native reservation evidence')
+            check(mem['streaming']==10*SLOT==sum(g['gpu_slot'] for g in mem['groups'].values()) and
+                  mem['workspace']==sum(g['device_workspace'] for g in mem['groups'].values()) and
+                  0<mem['torch_peak_allocated']<=mem['torch_peak_reserved'] and
+                  0<mem['cuda_start_used']<=mem['cuda_peak_sampled'],'bad memory counters')
     return r
 
 
@@ -96,6 +100,8 @@ if __name__=='__main__':
     for arm,results in r['arms'].items():
         out['arms'][arm]=dict(scores=results['swap']['scores'],memory={m:dict(
             (k,v) for k,v in case['memory'].items() if k!='groups') for m,case in results.items()})
+        out['arms'][arm]['memory_delta']={m:memory_delta(results['swap']['memory'],results[m]['memory'])
+                                         for m in ('base','fixed')}
     if a.trace:
         check(a.packs and a.base_package,'missing package roots')
         out.update(traffic=traffic(a,r),trace_sha256=sha256_file(a.trace))

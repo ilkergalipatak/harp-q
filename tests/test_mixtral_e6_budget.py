@@ -1,5 +1,5 @@
 import unittest
-from harpq.mixtral_e6_budget import visits, donor, placement
+from harpq.mixtral_e6_budget import visits, donor, placement, memory_delta
 
 
 class BudgetTests(unittest.TestCase):
@@ -15,3 +15,12 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual({k:swap[k]-v for k,v in normal.items() if swap[k]!=v},
                          {'att0':-56,'att1':-56,'e1':-176,'e6':288})
         with self.assertRaises(ValueError): placement(6,True)
+
+    def test_equal_packet_pools_do_not_hide_a_larger_device_peak(self):
+        before=dict(pool=100,streaming=4,workspace=12,torch_peak_reserved=30,
+                    torch_peak_allocated=24,cuda_peak_sampled=200)
+        after={**before,'cuda_peak_sampled':204}
+        report=memory_delta(after,before)
+        self.assertEqual(report['native_plus_torch_reserved_bound'],0)
+        self.assertEqual(report['cuda_peak_sampled'],4)
+        self.assertFalse(report['no_increase_at_samples'])

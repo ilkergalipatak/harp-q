@@ -27,3 +27,13 @@ def placement(source, swap):
         slots.update(att0=200,att1=200,e6=864)
         slots[f'e{source}']-=176
     return slots
+
+
+def memory_delta(new, control):
+    """Keep the explicit allocation envelope separate from sampled device-wide use."""
+    delta={k:new[k]-control[k] for k in ('pool','streaming','workspace',
+           'torch_peak_reserved','torch_peak_allocated','cuda_peak_sampled')}
+    delta['native_plus_torch_reserved_bound']=sum(delta[k] for k in
+            ('pool','streaming','workspace','torch_peak_reserved'))
+    delta['no_increase_at_samples']=delta['cuda_peak_sampled']<=0
+    return delta
