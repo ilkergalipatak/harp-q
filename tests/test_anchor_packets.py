@@ -1,12 +1,38 @@
 import hashlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 import numpy as np
 
-from harpq.anchor_packets import encode_stripe, decode_stripe, frame, unframe
+from harpq.anchor_packets import encode_stripe, decode_stripe, frame, unframe, read_matrix, paired_gate
 from harpq.model_pilot import rtn4
 
 
 class AnchorPacketTests(unittest.TestCase):
+    def test_matrix_reader_keeps_base_on_absent_optional_but_not_on_corruption(self):
+        with TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            bodies=encode_stripe(np.ones((128,128),'f4')); prev=bytes(32); hashes=[]; sizes=[]
+            for i,body in enumerate(bodies):
+                b=frame('q',0,128,i,prev,body); prev=hashlib.sha256(b).digest()
+                hashes.append(prev.hex()); sizes.append(len(b)); (d/f'q.{i}').write_bytes(b)
+            meta=dict(shape=[128,128],size=sizes,sha=hashes)
+            got=list(read_matrix(d,'q',meta,2))
+            self.assertEqual(got,[(0,bodies[:2],sum(sizes[:2]))])
+            (d/'q.1').unlink()
+            self.assertEqual(list(read_matrix(d,'q',meta,4)),[(0,bodies[:1],sizes[0])])
+            (d/'q.1').write_bytes(bytes(sizes[1]))
+            with self.assertRaises(ValueError): list(read_matrix(d,'q',meta,4))
+            (d/'q.0').unlink()
+            with self.assertRaises(FileNotFoundError): list(read_matrix(d,'q',meta,4))
+
+    def test_paired_gate_includes_uncertainty_of_text_pairs(self):
+        ref=np.full(64,3.)
+        self.assertTrue(paired_gate(ref+.004,ref)['within_one_percent'])
+        self.assertFalse(paired_gate(ref+.02,ref)['within_one_percent'])
+        self.assertFalse(paired_gate(ref+np.repeat([-.12,.12],32),ref)['within_one_percent'])
+        with self.assertRaises(ValueError): paired_gate(ref[:-1],ref)
+
     def test_all_rtn_levels_and_zero_group(self):
         w = np.zeros((128,256), 'f4')
         w[:,:128] = np.resize(np.arange(-7,8),128)

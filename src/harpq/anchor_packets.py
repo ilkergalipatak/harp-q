@@ -1,6 +1,8 @@
 """Experimental HQRA0001 packets. Deliberately incompatible with HARP v2."""
 from hashlib import sha256
 from struct import Struct
+from contextlib import ExitStack
+from os import fstat
 
 import numpy as np
 from .integrity import crc32c
@@ -84,3 +86,41 @@ def decode_stripe(bodies, cols):
         z=digits(body).astype('i1')
         val+=np.where(z>=2,z-4,z)/(4 if i==0 else 16)
     return ((sign*val)*s).reshape(128,cols)
+
+
+def read_matrix(root,name,meta,depth,checksum=crc32c):
+    """Yield only the available contiguous prefix, one verified stripe at a time."""
+    rows,cols=meta['shape']
+    if (depth not in (1,2,3,4) or rows<=0 or rows%128 or '/' in name or not name
+            or len(meta['size'])!=4 or len(meta['sha'])!=4):
+        raise ValueError('invalid matrix request')
+    with ExitStack() as stack:
+        files=[]
+        for i in range(depth):
+            try: f=stack.enter_context((root/f'{name}.{i}').open('rb'))
+            except FileNotFoundError:
+                if i==0: raise
+                break
+            if fstat(f.fileno()).st_size!=meta['size'][i] or meta['size'][i]!=rows//128*frame_size(cols,i):
+                raise ValueError('invalid file length')
+            files.append(f)
+        hashes=[sha256() for f in files]
+        for row in range(0,rows,128):
+            bodies=[]; parent=bytes(32); total=0
+            for i,f in enumerate(files):
+                blob=f.read(frame_size(cols,i))
+                bodies.append(unframe(blob,name,row,cols,i,parent,checksum))
+                hashes[i].update(blob);parent=sha256(blob).digest();total+=len(blob)
+            yield row,tuple(bodies),total
+        if [h.hexdigest() for h in hashes]!=meta['sha'][:len(files)]:
+            raise ValueError('stage file differs from sealed manifest')
+
+
+def paired_gate(windows,reference):
+    x,y=(np.asarray(v,dtype='f8') for v in (windows,reference))
+    if x.shape!=(64,) or y.shape!=x.shape or not np.isfinite([x,y]).all():
+        raise ValueError('expected two matching 64-window loss panels')
+    delta=(x-y).reshape(32,2).mean(1)
+    draws=np.random.default_rng(620300).integers(0,32,size=(10000,32))
+    upper=float(np.quantile(delta[draws].mean(1),.95))
+    return dict(delta_nll=float(delta.mean()),upper95=upper,within_one_percent=upper<=np.log(1.01).item())
