@@ -25,6 +25,7 @@ from harpq.mixtral_plan import FIRST,FIRST_SHA,FIRST_SIZE
 from harpq.mixtral_vo import FAST_LIB, panel, stage
 from harpq.mixtral_phase import ARMS, GROUPS, depths, read_panel
 from harpq import mixtral_horizon as horizon
+from harpq import mixtral_wsl as wsl
 from harpq.moe_demand import group_options
 from harpq.streamed_expert import GuardedMixtralMoE, RoutedPacketLinear
 from harpq.streamed_tinyllama import PacketLinear
@@ -101,13 +102,18 @@ def dense_attention(block,folder,layout,crc,hi,lo,length):
 @torch.inference_mode()
 def run(a):
     os.environ['CUBLAS_WORKSPACE_CONFIG']=':4096:8'
+    identity={}
+    if a.wsl_gpu:
+        require(a.long_decode and a.mode!='clock','invalid WSL protocol')
+        identity=dict(profile=wsl.PROFILE,wsl_gpu=wsl.verify_cuda_mask(a.wsl_gpu))
+        require(torch.cuda.device_count()==1 and torch.__version__=='2.7.1+cu126','wrong WSL torch runtime')
     device_settings()
     trace,clock,bf16=(a.mode==m for m in ('trace','clock','bf16'))
     require(torch.cuda.get_device_name()=='NVIDIA GeForce RTX 4090' and torch.cuda.is_bf16_supported()
             and (a.shard is not None)==bf16 and (a.p==0)==bf16,'wrong device or mode')
     if clock:require(re.search(r'^TracerPid:\s+0$',Path('/proc/self/status').read_text(),re.M),'traced clock')
     lib=sha256_file(a.library)
-    require(lib==(FAST_LIB if clock else LIB),'changed library')
+    require(lib==(wsl.TRACE_SHA if a.wsl_gpu else FAST_LIB if clock else LIB),'changed library')
     phase=a.phase_panel is not None
     require(not a.long_decode or (phase and not clock and (bf16 or a.p in horizon.ARMS)),
             'long fidelity panel requires BF16, dense or traced phase arm')
@@ -171,7 +177,7 @@ def run(a):
             if not clock:np.savez(a.out/f'{i}.npz',**values)
             reports.append(dict(hashes=hashes,steps=steps,clocks=clocks))
     dump(a.out/'report.json',dict(mode=a.mode,p=a.p,lib=lib,panel=sha256_file(a.inputs/'meta.json'),
-         receipt=RECEIPT,device=torch.cuda.get_device_name(),torch=torch.__version__,data=reports))
+         receipt=RECEIPT,device=torch.cuda.get_device_name(),torch=torch.__version__,data=reports,**identity))
 
 
 if __name__=='__main__':
@@ -179,6 +185,7 @@ if __name__=='__main__':
     p.add_argument('mode',choices=('bf16','dense','trace','clock'))
     p.add_argument('p',type=int,choices=(0,2,3,4,*ARMS))
     p.add_argument('--long-decode',action='store_true')
+    p.add_argument('--wsl-gpu',type=wsl.full_gpu)
     for key in ('package','library','old','prompts','inputs','out','shard','phase-panel'):
         p.add_argument('--'+key,type=Path,required=key in ('package','library','inputs','out'))
     run(p.parse_args())

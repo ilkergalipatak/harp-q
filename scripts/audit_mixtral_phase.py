@@ -14,6 +14,7 @@ from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mixtral_phase import ARMS,GROUPS,ORDER,check_history,depths,frames,gate,packet_plan,read_panel
 from harpq import mixtral_horizon as horizon
+from harpq import mixtral_wsl as wsl
 from harpq.mixtral_plan import FIRST_SHA
 from harpq.moe_demand import group_options
 from harpq.router_changes import classify
@@ -23,8 +24,8 @@ def tensor_shapes(n):
     return dict(hidden=(n,4096),router=(n,8),top2=(n,2),key=(1,8,n,128),value=(1,8,n,128))
 
 
-def all_arrays(root,mode,p,pin,count,shapes):
-    rows=outcomes(root,mode,p,pin,count)
+def all_arrays(root,mode,p,pin,count,shapes,wsl_gpu=None):
+    rows=outcomes(root,mode,p,pin,count,wsl_gpu=wsl_gpu)
     return rows,[checked(root/f'{i}.npz',r,shapes) for i,r in enumerate(rows)]
 
 
@@ -47,8 +48,9 @@ def clocks(root,p,pin,trace):
 def compare_arm(a,p,pin,gold,layouts,packets,shapes):
     root=a.root/'workers'
     n=shapes['hidden'][0]
-    _,dense=all_arrays(root/f'dense{p}','dense',p,pin,len(gold),shapes)
-    trace,actual=all_arrays(root/f'trace{p}','trace',p,pin,len(gold),shapes)
+    gpu=getattr(a,'wsl_gpu',None)
+    _,dense=all_arrays(root/f'dense{p}','dense',p,pin,len(gold),shapes,gpu)
+    trace,actual=all_arrays(root/f'trace{p}','trace',p,pin,len(gold),shapes,gpu)
     traffic=[Counter(),Counter()];counts=[Counter(),Counter()];errors=Counter();cases=[]
     for i,(y,q,bf,report) in enumerate(zip(actual,dense,gold,trace,strict=True)):
         require(np.array_equal(y['top2'],q['top2']),'ordered routes disagree with dense oracle')
@@ -95,7 +97,9 @@ def replay(a,ids,pin,layouts,packets,shapes):
     active=horizon.ARMS if long else ARMS
     n=horizon.LENGTH if long else 14
     require(ids.shape==((len(horizon.ROWS) if long else 7),n) and shapes['hidden'][0]==n,'wrong protocol geometry')
-    _,gold=all_arrays(root/'bf16','bf16',0,pin,len(ids),shapes)
+    gpu=getattr(a,'wsl_gpu',None)
+    if gpu and not long:raise ValueError('WSL replication is for long decode only')
+    _,gold=all_arrays(root/'bf16','bf16',0,pin,len(ids),shapes,gpu)
     arms={};ys={};decisions={}
     for p in active:ys[p],arms[p]=compare_arm(a,p,pin,gold,layouts,packets,shapes)
     for m,h in (((32,33),) if long else ((32,33),(42,44))):
@@ -119,6 +123,10 @@ def replay(a,ids,pin,layouts,packets,shapes):
     report=dict(panel=pin,receipt=RECEIPT,ids=ids[1:].tolist(),bf16=[y['top2'].tolist() for y in gold[1:]],
                 arms=arms,decisions=decisions)
     if long:
+        if gpu:
+            samples={name:json.loads((root/(name+'.gpu.json')).read_text()) for name in jobs}
+            for pair in samples.values():wsl.verify_admission(gpu,pair)
+            report.update(profile=wsl.PROFILE,wsl_gpu=gpu,trace_library=wsl.TRACE_SHA,gpu_admission=samples)
         report['fidelity']=horizon.fidelity(*[[case['decode_relative_l2'] for case in arms[p]['cases']]
                                                for p in (22,32,33)])
     return report
@@ -127,5 +135,6 @@ def replay(a,ids,pin,layouts,packets,shapes):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--long-decode',action='store_true')
+    p.add_argument('--wsl-gpu',type=wsl.full_gpu)
     for k in ('root','package','panel','out'):p.add_argument('--'+k,type=Path,required=True)
     audit(p.parse_args())

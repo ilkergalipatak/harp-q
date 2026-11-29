@@ -61,6 +61,23 @@ class HorizonReplayTests(unittest.TestCase):
             self.assertAlmostEqual(report['fidelity']['excess_growth']['mean'],.09,places=5)
             self.assertEqual(report['arms'][32]['categories'][1],{'same':448})
             self.assertNotIn('clocks',report['arms'][32])
+            from harpq import mixtral_wsl as wsl
+            gpu='GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8'
+            args.wsl_gpu=gpu
+            sample=wsl.check_snapshot(gpu,f'{gpu}, NVIDIA GeForce RTX 4090, 386, 0','')
+            for _,_,name in jobs:
+                f=workers/name/'report.json'
+                f.write_text(json.dumps(json.loads(f.read_text()) | dict(profile=wsl.PROFILE,wsl_gpu=gpu,
+                        torch='2.7.1+cu126',lib=wsl.TRACE_SHA)))
+                (workers/(name+'.gpu.json')).write_text(json.dumps([sample,sample]))
+            wsl_report=audit.replay(args,ids,'toy',layouts,packets,shapes)
+            self.assertEqual(wsl_report['fidelity'],report['fidelity'])
+            self.assertEqual(wsl_report['wsl_gpu'],gpu)
+            samples=workers/'trace32.gpu.json'
+            samples.write_text(json.dumps([sample, dict(sample,used_mib=8192)]))
+            with self.assertRaisesRegex(ValueError,'GPU admission'):
+                audit.replay(args,ids,'toy',layouts,packets,shapes)
+            samples.write_text(json.dumps([sample,sample]))
             last=workers/'trace32.stderr'
             lines=last.read_text().splitlines(True)
             last.write_text(''.join(lines[:-2]+lines[-1:]))

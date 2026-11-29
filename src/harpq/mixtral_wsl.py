@@ -14,6 +14,7 @@ from uuid import UUID
 TRACE_SHA = "1229284a1efa4b907bc536cbc6c5f4426ec3c3cb4f010ae58a5167f2a693a022"
 PROFILE = "wsl2-4090-horizon-v1"
 WINDOWS_SMI = "/mnt/c/Windows/System32/nvidia-smi.exe"
+MAX_IDLE_MIB = 768
 
 
 def full_gpu(value):
@@ -30,15 +31,25 @@ def check_snapshot(gpu, inventory, processes):
         raise ValueError("incomplete or ambiguous Windows GPU inventory")
     uuid, name, used, active = rows[0]
     if (uuid != gpu or name != "NVIDIA GeForce RTX 4090" or
-            not used.isdecimal() or int(used) > 768 or active != "0"):
+            not used.isdecimal() or int(used) > MAX_IDLE_MIB or active != "0"):
         raise ValueError(f"selected 4090 not idle or not identifiable: {rows[0]}")
     for row in csv.reader(processes.strip().splitlines(), skipinitialspace=True):
-        if len(row) != 2 or not full_gpu(row[0]) or not row[1].isdecimal() or int(row[1]) < 1:
+        if len(row) != 2 or not row[1].isdecimal() or int(row[1]) < 1:
             raise ValueError("incomplete Windows GPU process telemetry")
+        full_gpu(row[0])
         # Windows System is PID 4 on WDDM; this exception is never used for Linux PIDs.
         if row[0] == gpu and row[1] != "4":
             raise ValueError(f"selected GPU has an active process: {row[1]}")
     return dict(uuid=uuid, name=name, used_mib=int(used), util_pct=int(active))
+
+
+def verify_admission(gpu, samples):
+    if not (isinstance(samples, list) and len(samples)==2 and all(
+            isinstance(s,dict) and set(s)=={"name","uuid","used_mib","util_pct"} and
+            s["uuid"]==gpu and s["name"]=="NVIDIA GeForce RTX 4090" and
+            type(s["util_pct"]) is int and s["util_pct"]==0 and
+            type(s["used_mib"]) is int and 0<=s["used_mib"]<=MAX_IDLE_MIB for s in samples)):
+        raise ValueError("invalid per-worker GPU admission evidence")
 
 
 def check_idle(gpu):

@@ -1,7 +1,11 @@
 import os
+import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from harpq import mixtral_wsl as wsl
 
@@ -9,6 +13,8 @@ from harpq import mixtral_wsl as wsl
 GPU = "GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8"
 OTHER = "GPU-16807bf0-3640-72df-4221-57d4c3d1ae48"
 IDLE = f"{GPU}, NVIDIA GeForce RTX 4090, 386, 0"
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO/"scripts"))
 
 
 class WslTests(unittest.TestCase):
@@ -39,3 +45,58 @@ class WslTests(unittest.TestCase):
                     pass
             with wsl.gpu_lock(GPU, Path(tmp)):
                 pass
+
+    def test_plan_needs_no_files_or_device_and_binds_every_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)/"does not exist"
+            proc = subprocess.run(["/bin/bash", str(REPO/"scripts/mixtral_horizon_wsl.sh"),
+                "--plan", GPU], env=dict(os.environ, HARPQ_WSL_BASE=str(base), PYTHON=sys.executable),
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            jobs = json.loads(proc.stdout)
+            self.assertEqual([j[2:4] for j in jobs], [["bf16","0"],["dense","22"],["trace","22"],
+                             ["dense","33"],["trace","33"],["dense","32"],["trace","32"]])
+            self.assertTrue(all(j[j.index("--wsl-gpu")+1] == GPU for j in jobs))
+            self.assertTrue(all(str(base/"assets"/"package") in j for j in jobs))
+            self.assertEqual(["--shard" in j for j in jobs], [True]+[False]*6)
+            self.assertFalse(base.exists())
+
+    def test_busy_mid_run_prevents_next_worker_and_worker_env_is_masked(self):
+        from types import SimpleNamespace
+        import run_mixtral_phase as run
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = SimpleNamespace(root=root, long_decode=True, wsl_gpu=GPU, plan=False,
+                                   panel=root, package=root, shard=root/"s", trace=root/"t")
+            with patch.object(wsl, "check_idle", side_effect=[[{},{}], ValueError("occupied")]), \
+                    patch.dict(os.environ, HOME=tmp), patch.object(run.subprocess,"run") as worker:
+                with self.assertRaisesRegex(ValueError, "occupied"):
+                    run.main(args)
+            self.assertEqual(worker.call_count, 1)
+            self.assertEqual(worker.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], GPU)
+            self.assertEqual((root/"workers.log").read_text().splitlines(), ["starting bf16","completed bf16"])
+
+    def test_audit_rejects_mixed_host_or_unbound_uuid(self):
+        from audit_mixtral_vo import outcomes, LIB, RECEIPT
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"report.json"
+            rec = dict(mode="dense", p=22, panel="panel", lib=wsl.TRACE_SHA, receipt=RECEIPT,
+                       device="NVIDIA GeForce RTX 4090", torch="2.7.1+cu126", data=[1],
+                       wsl_gpu=GPU, profile=wsl.PROFILE)
+            path.write_text(json.dumps(rec))
+            self.assertEqual(outcomes(path.parent,"dense",22,"panel",1,wsl_gpu=GPU), [1])
+            for gpu,changes in [(OTHER,{}), (None,{}), (GPU,dict(lib=LIB)), (GPU,dict(wsl_gpu=None)),
+                                 (GPU,dict(profile="unknown")), (GPU,dict(torch="other"))]:
+                path.write_text(json.dumps(rec|changes))
+                with self.assertRaises(ValueError):
+                    outcomes(path.parent,"dense",22,"panel",1,wsl_gpu=gpu)
+
+    def test_transfer_gate_rejects_short_or_missing_source_without_opening_cuda(self):
+        from mixtral_wsl_probe import check_assets, FIRST
+        with tempfile.TemporaryDirectory() as tmp:
+            assets=Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                check_assets(assets)
+            (assets/FIRST).write_bytes(b"not the first shard")
+            with self.assertRaisesRegex(ValueError, "wrong first shard"):
+                check_assets(assets)

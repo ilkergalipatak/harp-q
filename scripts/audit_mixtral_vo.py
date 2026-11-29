@@ -16,6 +16,7 @@ from harpq.checkpoint_block import ATTN,checkpoint_calls
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mixtral_plan import FIRST_SHA
+from harpq import mixtral_wsl as wsl
 from harpq.mixtral_vo import CLOCK_ORDER,FAST_LIB,decision,packet_plan,panel,stage
 from harpq.moe_demand import group_options
 from harpq.router_changes import classify
@@ -24,10 +25,16 @@ from mixtral_panel_inputs import LIB,RECEIPT,TABLE,select_ids
 SHAPES=dict(hidden=(4,4096),router=(4,8),top2=(4,2),key=(1,8,4,128),value=(1,8,4,128))
 
 
-def outcomes(root,mode,p,pin,count=13):
+def outcomes(root,mode,p,pin,count=13,*,wsl_gpu=None):
     r=json.loads((root/'report.json').read_bytes())
+    lib=FAST_LIB if mode=='clock' else LIB
+    if wsl_gpu is not None:
+        require(mode!='clock' and r.get('profile')==wsl.PROFILE and r.get('wsl_gpu')==wsl.full_gpu(wsl_gpu)
+                and r.get('torch')=='2.7.1+cu126','wrong WSL replication identity')
+        lib=wsl.TRACE_SHA
+    else:require('profile' not in r and 'wsl_gpu' not in r,'unexpected WSL evidence')
     require((r['mode'],r['p'],r['panel'],r['lib'],r['receipt'],r['device'],len(r['data']))==
-            (mode,p,pin,FAST_LIB if mode=='clock' else LIB,RECEIPT,'NVIDIA GeForce RTX 4090',count),
+            (mode,p,pin,lib,RECEIPT,'NVIDIA GeForce RTX 4090',count),
             'wrong worker identity or incomplete panel')
     return r['data']
 
