@@ -34,7 +34,9 @@ def run(a,engine_factory=Engine,monitor=None):
     if monitor is not None:initial=monitor.scope();empty=e.occupancy()
     storage=[sum(v.nbytes for v in list(mod.parameters())+list(mod.buffers())) for mod in modules]
     sent=ids[:16];steps=[];rows=[]
-    for i in range(4):
+    horizon=getattr(a,'horizon',4)
+    if horizon not in (4,32):raise ValueError('unsupported common history')
+    for i in range(horizon):
         e.reset();state.names.clear();state.prefix='full'
         if monitor is not None:
             io0=monitor.read_bytes();torch.cuda.synchronize();t0=perf_counter_ns()
