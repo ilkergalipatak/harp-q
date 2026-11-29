@@ -58,3 +58,21 @@ SSD→RAM→GPU üretimi ve belirsizlik ölçülecek. Dil kalitesi ve gecikme i�
 eşikler bu deneylerden önce dondurulacak. Başarı yayımlanabilir sistem
 iddiası için ayrıca farklı bir klasik yoğun Transformer ve güncel bir MoE'de
 doğrulanmalı. İkinci donanımda da doğrulama olmadan genelleme yapılmaz.
+
+## Çevrimdışı çalıştırma
+
+WSL kanıt kökünde `r=/home/ps-a/harpq-wsl-preflight.LPsJWC`,
+`s="$r/dense-mistral-goal.4mPGTo"` ve `py="$r/model-venv/bin/python"`.
+Fiziksel GPU 0'ın tam UUID'si ile CUDA maskesi, `PYTHONPATH=src:scripts`,
+`CUBLAS_WORKSPACE_CONFIG=:4096:8`, `LD_LIBRARY_PATH="$r/lib:/usr/lib/wsl/lib"`,
+WSL ext4 geçici dizini, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=2`;
+model ve veri erişimi yerel. Aşağıdaki yollar **yeni** sonuç hedefleri olmalı.
+
+```sh
+cd "$s/code"  # 6baddcb
+"$py" scripts/screen_mistral_gram.py "$s/model" "$r/assets/inputs/ids.npy" \
+  "$r/e6-replica.c36EIM/panel/ids.npy" "$r/e6-clock.lqHZpI/libharpq_clock.so" "$s/repeat-screen"
+cd "$s/original-src"  # 708fa30
+"$py" scripts/replay_mistral_original_wsl.py "$s/model" "$r/assets/inputs/ids.npy" \
+  "$s/mistral-mlp-confirm-x9piwh-scores.json" "$s/repeat-original.json"
+```
