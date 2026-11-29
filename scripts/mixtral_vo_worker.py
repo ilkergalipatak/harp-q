@@ -54,9 +54,12 @@ def source(block,layout,shared,ids,a):
     return rows
 
 
-def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE,retain_layer=False,e6_fit=False):
+def bind(block,layout,receipt,a,stack,p,*,receipt_pin=RECEIPT,table_pin=TABLE,retain_layer=False,e6_fit=False,cache_factory=None):
     options=group_options(a.package,receipt_pin,'demand-stage',table_pin)
     def open_group(path):
+        if cache_factory is not None:
+            require(retain_layer and not e6_fit,'conflicting packet cache policy')
+            return cache_factory(a.library,path,options(path))
         slots=(256 if path.name=='attention' else 576) if retain_layer else 0
         if e6_fit and retain_layer and path.name=='expert-6':
             slots=864

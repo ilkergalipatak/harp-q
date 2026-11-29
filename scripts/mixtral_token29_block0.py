@@ -47,7 +47,7 @@ def empty(cfg):
 
 
 @contextmanager
-def packet_block(cfg, layout, package, pin, lib, arm, *, retain_layer=False, e6_fit=False):
+def packet_block(cfg, layout, package, pin, lib, arm, *, retain_layer=False, e6_fit=False, cache_factory=None):
     receipt = json.loads(bound_bytes(package/'receipt.json', pin['receipt'], 65536))
     require(sha256_file(package/'shared.safetensors') == receipt['shared'], 'shared digest')
     shared = load_file(package/'shared.safetensors')
@@ -57,7 +57,7 @@ def packet_block(cfg, layout, package, pin, lib, arm, *, retain_layer=False, e6_
     with ExitStack() as sessions:
         sa, se = bind(block, layout, receipt, SimpleNamespace(package=package, library=lib),
                       sessions, int(arm[-1]), receipt_pin=pin['receipt'], table_pin=pin['table'],
-                      retain_layer=retain_layer,e6_fit=e6_fit)
+                      retain_layer=retain_layer,e6_fit=e6_fit,cache_factory=cache_factory)
         block.eval()
         yield block, sa, se
         require(all(not owner.counts[k] for owner in (sa, se) for k in
