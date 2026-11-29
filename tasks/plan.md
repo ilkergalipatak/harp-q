@@ -13,6 +13,8 @@ and a modern trained MoE with the same control discipline. These are separate
 model families, not substitutes for the dense Mistral decision. Include a
 distinct GPU/storage setup before claiming transferable systems performance.
 Do not keep retrying a failed policy on the same test set. A negative verdict is evidence.
+See the [prospective external-control decisions](../docs/CROSS_FAMILY_DECISION.md);
+passing an intermediate screen never substitutes for these end-to-end gates.
 
 ## Streamed TinyLlama (approved)
 

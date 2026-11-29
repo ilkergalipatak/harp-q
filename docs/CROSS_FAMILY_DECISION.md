@@ -1,0 +1,49 @@
+# Hangi sonuçla bir sonraki model ailesine geçeriz?
+
+Bu karar kuralı **gelecek** doğrulama içindir, eski sonuçların başarı
+ölçütlerini değiştirmez. Her bütçede testten önce dondurulmuş **tek**
+aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
+
+| Soru | Gerekli kanıt | Yeterli olmayan |
+|---|---|---|
+| Paket doğru mu? | Tüm öneklerde yoğun referansla eşlik; tek base ile çalışma; aktif KV GPU'da. | Sadece dosya özeti |
+| Dil kalitesi korunuyor mu? | İki ayrı metin panelinde üretim W4'üne karşı eşlenik NLL farkının tek yönlü %95 üst sınırı ≤ ln(1,01) nat/token (en çok %1 göreli PPL maliyeti). | Q/K/V MSE'si, rota eşliği veya birkaç aynı greedy token |
+| Sisteme faydası var mı? | Kaliteyi geçen **aynı** sürümle gerçek SSD→RAM→GPU üretimi, iki bütçede aynı dış kontrole karşı ölçüm. | Farklı sürümlerin en iyi hız ve kalite değerlerini birleştirmek |
+| Aktarılabiliyor mu? | Klasik yoğun Transformer ve farklı eğitilmiş MoE'de tam model deneyleri; ikinci GPU/depolama yapılandırması. | Aynı mimariyi başka hosta kurmak veya sentetik iz oynatmak |
+
+## Tam yoğun Mistral karşılaştırması
+
+- Birincil dış kontrol: aynı checkpoint'ten üretilmiş, sürümü sabitlenmiş
+  llama.cpp Q4_K_M. Kalite için özgün checkpoint, statik RTN ve kalibre
+  GPTQ-W4; mekanizma için sabit-prefix ve sabit offload kontrolleri.
+  Aynı ayar bütçesi, yalnız geliştirme verisinde yerleşim seçimi.
+- Tarihsel Mistral zarfları: **2 ve 4 GiB toplam host RAM, sıfır swap;
+  2.560 MiB GPU istemci tavanı**. GPU paket rezervasyonu bunun yerine
+  geçmez. Sayfa cache'i, süreç/cgroup zirvesi, native tahsisler,
+  PyTorch/ggml, KV, çalışma alanı ve tepe VRAM raporlanır. WSL'de sınır
+  kanıtlanamazsa oradan yalnız kalite sonucu; bütçeli hız için yerel Linux.
+- Kalite: panel başına en az 64 ayrı metin × 64 gerçek hedef. Önceki
+  kalibrasyon/teşhis aralıkları dışarıda, ikinci panel farklı bir metin
+  kaynağından. Zaman: panel başına en az 32 istek, üç dengeli sıra tekrarı,
+  batch 1; aynı horizon, aynı soğuk/sıcak tanımı. Erken EOS, OOM ve hatalar
+  korunur. Aynı token geçmişi ve serbest üretim ayrı raporlanır.
+- Her iki panel × her iki bütçede ortalama sıcak ms/token en az %10 daha
+  düşük ve yeni/rakip oranının tek yönlü %95 üst sınırı <1; p95 ile soğuk
+  TTFT oranlarının üst sınırları ≤1,05. p50 ayrıca bildirilir. Bütün isteği
+  tekrarlarıyla birlikte eşlenik örnekle. SSD fiziksel/doğru işe yarayan
+  baytlar ve H2D ölçülür; SSD tasarrufu ancak gerçekten azalmışsa bildirilir.
+- Toleranslı başarı **pratik eşdeğerlik ve hızlanma** demektir; matematiksel
+  Pareto üstünlüğü değil. Daha güçlü iddia bütün karşılaştırılan maliyetlerde
+  kötüleşmeyi dışlamalı. [Kernel/H2D/fio ve okuma büyütme eşikleri](BENCHMARK_PROTOCOL.md)
+  ayrıca raporlanır; model testi onları otomatik geçirmez.
+
+## Sonraki aileler
+
+Klasik Transformer-base iddiası için gerçek klasik yoğun mimari seç;
+encoder–decoder ise encoder belleğini ve cross-attention KV'sini hesaba kat,
+koşullu hedef NLL ile göreve özgü kaliteyi ölç. Başka bir decoder-only 7B
+kendiliğinden orijinal Transformer-base değildir. MoE'de gerçek router,
+paylaşılan uzmanlar ve seçilen uzmanların paket kayıtlarıyla **tam model**
+gerekir. Tek blok veya bütün uzmanları önceden GPU'ya koymak yeterli değil.
+Model revizyonu, lisans, veri ve disk bütçesi geçişten önce sabitlenir.
+Bu belge yeni model indirmez.
