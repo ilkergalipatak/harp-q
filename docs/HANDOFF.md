@@ -12,8 +12,10 @@ isolated the raw block-0 E6 output: replacing it removed block-1 E3 in every pai
 condition. The mixing pair altered scores but never removed E3 without replacing E6.
 The [pre-sealed 768-position holdout](MIXTRAL_E6_HOLDOUT.md) repaired 19/212 vs 13/238
 wrong block-1 sets (sustained V/O-W6 vs W6→W4), breaking two correct sets in each.
-Next: test E6 with additional progressive stages on the *quantized* input, without a
-BF16 teacher activation, before claiming a deployable precision or I/O benefit.
+The [real E6-W6 residual experiment](MIXTRAL_E6_RESIDUAL.md) retained 4/17 and 1/11
+of the matched-history oracle net gain; live histories gained 13 and 4 routes / 768.
+Extra direct reads: 13,730,447,360 / 15,739,781,120 B at fixed cache, or 47,841,280 B
+in either arm with 72 MiB more E6 GPU slots. No runtime default change.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
