@@ -89,7 +89,9 @@ bash scripts/mixtral_horizon_wsl.sh --run "$gpu"    # yeni bir kanıt dizininde 
 
 `--run` ön kontrolü tekrarlar. Her işçiden önce iki Windows telemetri örneğinde
 seçilen 4090 için kullanım %0, bellek ≤768 MiB ve Windows System (PID 4)
-dışında süreç olmamalı. Bilgi eksikse iş başlamaz. Aynı WSL kullanıcısının
+dışında süreç olmamalı. Kartın kullanım yüzdesi henüz sıfıra düşmediyse en çok 12 örnek alınır;
+araya giren her dolu örnek önceki boş örneği iptal eder. Geçersiz telemetri,
+yüksek bellek veya yabancı süreç için yeniden deneme yoktur. Aynı kullanıcının
 ikinci HARP-Q koşusu aynı karta kilit alamaz; bu, diğer uygulamalara karşı
 münhasır rezervasyon değildir. Her işçi CUDA sürücüsünün yalnızca seçilen
 UUID'yi gördüğünü kontrol eder. Diğer kartlar deneye katılmaz.

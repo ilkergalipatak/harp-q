@@ -18,6 +18,21 @@ sys.path.insert(0, str(REPO/"scripts"))
 
 
 class WslTests(unittest.TestCase):
+    def test_utilization_tail_needs_two_new_consecutive_zero_samples(self):
+        proc=f"{GPU}, 4"
+        active=IDLE.replace(", 0", ", 1")
+        with patch.object(wsl.subprocess,"check_output",side_effect=[
+                IDLE,proc,active,proc,IDLE,proc,IDLE,proc]), patch.object(wsl.time,"sleep"):
+            pair=wsl.check_idle(GPU)
+        wsl.verify_admission(GPU,pair)
+        with patch.object(wsl.subprocess,"check_output",side_effect=[active,proc]*12), \
+                patch.object(wsl.time,"sleep"), self.assertRaisesRegex(ValueError,"settle"):
+            wsl.check_idle(GPU)
+        for inventory,pids in [(active,f"{GPU}, 1234"),(IDLE.replace(", 0",", [N/A]"),proc)]:
+            with patch.object(wsl.subprocess,"check_output",side_effect=[inventory,pids]), \
+                    patch.object(wsl.time,"sleep"), self.assertRaises(ValueError):
+                wsl.check_idle(GPU)
+
     def test_windows_system_pid_and_other_cards_do_not_block(self):
         state = wsl.check_snapshot(GPU, IDLE, f"{OTHER}, 1234\r\n{GPU}, 4\r\n")
         self.assertEqual(state["uuid"], GPU)

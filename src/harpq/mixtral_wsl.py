@@ -17,6 +17,10 @@ WINDOWS_SMI = "/mnt/c/Windows/System32/nvidia-smi.exe"
 MAX_IDLE_MIB = 768
 
 
+class _UtilizationPending(ValueError):
+    """Only a numeric, nonzero utilization reading may be sampled again."""
+
+
 def full_gpu(value):
     if not isinstance(value, str) or not re.fullmatch(
             r"GPU-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
@@ -31,7 +35,8 @@ def check_snapshot(gpu, inventory, processes):
         raise ValueError("incomplete or ambiguous Windows GPU inventory")
     uuid, name, used, active = rows[0]
     if (uuid != gpu or name != "NVIDIA GeForce RTX 4090" or
-            not used.isdecimal() or int(used) > MAX_IDLE_MIB or active != "0"):
+            not used.isdecimal() or int(used) > MAX_IDLE_MIB or
+            not re.fullmatch(r"0|[1-9][0-9]?|100", active)):
         raise ValueError(f"selected 4090 not idle or not identifiable: {rows[0]}")
     for row in csv.reader(processes.strip().splitlines(), skipinitialspace=True):
         if len(row) != 2 or not row[1].isdecimal() or int(row[1]) < 1:
@@ -40,6 +45,8 @@ def check_snapshot(gpu, inventory, processes):
         # Windows System is PID 4 on WDDM; this exception is never used for Linux PIDs.
         if row[0] == gpu and row[1] != "4":
             raise ValueError(f"selected GPU has an active process: {row[1]}")
+    if active != "0":
+        raise _UtilizationPending(f"selected GPU utilization has not settled: {active}%")
     return dict(uuid=uuid, name=name, used_mib=int(used), util_pct=int(active))
 
 
@@ -59,9 +66,17 @@ def check_idle(gpu):
     def sample():
         return check_snapshot(gpu, query("--query-gpu=uuid,name,memory.used,utilization.gpu"),
                               query("--query-compute-apps=gpu_uuid,pid"))
-    first = sample()
-    time.sleep(0.5)
-    return [first, sample()]
+    pair = []
+    for i in range(12):
+        if i:
+            time.sleep(0.5)
+        try:
+            pair.append(sample())
+        except _UtilizationPending:
+            pair.clear()
+        if len(pair) == 2:
+            return pair
+    raise ValueError("selected GPU did not settle to two consecutive idle samples")
 
 
 def verify_cuda_mask(gpu):
