@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [Mistral private cold-file and live-client audit](ANCHOR_CLIENT_ADMISSION.md).**
+**Latest: [smaller progressive K-anchor development control](MISTRAL_K_ANCHOR.md).**
+GPU 0 matched all 485 GGML FP32 matrix-prefix hashes, with only packed
+planes visible. The full conventional anchor passed the two open language
+panels at 4,187,357,184 aligned projection bytes per forward (23.53% below
+HQRA). Truncating the last plane in 32 Q6_K projections traded another
+6.01% for unacceptable +8.73% / +13.28% PPL vs llama.cpp. Do not promote
+that arm. Both own- and common-history four-token decodes passed all
+32,000-score checks and matched the external argmaxes. Mac/WSL audits
+match, GPU idle. WSL `$r/kanchor.Zb7skB`; local `build/kanchor-Zb7skB`.
+This is a control using **external** K codes, not a new quantizer victory;
+no equal-VRAM latency or cross-family promotion. No new download.
+
+**Previous: [Mistral private cold-file and live-client audit](ANCHOR_CLIENT_ADMISSION.md).**
 12 developer requests, 160/160 predictions equal to independently archived
 score argmaxes. No new model download. The 32-token Q4_K_M control at 4 GiB
 read only 4,345,856 process bytes across all 31 warm intervals, versus
