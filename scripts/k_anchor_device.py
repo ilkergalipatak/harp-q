@@ -5,7 +5,9 @@ import torch
 from harpq.k_anchor import get, WIDTH
 
 
-def expand(kind, arrays):
+def expand(kind, arrays, delta=None):
+    if delta is not None and (kind!='Q6_K' or len(arrays)!=2):
+        raise ValueError('fractional fill requires the two-plane Q6 prefix')
     first=arrays[0];n=len(first);i=int(kind=='Q6_K')
     def unfold(x):
         return torch.stack((x&0x33,(x>>2)&0x33),-1).reshape(n,128)
@@ -23,7 +25,9 @@ def expand(kind, arrays):
     h=first[:,:64].reshape(n,2,32);q=q.reshape(n,2,64)
     low=(q[:,:,:32]&15,q[:,:,32:]&15,q[:,:,:32]>>4,q[:,:,32:]>>4)
     code=torch.stack([v|(((h>>(2*j))&3)<<4) for j,v in enumerate(low)],2)
-    return (d*scales)[:,:,None]*(code.reshape(n,16,16).int()-32)
+    centered=code.reshape(n,16,16).int()-32
+    if delta is not None:centered=centered+delta
+    return (d*scales)[:,:,None]*centered
 
 
 class Engine:
@@ -34,8 +38,11 @@ class Engine:
     def reset(self):
         self.traffic=[]; self.witness={}
 
-    def matrix(self,name,depth,certify=False):
+    def matrix(self,name,depth,certify=False,*,row_offset=None):
         m=self.index[name];r,c=m['shape'];kind=m['kind']
+        if row_offset is not None and (certify or kind!='Q6_K' or depth!=2 or
+                (not isinstance(row_offset,float) and row_offset.shape!=(r,))):
+            raise ValueError('unexpected row offsets')
         parts,size=get(self.root,name,m,depth,self.crc)
         if len(parts)!=depth:raise ValueError('unexpected truncated prefix in measurement')
         v=[torch.from_numpy(np.frombuffer(p,'u1').copy()).cuda().reshape(-1,w)
@@ -45,7 +52,10 @@ class Engine:
         h=sha256() if certify else None
         for j in range(0,r,128):
             off=j*c//256;length=128*c//256
-            z=expand(kind,[p[off:off+length] for p in v]).reshape(128,c)
+            beta=row_offset
+            if beta is not None and not isinstance(beta,float):
+                beta=beta[j:j+128].float().repeat_interleave(c//256).reshape(-1,1,1)
+            z=expand(kind,[p[off:off+length] for p in v],beta).reshape(128,c)
             w[j:j+128].copy_(z)
             if h:
                 host=z.cpu().numpy();host[host==0]=0;h.update(host)
