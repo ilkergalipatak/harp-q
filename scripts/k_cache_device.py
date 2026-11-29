@@ -7,11 +7,11 @@ from harpq.k_resident import StageReader,allocate,cost
 
 
 class Resident(Engine):
-    def __init__(self,root,index,mapping,checksum,*,ram,gpu,extra):
+    def __init__(self,root,index,mapping,checksum,*,ram,gpu,extra,tail_ram=0):
         super().__init__(root,index,mapping,checksum)
         projs={n:m for n,m in index.items() if n.startswith('blk.')}
         self.reader=StageReader(root,projs,checksum=checksum)
-        self.slots=allocate({n:cost(n,m) for n,m in projs.items()},ram,gpu,extra)
+        self.slots=allocate({n:cost(n,m) for n,m in projs.items()},ram,gpu,extra,tail_ram=tail_ram)
         self.host={};self.device={}
 
     def reset(self):

@@ -13,6 +13,12 @@ class ResidentKTests(unittest.TestCase):
         self.assertEqual(allocate(costs,7,7,7),{'a':'ram','b':'gpu','c':'gpu'})
         with self.assertRaises(ValueError):allocate(costs,0,-1,0)
 
+    def test_last_ram_extension_never_displaces_an_existing_gpu_or_host_slot(self):
+        costs={n:(16,8) for n in 'abcde'}
+        old=allocate(costs,8,8,8)
+        self.assertEqual(allocate(costs,8,8,8,tail_ram=8),{**old,'d':'ram'})
+        self.assertEqual(allocate(costs,8,8,8,tail_ram=7),old)
+
     def test_reader_matches_planes_retries_absent_residual_and_rejects_corruption(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp);n='blk.0.attn_v.weight'

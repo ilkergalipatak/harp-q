@@ -9,12 +9,12 @@ from .k_anchor import WIDTH,layout,header
 from .integrity import crc32c
 
 
-def allocate(costs,ram,gpu,extra):
-    if (any(type(x)!=int or x<0 for x in (ram,gpu,extra)) or
+def allocate(costs,ram,gpu,extra,*,tail_ram=0):
+    if (any(type(x)!=int or x<0 for x in (ram,gpu,extra,tail_ram)) or
             any(type(f)!=int or type(b)!=int or not f>=b>0 for f,b in costs.values())):
         raise ValueError('invalid packet capacity or cost')
     order=sorted(costs,key=lambda n:(-Fraction(*costs[n]),n));slots={}
-    for tier,room in [('ram',ram),('gpu',gpu),('gpu',extra)]:
+    for tier,room in [('ram',ram),('gpu',gpu),('gpu',extra),('ram',tail_ram)]:
         for n in order:
             b=costs[n][1]
             if n not in slots and b<=room:

@@ -32,6 +32,6 @@ if __name__=='__main__':
     for n in ('parent','packs','cert','cal','lib','out'):p.add_argument(n,type=Path)
     p.add_argument('hidden',nargs=3,type=Path);p.add_argument('--gib',type=int,choices=(2,4),required=True)
     p.add_argument('--row',type=int,choices=(0,1),required=True);p.add_argument('--extra',type=int,choices=(0,800),required=True)
-    a=p.parse_args();a.mode='packed'
-    factory=partial(Resident,ram={2:384,4:2304}[a.gib]*2**20,gpu=512*2**20,extra=a.extra*2**20)
+    p.add_argument('--tail-ram',type=int,choices=(0,512),default=0);a=p.parse_args();a.mode='packed'
+    factory=partial(Resident,ram={2:384,4:2304}[a.gib]*2**20,gpu=512*2**20,extra=a.extra*2**20,tail_ram=a.tail_ram*2**20)
     with wsl.gpu_lock(GPU):run(a,factory,Monitor(a.gib))
