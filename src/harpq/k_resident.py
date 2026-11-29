@@ -1,0 +1,57 @@
+"""Authenticated aligned HQKA reads and nested, demand-filled placement for one immutable model."""
+import os
+import stat
+from fractions import Fraction
+from hashlib import sha256
+import numpy as np
+from .k_anchor import WIDTH,layout,header
+from .integrity import crc32c
+
+
+def allocate(costs,ram,gpu,extra):
+    if (any(type(x)!=int or x<0 for x in (ram,gpu,extra)) or
+            any(type(f)!=int or type(b)!=int or not f>=b>0 for f,b in costs.values())):
+        raise ValueError('invalid packet capacity or cost')
+    order=sorted(costs,key=lambda n:(-Fraction(*costs[n]),n));slots={}
+    for tier,room in [('ram',ram),('gpu',gpu),('gpu',extra)]:
+        for n in order:
+            b=costs[n][1]
+            if n not in slots and b<=room:
+                slots[n]=tier;room-=b
+    return slots
+
+
+def cost(name,m):
+    sizes=[layout(name,m['kind'],*m['shape'],i) for i in range(len(WIDTH[m['kind']]))]
+    if [s[1] for s in sizes]!=m['size'] or len(m['sha'])!=len(sizes):raise ValueError('bad manifest')
+    return sum(f for _,f in sizes),sum(b for b,_ in sizes)
+
+
+class StageReader:
+    """Single owner, one page-aligned workspace; no fallback when direct I/O was requested."""
+    def __init__(self,root,index,*,direct=True,checksum=crc32c):
+        if direct and not hasattr(os,'O_DIRECT'):raise OSError('O_DIRECT unavailable')
+        for n,m in index.items():cost(n,m)
+        cap=max(max(m['size']) for m in index.values());raw=np.empty(cap+4095,dtype='u1');off=-raw.ctypes.data%4096
+        self.buf=memoryview(raw[off:off+cap]);self.root=root;self.index=index
+        self.flags=os.O_RDONLY|os.O_NOFOLLOW|(os.O_DIRECT if direct else 0);self.checksum=checksum
+
+    def load(self,name,depth):
+        m=self.index[name];kind=m['kind'];r,c=m['shape'];parent=bytes(32);parts=[];bill=0
+        if type(depth)!=int or not 1<=depth<=len(WIDTH[kind]):raise ValueError('invalid prefix')
+        for i in range(depth):
+            size,total=layout(name,kind,r,c,i);raw=self.buf[:total]
+            try:fd=os.open(self.root/f'{name}.{i}',self.flags)
+            except FileNotFoundError:
+                if not i:raise
+                break
+            with os.fdopen(fd,'rb',buffering=0) as f:
+                s=os.fstat(fd)
+                if not stat.S_ISREG(s.st_mode) or s.st_size!=total or f.readinto(raw)!=total:
+                    raise ValueError('short read or wrong frame size')
+            body=bytes(raw[4096:4096+size]);h=header(name,kind,r,c,i,body,parent,self.checksum)
+            digest=sha256(raw).digest()
+            if (raw[:4096]!=h.ljust(4096,b'\0') or any(raw[4096+size:]) or digest.hex()!=m['sha'][i]):
+                raise ValueError('invalid frame identity, checksum or dependency')
+            parts.append(body);bill+=total;parent=digest
+        return parts,bill
