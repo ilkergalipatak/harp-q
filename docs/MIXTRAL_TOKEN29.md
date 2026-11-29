@@ -1,5 +1,7 @@
 # Mixtral: 29. decode tokenında uzman seçimi mi, uzman ağırlığı mı?
 
+Takip deneyi: [blok 0 çıktısı ile blok 1 attention katkısının ayrılması](MIXTRAL_TOKEN29_ROUTE.md).
+
 **Sonuç:** Bu tokenda büyük sapmayı gidermek için uzman ağırlıklarını
 BF16 yapmak gerekmedi. Aynı aktivasyonda yalnız uzman 3 yerine uzman 2'yi
 çalıştırmak iki kolda da göreli hatayı %99,7'den fazla düşürdü. Tersine,
