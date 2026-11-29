@@ -1,6 +1,24 @@
 # HARP-Q handoff
 
-**Latest: [Mistral fractional residual fill screen](MISTRAL_K_FILL.md).**
+**Latest: [full K Mistral vocabulary memory result](MISTRAL_K_AUX_MEMORY.md).**
+Physical GPU 0, no new weights. Exact same full codes, packed embeddings
+and a tiled 32,000-class head: ready live PyTorch allocations 1,001.02 →
+177.05 MiB, request peak 1,338.48 → 514.42 MiB. All four common-history
+argmaxes matched; max packed/dense score difference 0.00000763. Old
+WikiText/Shakespeare target regressions passed all 8,192 entries. No
+equal-total-VRAM or speed claim. Two WSL/Mac audits identical; 706
+tests passed on WSL. WSL `$r/krank.kP7yli`, Mac `build/krank-kP7yli`.
+Next: reinvest released bytes in demand-filled full-prefix packet cache;
+measure actual traffic and cost without extrapolating these four steps.
+Native SSH still timed out. No cross-family promotion.
+
+**Previous: [input-dependent rank-one correction](MISTRAL_K_RANK.md).**
+With the same 16 truncated weights, training-only screen on fresh text
+removed 23.79% of remaining V error but 4.76% of down error; both
+positive, down missed the predeclared 5% gate. Do not promote or run a
+language benchmark for that arm; the memory result above uses full K.
+
+**Previous: [Mistral fractional residual fill screen](MISTRAL_K_FILL.md).**
 Fixed the same 16 absent packets, compared the old fill, free half-step,
 trained row offsets and full model on 4,096 new WikiText **train** targets.
 Learned PPL 16.381 vs 16.420 baseline and 16.374 full; its upper

@@ -46,7 +46,11 @@ def run(a):
     splits=json.loads(bound_bytes(a.panels/'seal.json',a.seal,65536))
     mapping={f'model.layers.{i}.{v}':f'blk.{i}.{k}.weight' for i in range(32) for k,v in ROLES.items()}
     e=Selective(a.packs,m['index'],mapping,native_checksum(a.lib))
-    net,state,order=attach_k_model(a.packs,m,e);aux=e.traffic.copy()
+    compact=getattr(a,'packed_vocabulary',False)
+    if compact:
+        if a.mode!='holdout' or a.arm!='full':raise ValueError('vocabulary replay expects the full control')
+        from k_aux_device import PackedAux
+    net,state,order=attach_k_model(a.packs,m,e,PackedAux if compact else None);aux=e.traffic.copy()
     names=sorted(n for n in mapping.values() if m['index'][n]['kind']=='Q6_K')
     if len(names)!=32:raise ValueError('wrong tail inventory')
     a.out.mkdir(mode=0o700)
@@ -70,6 +74,7 @@ def run(a):
         rec=dict(split=split,tag=tag,omit=sorted(omit),panel=splits[split]['file'],targets=sha256_file(p),
                  windows=other.mean(1).tolist(),traffic=e.traffic,aux=aux,seal=a.seal,manifest=MANIFEST,
                  gpu=GPU,idle=idle,certificate=CERT)
+        if compact:rec['vocabulary']=[[mod.expanded_rows,mod.peak_rows] for mod in (net.model.embed_tokens,net.lm_head)]
         write(a.out/(tag+'.json'),rec)
         print(split,tag,'completed',flush=True)
         return loss.mean(1)
@@ -92,6 +97,6 @@ if __name__=='__main__':
     for n in ('parent','packs','cert','lib','panels','out'):p.add_argument(n,type=Path)
     p.add_argument('seal');p.add_argument('hidden',nargs=3,type=Path)
     p.add_argument('--choice',type=Path);p.add_argument('--choice-sha')
-    p.add_argument('--arm',choices=['full','chosen','control'])
+    p.add_argument('--arm',choices=['full','chosen','control']);p.add_argument('--packed-vocabulary',action='store_true')
     a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
