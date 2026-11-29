@@ -2,10 +2,17 @@ import itertools
 import unittest
 import numpy as np
 
-from harpq.anchor_allocation import allocate, stratified, permuted_control
+from harpq.anchor_allocation import allocate, stratified, permuted_control, load_table, table_bytes
 
 
 class AnchorAllocation(unittest.TestCase):
+    def test_physical_plan_is_one_byte_per_matrix_in_canonical_order(self):
+        plan={'z':4,'b':2,'t':3}
+        self.assertEqual(table_bytes(plan),bytes([2,3,4]))
+        self.assertEqual(load_table(plan,table_bytes(plan)),plan)
+        for bad in (b'',bytes([4,1,2]),bytes([2,3,4,3])):
+            with self.assertRaises(ValueError):load_table(plan,bad)
+
     def test_exact_multiple_choice_agrees_with_full_search_and_not_greedy(self):
         rows={'a':([5,9,13],[1.,.7,.1]),'b':([3,6,9],[.9,.6,.59]),
               'c':([2,7,12],[1.2,.5,.3])}

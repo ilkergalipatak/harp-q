@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from safetensors import safe_open
 from harpq import mixtral_wsl as wsl
-from harpq.anchor_allocation import allocate,permuted_control
+from harpq.anchor_allocation import allocate,permuted_control,load_table,table_bytes
 from harpq.anchor_packets import read_matrix
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
@@ -92,6 +92,11 @@ def run(a):
     chosen=d['depths'];modes=dict(selected=chosen,w6=dict.fromkeys(order,3),
                                   rotated=permuted_control(chosen),w8=dict.fromkeys(order,4))
     a.out.mkdir(mode=0o700)
+    for arm,depths in modes.items():
+        table=a.out/f'{arm}.bin'; data=table_bytes(depths)
+        check(len(data)==224,'physical plan cost')
+        with table.open('xb') as f:f.write(data)
+        modes[arm]=load_table(order,table.read_bytes())
     for key in ('wiki','play'):
         ids=panel(a.panels/(key+'.npy'),seal[key]['file'],64)
         for arm,p in modes.items():
@@ -102,7 +107,8 @@ def run(a):
             expect=sum(sum(index[n]['size'][:p[n]]) for n in order)
             check(expect==engine.read and (arm not in ('selected','rotated') or expect==d['bytes']<=BUDGET),'budget')
             write(a.out/f'{key}-{arm}.json',dict(panel=seal[key]['file'],arm=arm,plan=a.plan_sha,
-                  manifest=MANIFEST,read=expect,h2d=engine.payload,calls=len(order),windows=loss.tolist(),
+                  manifest=MANIFEST,table=sha256_file(a.out/f'{arm}.bin'),read=expect,
+                  h2d=engine.payload,calls=len(order),windows=loss.tolist(),
                   ppl=float(np.exp(loss.mean())),nll=float(loss.mean()),shared=shared,device=device,gpu=GPU,idle=idle))
             print('finished',key,arm,flush=True)
 

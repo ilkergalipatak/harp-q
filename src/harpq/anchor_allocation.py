@@ -39,6 +39,19 @@ def permuted_control(plan):
     return other
 
 
+def load_table(names,data):
+    keys=sorted(names)
+    if len(keys)!=len(data) or len(set(keys))!=len(keys) or not all(d in (2,3,4) for d in data):
+        raise ValueError('invalid prefix table')
+    return dict(zip(keys,data,strict=True))
+
+
+def table_bytes(plan):
+    data=bytes(plan[n] for n in sorted(plan))
+    if load_table(plan,data)!=plan:raise ValueError('unserializable plan')
+    return data
+
+
 def stratified(corpus,count,blocked,prior_rows,seed):
     """65 IDs per stratum, 64 ID gap; no common contiguous 12-ID text."""
     a=np.asarray(corpus)

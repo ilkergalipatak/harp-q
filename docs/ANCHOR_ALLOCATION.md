@@ -38,3 +38,12 @@ okumanın testi; token'a bağlı zamanlayıcı veya hız testi değildir.
    Başarısızlıkta aynı panellerde ayar değiştirme. Sonraki sistem
    deneyi için dış kontrolün iki panelde de geçilmesi gerekir; geçse
    bile [sistem kapısı](CROSS_FAMILY_DECISION.md) ayrıca açıktır.
+
+**Değerlendirme öncesi mühür:** Panel manifesti
+`8c0223d1a2e2bd954fca0f45bac214352f32d6ddacd0a158652d626a4bb5e3d6`;
+kalibrasyon/DP planı
+`d12185634b6e1e5ab3d36d00f0fd9774e11640fd05287619d141934d4f99b079`.
+11 W4, 145 W6, 68 W8 projeksiyon; 5.475.237.888 B seçildi (425.984 B
+kullanılmadı). Rastlantısal arama veya test sonucu ile yeniden seçim yok.
+Kontrolün GGUF'u önceki konvansiyonel kontrolle byte düzeyinde eşleşmeli;
+yeni panellerden önce eski 64 pencere kaybının her birinde sapma ≤0,002 nat.
