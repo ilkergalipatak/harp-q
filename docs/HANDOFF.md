@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest: [dense Mistral single-block signal and blind quality result](ANCHOR_BLOCK_SIGNAL.md).**
+**Latest: [native HQRA full-model KV generation](ANCHOR_NATIVE_DECODE.md).**
+GPU 0 completed source-isolated native generation under separate 2/4 GiB
+RAM scopes (zero swap) with the blind-quality-winning table. No jobs to
+restart. Four greedy IDs matched the original packet oracle; max full-vocab
+logit error 0.000020981. Source shards were hidden from both native processes.
+Uncached decode costs 5,475,663,872 direct file bytes and 5,343,543,296 H2D
+bytes/step. WSL `$r/anchor-native.TVRyO7/isolated`, local `build/anchor-native-TVRyO7/isolated`.
+Do not use the rejected preliminary records in the parent WSL directory.
+Next: verified compressed residency at fixed budgets; equal 2,560 MiB client
+GPU cap and production-Q4 latency gates still open; no cross-family promotion.
+
+**Previous: [dense Mistral single-block signal and blind quality result](ANCHOR_BLOCK_SIGNAL.md).**
 GPU 0 finished the 65-arm fit, ordinary-path training gate and independent
 WikiText/Shakespeare confirmation with the exact llama.cpp Q4_K_M control.
 Frozen donor 4 (W4), receiver 1 (W8), others W6: PPL 19.2130 / 20.0807
