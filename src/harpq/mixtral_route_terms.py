@@ -9,6 +9,15 @@ def route_grid(bf, quant):
                 fix_attention=(qx, ba), both=(bx, ba))
 
 
+def block0_grid(embedding, bf, quant):
+    """Cross captured attention/MoE outputs, preserving the decoder's two residual adds."""
+    ba, bm = bf
+    qa, qm = quant
+    return {name: (embedding + a) + m for name, a, m in (
+        ('quantized', qa, qm), ('fix_attention', ba, qm),
+        ('fix_experts', qa, bm), ('both', ba, bm))}
+
+
 def route_oracle(x, a, scale, gate, epsilon):
     """FP64 reference; the two pre-normalization margins add before division."""
     x, a, scale, gate = (np.asarray(v, dtype=np.float64) for v in (x, a, scale, gate))

@@ -6,6 +6,22 @@ from harpq.mixtral_route_terms import route_grid, route_oracle
 
 
 class RouteTerms(unittest.TestCase):
+    def test_block0_swaps_add_the_same_embedding_once(self):
+        from harpq.mixtral_route_terms import block0_grid
+        e = np.array([1, -2], dtype='f4')
+        a, m = np.array([3, 4]), np.array([10, 20])
+        b, n = np.array([30, 40]), np.array([100, 200])
+        cells = block0_grid(e, (b, n), (a, m))
+        for label, expected in dict(quantized=[14, 22], fix_attention=[41, 58],
+                                    fix_experts=[104, 202], both=[131, 238]).items():
+            np.testing.assert_array_equal(cells[label], expected)
+
+    def test_block0_sums_in_decoder_order(self):
+        from harpq.mixtral_route_terms import block0_grid
+        embedding = np.array([2**26], dtype='f4')
+        pair = (-embedding, np.ones_like(embedding))
+        np.testing.assert_array_equal(block0_grid(embedding, pair, pair)['both'], [1.])
+
     def test_swaps_touch_only_one_summand(self):
         grid = route_grid(('bf input', 'bf attention'), ('q input', 'q attention'))
         self.assertEqual(grid, dict(quantized=('q input', 'q attention'),
