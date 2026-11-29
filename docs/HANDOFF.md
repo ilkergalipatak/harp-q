@@ -1,5 +1,11 @@
 # HARP-Q handoff
 
+**Completed: [token 29, fixed-input route × expert weights](MIXTRAL_TOKEN29.md).**
+GPU 0, no new shards. Restoring only the BF16 expert IDs removed over 99.7% of
+the outlier error on each frozen quantized input; BF16 FFN weights alone made it worse.
+Two independent runs agreed byte-for-byte. Next: localize the upstream activation
+change before the block-1 router, then test frequency on held-out positions.
+
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
 `harpq-horizon-ktswjz-settle.service`. In WSL set

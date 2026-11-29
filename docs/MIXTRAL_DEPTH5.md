@@ -78,10 +78,9 @@ base="$HOME/harpq-wsl-preflight.LPsJWC"
 bash scripts/run_mixtral_depth_wsl.sh "$base" "$base/depth-04.mfd6TV" GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8 "$base/depth-012.umUm6K"
 ```
 
-**Sıradaki araştırma sorusu:** Yeni shard almadan sorunlu tokenın blok 1
-girdisini, router seçimini ve uzman çıkışını ayrı ayrı sabitleyip büyük
-aktivasyonun nerede oluştuğunu bulmak. Tam 32 katman, logit, perplexity
-veya serbest üretim kalitesi hakkında henüz sonuç yok.
+**Takip deneyi:** [29. tokenın dondurulmuş girdi testi](MIXTRAL_TOKEN29.md)
+uzman seçimi ve ağırlıklarını ayrı ayrı değiştirdi. Tam 32 katman, logit,
+perplexity veya serbest üretim kalitesi hakkında henüz sonuç yok.
 
 ## Ön kayıt — GPU sonuçları görülmeden
 
