@@ -19,6 +19,15 @@ CAL='65a0cce941bad73970f0064a783f4d0de787d42fcf3c025faf6a844c8ddbf023'
 FUSED='605d7004ac69babb3ef42580c1af3c3be7e13ad455f66d303359e05decfefe9d'
 
 
+def read_score_rows(path,digest,horizon):
+    if horizon not in (4,32):raise ValueError('unexpected experiment horizon')
+    f=BytesIO(bound_bytes(path,digest,4096+horizon*32000*4))
+    mat=np.load(f,allow_pickle=False)
+    if (f.read(1) or mat.dtype!=np.float32 or mat.ndim!=2 or mat.shape[1]!=32000
+            or not 1<=len(mat)<=horizon or not np.isfinite(mat).all()):raise ValueError('invalid oracle rows')
+    return mat
+
+
 def audit(a):
     def load(p):return json.loads(p.read_bytes())
     def need(ok,msg):
@@ -34,9 +43,7 @@ def audit(a):
     for arm in ('harp','q4'):
         for mode in ('own','common'):
             tag=f'{arm}-{mode}';req=encode_request(row,32 if a.long else 4,mode)
-            mat=np.load(BytesIO(bound_bytes(ref/(tag+'.npy'),proof['files'][tag],1<<20)),allow_pickle=False)
-            need(mat.dtype==np.float32 and mat.ndim==2 and mat.shape[1]==32000 and np.isfinite(mat).all(),
-                 'nonfinite or truncated independent rows')
+            mat=read_score_rows(ref/(tag+'.npy'),proof['files'][tag],32 if a.long else 4)
             if arm=='q4':
                 need('offloaded 14/33 layers to GPU' in (ref/(tag+'.stderr')).read_text(),'oracle offload')
             for gib in ((2,) if a.long else (2,4)):
