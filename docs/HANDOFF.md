@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [full K Mistral vocabulary memory result](MISTRAL_K_AUX_MEMORY.md).**
+**Latest: [Mistral demand-filled projection cache](MISTRAL_K_CACHE.md).**
+Same full codes and logits, same packed vocabulary, 16 fresh real GPU 0
+requests under hard 2/4 GiB host limits. Adding 800 MiB to the GPU packet
+budget lowered warm mean 8.530 → 6.225 / 4.569 → 3.600 s per token.
+All eight paired requests improved. Separately, using spare RAM without
+changing GPU slots eliminated all warm projection file reads at 4 GiB,
+not H2D; at 2 GiB 1,916,223,488 B/token still came from files. All three
+WSL/Mac receipts equal; 711 WSL tests passed. WSL `$r/kcache.lMHFcC`,
+Mac `build/kcache-lMHFcC`. Next: fused packed decode to remove full FP32
+projection expansion (74% of the synchronized 4 GiB warm diagnostic).
+No equal-total-VRAM, native external-engine, or cross-family pass yet.
+
+**Previous: [full K Mistral vocabulary memory result](MISTRAL_K_AUX_MEMORY.md).**
 Physical GPU 0, no new weights. Exact same full codes, packed embeddings
 and a tiled 32,000-class head: ready live PyTorch allocations 1,001.02 →
 177.05 MiB, request peak 1,338.48 → 514.42 MiB. All four common-history
