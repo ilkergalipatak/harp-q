@@ -64,7 +64,7 @@ class PacketLinear:
         return torch.nn.functional.linear(x,w)
 
 
-def attach_model(model,index,engine):
+def anchor_skeleton(index,engine):
     cfg=original_config()
     proj,shared=names(True)
     with torch.device('meta'): net=MistralForCausalLM(cfg)
@@ -74,6 +74,11 @@ def attach_model(model,index,engine):
         parent,k=n.rsplit('.',1)
         check(list(net.get_submodule(n).weight.shape)==index[n]['shape'],'model geometry')
         setattr(net.get_submodule(parent),k,OracleLinear(n,state))
+    return net,state,order,shared,cfg
+
+
+def attach_model(model,index,engine):
+    net,state,order,shared,cfg=anchor_skeleton(index,engine)
     shared_bytes=0; shared_device_bytes=0;loaded=set()
     for fname,(size,h) in SHARDS.items():
         p=model/fname

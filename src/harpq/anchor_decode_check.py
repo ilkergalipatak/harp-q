@@ -2,6 +2,10 @@
 import numpy as np
 
 
+def step_inputs(history, step, native):
+    return tuple(history) if step==0 or not native else tuple(history[-1:])
+
+
 def projection_ledger(index, plan, order, traffic):
     if len(set(order))!=len(order) or set(order)!=set(plan) or len(traffic)!=len(order):
         raise ValueError('incomplete or duplicate projection')

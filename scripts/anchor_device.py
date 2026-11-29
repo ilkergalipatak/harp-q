@@ -1,7 +1,29 @@
 """Research bridge: one pinned compressed matrix and one device buffer on one CUDA stream."""
 import ctypes as ct
+import json
 import torch
 from harpq.anchor_native import CompactReader
+from harpq.anchor_shared import SHARED,shared_shapes,verified_bf16
+from harpq.lazy_experts import bound_bytes
+from harpq.mistral_spec import SHARDS
+
+
+def attach_shared(root,index,engine):
+    from score_mistral_anchor import anchor_skeleton,MistralRotaryEmbedding
+    net,state,order,shared,cfg=anchor_skeleton(index,engine)
+    meta=json.loads(bound_bytes(root/'shared.json',SHARED,65536))
+    if (meta['format']!='HQRA-SHARED-1' or meta['sources']!={k:list(v) for k,v in SHARDS.items()} or
+            set(meta['tensors'])!=shared):raise ValueError('wrong auxiliary tensor package')
+    host=device=0
+    for n,shape in shared_shapes().items():
+        parent,key=n.rsplit('.',1);module=net.get_submodule(parent)
+        if list(getattr(module,key).shape)!=shape:raise ValueError('shared model geometry')
+        words=verified_bf16(root/n,shape,meta['tensors'][n])
+        t=torch.from_numpy(words).view(torch.bfloat16).to(device='cuda',dtype=torch.float32)
+        host+=words.nbytes;device+=t.nbytes
+        setattr(module,key,torch.nn.Parameter(t,requires_grad=False));del words,t
+    net.model.rotary_emb=MistralRotaryEmbedding(cfg,device='cuda');net.eval()
+    return net,state,order,host,device
 
 
 class Fused:

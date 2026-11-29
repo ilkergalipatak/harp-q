@@ -6,11 +6,13 @@ import torch
 from transformers.cache_utils import DynamicCache
 from harpq import mixtral_wsl as wsl
 from harpq.anchor_allocation import load_table
+from harpq.anchor_decode_check import step_inputs
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_packing import native_checksum
 from harpq.mistral_spec import PROMPT_IDS
-from anchor_device import DirectEngine
+from anchor_device import DirectEngine,attach_shared
+from harpq.anchor_shared import SHARED
 from audit_anchor_confirmation import check_table,MANIFEST
 from run_anchor_allocation import Mapped,write
 from score_mistral_anchor import attach_model
@@ -51,14 +53,23 @@ def run(a):
               'GPU differential proof absent')
         engine=DirectEngine(a.packs,index,a.fused,crc)
     else:engine=Mapped(a.packs,index,crc)
-    net,state,order,shared,dev_shared=attach_model(a.model,index,engine)
+    hidden=None
+    if native:
+        # These are private empty tmpfs mounts in this process's namespace;
+        # neither original package is removed, renamed, or modified on the host.
+        hidden=[str(p) for p in a.hidden]
+        mounts=Path('/proc/self/mountinfo').read_text().splitlines()
+        check(len(set(hidden))==2 and all(any(l.split()[4]==p and ' - tmpfs ' in l for l in mounts)
+              and not list(Path(p).iterdir()) for p in hidden),'source shards not isolated')
+        net,state,order,shared,dev_shared=attach_shared(a.model,index,engine)
+    else:net,state,order,shared,dev_shared=attach_model(a.model,index,engine)
     prompt=list(PROMPT_IDS);hist=prompt.copy();cache=DynamicCache() if native else None
     steps=[];state.prefix=plan;previous=None
     for i in range(4):
         state.names.clear()
         if native:engine.history.clear()
         else:engine.read=engine.payload=engine.proof_d2h=0
-        sent=hist if i==0 or not native else hist[-1:]
+        sent=step_inputs(hist,i,native)
         ids=torch.tensor([sent],device='cuda',dtype=torch.int64)
         io=proc_reads();y=net(input_ids=ids,past_key_values=cache,use_cache=native)
         logits=y.logits[0].contiguous().cpu().numpy()
@@ -85,7 +96,8 @@ def run(a):
                 gpu=GPU,idle=idle,steps=steps,scope_start=initial,scope_end=scope(a.gib) if native else None,
                 shared=shared,shared_device=dev_shared,torch_reserved_peak=torch.cuda.max_memory_reserved(),
                 buffers=([engine.reader.raw.nbytes,engine.host.nbytes,engine.device.nbytes] if native else None),
-                library=(sha256_file(a.fused) if native else None))
+                library=(sha256_file(a.fused) if native else None),shared_manifest=(SHARED if native else None),
+                hidden_sources=hidden)
     write(a.out/'result.json',result)
 
 
@@ -95,5 +107,7 @@ if __name__=='__main__':
         q=sub.add_parser(mode)
         for k in ['model','packs','quality','table','crc','out']+(['fused','kernel'] if mode=='native' else []):
             q.add_argument(k,type=Path)
-        if mode=='native':q.add_argument('gib',type=int,choices=(2,4))
+        if mode=='native':
+            q.add_argument('gib',type=int,choices=(2,4))
+            q.add_argument('hidden',type=Path,nargs=2)
     with wsl.gpu_lock(GPU):run(p.parse_args())

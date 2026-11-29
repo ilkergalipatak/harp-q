@@ -6,6 +6,7 @@ from harpq.anchor_decode_check import projection_ledger,check_scores
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_spec import PROJECTIONS,PROMPT_IDS
+from harpq.anchor_shared import SHARED
 from audit_anchor_confirmation import MANIFEST,GPU,check_table
 
 QUALITY='de9edb0e12711b9f45637f42b15b5ed09598aba808f703eefda79792dea65692'
@@ -30,7 +31,9 @@ def audit(a):
     result={}
     for gib in (4,2):
         arm=f'native-{gib}';v=records[arm];ref=records['oracle']
-        require(v['mode']=='native' and v['library']==k['library'] and ref['mode']=='oracle','runtime mode')
+        require(v['mode']=='native' and v['library']==k['library'] and ref['mode']=='oracle' and
+                v['shared_manifest']==SHARED and len(set(v['hidden_sources']))==2 and
+                v['shared']==524820480 and v['shared_device']==1049640960,'runtime mode/shared provenance')
         mem=v['scope_end'];start=v['scope_start']
         require(start['name']==mem['name'] and start['limit']==mem['limit']==gib<<30 and start['swap_limit']==mem['swap_limit']==0
                 and start['peak']<=mem['peak']<=mem['limit'] and mem['events']['oom']==mem['events']['oom_kill']==0,

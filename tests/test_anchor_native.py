@@ -6,10 +6,31 @@ import numpy as np
 from harpq.anchor_packets import encode_stripe,frame
 from harpq.anchor_native import CompactReader
 from harpq.anchor_decode_check import check_scores
-from harpq.anchor_decode_check import projection_ledger
+from harpq.anchor_decode_check import projection_ledger,step_inputs
+from harpq.anchor_shared import shared_shapes, verified_bf16
 
 
 class NativePrefix(unittest.TestCase):
+    def test_trace_inputs_do_not_grow_when_generation_history_is_extended(self):
+        history=[1,2,3,4]
+        first=step_inputs(history,0,True);history.append(7)
+        reference=step_inputs(history,1,False);decode=step_inputs(history,1,True);history.append(8)
+        self.assertEqual(list(first),[1,2,3,4])
+        self.assertEqual(list(reference),[1,2,3,4,7])
+        self.assertEqual(list(decode),[7])
+
+    def test_separate_shared_inventory_never_contains_projection_weights(self):
+        shapes=shared_shapes()
+        self.assertEqual(len(shapes),67)
+        self.assertEqual(sum(int(np.prod(s))*2 for s in shapes.values()),524820480)
+        self.assertFalse(any('_proj' in k for k in shapes))
+        with TemporaryDirectory() as t:
+            p=Path(t)/'norm';data=np.array([0x3f80,0x4000],'<u2');p.write_bytes(data.tobytes())
+            h=hashlib.sha256(data).hexdigest()
+            np.testing.assert_array_equal(verified_bf16(p,[2],h),data)
+            with self.assertRaises(ValueError):verified_bf16(p,[1],h)
+            with self.assertRaises(ValueError):verified_bf16(p,[2],'0'*64)
+
     def test_native_ledger_detects_overread_and_reordered_equal_size_stages(self):
         index={n:{'shape':[128,256],'size':[12288]*4} for n in ['a','b']}
         p={'a':2,'b':3}; ledger=[['a',2,24576,16896],['b',3,36864,25088]]
