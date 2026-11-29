@@ -29,3 +29,8 @@ eğitim/eleme deneyi; herhangi bir hız, kör test veya Q4'e üstünlük iddias�
    nat/hedef ve tek yönlü %95 üst sınır <0; aday−döndürülmüş üst sınır <0.
    Komşu ikili pencere kümeleri, PCG64 620300, 10.000 tekrar. Geçerse ancak
    *gelecekteki* yeni kör panellere aday olur; geçmezse bu kuralı genişletme.
+
+**Ayrı doğrulama çalıştırılmadan önce kaydedilen SHA-256:** girdi mührü
+`620ce6ca811c5e10b82d919f9fa9d2f40f765868f89e58fe69b6f070230e0fc1`;
+65 fit koşulu ve dokuz kaynak dosyasına bağlı tek seçim
+`7c9866e56c88f5b6e7fe8ccfe227d2797cd7ec16e6925be471f1feff250e464b`.
