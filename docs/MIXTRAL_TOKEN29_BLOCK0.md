@@ -1,5 +1,7 @@
 # 29. token: blok 0 attention ve uzman katkılarının blok 1 rotasına etkisi
 
+Takip: [uzman 6, uzman 2 ve karışım katsayılarını ayıran deney](MIXTRAL_TOKEN29_EXPERTS62.md).
+
 **Sonuç:** Bu tokenda blok 1'de uzman 3'ün seçilmesine yol açan farkı,
 blok 0 çıkışındaki **MoE katkısı** taşıyor. Fakat bundan W4 uzman
 ağırlıklarının ilk neden olduğu sonucu çıkmıyor: iki yönlü yeniden

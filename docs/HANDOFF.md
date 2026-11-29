@@ -7,8 +7,10 @@ Two independent runs agreed byte-for-byte. The [upstream diagnostic](MIXTRAL_TOK
 found that restoring block 0's output removed expert 3 in both arms, while restoring only
 block 1's attention contribution did not. The [block-0 decomposition](MIXTRAL_TOKEN29_BLOCK0.md)
 localized the route-changing signal to the MoE output: the same block-0 experts [6,2]
-propagated the upstream attention difference in both arms. Next: separate their mixing
-coefficients from individual expert outputs and check frequency on held-out positions.
+propagated the upstream attention difference in both arms. The [eight-cell expert test](MIXTRAL_TOKEN29_EXPERTS62.md)
+isolated the raw block-0 E6 output: replacing it removed block-1 E3 in every paired
+condition. The mixing pair altered scores but never removed E3 without replacing E6.
+Next: check frequency on held-out positions before proposing a precision policy.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
