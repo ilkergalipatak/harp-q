@@ -21,6 +21,25 @@ PANELS={'wiki':'e2e87f8eefc8c29309d9a1b3bc22b6d2c0cdcaf0e5b54ab3bb0bd29d4629fd9c
 MANIFEST='046f0355f5fc84ffbdc0cc7ce8c21fa39d60f7fa8471034b618390a62046432b'
 
 
+def attach_k_model(root,manifest,e):
+    index=manifest['index']
+    net,state,order,shared,cfg=anchor_skeleton({n:index[key] for n,key in e.mapping.items()},e)
+    attached=set()
+    def assign(n,t):
+        parent,k=n.rsplit('.',1);setattr(net.get_submodule(parent),k,torch.nn.Parameter(t,requires_grad=False))
+        attached.add(n)
+    for n,h in manifest['norms'].items():
+        raw=bound_bytes(root/n,h,16384)
+        dest=('model.norm.weight' if n=='output_norm.weight' else 'model.layers.'+n.split('.')[1]+'.'+
+              ('input_layernorm' if '.attn_norm.' in n else 'post_attention_layernorm')+'.weight')
+        assign(dest,torch.from_numpy(np.frombuffer(raw,'<f4').copy()).cuda())
+    for n,k in [('token_embd.weight','model.embed_tokens.weight'),('output.weight','lm_head.weight')]:
+        assign(k,e.matrix(n,len(WIDTH[index[n]['kind']])))
+    if attached!=shared:raise ValueError('shared weights incomplete')
+    net.model.rotary_emb=MistralRotaryEmbedding(cfg,device='cuda');net.eval()
+    return net,state,order
+
+
 def decode_full(a,net,e,state,order,proof,aux):
     from transformers.cache_utils import DynamicCache
     from audit_anchor_wire import CAL
@@ -87,21 +106,8 @@ def run(a):
     if (cert['manifest']!=MANIFEST or cert['mode']!='certify' or
         cert['hashes']!={f'{n}/{i}':h for n,m in index.items() for i,h in enumerate(m['float32'],1)}):
         raise ValueError('missing GPU FP32 certification')
-    net,state,order,shared,cfg=anchor_skeleton({n:index[key] for n,key in mapping.items()},e)
-    attached=set()
-    def assign(n,t):
-        parent,k=n.rsplit('.',1);setattr(net.get_submodule(parent),k,torch.nn.Parameter(t,requires_grad=False))
-        attached.add(n)
-    for n,h in manifest['norms'].items():
-        raw=bound_bytes(a.root/n,h,16384)
-        dest=('model.norm.weight' if n=='output_norm.weight' else 'model.layers.'+n.split('.')[1]+'.'+
-              ('input_layernorm' if '.attn_norm.' in n else 'post_attention_layernorm')+'.weight')
-        assign(dest,torch.from_numpy(np.frombuffer(raw,'<f4').copy()).cuda())
-    for n,k in [('token_embd.weight','model.embed_tokens.weight'),('output.weight','lm_head.weight')]:
-        assign(k,e.matrix(n,len(WIDTH[index[n]['kind']])))
-    if attached!=shared:raise ValueError('shared weights incomplete')
+    net,state,order=attach_k_model(a.root,manifest,e)
     aux=e.traffic.copy()
-    net.model.rotary_emb=MistralRotaryEmbedding(cfg,device='cuda');net.eval()
     if a.mode=='decode':
         return decode_full(a,net,e,state,order,proof,aux)
     for cohort,h in PANELS.items():
