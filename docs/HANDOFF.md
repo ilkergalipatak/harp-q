@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
-**Latest: [full dense Mistral RTN-anchored packets](MISTRAL_ANCHOR.md).**
+**Latest: [two-corpus dense Mistral allocation verdict](ANCHOR_ALLOCATION.md).**
+GPU 0 finished all HARP arms and the hash-identical llama.cpp Q4_K_M control.
+No job to restart. At the W6 file budget the selected plan reduced calibration
+error by 23.31% but raised held-out perplexity vs W6 by 5.81% (WikiText) and
+5.03% (Shakespeare); it lost to the iso-byte rotated placement on both.
+W8 passed the external quality tolerance on both but read 32.67% more than W6.
+Independent WSL/Mac audits match. Small evidence: `build/anchor-allocate-LRK8uR`;
+WSL: `$r/anchor-allocate.LRK8uR`. Do not tune on these panels or promote the
+allocation. Next: calibration-only end-to-end loss interventions on fresh training windows.
+
+**Previous: [full dense Mistral RTN-anchored packets](MISTRAL_ANCHOR.md).**
 WSL `$r/mistral-anchor.XdKuDc`: GPU 0 completed all five paths; no run to restart.
 All 224 W4 matrices matched independent static RTN exactly. Against archived
 Q4_K_M only W8 cleared the exploratory language gate; do not equate it with a
