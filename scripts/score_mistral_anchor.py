@@ -64,19 +64,10 @@ class PacketLinear:
         return torch.nn.functional.linear(x,w)
 
 
-@torch.inference_mode()
-def score(a):
-    idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
-    cfg=original_config(); meta=json.loads(bound_bytes(a.packs/'manifest.json',a.manifest_sha,1<<20))
-    proj,shared=names(True);index=meta['matrices']
-    check(meta['format']=='HQRA0001' and set(index)==proj and meta['shards']=={k:list(v) for k,v in SHARDS.items()},'manifest')
-    ids=np.load(BytesIO(bound_bytes(a.panel,PANEL[0],65536)),allow_pickle=False)
-    check(ids.shape==(64,65) and ids.dtype==np.int64,'panel')
-    archive=json.loads(bound_bytes(a.archive,ARCHIVE,1<<20))
+def attach_model(model,index,engine):
+    cfg=original_config()
+    proj,shared=names(True)
     with torch.device('meta'): net=MistralForCausalLM(cfg)
-    engine=PacketLinear(a.packs,index,native_checksum(a.library))
     state=SimpleNamespace(one_matrix=engine,names=[],prefix=None)
     order=[n for n,_ in net.named_modules() if n in proj];check(len(order)==224,'inventory')
     for n in order:
@@ -85,7 +76,7 @@ def score(a):
         setattr(net.get_submodule(parent),k,OracleLinear(n,state))
     shared_bytes=0; shared_device_bytes=0;loaded=set()
     for fname,(size,h) in SHARDS.items():
-        p=a.model/fname
+        p=model/fname
         check(p.stat().st_size==size and sha256_file(p)==h,'original checkpoint hash')
         with safe_open(p,framework='pt',device='cpu') as shard:
             for n in shared.intersection(shard.keys()):
@@ -95,6 +86,22 @@ def score(a):
                 setattr(net.get_submodule(parent),k,torch.nn.Parameter(t.float().cuda(),requires_grad=False))
     check(loaded==shared,'missing shared weights')
     net.model.rotary_emb=MistralRotaryEmbedding(cfg,device='cuda');net.eval()
+    return net,state,order,shared_bytes,shared_device_bytes
+
+
+@torch.inference_mode()
+def score(a):
+    idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
+    meta=json.loads(bound_bytes(a.packs/'manifest.json',a.manifest_sha,1<<20))
+    proj,_=names(True);index=meta['matrices']
+    check(meta['format']=='HQRA0001' and set(index)==proj and meta['shards']=={k:list(v) for k,v in SHARDS.items()},'manifest')
+    ids=np.load(BytesIO(bound_bytes(a.panel,PANEL[0],65536)),allow_pickle=False)
+    check(ids.shape==(64,65) and ids.dtype==np.int64,'panel')
+    archive=json.loads(bound_bytes(a.archive,ARCHIVE,1<<20))
+    engine=PacketLinear(a.packs,index,native_checksum(a.library))
+    net,state,order,shared_bytes,shared_device_bytes=attach_model(a.model,index,engine)
     x=torch.from_numpy(ids[:,:-1].copy()).cuda()
     a.out.mkdir(mode=0o700)
     for arm in ('2','1','3','4','mixed'):
