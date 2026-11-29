@@ -19,6 +19,9 @@ in either arm with 72 MiB more E6 GPU slots. No runtime default change.
 The [equal-VRAM transfer](MIXTRAL_E6_EQUAL_BUDGET.md) retained both gains with an observed
 1,280 MiB packet pool: donating 28 MiB of attention slack and 44 MiB from E3 reduced
 total reads versus unchanged E6-W6 by 28.93% / 39.86%, still above the E6-W4 control.
+The [untraced decode clocks](MIXTRAL_E6_DECODE_CLOCK.md) for the same two-block
+path show 8.25% / 13.01% lower mean ms/token at equal cache budget on GPU 0:
+both orders agree, p95 improves, but medians rise. Not a full-model latency claim.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
