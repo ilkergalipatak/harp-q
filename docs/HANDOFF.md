@@ -5,8 +5,10 @@ GPU 0, no new shards. Restoring only the BF16 expert IDs removed over 99.7% of
 the outlier error on each frozen quantized input; BF16 FFN weights alone made it worse.
 Two independent runs agreed byte-for-byte. The [upstream diagnostic](MIXTRAL_TOKEN29_ROUTE.md)
 found that restoring block 0's output removed expert 3 in both arms, while restoring only
-block 1's attention contribution did not. Next: distinguish block 0 attention from its MoE
-contribution and check frequency on held-out positions.
+block 1's attention contribution did not. The [block-0 decomposition](MIXTRAL_TOKEN29_BLOCK0.md)
+localized the route-changing signal to the MoE output: the same block-0 experts [6,2]
+propagated the upstream attention difference in both arms. Next: separate their mixing
+coefficients from individual expert outputs and check frequency on held-out positions.
 
 **Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
 `harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit

@@ -1,5 +1,7 @@
 # Mixtral blok 1: 29. tokenda hangi residual terimi rotayı değiştiriyor?
 
+Takip: [blok 0 attention ve MoE katkılarını ayıran GPU deneyi](MIXTRAL_TOKEN29_BLOCK0.md).
+
 **Ölçülen sonuç:** Bu tek tokenda, iki politikada da uzman 3'ü seçtiren
 belirleyici terim **blok 0'dan gelen çıktı**. Bu terim kuantize yoldan
 gelirken blok 1 attention katkısını BF16 referansıyla değiştirmek uzman
