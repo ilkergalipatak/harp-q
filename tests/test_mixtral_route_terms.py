@@ -6,6 +6,18 @@ from harpq.mixtral_route_terms import route_grid, route_oracle
 
 
 class RouteTerms(unittest.TestCase):
+    def test_eight_cells_change_unweighted_vectors_and_weight_pair_independently(self):
+        from harpq.mixtral_route_terms import expert62_cube
+        # Orthogonal expert outputs make ID/rank swaps and double weighting visible.
+        q = (np.array([4., 0]), np.array([0., 8]), np.array([.75, .25]))
+        b = (np.array([8., 0]), np.array([0., 16]), np.array([.5, .5]))
+        expected = {'000': [3, 2], '100': [6, 2], '010': [3, 4], '001': [2, 4],
+                    '110': [6, 4], '101': [4, 4], '011': [2, 8], '111': [4, 8]}
+        actual = expert62_cube(q, b)
+        self.assertEqual(set(actual), set(expected))
+        for key, values in expected.items():
+            np.testing.assert_array_equal(actual[key], values)
+
     def test_block0_swaps_add_the_same_embedding_once(self):
         from harpq.mixtral_route_terms import block0_grid
         e = np.array([1, -2], dtype='f4')

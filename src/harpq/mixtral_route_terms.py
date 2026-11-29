@@ -1,5 +1,17 @@
 """The two residual summands immediately upstream of the block-1 router."""
 import numpy as np
+from itertools import product
+
+
+def expert62_cube(quant, bf):
+    """Mask bits select BF sources for raw E6, raw E2, and the entire [6,2] gate pair."""
+    src = (quant, bf)
+    cells = {}
+    for i, j, k in product((0, 1), repeat=3):
+        w6, w2 = src[k][2]
+        # HF dispatches ascending expert IDs; do not weight a vector before selecting it.
+        cells[f'{i}{j}{k}'] = src[j][1] * w2 + src[i][0] * w6
+    return cells
 
 
 def route_grid(bf, quant):
