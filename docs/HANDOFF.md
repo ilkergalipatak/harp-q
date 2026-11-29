@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest: [selective omission of Mistral K residual packets](MISTRAL_K_TAIL_SELECTION.md).**
+**Latest: [Mistral fractional residual fill screen](MISTRAL_K_FILL.md).**
+Fixed the same 16 absent packets, compared the old fill, free half-step,
+trained row offsets and full model on 4,096 new WikiText **train** targets.
+Learned PPL 16.381 vs 16.420 baseline and 16.374 full; its upper
+relative-PPL bound vs baseline is +0.090%, not below zero. Neither
+candidate advances; no fresh confirmation or latency run. The measurable
+extra 163,840 file / 81,920 H2D bytes do not buy a demonstrated language
+gain. Probe: median local error removed by learned / oracle scalar
+23.96 / 24.20% (V) and 21.54 / 21.70% (down); fitting a better scalar
+is not the main headroom. WSL `$r/kfill.lJ4jcW`, Mac `build/kfill-lJ4jcW`;
+both audit files match, GPU idle. Next: a training-only bound on a
+different, input-dependent residual direction with an explicit byte
+budget. Native Ubuntu SSH returned no route; cross-family gate still closed.
+
+**Previous: [selective omission of Mistral K residual packets](MISTRAL_K_TAIL_SELECTION.md).**
 GPU 0, no new downloads. Training-only selection of 16 final packets beat
 its equal-byte complement on two fresh 4,096-target panels (PPL −8.98%
 and −10.25%). Chosen vs full: +0.17% / +0.96% PPL. WikiText passed;

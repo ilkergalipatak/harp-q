@@ -41,3 +41,14 @@ def screen_choice(half_full,half_base,learned_full,learned_base,learned_half):
     learned=learned_full<=np.log1p(.01) and learned_base<0
     if learned and (not half or learned_half<0):return 'learned'
     return 'half' if half else None
+
+
+def error_budget(residual,cross,energy,beta):
+    """Fraction of local output squared error removed on identical real inputs."""
+    r,c,e,b=(np.asarray(v,dtype='f8') for v in (residual,cross,energy,beta))
+    if (r.ndim!=1 or not r.size or not r.shape==c.shape==e.shape==b.shape or
+            not np.isfinite([r,c,e,b]).all() or np.any(r<0) or not r.sum()>0 or
+            np.any(e<0) or np.any((e==0)&(c!=0)) or np.any(c*c>r*e*(1+1e-10))):
+        raise ValueError('invalid paired energy')
+    def gain(v):return float(np.sum(2*v*c-v*v*e)/r.sum())
+    return dict(half=gain(-.5),learned=gain(b),oracle=gain(np.divide(c,e,out=np.zeros_like(c),where=e>0)))

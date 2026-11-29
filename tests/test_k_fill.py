@@ -26,3 +26,12 @@ class FractionalFillTests(unittest.TestCase):
         self.assertEqual(screen_choice(.003,-.002,.004,-.002,0.),'half')
         self.assertEqual(screen_choice(.01,-.002,.004,-.002,.1),'learned')
         self.assertIsNone(screen_choice(.003,0.,.004,.001,-.1))
+
+    def test_same_input_oracle_is_a_ceiling_not_a_deployed_prediction(self):
+        from harpq.k_fill import error_budget
+        # Two orthogonal tokens, only the first can be predicted by the slope.
+        v=error_budget([5.,9.],[1.,0.],[1.,0.],[.25,0.])
+        self.assertAlmostEqual(v['oracle'],1/14)
+        self.assertAlmostEqual(v['learned'],(.5-.25**2)/14)
+        self.assertAlmostEqual(v['half'],(-1.-.5**2)/14)
+        with self.assertRaises(ValueError):error_budget([1.],[2.],[1.],[0.])

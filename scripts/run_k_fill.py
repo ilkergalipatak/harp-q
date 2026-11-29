@@ -26,11 +26,22 @@ class Fill(Engine):
         n=self.mapping[name]
         if n not in self.drop or mode=='full':return super().linear(name,x,'full')
         parent=self.index[n]['sha'][1]
-        if mode=='fit':
+        if mode in ('fit','probe'):
             base=self.matrix(n,2);y=linear(x,base)
             residual=linear(x,self.matrix(n,3)-base).flatten(0,-2).double()
             slope=linear(x,self.matrix(n,2,row_offset=1.)-base).flatten(0,-2).double()
             c=(residual*slope).sum(0).cpu().numpy();e=slope.square().sum(0).cpu().numpy()
+            if mode=='probe':
+                # Full third plane is a counterfactual label only. Propagate the original base output.
+                blob=bound_bytes(self.fit/(n+'.kfill'),self.coeff[n],65536)
+                beta=decode_offset(blob,n,parent,self.index[n]['shape'][0])
+                energies={}
+                for arm,d in [('half',-.5),('learned',torch.from_numpy(beta).cuda())]:
+                    applied=linear(x,self.matrix(n,2,row_offset=d)-base).flatten(0,-2).double()
+                    energies[arm]=(residual-applied).square().sum(0).cpu().numpy()
+                with (self.out/(n+'.npz')).open('xb') as f:
+                    np.savez(f,residual=residual.square().sum(0).cpu().numpy(),cross=c,energy=e,**energies)
+                return y
             beta=fit_offsets(c,e)
             dst=self.out/(n+'.kfill')
             with dst.open('xb') as f:f.write(encode_offset(n,parent,beta))
@@ -52,7 +63,7 @@ class Fill(Engine):
 
 @torch.inference_mode()
 def run(a):
-    tag=a.mode;training=tag=='fit';fitted=tag=='learned'
+    tag=a.mode;training=tag=='fit';fitted=tag in ('learned','probe')
     if (not any(l.split()[4]==str(a.parent) and ' - tmpfs ' in l
             for l in Path('/proc/self/mountinfo').read_text().splitlines()) or
             any(p.exists() for p in a.hidden) or sha256_file(a.lib)!=LIB):
@@ -65,7 +76,7 @@ def run(a):
     cert=json.loads(bound_bytes(a.cert,CERT,1<<20))
     if (pol['manifest']!=MANIFEST or cert['manifest']!=MANIFEST or len(cert['hashes'])!=485 or
             len(drop)!=16 or sorted(p.name for p in a.packs.iterdir())!=
-            visible_files(manifest,[] if tag in ('fit','full') else drop)):
+            visible_files(manifest,[] if tag in ('fit','full','probe') else drop)):
         raise ValueError('wrong packet view')
     split='fit' if training else 'screen';seal=json.loads(bound_bytes(a.panels/'seal.json',SEAL,65536))
     if sorted(p.name for p in a.panels.iterdir())!=sorted(['seal.json',split+'.npy']):
@@ -92,7 +103,7 @@ def run(a):
         rows.append((torch.logsumexp(z,-1)-z.gather(-1,labels[i:i+4,:,None]).squeeze(-1)).cpu().numpy())
     loss=token_losses(scores.cpu().numpy(),ids[:,1:])
     np.testing.assert_allclose(loss,np.concatenate(rows),atol=1e-11,rtol=0)
-    if fitted and sorted(s[0] for s in e.side)!=drop:raise ValueError('side packet fallback in measurement')
+    if tag=='learned' and sorted(s[0] for s in e.side)!=drop:raise ValueError('side packet fallback in measurement')
     p=a.out/'loss.npy'
     with p.open('xb') as f:np.save(f,loss,allow_pickle=False)
     write(a.out/(tag+'.json'),dict(tag=tag,seal=SEAL,policy=POLICY,manifest=MANIFEST,cert=CERT,
@@ -102,7 +113,7 @@ def run(a):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('fit','full','base','half','learned'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('fit','full','base','half','learned','probe'))
     for n in ('parent','packs','panels','cert','policy','lib','fit','out'):p.add_argument(n,type=Path)
     p.add_argument('hidden',nargs=3,type=Path);p.add_argument('--fit-sha')
     a=p.parse_args()
