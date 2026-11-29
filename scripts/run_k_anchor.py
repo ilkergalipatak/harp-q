@@ -21,7 +21,7 @@ PANELS={'wiki':'e2e87f8eefc8c29309d9a1b3bc22b6d2c0cdcaf0e5b54ab3bb0bd29d4629fd9c
 MANIFEST='046f0355f5fc84ffbdc0cc7ce8c21fa39d60f7fa8471034b618390a62046432b'
 
 
-def attach_k_model(root,manifest,e):
+def attach_k_model(root,manifest,e,packed_aux=None):
     index=manifest['index']
     net,state,order,shared,cfg=anchor_skeleton({n:index[key] for n,key in e.mapping.items()},e)
     attached=set()
@@ -34,7 +34,12 @@ def attach_k_model(root,manifest,e):
               ('input_layernorm' if '.attn_norm.' in n else 'post_attention_layernorm')+'.weight')
         assign(dest,torch.from_numpy(np.frombuffer(raw,'<f4').copy()).cuda())
     for n,k in [('token_embd.weight','model.embed_tokens.weight'),('output.weight','lm_head.weight')]:
-        assign(k,e.matrix(n,len(WIDTH[index[n]['kind']])))
+        kind=index[n]['kind'];depth=len(WIDTH[kind])
+        if packed_aux is None:assign(k,e.matrix(n,depth))
+        else:
+            mod=packed_aux(kind,index[n]['shape'],e.planes(n,depth),n=='token_embd.weight')
+            parent,leaf=k[:-len('.weight')].rsplit('.',1) if '.' in k[:-len('.weight')] else ('',k.split('.')[0])
+            setattr(net.get_submodule(parent) if parent else net,leaf,mod);attached.add(k)
     if attached!=shared:raise ValueError('shared weights incomplete')
     net.model.rotary_emb=MistralRotaryEmbedding(cfg,device='cuda');net.eval()
     return net,state,order

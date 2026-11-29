@@ -38,16 +38,21 @@ class Engine:
     def reset(self):
         self.traffic=[]; self.witness={}
 
-    def matrix(self,name,depth,certify=False,*,row_offset=None):
-        m=self.index[name];r,c=m['shape'];kind=m['kind']
-        if row_offset is not None and (certify or kind!='Q6_K' or depth!=2 or
-                (not isinstance(row_offset,float) and row_offset.shape!=(r,))):
-            raise ValueError('unexpected row offsets')
+    def planes(self,name,depth):
+        m=self.index[name];kind=m['kind']
         parts,size=get(self.root,name,m,depth,self.crc)
         if len(parts)!=depth:raise ValueError('unexpected truncated prefix in measurement')
         v=[torch.from_numpy(np.frombuffer(p,'u1').copy()).cuda().reshape(-1,w)
            for p,w in zip(parts,WIDTH[kind])]
         self.traffic.append([name,depth,size,sum(map(len,parts))])
+        return v
+
+    def matrix(self,name,depth,certify=False,*,row_offset=None):
+        m=self.index[name];r,c=m['shape'];kind=m['kind']
+        if row_offset is not None and (certify or kind!='Q6_K' or depth!=2 or
+                (not isinstance(row_offset,float) and row_offset.shape!=(r,))):
+            raise ValueError('unexpected row offsets')
+        v=self.planes(name,depth)
         w=torch.empty((r,c),device='cuda',dtype=torch.float32)
         h=sha256() if certify else None
         for j in range(0,r,128):

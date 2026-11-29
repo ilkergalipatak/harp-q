@@ -1,0 +1,54 @@
+"""Four real shared-history Mistral forwards with allocator memory receipts in a fresh process."""
+import argparse,json
+from pathlib import Path
+import numpy as np
+import torch
+from transformers.cache_utils import DynamicCache
+from run_k_fill import MANIFEST,CERT,Engine,GPU,LIB,ROLES,wsl,attach_k_model,native_checksum,bound_bytes,sha256_file,panel,write
+from k_aux_device import PackedAux
+from audit_anchor_wire import CAL
+
+
+@torch.inference_mode()
+def run(a):
+    if (not any(l.split()[4]==str(a.parent) and ' - tmpfs ' in l for l in Path('/proc/self/mountinfo').read_text().splitlines())
+            or any(p.exists() for p in a.hidden) or sha256_file(a.lib)!=LIB):raise ValueError('source visibility')
+    cert=json.loads(bound_bytes(a.cert,CERT,1<<20));m=json.loads(bound_bytes(a.packs/'manifest.json',MANIFEST,1<<20))
+    if cert['manifest']!=MANIFEST or len(cert['hashes'])!=485:raise ValueError('not certified')
+    wsl.verify_cuda_mask(GPU);idle=wsl.check_idle(GPU)
+    torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
+    mapping={f'model.layers.{i}.{v}':f'blk.{i}.{k}.weight' for i in range(32) for k,v in ROLES.items()}
+    e=Engine(a.packs,m['index'],mapping,native_checksum(a.lib))
+    ids=panel(a.cal,CAL,16)[0].tolist();cache=DynamicCache()
+    def mem():
+        torch.cuda.synchronize()
+        return [torch.cuda.memory_allocated(),torch.cuda.max_memory_allocated(),
+                torch.cuda.memory_reserved(),torch.cuda.max_memory_reserved()]
+    torch.cuda.init();torch.cuda.reset_peak_memory_stats();start=mem()
+    net,state,order=attach_k_model(a.packs,m,e,PackedAux if a.mode=='packed' else None)
+    ready=mem();aux=e.traffic.copy();modules=(net.model.embed_tokens,net.lm_head)
+    storage=[sum(v.nbytes for v in list(mod.parameters())+list(mod.buffers())) for mod in modules]
+    sent=ids[:16];steps=[];rows=[]
+    for i in range(4):
+        e.reset();state.names.clear();state.prefix='full'
+        ret=net(input_ids=torch.tensor([sent],device='cuda'),use_cache=True,past_key_values=cache)
+        if state.names!=order or ret.past_key_values is not cache:raise ValueError('incorrect decoder')
+        kv=tuple(cache.key_cache)+tuple(cache.value_cache)
+        if len(kv)!=64 or any(not a.is_cuda or a.shape!=(1,8,16+i,128) for a in kv):raise ValueError('bad KV')
+        row=ret.logits[0,-1].cpu().numpy().copy();del ret
+        steps.append(dict(input=sent[-1],count=len(sent),token=int(row.argmax()),kv=sum(v.nbytes for v in kv),
+                          memory=mem(),traffic=e.traffic.copy()))
+        rows.append(row);sent=[ids[16+i]]
+    stats=[[mod.expanded_rows,mod.peak_rows] for mod in modules] if a.mode=='packed' else []
+    final=mem();p=a.out/'scores.npy'
+    with p.open('xb') as f:np.save(f,np.stack(rows),allow_pickle=False)
+    write(a.out/'run.json',dict(mode=a.mode,seal=MANIFEST,cert=CERT,cal=CAL,gpu=GPU,idle=idle,
+          start=start,ready=ready,final=final,aux=aux,storage=storage,steps=steps,rows=stats,scores=sha256_file(p)))
+    print(a.mode,ready,final,flush=True)
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=['dense','packed'])
+    for n in ('parent','packs','cert','cal','lib','out'):p.add_argument(n,type=Path)
+    p.add_argument('hidden',nargs=3,type=Path);a=p.parse_args()
+    with wsl.gpu_lock(GPU):run(a)

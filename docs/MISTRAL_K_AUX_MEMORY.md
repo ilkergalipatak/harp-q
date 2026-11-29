@@ -20,3 +20,10 @@ istek boyunca zirvesi; ayrılmış bellek (reserved) ayrıca. Başarı için
 her iki tahsis metriğinde de **en az 768 MiB** azalma aranır; tüm
 istemci VRAM'i, gecikme ya da native kabul tavanı bu sayılardan çıkmaz.
 Başka veri, performans istemi veya yeni model indirme yok.
+
+Dört adımdaki bellek ve skor kapısı geçerse, ek regresyon: eski sabit
+iki K-tail panelindeki (WikiText, Shakespeare) bütün 8.192 hedef kaybını
+arşivdeki aynı tam-önek FP32 sözlük sonucuna karşı sınayacağız. Her bir
+hedefte mutlak NLL farkı ≤0,0001 nat ve panel başına göreli PPL farkı
+≤%0,001 olmalı. Bunlar açılmış panellerdir; yalnız uygulama eşliği,
+yeni kör kalite veya hız sonucu değildir.
