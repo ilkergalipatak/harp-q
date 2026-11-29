@@ -6,9 +6,18 @@ from harpq.anchor_block_signal import best_pair, depth_groups, single, pair_plan
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from audit_anchor_blocks import choose_by_rows, rank_corr, compare_gate
 from harpq.anchor_confirmation import choose_panels, final_decision
+from audit_anchor_confirmation import check_table
 
 
 class BlockSignal(unittest.TestCase):
+    def test_equal_size_permutation_is_not_the_frozen_runtime_policy(self):
+        m={f'model.layers.{k}.{op}':{'shape':[128,128],'size':[8192,8192,8192,8192]}
+           for k in range(32) for op in range(7)}
+        exact=bytes(2 if n.startswith('model.layers.4.') else 4 if n.startswith('model.layers.1.')
+                    else 3 for n in sorted(m))
+        self.assertEqual(check_table(m,exact,4,1),check_table(m,bytes([3]*224),None,None))
+        with self.assertRaises(ValueError):check_table(m,exact,1,4)
+
     def test_confirmation_excludes_old_coordinates_and_requires_both_external_gates(self):
         wiki=np.arange(45000);play=np.arange(60000,105000)
         starts,rows=choose_panels(wiki,play,[(190,400)],[(2000,2065)],[])

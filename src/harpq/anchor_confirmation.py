@@ -5,6 +5,8 @@ from .anchor_allocation import stratified
 
 SEAL='68e6826aa11ef7884fb6c193d2b9801c3426f80eb589005b41035cf1c6e1b359'
 EXECUTABLE='b5d784f30c435ab742eaecaa5d4ec0c3771a34b3ed278147bd158f36894eeebf'
+GATE='1df3c2f8a4b133377cb40e18fe9e71e80b46bd173ef33ea8d79f4f5dac42c760'
+CHOICE='7c9866e56c88f5b6e7fe8ccfe227d2797cd7ec16e6925be471f1feff250e464b'
 
 
 def choose_panels(wiki,play,wiki_spans,play_spans,seen):

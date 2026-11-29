@@ -5,14 +5,10 @@ import numpy as np
 import pyarrow.parquet as pq
 from transformers import AutoTokenizer
 from freeze_anchor_allocation import PLAY,TEST_SHA,TOKENIZER_FILES,checked_git_blob,historical_ranges
-from harpq.anchor_confirmation import choose_panels
+from harpq.anchor_confirmation import CHOICE,GATE,choose_panels
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from audit_anchor_blocks import SEAL,OLD_SEAL
-
-GATE='1df3c2f8a4b133377cb40e18fe9e71e80b46bd173ef33ea8d79f4f5dac42c760'
-CHOICE='7c9866e56c88f5b6e7fe8ccfe227d2797cd7ec16e6925be471f1feff250e464b'
-
 
 def freeze(a):
     def bound(p,h):return json.loads(bound_bytes(p,h,1<<20))
