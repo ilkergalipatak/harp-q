@@ -50,6 +50,13 @@ hesap; yalnız bir yoğun projeksiyon GPU'da, ortak başlık/embedding ayrı.
 gelmeli. Bu önceden kullanılmış panelde yalnız referans ortamı doğrulanır:
 yeni adayın tam model kalitesi, native HARP-Q hız/bellek testi değildir.
 
+**İkincil referans, aday sonuçları açılmadan:** mevcut
+`harpq.model_pilot.rtn4` (grup128, simetrik −7…7, FP16 ölçek) ile aynı
+özgün Q/K/V ve aynı iki aktivasyon paneli. Gerçek diskte paketli RTN
+çalıştırılmadığı için yalnız projeksiyon MSE'si ve teorik payload bildirilir.
+Bu GPTQ, Q4_K_M, tam-model dil kalitesi veya aynı-baytlı sistem karşılaştırması
+değildir. RTN ne yönde çıkarsa çıksın birincil kapı aynı kalır.
+
 ## Son hedefin kanıtı
 
 Bir Q/K/V taramasının geçmesi yeterli değildir. Yeni metinle tam Mistral
