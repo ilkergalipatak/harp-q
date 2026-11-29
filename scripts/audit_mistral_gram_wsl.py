@@ -11,7 +11,7 @@ from safetensors import safe_open
 
 from harpq.chunk_codec import reassemble_chunks
 from harpq.chunk_container import ChunkedContainerReader
-from harpq.dense_gram import cpu_window_mse,screen_gate
+from harpq.dense_gram import cpu_window_mse,screen_gate,screen_decision
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_spec import SHARDS
@@ -43,6 +43,8 @@ def audit(model,run,panels):
             orig=source.get_tensor(name+'.weight').float().numpy()
             for mode in ('control','candidate'):
                 rec=j['matrices'][tag][mode]; loc=run/(tag+'-'+mode)
+                check({p.name:p.stat().st_size for p in loc.iterdir() if p.is_file()}==rec['sizes'],
+                      'archived size ledger does not match disk')
                 check(sha256_file(loc/'manifest.json')==rec['manifest'],'wrong pack')
                 with ChunkedContainerReader(loc) as rd:
                     layout=rd.layout(name)
@@ -64,8 +66,9 @@ def audit(model,run,panels):
                     worst=max(worst,float(np.max(abs(mse-other)/mse)))
                     records[i][mode].append(mse)
     gates=[screen_gate(rec['control'],rec['candidate']) for rec in records]
+    decision=screen_decision(j['matrices'],gates)
     check([t['passed'] for t in gates]==[t['passed'] for t in j['gates']] and
-          all(t['passed'] for t in gates)==j['passed'],'decision did not reproduce')
+          decision==j['decision'] and decision['passed']==j['passed'],'decision did not reproduce')
     return dict(source=sha256_file(run/'result.json'),independent_gates=gates,
                 window_mse_checked=2*3*(64+24),max_relative_mse_difference=worst)
 

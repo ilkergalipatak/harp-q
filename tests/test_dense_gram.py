@@ -1,12 +1,25 @@
 import unittest
 import numpy as np
 
-from harpq.dense_gram import gram_sweep, gram_pair, screen_gate, check_original_replay, cpu_window_mse
+from harpq.dense_gram import (gram_sweep, gram_pair, screen_gate, check_original_replay,
+                              cpu_window_mse, screen_decision)
 from harpq.quantization import quantize_progressive
 from harpq.group_balance import balanced_w4
 
 
 class DenseGramTests(unittest.TestCase):
+    def test_even_two_extra_index_bytes_fail_the_original_gate(self):
+        rows={}
+        for tag in ('q_proj','k_proj','v_proj'):
+            rows[tag]={m:{'sizes':{'index.bin':9,'base.pack':4096,'refine-1.pack':4096}}
+                       for m in ('control','candidate')}
+        gates=[{'passed':True},{'passed':True}]
+        self.assertTrue(screen_decision(rows,gates)['passed'])
+        rows['q_proj']['candidate']['sizes']['index.bin']+=2
+        r=screen_decision(rows,gates)
+        self.assertTrue(r['quality']);self.assertFalse(r['passed'])
+        self.assertEqual(r['size_deltas']['q_proj'],{'index.bin':2})
+
     def test_cpu_error_projection_reproduces_output_difference_by_window(self):
         rng=np.random.default_rng(491)
         x=rng.normal(size=(8,3,12)).astype('f4')

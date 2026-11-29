@@ -11,7 +11,7 @@ from safetensors import safe_open
 
 from harpq import mixtral_wsl as wsl
 from harpq.chunk_container import write_chunked_container
-from harpq.dense_gram import gram_pair, screen_gate
+from harpq.dense_gram import gram_pair, screen_gate, screen_decision
 from harpq.group_balance import balanced_w4
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
@@ -89,7 +89,6 @@ def screen(a):
                         witness[depth]=dict(max_abs=float((y-oracle).abs().max()),stats=s)
                 rec[key]=dict(window_mse=errors,sizes=sizes,manifest=sha256_file(loc/'manifest.json'),
                               packets=manifest['packet_count'],witness=witness)
-            check(rec['control']['sizes']==rec['candidate']['sizes'],'serialized size changed')
             for depth in (1,2):
                 cs,ts=[rec[k]['witness'][depth]['stats'] for k in ('control','candidate')]
                 check(all(cs[k]==ts[k] for k in ('chunks','ssd_physical','weight_h2d')),'traffic changed')
@@ -99,9 +98,10 @@ def screen(a):
     for panel in range(2):
         gates.append(screen_gate(*[[r[k]['window_mse'][panel] for r in results.values()]
                                    for k in ('control','candidate')]))
+    decision=screen_decision(results,gates)
     report=dict(gpu=GPU,idle=idle,library=LIB,shards=SHARDS,panels=PANEL,torch=torch.__version__,
                 token_ids_sha=hashlib.sha256(train.astype('<i8').tobytes()).hexdigest(),
-                matrices=results,gates=gates,passed=all(g['passed'] for g in gates))
+                matrices=results,gates=gates,decision=decision,passed=decision['passed'])
     with (a.out/'result.json').open('x') as f:
         json.dump(report,f,sort_keys=True,allow_nan=False)
     print('screen',report['passed'],gates,flush=True)

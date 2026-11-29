@@ -81,3 +81,16 @@ def cpu_window_mse(activations, weight_error):
         raise ValueError('incompatible activation/error geometry')
     return np.concatenate([np.square(x[i:i+4]@e.T,dtype=np.float64).mean((1,2))
                            for i in range(0,len(x),4)])
+
+
+def screen_decision(matrices, gates):
+    if set(matrices)!={'q_proj','k_proj','v_proj'} or len(gates)!=2:
+        raise ValueError('incomplete screen')
+    changes={}
+    for tag,v in matrices.items():
+        a,b=[v[k]['sizes'] for k in ('control','candidate')]
+        if set(a)!=set(b) or not a: raise ValueError('container inventory changed')
+        changes[tag]={k:b[k]-a[k] for k in a if b[k]!=a[k]}
+    quality=all(g['passed'] for g in gates)
+    size=not any(changes.values())
+    return dict(size_deltas=changes,quality=quality,exact_size=size,passed=quality and size)
