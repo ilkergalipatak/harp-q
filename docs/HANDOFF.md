@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
-**Latest: [Mistral demand-filled projection cache](MISTRAL_K_CACHE.md).**
+**Latest: [direct K-plane single-token Mistral decode](MISTRAL_K_FUSED.md).**
+Physical GPU 0 only, same authenticated codes, same file/H2D traffic.
+New CUDA kernel vs matched FP32 expansion: mean 6.221 → 3.775 s/token
+(2 GiB) and 3.597 → 1.010 (4 GiB). All eight pairs improved. All
+224 projections were fused after prefill; independent full-history logits
+agreed within 0.00001336 with the same argmax. No extra model weights.
+WSL `$r/kgemv.r0GxGD`, Mac `build/kgemv-r0GxGD`. WSL 716/716 tests.
+Separate 32-selection common history with extra RAM: 31/31 warm reads
+zero at 4 GiB and exactly 1,916,223,488 bytes each at 2 GiB. Same logits
+across budgets; 32/32 external argmax agreement on this prompt. Audit
+hashes reproduced on Mac. Next: profile residual I/O, auth and H2D on
+this fused path at 2 GiB before changing scheduling. Native SSH timed out.
+This is a K-format mechanism control, not novel-quantizer or external
+engine superiority, and WSL does not certify the total GPU client cap.
+
+**Previous: [Mistral demand-filled projection cache](MISTRAL_K_CACHE.md).**
 Same full codes and logits, same packed vocabulary, 16 fresh real GPU 0
 requests under hard 2/4 GiB host limits. Adding 800 MiB to the GPU packet
 budget lowered warm mean 8.530 → 6.225 / 4.569 → 3.600 s per token.
