@@ -1,0 +1,67 @@
+// HQRA0001 compact projection. No dense W allocation or decoded weight store.
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+#include <cstddef>
+#include <cstdint>
+
+namespace {
+constexpr int threads = 128;
+__device__ float sum_warp(float v) {
+  for (int step=16; step; step/=2) v+=__shfl_down_sync(0xffffffffu,v,step);
+  return v;
+}
+__device__ int signed_digit(unsigned v) { return (v&2u) ? int(v)-4 : int(v); }
+
+template<int D>
+__global__ void project(const unsigned char* data,const float* x,float* y,int rows,int cols) {
+  const int row=blockIdx.x, token=blockIdx.y, stripe=row/128, subrow=row%128, words=cols/4;
+  const size_t base_size=34ull*cols, res_size=32ull*cols, count=rows/128;
+  const auto* base=data+stripe*base_size;
+  const auto* residual=data+count*base_size;
+  const size_t span=count*res_size, start=stripe*res_size+subrow*words;
+  const auto* input=reinterpret_cast<const float4*>(x+size_t(token)*cols);
+  float sum=0;
+  for (int k=threadIdx.x;k<words;k+=threads) {
+    const unsigned hi=base[2*cols+subrow*words+k];
+    unsigned lo=0, fine=0, finer=0;
+    if constexpr (D>=2) lo=residual[start+k];
+    if constexpr (D>=3) fine=residual[span+start+k];
+    if constexpr (D>=4) finer=residual[2*span+start+k];
+    const float scale=__half2float(reinterpret_cast<const __half*>(base)[subrow*(cols/128)+k/32]);
+    const float4 v=input[k];
+    const float a[4]={v.x,v.y,v.z,v.w};
+    #pragma unroll
+    for(int j=0;j<4;++j) {
+      const unsigned shift=2*j, top=(hi>>shift)&3;
+      float magnitude=float((top&1)*4 + (D==1 ? 1 : ((lo>>shift)&3)));
+      if constexpr (D>=3) magnitude+=0.25f*signed_digit((fine>>shift)&3);
+      if constexpr (D>=4) magnitude+=0.0625f*signed_digit((finer>>shift)&3);
+      sum=fmaf(a[j],((top&2) ? -magnitude : magnitude)*scale,sum);
+    }
+  }
+  __shared__ float warps[threads/32];
+  sum=sum_warp(sum);
+  if (!(threadIdx.x%32)) warps[threadIdx.x/32]=sum;
+  __syncthreads();
+  if(threadIdx.x<32) {
+    sum=sum_warp(threadIdx.x<threads/32 ? warps[threadIdx.x] : 0.f);
+    if(!threadIdx.x) y[size_t(token)*rows+row]=sum;
+  }
+}
+}
+
+extern "C" int hq_anchor_project(const unsigned char* compact,size_t bytes,const float* x,float* y,
+                                 int rows,int cols,int depth,int tokens,cudaStream_t stream) {
+  if(!compact || !x || !y || rows<=0 || cols<=0 || rows>65536 || cols>65536 ||
+     rows%128 || cols%128 || depth<1 || depth>4 || tokens<1 || tokens>1024 ||
+     reinterpret_cast<uintptr_t>(x)%alignof(float4) || reinterpret_cast<uintptr_t>(compact)%2 ||
+     bytes!=size_t(rows/128)*cols*(34+32*(depth-1))) return int(cudaErrorInvalidValue);
+  const dim3 grid(rows,tokens);
+  switch(depth) {
+    case 1: project<1><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 2: project<2><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 3: project<3><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 4: project<4><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+  }
+  return int(cudaGetLastError());
+}

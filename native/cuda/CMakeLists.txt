@@ -1,5 +1,9 @@
 find_package(CUDAToolkit REQUIRED)
 
+add_library(harpq_anchor_fused SHARED ../src/anchor_fused.cu)
+target_compile_features(harpq_anchor_fused PRIVATE cuda_std_17)
+target_link_libraries(harpq_anchor_fused PRIVATE CUDA::cudart)
+
 if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 11.8)
   message(FATAL_ERROR "HARP-Q CUDA targets require CUDA toolkit 11.8 or newer")
 endif()
