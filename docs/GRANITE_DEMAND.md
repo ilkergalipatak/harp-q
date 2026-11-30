@@ -44,3 +44,8 @@ Catalog: `95ee14710c3312e3a14d47b6212bd242404340e108bdcac3f0f63a54165bab8e`.
 `audit_granite_control.py ROOT INDEX_PIN ORIGINAL_PIN DEMAND_PIN` replays
 without weights. Next: one expert's two matrices at progressive depths
 vs dense quantized reference, then full-model replacement and budget study.
+
+Follow-up: the [full Granite progressive study](GRANITE_PROGRESSIVE.md)
+measured W4/W6 reads, reference parity and held-out PPL, then screened
+two residual/scale designs away from the test split. A correct stream
+did not imply near-BF16 quality.

@@ -1,0 +1,135 @@
+# Granite: full-model progressive MoE gate
+
+Freeze before scoring. Keep all shared weights and KV in BF16, experts only
+in four nested HQRA stages. W4 and W6 read two and three stages respectively
+for both projections of exactly the current eight experts per layer. No
+expert cache. Actual Linux O_DIRECT reads and compact-code H2D, then GPU
+dequantization to BF16 and the original expert dot. No timing promotion.
+
+Require byte-identical reconstructed BF16 weights at W2/W4/W6/W8 for real
+input/output matrices of layer 0 expert 0 vs algebraic original-weight
+oracle. Missing optional stage must fall back to a complete prefix. Then
+compare W4/W6 streamed models against separately quantized resident dense
+models on the two frozen BF16 prompts, including all vocabulary logits,
+all 24 router sets and eight generated tokens. Count file and H2D bytes
+independently of BF16 quality. Use a separate teacher-forced pass to compare
+precisions to BF16 at the same token IDs, never after histories diverge.
+
+Independent short-context language screen: select 128 fixed 65-ID windows
+from the existing hashed WikiText-2 test file with the verified Granite
+tokenizer. One uniformly sampled start in each of 128 equal positional
+strata (seed 620413, interior margin 64 on both sides). Freeze before
+scoring. No calibration on this test. Full-model causal teacher forcing,
+64 targets per window, BF16 vs W4 vs W6. Report PPL and paired one-sided
+95% upper PPL ratio, bootstrap 32 contiguous four-window blocks, 5,000
+draws, seed 620414. For each precision require upper ratio <=1.01 vs BF16
+for near-BF16 quality. An implementation pass cannot override a quality
+failure. The large quality panel is a dense quantized control, not an SSD
+throughput test. No model or runtime defaults change.
+
+## Locked first result and separate development follow-up
+
+All four one-expert depths and upper-stage fallback matched BF16-rounded
+reference weights and dots. All top-eight sets and all 14 × 49,152 greedy
+logits matched each depth's independent dense oracle. Eight generated
+tokens per depth across two prompts. Actual O_DIRECT expert file/H2D MiB
+per token: W4 168/148.5; W6 252/220.5 (BF16 expert file/H2D 576/576,
+buffered control). This is weight traffic, not a latency result.
+
+| Full-model 8,192-target screen | BF16 | W4 | W6 |
+| --- | ---: | ---: | ---: |
+| PPL | 20.5009 | 24.7656 | 21.5844 |
+| PPL ratio to BF16 | 1 | 1.20803 | 1.05285 |
+| One-sided upper ratio | 1 | 1.22455 | 1.06165 |
+| Same top-1 as BF16 | 8,192 | 6,663 | 7,422 |
+| Same top-eight expert set / 196,608 layer positions | 196,608 | 130,017 | 165,305 |
+
+Both precisions failed the 1% near-BF16 threshold. W6 nevertheless beat
+W4 in 121/128 windows. GPU 0 RTX 4090, driver 610.88, torch 2.7.1+cu126,
+WSL2 ext4, batch 1, no weight cache or KV paging, host 6 GiB/no swap,
+no network. Mac/WSL evidence in `progressive-1/` under the [BF16 archive](GRANITE_DEMAND.md).
+Audit SHA-256 `a724be1da2cd06bcd76008b713b378cd512463d8e25f2c3033730140be107480`.
+
+**Development protocol, fixed before its scores.** Do not choose a policy
+on the above test set. Take 64 windows of 65 IDs by the same stratified
+procedure, seed 620415, from the separately hashed **training** split.
+On identical inputs score BF16, the existing W4/W6/W8, non-progressive
+symmetric RTN6/8, and a nested interval W6/W8 diagnostic. All preserve
+the BF16 shared path and same 128-weight group. The interval candidate
+keeps the exact same W4 anchor, scale and storage cost, but subdivides
+each original W4 magnitude cell into four equidistant subcells at each
+next stage and reconstructs at the subcell midpoint. Clip edge cells
+at zero and seven. This is a numerical candidate, not a reinterpretation
+of existing HQRA bytes. Pair-bootstrap 16 four-window blocks, 5,000
+draws (seed 620414); screen the least costly depth whose upper PPL ratio
+vs BF16 <=1.01 and whose upper ratio vs same-depth legacy is <1.
+Report all alternatives, even if none qualifies. Development selection
+is not a held-out result; require fresh data, a distinct versioned packet
+identity and real GPU loader parity before adopting a changed encoding.
+
+No candidate cleared that gate. On 4,096 development targets BF16 PPL
+20.7407; legacy W4/W6/W8 24.2330/21.6408/21.3086; interval W6/W8
+21.7162/20.8916; independent RTN6/8 24.9492/20.9732. Interval W8
+improved on legacy W8 (upper ratio 0.98926), but its upper ratio to BF16
+was 1.01202. Report that as a failure, not a near-BF16 pass. Archive:
+`dev/audit.json`, `fe76c88961dd7cac91bb7b24e27e095a88ccf87088b676c2af3ef2b04a18fdee`.
+
+**Group-size diagnostic, locked before its panel.** Check scale error vs
+model sensitivity by computing squared BF16-rounded reconstruction error
+on both projections, layers 0–23, experts 0 and 31 (96 matrices, no text).
+Then freeze a second, disjoint sample of 64 WikiText training windows
+(seed 620416, exclude the previous windows plus 64 IDs on either side
+and any shared exact 12-gram). Evaluate BF16, interval W6/W8 group128
+and group32, standalone RTN6 group32. Do not search intermediate sizes.
+Keep 128×128 tiles and four stages. Consider a depth for a new packet
+format only if group32 upper PPL ratio <=1.01 vs BF16 and <1 vs group128
+at that depth on this second development panel. Price additional FP16
+scales, framing and H2D separately; nominal W6/W8 alone is not a byte
+budget. No claim of byte equivalence across group sizes. This is not
+independent test confirmation and does not change HQRA semantics.
+
+Conditional test confirmation (before any new test IDs/scores): **only if**
+the preceding group-size development gate selects an arm, freeze 256 new
+65-ID test windows (seed 620417, one interior window per equal stratum)
+excluding previous Granite test windows plus 64 IDs on each side and any
+exact shared 12-gram with previous test or either development panel, also
+between new windows. Score BF16, selected group32 interval, same-depth
+group128 interval, group32 standalone RTN and same-depth group32 legacy
+residual at identical IDs. All controls fixed, no early stopping. Bootstrap
+64 consecutive four-window blocks with 5,000 draws, seed 620414. For a
+quality promotion require upper ratio <=1.01 vs BF16. Separately report
+whether upper ratio vs group128 and vs same-group legacy is <1; no superiority
+claim vs RTN unless its upper bound is <1. A dense quality confirmation
+alone never establishes physical traffic, speed, or implementation parity.
+
+**Second development result: neither depth qualified.** Shortening the
+scale group reduced relative weight RMS error on both projections (W8:
+input 0.00740→0.00610, output 0.00750→0.00614), but did not buy a
+demonstrable W8 language win over group128: upper PPL ratio 1.00247.
+
+| Disjoint training screen | PPL | Upper PPL ratio vs BF16 |
+| --- | ---: | ---: |
+| BF16 | 21.9771 | 1 |
+| Interval W6 group128 | 23.1530 | 1.06595 |
+| Interval W6 group32 | 22.6919 | 1.03881 |
+| Standalone RTN6 group32 | 22.4812 | 1.03014 |
+| Interval W8 group128 | 22.1494 | 1.01154 |
+| Interval W8 group32 | 22.1336 | 1.01078 |
+
+For group32 W8 the point estimate was +0.712%, but upper +1.078%
+missed the prespecified 1%. At group32, designed W6/W8 expert file
+bytes/token would be 270/354 MiB, vs 252/336 for group128; H2D would
+grow by 13.5 MiB/token. **These are design costs, not a new SSD run.**
+Group32 was not promoted and no new held-out test panel was opened.
+The predeclared conditional confirmation above was not triggered.
+Development audit `0d6797e31e1fe1c2883b17202bc6c7256f0b5d5c64f6822a9245a490323a06e1`;
+weight diagnostic `98b6819de911c5b06f7f7aecada1b6fdbd97a8c66f82f74f0313ad3151a59885`.
+Independent Mac replay of the first test agreed on all integers, decisions
+and logits; one floating PPL ratio differed from Linux by 2.22e−16.
+
+Next Granite diagnostic, before more codebook proposals: evaluate matched
+teacher-forced inputs with native BF16 router top-eight sets held fixed
+vs the quantized path's own choices. Distinguish set substitution, gate
+coefficients and expert-value error; oracle routing is **not deployable**
+and should not be used as a production claim. The independently preregistered
+Marian free-generation/streamed WMT gate is also still open.

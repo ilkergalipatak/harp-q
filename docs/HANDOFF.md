@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Marian physical demand](MARIAN_BAND_PILOT.md),
+**Latest (2026-11-30): [Granite progressive experts, physical and language controls](GRANITE_PROGRESSIVE.md).**
+At 168/252 MiB per token, physical W4/W6 repeated the respective dense
+oracles exactly. On 8,192 identical teacher-forced targets, PPL was
+20.50 BF16, 24.77 W4, 21.58 W6: both failed the 1% margin. Two separate
+training panels screened alternative interval coding and group32.
+Neither cleared its complete predeclared gate; no new held-out test
+set opened, no wire/default change. Next: finish free-generation and
+stream parity on the existing Marian WMT panel; for Granite distinguish
+router-set, gate and expert-value errors before further tuning.
+
+**Previous (2026-11-30): [Marian physical demand](MARIAN_BAND_PILOT.md),
 [WMT24++ teacher scores](MARIAN_WMT24.md), [full Granite MoE](GRANITE_DEMAND.md).**
 Marian: 240 vs 1,920 KiB optional reads/token; 2,424 projection checks.
 In 256 WMT segments dynamic beat static in NLL but missed the separate
