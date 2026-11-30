@@ -1,5 +1,5 @@
 import unittest
-from harpq.granite_phases import phases
+from harpq.granite_phases import phases,rows
 
 
 class PhaseTests(unittest.TestCase):
@@ -13,3 +13,9 @@ class PhaseTests(unittest.TestCase):
         for data in ([40,41,20,1,1,1,384,5],[40,20,20,10,11,1,384,5],
                      [80,70,20,10,2,1,384,5],[40,30,20,10,2,1,383,5]):
             with self.assertRaises(ValueError):phases(100,data)
+
+    def test_all_coordinates_required_in_causal_order(self):
+        seq=[f'GNA {r} {p} 7' for r in range(10) for p in range(32)]
+        self.assertEqual(rows(['another line']+seq,'GNA',1)[-1],[7])
+        for bad in (seq[:-1],seq[1:]+seq[:1],seq+[seq[-1]],[seq[0]+' 0']+seq[1:]):
+            with self.assertRaises(ValueError):rows(bad,'GNA',1)

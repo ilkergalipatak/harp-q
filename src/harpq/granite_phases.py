@@ -7,3 +7,11 @@ def phases(wall,raw):
     return dict(file_read=read,file_metadata=io-read,validate=stage-copy,assemble=copy,
                 h2d_call=h2d,other_host=wall-io-stage-h2d,wall=wall,
                 terminal_parent=terminal,project_stream=gpu)
+
+
+def rows(log,tag,width):
+    found=[list(map(int,line.split()[1:])) for line in log if line.startswith(tag+' ')]
+    if (len(found)!=320 or any(len(v)!=width+2 or v[:2]!=[j//32,j%32]
+                              for j,v in enumerate(found))):
+        raise ValueError('incomplete or reordered '+tag)
+    return [v[2:] for v in found]
