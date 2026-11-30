@@ -33,3 +33,18 @@ mean and p95 B/A ≤0.90, ≥12/16 paired prompt-mean wins, 5,000 prompt draws
 budget-specific pass/fail and exact calls and bytes; no external runtime
 or held-out language-quality conclusion. Report a joint win only if both
 budgets pass. If speed is ambiguous, do not substitute qualification times.
+
+### Moving the evidence without transferring repeated scores
+
+Keep the original outputs on the GPU host. After its complete raw audit,
+copy the original `period.json`, `native.log` and `io.txt` for all 16
+periods, plus the clock ledger and result. A replay host that already
+holds the sealed self-feed and paired qualification archives can use
+`scripts/granite_clock_content.py CONTEXT CLOCK CLOCK_LEDGER_SHA`. It
+checks the source digests, reorders **whole request slices** as specified
+above, and reconstructs each score/route blob only if its bytes match
+the fresh GPU worker's measured SHA-256. It does not generate timings,
+I/O counters, receipts or any new model outputs. Then rerun
+`scripts/granite_pair_clock.py CONTEXT CLOCK --qualified-ledger-sha QUAL_SHA`
+and compare the output byte-for-byte to the GPU-host report. Record this
+as content-addressed replay, not independent execution of the model.
