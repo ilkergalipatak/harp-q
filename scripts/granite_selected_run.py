@@ -46,14 +46,14 @@ class Plan:
 
 
 class DenseExperts(nn.Module):
-    def __init__(self,weights,plan,part):
+    def __init__(self,weights,plan,part,numerical=dense_weight):
         super().__init__()
         self.plan,self.part=plan,part
         high=torch.empty_like(weights)
         for e in range(32):
             original=weights[e].float().cpu().numpy()
-            high[e].copy_(torch.from_numpy(dense_weight(original,4)))
-            weights[e].copy_(torch.from_numpy(dense_weight(original,3)))
+            high[e].copy_(torch.from_numpy(numerical(original,4)))
+            weights[e].copy_(torch.from_numpy(numerical(original,3)))
         self.register_buffer("low",weights.detach());self.register_buffer("high",high)
 
     def forward(self,x,sizes):
