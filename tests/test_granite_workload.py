@@ -9,9 +9,15 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from granite_native_period import workload
 from audit_granite_native_cache import check_guard,reference
 from harpq.granite_native_cache import slot_map
+from harpq.granite_full import verify_greedy
 
 
 class WorkloadTests(unittest.TestCase):
+    def test_free_history_verifies_first_and_last_generated_id_not_teacher_predictions(self):
+        z=np.eye(5,dtype="<f4")[[4,2,1,0,3,4]];prompt=[1,1,1];ids=[1,1,1,1,0,3]
+        verify_greedy(z,ids,prompt)
+        for bad in ([1,1,1,2,0,3],[1,1,1,1,0,4],[1,4,1,1,0,3],ids[:-1]):
+            with self.assertRaises(ValueError):verify_greedy(z,bad,prompt)
     def test_tight_receipt_needs_both_probe_denials_and_exact_guard(self):
         def verify(cap,part,blocked,measured,denied=0):
             check_guard([[cap<<20,part<<20,blocked]],[[measured<<20,277<<20,300<<20,0,0,denied]],288)

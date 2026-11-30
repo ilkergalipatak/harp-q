@@ -3,6 +3,14 @@ from hashlib import sha256
 import numpy as np
 
 
+def verify_greedy(scores,ids,prompt):
+    z=np.asarray(scores);n=len(prompt)
+    if (z.ndim!=2 or z.shape[0]!=len(ids) or not 0<n<len(ids) or
+            list(ids[:n])!=list(prompt) or not np.isfinite(z).all() or
+            not np.array_equal(z[n-1:-1].argmax(axis=1),ids[n:])):
+        raise ValueError("changed prompt or non-greedy continuation")
+
+
 def exact_rows(scores, pins, vocab=49152):
     scores=np.asarray(scores)
     if scores.dtype!=np.dtype("<f4") or scores.shape!=(len(pins),vocab) or not np.isfinite(scores).all():
