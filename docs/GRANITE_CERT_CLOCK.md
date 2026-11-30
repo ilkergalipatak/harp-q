@@ -96,3 +96,25 @@ launch to table-ready (includes other startup), first warm-up prediction
 as seen by the supervisor, gross worker duration, and scored prefill
 forward time. The first-prediction observation is polled, not an exact
 GPU timestamp or the first-token distribution of the scored prompts.
+
+### Result: fresh prompt-only numerical and physical qualification passed
+
+All eight GPU 0 scopes passed. In each budget, the two validation
+modes agreed on 256 self-fed continuation positions across the 16
+scored prompts, every one of the 25,165,824 FP32 score values over all
+32 forward positions, and 12,288 ordered top-eight routing decisions.
+Both budgets also reproduced each other's numerical output. Every
+projection event agreed with independent reconstruction; no unselected
+expert was read. The two unscored warm-ups per wave also passed replay.
+
+| Host / tracked GPU cap (MiB) | Paired reads | Guest expert file bytes | Expert H2D bytes |
+| --- | ---: | ---: | ---: |
+| 224 / 288 | 42,580 | 63,544,590,336 | 62,619,549,696 |
+| 384 / 320 | 37,507 | 53,626,699,776 | 58,551,828,480 |
+
+Each bill is for 16 × 16 continuation positions in **one mode**, not
+the sum of both. Within each budget the bill did not change with the
+certificate. This is a guest file-traffic result, not a NAND measurement.
+See the [qualification receipts](evidence/granite-cert-clock.sha256).
+No speed conclusion from these admissions. The independent clock opened
+only after comparing the complete sealed qualification.

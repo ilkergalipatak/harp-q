@@ -7,8 +7,13 @@ copy. Worker source `70a57cd`, auditor `a5c2b15`; the separate
 all eight new-panel qualification scopes. Check `qualification-launch.log`,
 `qualification.sha256`, `qualification.json`, then `measured-launch.log`,
 `clock.sha256` and `clock.json`, in that order. Mere existence of a
-partial log or a pending JSON is not a completed study. First paired
-wave's full scores/routes/physical trace independently matched on Mac.
+partial log or a pending JSON is not a completed study. All eight scopes
+passed on WSL (qualification ledger `75024033002d7e9010d11c0aad7519dc81daf5918148b82f8534a01cbb3fe2d9`);
+the sixteen separate timed scopes are running. Full replay and Linux tests
+are queued **after** the measured clock, to avoid timing interference.
+The [Marian same-history analysis](MARIAN_POLICY_CLOCK.md#secondary-diagnostic-does-a-cost-remain-on-gpu-only-continuation-calls)
+also reproduced on both hosts; 850 no-file/RAM-copy calls still cost 1.58×
+folded static. Only 57 all-GPU calls, too few for the registered comparison.
 Portable archive tool `10a2939`; weights remain on WSL. No new shard
 and no external speed decision in this study.
 
