@@ -27,3 +27,28 @@ prompt filtering or precision changes. Register before computing the floor.
   a speedup. Only consider an online cache follow-up for both budgets if
   at least 10% file and 5% H2D headroom exists at **each**; even then, an
   online policy must independently earn its own qualification and clock.
+
+## Result: insufficient H2D headroom in the smaller GPU cache
+
+Replaying the frozen frequency map reproduced every aggregate below for
+**both physical layouts**. This denominator includes the prompt (unlike
+the ABBA decode metric). Offline bounds:
+
+| Host / engine cap | Direction | Fixed physical bytes | Optimistic minimum | Most that could be saved |
+| --- | --- | ---: | ---: | ---: |
+| 224 / 288 MiB | Guest file | 128,289,472,512 | 110,823,309,312 | 13.61% |
+| 224 / 288 MiB | H2D | 125,516,414,976 | 120,841,666,560 | **3.72%** |
+| 384 / 320 MiB | Guest file | 109,423,951,872 | 80,839,606,272 | 26.12% |
+| 384 / 320 MiB | H2D | 117,906,210,816 | 107,678,760,960 | 8.67% |
+
+The two-budget screening gate **failed**. Do not build a new replacement
+policy on the premise that it can save 5% of H2D at both caps. This does
+not rule out useful file-read savings, a wide-only gain, overlap, or changes
+to the execution/packet layout. The two minima in a budget need not be
+simultaneously achievable. No alternative policy was run on the GPU.
+
+Reproduce with `PYTHONPATH=src:scripts python scripts/granite_residence_floor.py
+CONTEXT32_ROOT`; JSON SHA-256
+`d59a7488e7990dd20075fb92e73c05be86e530a02914f3e9b3e056dadc2c5a9a`.
+The report pins the independent oracle, eight-scope physical qualification
+and original frequency ordering and retains per-request floors.
