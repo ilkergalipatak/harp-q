@@ -13,15 +13,16 @@ quality-selected model with one mandatory read per projection and separate
 optional selections per input position. Measure first-token and subsequent
 latency separately; preserve the two-source quality decision. For native
 reproduction use the [candidate-specific payload](MISTRAL_NATIVE_PAYLOAD.md),
-not the older private table. While native whole-client comparison is
-unavailable, the next classical-model comparison is the **known folded
-static implementation** against cached dynamic Marian on the same WMT
-sentences. A small quality advantage need not imply lower latency.
+not the older private table. The [matched Marian clock](MARIAN_POLICY_CLOCK.md)
+closed the static-vs-dynamic question for this panel. Use static folded
+weights for the latency-oriented resident-base case. For the next
+on-demand experiment [pair Granite expert projections](GRANITE_EXPERT_PAIR.md)
+only if the native reader preserves the memory envelopes and complete outputs.
 
 | Architecture | What the evidence supports | Next decision |
 | --- | --- | --- |
 | [Dense Mistral](MISTRAL_512_CONFIRM.md) | The unchanged eight-page policy passed the 1% PPL margin vs llama.cpp Q4_K_M on **two** 512-window panels, 32,768 targets each. Worst upper gaps across the two registered block sizes: WikiText +0.271%, [Shakespeare +0.529%](MISTRAL_SECOND_SOURCE.md). [Reduced traffic](MISTRAL_SMALL_BANDS.md) did not always improve latency. Separately, [conventional K-quants under a 2 GiB host cap](MISTRAL_K_CURVE_48.md) delivered token 48 sooner in 8/8 paired runs on two texts, but token 1 later in 8/8. | Compare the **same** quality-qualified progressive candidate against Q4_K_M at the two whole-client envelopes. Do not transfer the conventional codec's clock or claim across-budget external speed superiority. |
-| [Classic Marian EN→DE](MARIAN_WMT24.md) | On 256 WMT24++ segments, joint static quality gates passed in 162/170 document deletions, FP32 noninferiority in 0/170. [Caching selected bands](MARIAN_BAND_CACHE.md) preserved every free token and teacher loss while cutting guest residual reads 34–60% and H2D 21–38%. [18 matched clock periods](MARIAN_CACHE_CLOCK.md) passed all four latency gates vs uncached dynamic; free sentence means −6.63% / −14.81%, no first-ID gain. | [Physical static](MARIAN_STATIC_PHYSICAL.md) qualified: a one-time 24 MiB matrix upload can eliminate fc2 residual reads in decode; dynamic has a small quality advantage but much more traffic. No static latency comparison yet. File misses have 1.25× framing amplification. Independent quality replication needs new documents: all 170 eligible documents are already represented. |
+| [Classic Marian EN→DE](MARIAN_WMT24.md) | On 256 WMT24++ segments dynamic bought +0.341 chrF2 vs static, not FP32 noninferiority. [Caching selected bands](MARIAN_CACHE_CLOCK.md) reduced free sentence time vs uncached dynamic. Against [folded static](MARIAN_POLICY_CLOCK.md) the same wide dynamic path took 1.953× the free sentence time and 1.904× the matched teacher continuation time. | Report the tradeoff; do not claim a latency or Pareto win against resident static. Independent quality replication needs new documents: all 170 eligible documents are already represented. |
 | [Whole Granite MoE](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader) | Same-byte coalescing on 32-position requests reduced mean/p95 by 20.01%/20.34% at 224/288 MiB and 17.90%/17.54% at 384/320 MiB, 16/16 prompt wins in both. In [separate prompt-only workers](GRANITE_SELF_FEED.md) all 256 generated IDs, scores and ordered routers matched the quantized oracle at each cap. | [Q8_0](GRANITE_Q8_CONTROL.md) did not establish joint external quality equivalence. Do not pursue a two-budget 5% H2D gain from W6 replacement alone: [the tight optimistic bound is 3.72%](GRANITE_RESIDENCE_FLOOR.md). Keep external recipe selection and held-out quality closed. |
 
 **Granite tight-budget update:** the [native token-only decoder](GRANITE_NATIVE.md#token-only-full-decoder-the-registered-admission-gate-passed)

@@ -26,3 +26,46 @@ Only advance if both budgets save at least 25% of decode reads without extra
 bytes or unselected experts. Next gate would be physical integrity/fallback,
 memory and full score/route parity under both original caps. No throughput
 claim until a separately counterbalanced physical comparison.
+
+## Screen result: half the demand reads, no traffic saving
+
+All 98,304 measured routed expert occurrences **per budget** (16 requests
+× 32 positions × 24 layers × 8 experts; 196,608 projection records) followed the two-sided
+rule. Both projections' selected IDs matched the real router and only its top two used
+W8. Decode counts below cover 16 continuation positions per request.
+
+| Host / tracked GPU | Observed projection reads | Projected paired reads | Unchanged guest file / H2D bytes |
+| --- | ---: | ---: | ---: |
+| 224 / 288 MiB | 85,134 | 42,567 | 63,414,829,056 / 62,556,930,048 |
+| 384 / 320 MiB | 74,810 | 37,405 | 53,362,753,536 / 58,532,659,200 |
+
+Across prompt **and** decode the corresponding call counts are 172,116 →
+86,058 and 152,634 → 76,317. A full expert can require 1,933,312 framed
+bytes per paired read. Keeping the existing input-before-output order
+would defer up to 4,521,984 output bytes in a layer. In both tight
+qualification processes the recorded cgroup peak already equalled
+234,881,024 B (no OOM). Neither unused/reclaimable memory nor successful
+admission of a larger buffer follows from that reading. Do not simply
+add the deferred bank to the narrow worker without measuring it.
+
+Replay: `PYTHONPATH=src:scripts python scripts/granite_expert_pair.py
+CONTEXT32/compact-v1`. Frozen screen `2a00d48`. This calculation reads
+sealed **traces**, not model weights; it cannot time paired inference.
+
+The Mac and WSL forecast bytes matched (SHA-256
+`8bcd71fe95fcb989907d9f0c1d70e523c0c8547f94ec0b315f24e347ac5db729`).
+After the Marian clock closed, WSL ran `scripts/granite_pair_fixture.py
+INVENTORY ORIGINAL_RTN_PACK SCRATCH` on **layer 0, expert 0 only**. Eight
+real inventory-bound stage images formed a temporary 1,933,312 B file,
+SHA-256 `0d316ed2d2e3e5c2080a7fa99cada57cb07428e3224ea0fc0c755233a77db216`.
+A single buffered pread per nonempty request recovered and authenticated
+both projections for W2/W4/W6/W8. W6→W8 read 458,752 B at offset
+1,474,560. Each wholly absent tail yielded the last complete paired prefix;
+unit tests additionally reject partial pairs and hashes that don't match.
+No original file changed, no new model/data or persistent full pack. This
+fixture assumes a verified resident parent; it isn't a CUDA, O_DIRECT,
+working-set or throughput result. Fixture report SHA-256
+`69e4f913aa696e058dc0c30b1eb0732906ce64b846f559637abdf66663955044`;
+both raw JSON results are alongside the Marian clock in WSL
+`wmt-study/policy-clock-v1`. Next: measure a bounded native staging strategy
+and require parity and no OOM before comparing clocks.

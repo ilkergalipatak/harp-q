@@ -37,3 +37,45 @@ range or transfer receipt differing from that arm's own pinned qualification.
 Do not require the two policies to generate the same free translation. Relate
 cost to the previously measured +0.341 chrF2 points on this **same** panel;
 this is not an independent quality replication or a whole-model baseline.
+
+## Result: the quality gain has a measurable latency cost
+
+Both registered endpoints were **slower** with dynamic selection, in both
+orders. Single WSL2/ext4 RTX 4090 (GPU 0), driver 610.88, torch 2.7.1+cu126.
+All eight fresh processes reproduced their own qualified warm-up and scored
+outputs and physical receipts, including every teacher loss bit. No OOM.
+The figures pool two traversals of the same panel, not 512 distinct sources.
+
+| Primary metric | Folded static mean / p50 / p95 ms | Wide dynamic mean / p50 / p95 ms | Dynamic minus static mean | Mean ratio [95% document interval] |
+| --- | ---: | ---: | ---: | ---: |
+| Free sentence | 238.85 / 237.24 / 498.98 | 466.42 / 447.73 / 974.39 | +227.58 ms | 1.953 [1.920, 1.989] |
+| Matched teacher continuation call | 3.709 / 3.651 / 4.110 | 7.061 / 6.919 / 8.729 | +3.352 ms | 1.904 [1.892, 1.916] |
+
+Round ratios: 1.943 and 1.963 free; 1.906 and 1.902 teacher. Free lengths
+differ (17,464 dynamic vs 17,169 folded); the matched teacher comparison
+fixes length and input history, **17,959 subsequent calls** each round per
+arm. The 256 first calls are excluded from that endpoint. Free-length
+differences cannot explain the whole cost; the test does not split selection,
+I/O, unpacking, arithmetic and instrumentation into causal components.
+
+Dynamic optional fc2 file/H2D bytes per traversal: **1,719,705,600 /
+2,129,723,392** free, **1,922,785,280 / 2,348,384,256** teacher. Folded:
+zero during decode, but six 40 KiB reads at admission and six 4 MiB
+matrix uploads. No claim about total NAND traffic. Projection installation
+and model upload took 312–319 ms dynamic vs 161–167 ms folded; separate
+from the reported sentence clock. Torch peaks 374,109,696–376,616,448 B
+dynamic vs 348,291,072–350,798,336 B folded (not whole-device VRAM).
+Across all scopes host peaks were 944,631,808–1,110,994,944 B.
+
+**Decision:** for this resident-base setup use folded static if latency is
+the objective. Wide dynamic bought **+0.341 chrF2** on this same panel; it
+did not jointly win quality, memory and latency, nor pass the original joint
+FP32 gate. This result does not rule out on-demand policies for models whose
+useful weights cannot fit. Do not relax the quality gate or tune on these
+documents to turn a tradeoff into an overall win.
+
+WSL `wmt-study/policy-clock-v1`, worker `554940c`, audit `3b33c23`.
+Replay: `PYTHONPATH=src:scripts python scripts/audit_marian_policy_clock.py
+WMT_STUDY POLICY_CLOCK POLICY_CLOCK/receipts.sha256`.
+See the [eight manifest pins and result SHA](evidence/marian-policy-clock.sha256).
+Independent Mac replay of the raw GPU records reproduced identical result bytes.

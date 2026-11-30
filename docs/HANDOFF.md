@@ -1,11 +1,17 @@
 # HARP-Q handoff
 
-**Marian policy clock:** [registered protocol](MARIAN_POLICY_CLOCK.md),
-WSL `classic-marian.wPmFHU/wmt-study/policy-clock-v1`. Existing WMT and
-the qualified folded/physical dynamic workers only. Eight fresh processes;
-require per-arm semantic replay before interpreting any clock.
+**Latest — [Marian vs folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
+eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic
+was 1.953× slower per free sentence and 1.904× per matched teacher
+continuation than folded static. Same-panel +0.341 chrF2, **not** a joint
+win. WSL `classic-marian.wPmFHU/wmt-study/policy-clock-v1`; Mac raw replay
+matched exactly. [Granite pairing](GRANITE_EXPERT_PAIR.md): same routed
+bytes, half as many projected reads in both budgets; one real expert's
+buffered file verified, no full paired inference yet. Sources `554940c`
+(clock) and `18bfd4f` (final audit/fixture), 1,071 Linux tests passed.
+Next: bounded Granite native staging, not more Marian tuning on these docs.
 
-**Latest (2026-11-30): [layerwise Mistral prefill](MISTRAL_LAYER_PREFILL.md#qualification-result).**
+**Mistral (2026-11-30): [layerwise prefill](MISTRAL_LAYER_PREFILL.md#qualification-result).**
 WSL `qconfirm.935ocF/micro-layer-v1`; [four GPU 0 workers](evidence/mistral-layer-prefill.sha256)
 passed both independent dense and serial controls. All four prefill file/H2D
 bills exactly matched the prediction (5.902 / 5.788 GB, versus serial
