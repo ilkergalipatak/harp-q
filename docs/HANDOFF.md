@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite Q4 quality and verified memory pressure](GRANITE_Q4_PRESSURE.md).**
+**Latest (2026-11-30): [Granite native expert operator](GRANITE_NATIVE.md).**
+GPU 0: two exact 336-boundary passes in separate 384 MiB/no-swap host
+and 320 MiB engine scopes. Host peaks 137.14/128.05 MiB, device engine
+4.61 MiB. Every gate, projection, activation and mixture bit matched.
+5,376 routed projections/4,271,898,624 file bytes per run, exactly the
+kernel loop read counter. All four independent prefix projections per
+shape plus missing/corrupt controls passed. No full-model admission or
+latency result: inputs are real normalized MoE activations, and the run
+retains no experts. Next: input IDs → all 24 shared/attention/MoE layers
+→ 49,152 scores, keeping KV on GPU and verifying all 14 score hashes.
+WSL archive `progressive-1/native-granite-v1`. Mac and WSL reproduced
+three audits; Linux 984 tests pass, Mac 957 pass + 27 explicit skips,
+native 13 pass + 20 platform skips. No new weights, data or runtime defaults.
+
+**Previous (2026-11-30): [Granite Q4 quality and verified memory pressure](GRANITE_Q4_PRESSURE.md).**
 No downloads. Full Q4_K_M, 782.11 MiB tensor payload, RAM/GPU limits
 384/320 MiB. Q4 admitted both tight periods and reproduced its scores;
 mean ~316 ms/token with 375–377 MiB kernel reads vs ~10.5 ms and zero
