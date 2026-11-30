@@ -20,6 +20,7 @@ def launch(a):
         (f"{j}-{b}-{m}",b,m,j) for j,lst in enumerate((CELLS,CELLS[::-1])) for b,m in lst]
     if a.mode=="residency":
         jobs=[(f"{j}-{b}-{p}-{m}",b,m,j,p) for j,order in enumerate((ARMS,ARMS[::-1])) for b,p,m in order]
+    elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
     else:jobs=[(*v,None) for v in jobs]
     for tag,b,m,j,placement in jobs:
         out=a.study/tag;out.mkdir(mode=0o700);tmp=out/"tmp";tmp.mkdir(mode=0o700)
@@ -47,6 +48,7 @@ def launch(a):
             if placement=="row":
                 row_index=a.study/"rows.sha";cmd+=["--ro-bind",row_index,row_index]
                 argv+=["--row-index",row_index]
+        if a.mode=="capture-down":argv+=["--capture-down"]
         cmd+=["--chdir",src,"--",sys.executable,"-u",*argv]
         with (out/"log").open("x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),stdin=subprocess.DEVNULL,stdout=f,
@@ -55,6 +57,6 @@ def launch(a):
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())

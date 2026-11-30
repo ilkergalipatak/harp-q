@@ -137,6 +137,15 @@ def run(a):
         init=time.perf_counter_ns()-start;rec={}
         for key in (("wiki","play") if a.rep==0 else ("play","wiki")):
             cache=DynamicCache();e.reset();logits=[];choices=[];items=[]
+            if getattr(a,"capture_down",False):
+                from harpq.qhost import DownWitness
+                witness=DownWitness(32,14336,4096);linear=e.base.linear
+                def observe(n,x,prefix):
+                    y=linear(n,x,prefix)
+                    if n.endswith(".down_proj"):
+                        witness.add(int(n.split(".")[2]),x.flatten().cpu().numpy(),y.flatten().cpu().numpy())
+                    return y
+                e.base.linear=observe
             for t,token in enumerate(tokens(a,key)):
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize();begin=time.perf_counter_ns()
@@ -163,6 +172,11 @@ def run(a):
                 if placement:items[-1]["embedding"]=rowbill if rows is not None else [0,0]
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
+            if getattr(a,"capture_down",False):
+                e.base.linear=linear
+                x,y=witness.finish(len(items));dest=a.out/(key+"-down.npz")
+                with dest.open("xb") as f:np.savez(f,x=x,y=y)
+                rec[key]["down"]=sha256_file(dest)
             print(key,"done",flush=True)
         result=dict(gpu=GPU,idle=idle,manifest=MANIFEST,package=PACKAGE,probe=PROBE,map=MAP,mode=a.mode,
             budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
@@ -184,4 +198,5 @@ if __name__=="__main__":
     for k in ("packs","shared","maps","fit","crc","wiki","play","out","group","kernel"):p.add_argument(k,type=Path)
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
+    p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     with wsl.gpu_lock(GPU):run(p.parse_args())
