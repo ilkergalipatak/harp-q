@@ -1,0 +1,33 @@
+# Second-source confirmation for the fixed Mistral eight-page policy
+
+Prospective, before selection or scoring. This is the missing *quality*
+replication of the [WikiText confirmation](MISTRAL_512_CONFIRM.md), not a
+repeat clock on the short historical Shakespeare requests. No new source,
+checkpoint, quantizer, recipe selection or calibration. Use the already
+authorized Tiny Shakespeare file (SHA-256
+`86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed`);
+the fixed Mistral tokenizer must give 361,972 IDs without BOS/EOS.
+
+* Before any scoring, take exactly 16 windows from each of 32 positional
+  strata, seed 620430, 65 IDs per window. Keep a 64-ID gap from every prior
+  Shakespeare interval and between windows. Check the actual source slice
+  against the stored IDs, including both historical clock requests. Their
+  514 known intervals are **not** 514 new samples. Reject shared contiguous
+  12-ID spans with previously used panel rows, the WikiText confirmation,
+  historical WikiText test intervals, or another chosen window. Keep the
+  same two development panels and 511 anchor neighborhoods in the blocklist.
+  A quota or identity failure stops the experiment; do not try another seed.
+  Seal the whole panel and eight 64-window chunks before scoring anything.
+* Use the four unchanged WikiText arms, sealed map, score executable, GGUF
+  and offline admission. No search on these new IDs. Score 32,768 identical
+  teacher-forced targets per arm, preserving every window and failure. Same
+  decision code, adjacent-window-pair resampling and independent coarser
+  check using the 32 strata. Require at **both** block sizes the frozen
+  candidate's one-sided 95% upper PPL ratios ≤1.01 vs llama.cpp Q4_K_M
+  and ≤1.005 vs dynamic472; mean NLL below matched staticmicro.
+  Report both sources **separately**, even if the direction reverses.
+* WSL GPU 0 only, after Marian's clock; direct physical latency and full
+  client memory are **not** measured by the quality scorer. Even a pass on
+  both texts would not supply the absent two-budget external speed test.
+  Shakespeare is one literary source; positional strata are not independent
+  books or models. Keep raw text, token IDs, scores and weights out of Git.
