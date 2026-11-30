@@ -909,6 +909,20 @@ prefix; corruption is an error, not a missing file. The shared BF16 core
 is independently pinned. For the [qualification and limitations](GRANITE_RTN_MIXED.md),
 the physical worker may not mount any original expert weights.
 
+## D-057 — Separate matched-history clocks from autonomous generation evidence
+
+Status: accepted (evidence contract; no new on-disk format).
+
+Use identical sealed token histories when comparing two physical readers:
+otherwise one changed early prediction can change every later expert and
+invalidate a paired systems comparison. Such a clock may establish faster
+execution of those forwards, **not** that the bounded worker generated the
+continuation autonomously. For the latter claim, mount prompt IDs only,
+select each new ID from the worker's own logits, and audit all consumed IDs
+and first-argmax choices against the raw rows. Keep the two archives and
+their claims separate. See [clock](GRANITE_CONTEXT32.md) and
+[prompt-only gate](GRANITE_SELF_FEED.md).
+
 ## Open decisions for Linux evidence
 
 HQLF0001 is an experimental detached stage-2 catalog only for the

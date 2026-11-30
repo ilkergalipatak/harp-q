@@ -30,6 +30,12 @@ ortalama/p95'i dar bütçede %20,35/%20,94, genişte %20,80/%21,17 düşürdü.
 Düzeltilmiş okuyucuyla baştan tekrarlanan ve yine iki bütçede de 16/16
 istemi hızlandıran ölçümde düşüşler sırasıyla %20,19/%20,40 ve
 %19,31/%19,88 oldu. Aynı istemlerin tekrarı, bağımsız yeni metin sayılmaz.
+[Farklı 16 istemin 32 konumlu deneyinde](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader)
+her iki düzende de aynı uzman baytları okundu ve aynı skorlar üretildi.
+16 devam adımında bitişik okumalar dar bütçede ortalama/p95'i
+610,87/640,00 → 488,61/509,86 ms, genişte 535,50/581,07 → 439,63/479,14 ms
+düşürdü. Her bütçede 16/16 istem hızlandı; bu iki farklı metin kümesi
+değil, aynı istemlerin iki bütçedeki ölçümüdür. Aktif KV GPU'da kaldı.
 [Q8_0 dış kalite kontrolü](GRANITE_Q8_CONTROL.md) dört koşulun üçünde geçti;
 ortak eşdeğerlik eşiği geçilmedi.
 Bunları dış sisteme karşı iki eş bütçeli kalite–gecikme sonucu olarak sayma.

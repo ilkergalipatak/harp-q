@@ -36,6 +36,17 @@ Do not open a held-out quality split, change the rank policy or download data.
    seed 620420). Report both budgets, file calls and bytes, not only wins.
    These are 32-position requests, not production-length contexts.
 
+**Interpretation of ms/token here.** The host monotonic interval starts
+after reading the input ID and before clearing the cache at request start,
+embedding lookup and the layers. It includes synchronous expert reads,
+integrity checks, H2D, compute and writing the diagnostic full score row;
+it ends before printing the per-step counters. Only positions 16–31 enter
+the primary statistic. It excludes process startup, initial shared-bank
+admission and presentation time. It is neither TTFT, device-kernel time,
+physical-NVMe bandwidth nor API serving latency. The on-device shared bank
+is 253,333,504 B; it is **not** all model weights. The expert prefixes are
+the demand-loaded part and active KV stays on the GPU.
+
 ## Frozen inputs and replay
 
 Registration `396bc8a`. WSL locally verified the original tokenizer files,
@@ -145,3 +156,37 @@ short default, quantization, caching policy or tolerances.
 separate a numerically correct but host-OOM cuBLAS implementation from a
 compact CUDA implementation. The latter now passes the original failing
 full-model wave. Keep this archive and the repair's archive distinct.
+
+## Independent clock on the corrected reader
+
+On WSL2/ext4, one RTX 4090 (GPU 0, driver 610.88, CUDA toolkit 12.9,
+G++ 12, SM89), batch one, the full registered ABBA followed the eight
+admission workers. The joint report verifies **24 distinct nonoverlapping
+scopes**. Each layout/budget supplies 512 decode intervals: two repeats
+of 16 prompts × 16 positions. The confidence unit is the prompt, not the
+individual forward. Same native arithmetic, frequency map and byte count.
+
+| Host / tracked GPU | Mean ms: stages → extents | p95 ms: stages → extents | Mean / p95 reduction | Prompt wins | Upper 95% paired mean ratio |
+| --- | --- | --- | --- | ---: | ---: |
+| 224 / 288 MiB | 610.87 → 488.61 | 640.00 → 509.86 | 20.01% / 20.34% | 16/16 | 0.8010 |
+| 384 / 320 MiB | 535.50 → 439.63 | 581.07 → 479.14 | 17.90% / 17.54% | 16/16 | 0.8261 |
+
+Chronological A–B–B–A period means in ms: tight **610.41, 488.59, 488.62,
+611.33**; wide **534.01, 443.23, 436.03, 536.98**. Both budgets passed
+all four preregistered thresholds. In each paired layout the guest expert
+bytes and H2D bytes matched (respectively 63,414,829,056 / 62,556,930,048 B
+over one tight decode traversal and 53,362,753,536 / 58,532,659,200 B
+over one wide traversal). The improvement is associated with fewer calls
+at the same bytes, **not** lower precision, novel language quality or a
+comparison with an external runtime. This is a matched-history clock;
+see the separate [prompt-only generation gate](GRANITE_SELF_FEED.md).
+
+Archive: `context32-v1/compact-v1`. The [ledger](evidence/granite-context32-clock.sha256)
+pins both executables, all 24 raw worker receipts and the final reports.
+From the project run `PYTHONPATH=src:scripts python scripts/granite_layout_report.py
+ARCHIVE ARCHIVE/receipts.sha256 pair --context32
+ef78ce309ea9776cfd54170c2ac09cdeb65d88cebdaa6033a46825f35b5fc336`;
+compare the output byte-for-byte with `ARCHIVE/pair.json`.
+Independent Mac replay from the actual scores, routes, I/O logs and worker
+receipts produced **identical report bytes** (SHA-256
+`7129e90782db872e2d178a85c76961293a66aa382e7119b60f7e16fb0bf712a4`).

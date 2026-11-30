@@ -1,6 +1,27 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [compact Granite attention](GRANITE_BMM_ADMISSION.md).**
+**Latest (2026-11-30): [32-position Granite clock](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader) and [Marian cache](MARIAN_BAND_CACHE.md).**
+GPU 0, 24 disjoint scopes, stage vs contiguous extent: at 224/288 MiB,
+mean 610.87 → 488.61 ms/continuation forward, p95 640.00 → 509.86;
+at 384/320 MiB, mean 535.50 → 439.63, p95 581.07 → 479.14. 16/16
+paired prompt wins at each cap with identical expert bytes and logits.
+[Worker and result seals](evidence/granite-context32-clock.sha256); the
+Mac replay of all raw GPU records reproduced the WSL report byte-for-byte.
+This clock replays matched histories, not an external engine.
+[Offline prefix-residency bound](GRANITE_RESIDENCE_FLOOR.md):
+even a clairvoyant replacement can save at most 3.72% more H2D in the tight
+slot geometry; the proposed two-budget 5% screen failed.
+
+Next independent gates (existing data only): [Marian sentence-local cache](MARIAN_BAND_CACHE.md)
+source 600c3fd; WSL and Mac reproduced the same cold-sentence forecasts,
+SHA-256 `270915300c6f2bcff2239122e37c41cb351818fce8d9820f327df46ff56f1633`.
+Four no-network GPU workers run sequentially in `wmt-study/cache-v1`.
+Compare actual reads/copies and every output, not elapsed time. [Granite autonomous
+continuations](GRANITE_SELF_FEED.md) source d7e5cda; build new small/large
+extent workers, mount 16-ID prompts and no continuation, check all 256
+generated IDs at each cap. Neither gate is a new independent quality set.
+
+**Previous (2026-11-30): [compact Granite attention](GRANITE_BMM_ADMISSION.md).**
 No new data. On GPU 0 the isolated cuBLAS path was exact but OOM at both
 host caps; the compact path matched all 362,464 BF16 outputs twice per cap.
 All eight distinct nonoverlapping stage-file/extent waves pass: all 512 rows and 12,288

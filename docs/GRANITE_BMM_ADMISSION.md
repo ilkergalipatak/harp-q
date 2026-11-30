@@ -119,3 +119,8 @@ qualifications, runs ABBA, and verifies all workers' arithmetic and I/O
 again. Wide also verifies the finished tight clock before starting. For a
 finished study, use the union of the binary and 24 receipt pins as the
 ledger and pass `pair --context32 ORACLE_SHA`.
+
+**Subsequent independent measurement:** the [completed 32-position
+clock](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader)
+passed its mean and p95 thresholds at both caps. Those timings come from
+the separate ABBA periods, not from the admission workers above.
