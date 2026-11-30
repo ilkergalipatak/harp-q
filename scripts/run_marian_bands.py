@@ -24,6 +24,16 @@ def checked(path, pin):
     return path
 
 
+def energy_band(x):
+    return int(x.reshape(8, 256).double().square().sum(1).argmax())
+
+
+def unpack_delta(codes,scales):
+    digits=((codes[:,None] >> torch.arange(0,8,2,device=codes.device,dtype=torch.uint8)) & 3).to(torch.int8)
+    ds=torch.where(digits>=2,digits-4,digits).view(256,512)
+    return scales*ds*0.25
+
+
 class Projection(torch.nn.Module):
     def __init__(self, a, i, bias, seal, fixed):
         super().__init__()
@@ -54,7 +64,7 @@ class Projection(torch.nn.Module):
             raise ValueError("expected one GPU decoder token")
         # A physical static comparator knows the calibrated band without a GPU
         # energy scan or a host synchronization. Keep legacy trace arms intact.
-        band = self.fixed if self.arm=="fixed-code-cache" else int(x.reshape(8, 256).double().square().sum(1).argmax())
+        band = self.fixed if self.arm=="fixed-code-cache" else energy_band(x)
         chosen = self.fixed if self.arm == "static" else band
         sl = slice(chosen*256, (chosen+1)*256)
         traces = []
@@ -69,10 +79,8 @@ class Projection(torch.nn.Module):
                     codes, extents = self.get_codes(b,x.device)
                     if codes is None:
                         continue
-                    digits = ((codes[:,None] >> torch.arange(0, 8, 2, device=x.device, dtype=torch.uint8)) & 3).to(torch.int8)
-                    ds = torch.where(digits >= 2, digits-4, digits).view(256, 512)
                     bs = slice(b*256, (b+1)*256)
-                    delta = self.scales[bs] * ds * 0.25
+                    delta = unpack_delta(codes,self.scales[bs])
                     result = result + x[..., bs] @ delta
                     traces.extend([off, length, codes.numel()] for off, length in extents)
         self.rows.append([band, chosen, traces])

@@ -5,7 +5,9 @@ set -euo pipefail
 r=$1; src=$2; m=$3; d=$4; cell=$5; arm=$6; crc=$7; pin=$8
 case "$cell" in narrow|wide);; zero) [[ $# == 9 ]] || exit 2;; folded) [[ ${9:-} == static || ${9:-} == policy[12] ]] || exit 2;; *) exit 2;; esac
 case "$arm" in stream) view=free;; teacher-stream) view=teacher;; *) exit 2;; esac
-if [[ ${9:-} == policy[0-3] ]]; then
+if [[ ${9:-} == phase[0-3] ]]; then
+  [[ $arm == teacher-stream && $cell == wide && $(sha256sum "$m/wmt-study/policy-clock-v1/result.json" | cut -c1-64) == "$pin" ]]
+elif [[ ${9:-} == policy[0-3] ]]; then
   [[ $(sha256sum "$m/wmt-study/static-physical-v1/result.json" | cut -c1-64) == "$pin" ]]
 elif [[ ${9:-} == static ]]; then
   [[ $(sha256sum "$m/wmt-study/cache-v1/result.json" | cut -c1-64) == "$pin" ]]
@@ -15,7 +17,9 @@ fi
 six="$m/six-fc2"; core="$six/core"; wm="$m/wmt-study/free-v1"; inp="$wm/views/$view.json"
 cal="$six/cal-run/result.json"; out="$d/$cell/$arm"; extra=()
 if [[ $cell == narrow || $cell == wide ]]; then extra+=(--cache "$cell"); fi
-if [[ ${9:-} == policy[0-3] ]]; then
+if [[ ${9:-} == phase[0-3] ]]; then
+  out="$d/p${9#phase}"; extra+=(--phase-period "${9#phase}")
+elif [[ ${9:-} == policy[0-3] ]]; then
   out="$d/$arm/p${9#policy}"; extra+=(--policy-period "${9#policy}")
   if [[ $cell == folded ]]; then extra+=(--static-control folded); fi
 elif [[ ${9:-} == static ]]; then

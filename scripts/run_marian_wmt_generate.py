@@ -72,6 +72,10 @@ def run(a):
         raise ValueError("only the physical band path supports a cache")
     policy=a.policy_period is not None
     clock=a.clock_period is not None
+    phase=getattr(a,'phase_period',None)
+    if phase is not None and (not teacher or a.cache!='wide' or policy or clock or a.static_control):
+        raise ValueError('phase diagnostics require the standalone wide teacher')
+    fenced=phase in (1,2)
     if clock and (not physical or (a.cache or "zero")!=order(a.clock_period)):
         raise ValueError("wrong clock path or period")
     folded=a.static_control=="folded"
@@ -108,7 +112,8 @@ def run(a):
             kind="fixed-code-cache" if a.static_control=="cached" else "dynamic"
             args=(SimpleNamespace(weights=a.weights,arm=kind), i, layer.fc2.bias, seal, fixed[i])
             if a.cache:
-                from marian_cached_projection import CachedProjection
+                if fenced:from marian_phase_projection import FencedProjection as CachedProjection
+                else:from marian_cached_projection import CachedProjection
                 p=CachedProjection(*args,a.cache)
             else:p=Projection(*args)
             p.reader.checksum = checksum
@@ -119,6 +124,9 @@ def run(a):
     model.cuda()
     parts, batch, warmups = [], [], []
     warm,measured=visits(rows,a.clock_period) if clock else ([],rows)
+    if phase is not None:
+        from harpq.marian_phase import phase_view
+        warm,measured,_=phase_view(rows,phase);clock=True
     if policy:
         torch.cuda.synchronize()
         setup_end=time.perf_counter_ns()
@@ -158,6 +166,10 @@ def run(a):
             ids,capped=free_decode(step,cfg.decoder_start_token_id,cfg.eos_token_id,cap(len(row["src"])))
         if clock:end=time.perf_counter_ns()
         entry=dict(id=row["id"],ids=ids,capped=capped)
+        if fenced:
+            if any(len(p.samples)!=len(ids) for p in projs):raise ValueError('incomplete phase samples')
+            entry['phase']=[list(pos) for pos in zip(*(p.samples for p in projs),strict=True)]
+            for p in projs:p.samples.clear()
         if clock:entry["clock"]=dict(begin=begin,end=end,calls=calls)
         if teacher:
             entry["loss"]=loss
@@ -193,7 +205,7 @@ def run(a):
             path=a.out/f"part-{index:03}.json"
             save(path,batch)
             parts.append(sha256_file(path))
-            print(a.arm,index,"/ 256",flush=True)
+            print(a.arm,index,"/",len(measured),flush=True)
             batch=[]
     manifest=dict(arm=a.arm,parts=parts,panel=PANEL,view=view_pin,core=SEAL,
                   cal=CAL,gpu=GPU,torch=torch.__version__,streamed=physical,teacher=teacher)
@@ -211,6 +223,7 @@ def run(a):
         manifest.update(static_control=a.static_control,fixed=fixed)
         if folded:manifest["admission"]=[p.admission for p in projs]
     if policy:manifest.update(policy_period=a.policy_period,setup_window=[setup_start,setup_end])
+    if phase is not None:manifest.update(phase_period=phase,fenced=fenced)
     save(a.out/"manifest.json",manifest)
 
 
@@ -223,5 +236,6 @@ if __name__=="__main__":
     p.add_argument("--cache",choices=("narrow","wide"))
     p.add_argument("--clock-period",type=int,choices=range(9))
     p.add_argument("--policy-period",type=int,choices=range(4))
+    p.add_argument("--phase-period",type=int,choices=range(4))
     p.add_argument("--static-control",choices=("cached","folded"))
     run(p.parse_args())
