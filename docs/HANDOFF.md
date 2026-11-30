@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite native demand-filled prefix cache](GRANITE_NATIVE_CACHE.md).**
+**Latest (2026-11-30): [Granite, 16 frozen short requests](GRANITE_WORKLOAD16.md).**
+On GPU 0 at 384 MiB host / 320 MiB engine, with identical quantized logits
+and routing, demand-filled frequency retention cut expert file/H2D bytes
+22.44%/10.12% vs no retention. Mean decode 717.33 → 541.17 ms/token;
+p95 731.94 → 579.96. All 16 paired means improved. The old binary missed
+exactness on six new requests; fixed the RMS reduction before timing,
+without changing precision or prompts. [Pins](evidence/granite-workload16.sha256);
+archive `progressive-1/native-granite-v1/workload16-v1`. Next: physical
+[224 MiB host / 288 MiB engine admission](GRANITE_SECOND_BUDGET.md);
+do not claim external quality-matched speed or two-budget Pareto success.
+
+**Previous (2026-11-30): [Granite native demand-filled prefix cache](GRANITE_NATIVE_CACHE.md).**
 GPU 0, 384 MiB host/no swap, 320 MiB engine guard. Same precision and
 exact scores/routes. Frequency vs zero: 4,074 → 3,166.97 MiB expert file
 reads and 3,528 → 3,153.84 MiB H2D for both seven-ID requests. Decode

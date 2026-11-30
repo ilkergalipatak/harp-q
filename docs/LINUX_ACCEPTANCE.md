@@ -1,6 +1,6 @@
 # RTX 4090: hangi hedefi gerçekten karşıladık?
 
-2026-11-26. Bu tablo [önceden belirlenmiş eşikleri](BENCHMARK_PROTOCOL.md)
+2026-11-30. Bu tablo [önceden belirlenmiş eşikleri](BENCHMARK_PROTOCOL.md)
 değiştirmez. Ubuntu'da çalışan bir özellik, tek bir şekilde geçen bir test
 ve rakibe karşı genel bir kazanım ayrı iddialardır.
 
@@ -12,6 +12,17 @@ ve rakibe karşı genel bir kazanım ayrı iddialardır.
 | Doğrudan okuma ≥ eşleşen fio hızının %75'i | Gerçek W6 birleşik okuma izinde geçti; tüm boyutlarda değil | [Mistral-7B, QD1, dört eşleşme](EXTENT_SERVICE.md): gerçek native okuyucu + CRC, aynı dosya/ofsetlerde fio hızının %80,36–108,77'si, medyan %81,12. [Sentetik sıcak QD1](HOST_BASELINE.md): 64 KiB hâlâ %45,9; 256 KiB %75,9; 1 MiB %88,5. Bunlar token/s değil. |
 | Fiziksel paket baytı / faydalı paket baytı ≤1,2 | Aşağıdaki 32 gerçek Mistral koşusunda geçti; her şekil için değil | 1,0239–1,0259. Dar kenar şekillerinde (ör. 129×7) hizalama bu eşiği aşabiliyor. Açılış dahil süreç okuması başka bir soruyu yanıtlar. |
 | İki bütçede kalite–gecikme Pareto kazanımı: dense **ve** eğitilmiş MoE | Gösterilmedi | [4.096 hedefli Mistral-7B çalışmasında](REPAIRED_ENVELOPES.md) 2/4 GiB RAM'de HARP-Q PPL 25,153 / 21,851; Q4_K_M 17,919 ve daha hızlı. [Ayrı kör panelde](BLIND_DENSE.md) de Q4_K_M her iki bütçede hem daha hızlı hem daha doğru (192 hedef). [MoE uzman bütçesi](MOE_EXPERT_BUDGET.md) sentetik bloktadır; eğitilmiş Mixtral veya ikinci GPU sonucu değildir. |
+
+**Daha sonraki gerçek model deneyleri bu son satırı kapatmıyor.**
+Mistral'da [yeni kalite politikası](MISTRAL_512_CONFIRM.md) 32.768 bağımsız
+hedefte Q4_K_M'ye karşı %1 PPL marjını karşıladı; [dar bütçeli okuma
+kazancı](MISTRAL_SMALL_BANDS.md) iki panelde birden gecikme kazancına
+dönüşmedi. Eğitilmiş tam Granite MoE'de [native küçük önbellek](GRANITE_NATIVE_CACHE.md)
+384 MiB host / 320 MiB motor sınırında iki isteği hızlandırdı.
+[Önceden sabitlenen 16 istemde](GRANITE_WORKLOAD16.md) kuantize referansla
+skor ve rota eşleşti. Aynı motorun sıfır-önbellek kontrolüne göre ortalama
+decode gecikmesi %24,56, p95 %20,76 azaldı; bu tek bütçe ve kısa bağlamdır.
+Bunları dış sisteme karşı iki eş bütçeli kalite–gecikme sonucu olarak sayma.
 
 ### Kısa istek: dosyanın hangi kısmını gerçekten okuduk?
 

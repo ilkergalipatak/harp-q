@@ -22,3 +22,24 @@ absolute latency at both memory envelopes, not just percent improvement
 over a different zero control. Run no other GPU study during timing.
 This would test a second point on the *same-engine* memory/latency curve;
 it cannot establish superiority over a quality-matched external runtime.
+
+## Offline forecast after the primary clock (not a GPU result)
+
+Inputs: the [primary study's](GRANITE_WORKLOAD16.md) 16 sealed oracle
+routes (exclude the first two warm-ups), the same sealed frequency/seeded
+orders and measured per-request byte bills from `final.json`. For each
+request and each placement, `harpq.granite_rtn_placement.replay` with
+the old 2/4 slots (zero: 0/0) first reproduced **both** measured totals
+exactly on all 48 request/placement pairs. Rerunning it with 1/2 slots
+(zero still 0/0), with no new model forwards, predicts:
+
+| Placement at the tighter envelope | Expert file MiB, 16 requests | Expert H2D MiB |
+| --- | ---: | ---: |
+| Zero | 32,592.00 | 28,224.00 |
+| Seeded | 30,849.66 | 27,773.06 |
+| Frequency | 28,044.19 | 26,556.75 |
+
+Frequency beats both controls on both predicted metrics for 16/16
+requests, but saves fewer bytes than at 2/4 slots. Admission, actual
+file/H2D traffic, numerical parity and decode latency at 224/288 remain
+untested. Do not substitute this table for the physical experiment.
