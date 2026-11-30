@@ -47,7 +47,16 @@ int main(int argc,char** argv)try{
         rejects([&]{load(4);},"stage digest");
         fs::copy_file(fs::path(argv[3])/(gn::matrix(0,1,p)+".hqge1"),path,fs::copy_options::overwrite_existing);
         rejects([&]{load(1);},"stage digest");
-        std::printf("part=%d four prefixes, exact spans, clean fallback and five rejection controls passed\n",p);
+        // Lose only our private fixture after this same reader has validated its parent.
+        image.back()^=1;write(image.size());auto held=load(3);
+        auto parked=fixture/(file+".parked");fs::rename(path,parked);before=bad.calls;
+        auto gone=bad.extend_w6(0,0,p,held.w6);
+        gn::need(gone.depth==3 && !gone.file && gone.body.empty() && bad.calls.reads==before.reads,
+                 "missing backing with resident W6");
+        rejects([&]{load(1);},"extent open");
+        fs::create_symlink(parked.filename(),path);
+        rejects([&]{bad.extend_w6(0,0,p,held.w6);},"extent open");
+        std::printf("part=%d four prefixes, exact spans, resident/partial fallback and integrity controls passed\n",p);
     }
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 3;}

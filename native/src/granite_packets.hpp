@@ -77,6 +77,8 @@ private:
     }
     int read_extent(const std::string& path,int cols,int start,int depth){
         int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
+        // Only a held, already-authenticated prefix can survive a missing backing file.
+        if(fd<0 && errno==ENOENT && start>0)return start;
         need(fd>=0,"extent open "+path);++calls.opens;
         struct stat st{};int available=1;
         bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode);
