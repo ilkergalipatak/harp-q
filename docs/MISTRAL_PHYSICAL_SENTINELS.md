@@ -136,3 +136,30 @@ If any offset fails at 64, don't spend 33 TB on the assumption that a
 passes, that is a finite-panel observation under exact fidelity, not a
 power guarantee or an observed deployment result. Do not choose physical
 row IDs from this analysis.
+
+**Result: the 64-window point ranges conceal substantial uncertainty.**
+Maximum of the two one-sided upper bounds on relative PPL (%), not the
+point loss difference; failure counts are offsets above +1%.
+
+| Windows per source | WikiText: upper-bound range; failures | Shakespeare: upper-bound range; failures |
+| ---: | ---: | ---: |
+| 64 | −0.065% to +1.706%; 4/8 | −0.560% to +2.244%; 5/8 |
+| 128 | −0.108% to +1.353%; 2/4 | −0.083% to +1.576%; 2/4 |
+| 256 | +0.314% to +0.517%; 0/2 | +0.497% to +0.857%; 0/2 |
+| 512 | +0.271%; 0/1 | +0.529%; 0/1 |
+
+At 64, the retained-pair and whole-stratum groupings coincide (two
+windows per original stratum). At 512 the original registered bounds
+are recovered. The 256-row result has only two offsets; it is not a
+sample-size guarantee. These are enumerated design choices, not
+independent trials or statistical power. **Do not launch the 33.29 TB
+run on the premise that 64 rows per source will settle noninferiority.**
+Keep the already passed full dense two-source result separate from
+physical execution and the still-open external latency study. No new
+physical window was scored and no GPU time or traffic was measured here.
+
+Reproduction: `scripts/audit_mistral_physical_design.py WIKI_STUDY
+LANG_STUDY MISTRAL_ANCHOR` with `PYTHONPATH=src:scripts`; second panel
+is under `WIKI_STUDY/second-source-score-v1`. Registered `d8041e8`,
+analysis `c3c2a2c`. Uses previously sealed per-window loss records and
+input IDs; does not reconstruct external float logits for this screen.
