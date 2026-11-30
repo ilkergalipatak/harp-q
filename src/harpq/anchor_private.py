@@ -1,6 +1,7 @@
 """Private byte-for-byte copies; an inode seal is local to one host/filesystem."""
 import hashlib,os,shutil,stat
 from pathlib import Path
+from .integrity import sha256_file
 
 
 def _safe(name):
@@ -35,6 +36,17 @@ def create_copies(root,expected,sources):
 
 
 def check_copies(root,expected,meta):
+    """Authenticate contents before eviction. Inode timestamps alone can collide."""
+    paths=check_copy_identities(root,expected,meta)
+    for p in paths:
+        n=str(p.relative_to(root))
+        if sha256_file(p)!=expected[n][1] or _identity(p)!=meta[n]['id']:
+            raise ValueError('fixture content changed: '+n)
+    return paths
+
+
+def check_copy_identities(root,expected,meta):
+    """Inventory only; safe to repeat after eviction without faulting pages in."""
     if root.resolve()!=root or root.stat().st_uid!=os.getuid() or stat.S_IMODE(root.stat().st_mode)!=0o700:
         raise ValueError('expected canonical private owner-only fixture')
     files=set()

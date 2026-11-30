@@ -4,7 +4,7 @@ from pathlib import Path
 from anchor_private_weights import resident,q4_inventory
 from audit_k_tail import MANIFEST
 from budget_scope import cold_private
-from harpq.anchor_private import check_copies,create_copies,check_cold_pages
+from harpq.anchor_private import check_copies,check_copy_identities,create_copies,check_cold_pages
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 
@@ -22,14 +22,15 @@ def packet_inventory(manifest):
 def cold_view(root,sha,arm):
     meta=json.loads(bound_bytes(root/"seal.json",sha,1<<20))[arm];where=root/arm
     expected=q4_inventory() if arm=="q4" else packet_inventory(where/"manifest.json")
-    files=check_copies(where,expected,meta)
+    files=check_copy_identities(where,expected,meta)
     if not os.statvfs(where).f_flag & os.ST_RDONLY:raise ValueError("fixture not mounted read-only")
     before=sum(resident(p)[1] for p in files)
+    check_copies(where,expected,meta)
     pages=cold_private(where,files)
     state={p.name:list(resident(p)) for p in files}
     result=dict(seal=sha,arm=arm,files=len(files),bytes=sum(s for s,_ in expected.values()),
                 page_size=mmap.PAGESIZE,pages=pages,before=before,after=state)
-    check_cold_pages(expected,meta,result);check_copies(where,expected,meta)
+    check_cold_pages(expected,meta,result);check_copy_identities(where,expected,meta)
     return result
 
 

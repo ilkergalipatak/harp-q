@@ -886,6 +886,16 @@ amortizes setup across requests without preloading future weights. Do not
 promote it by default: the [cold-request experiment](MISTRAL_K_ATTEST.md)
 passed the internal gate only at 4 GiB and lost to the external control.
 
+## D-055 — Authenticate private benchmark copies before guest-cache eviction
+
+On WSL/ext4, a same-size rewrite occasionally retained both observed inode
+timestamps. A matching inode receipt cannot prove matching contents.
+Hash private copies against the frozen source digest before eviction. Sample
+the initial residency before hashing; after eviction check identities and
+residency without reading payload bytes. This is untimed preparation for
+both arms. It establishes a **guest page-cache cold** condition, not a cold
+drive or host cache. Past timing receipts remain historical and unchanged.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;

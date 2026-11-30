@@ -4,7 +4,7 @@ from pathlib import Path
 from audit_anchor_confirmation import MANIFEST,check_table
 from audit_anchor_decode import QUALITY
 from score_llama_control import GGUF
-from harpq.anchor_private import create_copies,check_copies
+from harpq.anchor_private import create_copies,check_copies,check_copy_identities
 from harpq.anchor_shared import SHARED,shared_shapes
 from harpq.lazy_experts import bound_bytes
 from budget_scope import cold_private
@@ -37,14 +37,15 @@ def resident(p):
 def cold(root,arm,seal,seal_sha):
     meta=json.loads(bound_bytes(seal,seal_sha,1<<20))[arm];where=root/arm
     expected=(q4_inventory() if arm=='q4' else inventory(where/'packs',where/'shared',where/'quality.json',where/'chosen.bin'))
-    files=check_copies(where,expected,meta)
+    files=check_copy_identities(where,expected,meta)
     if not os.statvfs(where).f_flag & os.ST_RDONLY:raise ValueError('fixture must be mounted read-only in worker namespace')
     before=sum(resident(p)[1] for p in files)
+    check_copies(where,expected,meta)
     pages=cold_private(where,files)
     # Separate sweep after every eviction: verification reads no model bytes.
     state={str(p.relative_to(where)):list(resident(p)) for p in files}
     if any(n!=0 for _,n in state.values()) or sum(n for n,_ in state.values())!=pages:raise ValueError('not cold')
-    check_copies(where,expected,meta)
+    check_copy_identities(where,expected,meta)
     return dict(seal=seal_sha,arm=arm,files=len(files),bytes=sum(x[0] for x in expected.values()),
                 page_size=mmap.PAGESIZE,pages=pages,before=before,after=state)
 

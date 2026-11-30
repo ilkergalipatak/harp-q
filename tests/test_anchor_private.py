@@ -2,10 +2,21 @@ import hashlib,os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from harpq.anchor_private import create_copies,check_copies,check_cold_pages
 
 
 class PrivateWeights(unittest.TestCase):
+    def test_same_size_change_even_if_filesystem_reports_identical_timestamps(self):
+        with TemporaryDirectory() as t:
+            base=Path(t).resolve();src=base/'source';src.write_bytes(b'abc')
+            expected={'a':(3,hashlib.sha256(b'abc').hexdigest())}
+            root=base/'study';meta=create_copies(root,expected,{'a':src})
+            p=root/'a';p.chmod(0o600);p.write_bytes(b'xyz');p.chmod(0o400)
+            with patch('harpq.anchor_private._identity',return_value=meta['a']['id']):
+                with self.assertRaisesRegex(ValueError,'content'):
+                    check_copies(root,expected,meta)
+
     def test_nonzero_last_page_or_missing_file_fails_even_if_total_pages_match(self):
         expected={'a':(4097,'a'*64),'b':(4096,'b'*64)}
         meta={n:{'id':[1,i+4,size,7,8],'sha':h} for i,(n,(size,h)) in enumerate(expected.items())}
