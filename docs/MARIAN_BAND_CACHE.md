@@ -48,3 +48,20 @@ analytical comparator for immutable files, not a measured static WMT system.
 Report dynamic/this lower-traffic policy as well as dynamic/uncached-dynamic.
 The old static quality arm was dense and had a different free-generation
 length; do not claim equal bytes per translation or a Pareto victory.
+
+## Frozen predictions, before the new physical workers
+
+The Mac and WSL replays of the original 34 manifest/part files agreed
+byte-for-byte (forecast SHA-256
+`270915300c6f2bcff2239122e37c41cb351818fce8d9820f327df46ff56f1633`).
+These are **predicted** savings vs uncached dynamic, not measured hits:
+
+| Original path | Slots GPU/host | Predicted guest-file B | Predicted H2D B | Predicted reduction file / H2D | File / H2D times analytical cached static |
+| --- | --- | ---: | ---: | --- | --- |
+| Free | 1/2 | 2,662,154,240 | 2,654,371,840 | 37.97% / 22.69% | 42.31× / 52.74× |
+| Free | 2/4 | 1,719,705,600 | 2,129,723,392 | 59.93% / 37.97% | 27.33× / 42.31× |
+| Teacher | 1/2 | 2,935,480,320 | 2,833,514,496 | 34.42% / 20.88% | 46.66× / 56.30× |
+| Teacher | 2/4 | 1,922,785,280 | 2,348,384,256 | 57.05% / 34.42% | 30.56× / 46.66× |
+
+All four *forecast* thresholds pass vs uncached dynamic, yet static has
+much less predicted traffic. Neither comparison measures elapsed time.
