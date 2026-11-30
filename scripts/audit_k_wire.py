@@ -9,7 +9,7 @@ from harpq.anchor_private import check_cold_pages
 from harpq.anchor_wire import encode_request,score_events
 from harpq.k_requests import PANEL,KERNEL,WIRE
 from k_wire_weights import packet_inventory,q4_inventory
-from launch_k_wire import design,head_pairs,window_qualified,layout_qualified,expand_qualified
+from launch_k_wire import design,head_pairs,spin_pairs,window_qualified,layout_qualified,expand_qualified
 
 
 def read_increments(samples,count,pid=None):
@@ -48,9 +48,10 @@ def match_head_state(actual,ref,raw,*,host_check=None):
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 
-def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None):
+def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None,spin_parent=None):
     old=bounded(prior/"audit.json",PRIMARY)
-    first=bounded(root/"audit.json",primary)
+    first=bounded((spin_parent or root)/"audit.json",primary)
+    if spin_parent:need(expand_sha and primary=="7ef618df41740016b70a3d25b5ed0a72d4c03eeed17aab1a49987819ee32ed6e","wrong policy baseline")
     heads=head_fixture is not None
     if expand_sha:
         need(heads and expand_qualified(first,expand_sha) and first["fixture"]==seal,"ineligible expansion")
@@ -65,7 +66,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
     meta=bounded((head_fixture or root)/"wire-weights/seal.json",seal)
     ids=npfile(prior/"panel/ids.npy",PANEL)
     records={};lines=[];scopes=set()
-    for name,row,h,arm,g in (head_pairs() if heads else ((*t,4) for t in design())):
+    for name,row,h,arm,g in (spin_pairs() if spin_parent else head_pairs() if heads else ((*t,4) for t in design())):
         if window and g!=2:continue
         if layout and g!=4:continue
         lines.extend(["START "+name,"DONE "+name])
@@ -101,8 +102,8 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                 if expand_sha:
                     tag=f"c{name[1]}-g{g}-r{row}-{h}-expand";cmd=r["command"]
                     need(cmd[cmd.index("--expand-sha")+1]==expand_sha and "--expand-lib" in cmd and
-                         "--cold" not in cmd,"different first-read or expansion path")
-                ref=bounded(root/"out"/tag/"packet/run.json",first["cases"][tag]["run"])
+                         not {"--cold","--ffn","--pair-lib"}.intersection(cmd),"different first-read or expansion path")
+                ref=bounded((spin_parent or root)/"out"/tag/"packet/run.json",first["cases"][tag]["run"])
                 match_head(actual,ref,r)
                 if expand_sha:
                     need(all(s["scope"].get("expanded",[])==b["scope"].get("expanded",[]) for s,b in
@@ -123,10 +124,29 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
         if heads:
             records[name]["read_bytes"]=read_increments(r["client_io"],len(r["events"]))
             records[name]["gib"]=g
+        if spin_parent:
+            from harpq.k_spin import warm_cpu
+            records[name]["cpu_ms"]=warm_cpu(r["spin"],name.rsplit("-",1)[1],r["client_io"][0][0])
     need((root/"wire.log").read_text().splitlines()==lines,"incomplete series")
     summary={}
     if heads:
         from harpq.k_transfer import gains
+        if spin_parent:
+            def group(arm,policy):
+                return [records[f"w{rep}-g4-r{row}-{h}-{arm}-{policy}"] for rep in (0,1) for row,h in ((1,"own"),(3,"common"))]
+            def compare(a,b):
+                clock=gains([v["gaps_ms"] for v in a],[v["gaps_ms"] for v in b])
+                first=float(np.mean([v["ttft_ms"] for v in b])/np.mean([v["ttft_ms"] for v in a]))
+                return dict(clock=clock,first_ratio=first,passed=clock["passed"] and first<=1.05 and
+                            clock["new"]["p95"]<=1.05*clock["old"]["p95"] and all(v["within_peak"] for v in a+b))
+            for arm in ("packet","q4"):
+                summary[arm]=compare(group(arm,"default"),group(arm,"zero"))
+                for mode in ("default","zero"):
+                    rows=group(arm,mode)
+                    summary[arm+":"+mode]=dict(first=float(np.mean([v["ttft_ms"] for v in rows])),
+                        cpu_ms=float(np.mean([v["cpu_ms"] for v in rows])),read=float(np.mean([v["read_bytes"] for v in rows])))
+            for mode in ("default","zero"):summary["external:"+mode]=compare(group("q4",mode),group("packet",mode))
+            return dict(primary=primary,fixture=seal,control=WIRE,records=records,summary=summary,formal_gate=False)
         for g in ((4,) if layout else (2,) if window else (2,4)):
             by={arm:[records[k] for k,row,h,a,gg in head_pairs() if gg==g and a==arm] for arm in ("packet","q4")}
             clock=gains([v["gaps_ms"] for v in by["q4"]],[v["gaps_ms"] for v in by["packet"]])
@@ -158,4 +178,5 @@ if __name__=="__main__":
     group=p.add_mutually_exclusive_group();group.add_argument("--window",action="store_true")
     group.add_argument("--layout",action="store_true")
     group.add_argument("--expand-sha")
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha),sort_keys=True,allow_nan=False))
+    p.add_argument("--spin-parent",type=Path)
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha,a.spin_parent),sort_keys=True,allow_nan=False))

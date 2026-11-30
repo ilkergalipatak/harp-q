@@ -42,9 +42,19 @@ def head_pairs():
                     yield f"w{rep}-g{g}-r{row}-{h}-{arm}",row,h,arm,g
 
 
+def spin_pairs():
+    modes=(("packet","default"),("q4","zero"),("q4","default"),("packet","zero"))
+    for rep in (0,1):
+        for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
+            order=modes[2*i:]+modes[:2*i]
+            for arm,policy in (order if rep==0 else reversed(order)):
+                yield f"w{rep}-g4-r{row}-{h}-{arm}-{policy}",row,h,arm,4
+
+
 def launch(a):
     x,r=a.study,a.parent;src=x/"wire-src";prev=a.head_fixture or x;panel=prev/"panel/ids.npy"
-    primary=json.loads(bound_bytes(x/"audit.json",a.sha,1<<20))
+    primary=json.loads(bound_bytes((a.spin_parent or x)/"audit.json",a.sha,1<<20))
+    if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
     if a.expand_lib:
         eligible=a.head_fixture is not None and expand_qualified(primary,sha256_file(a.expand_lib))
     elif a.layout:
@@ -63,7 +73,7 @@ def launch(a):
         raise ValueError("unqualified model, packet path or control")
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
-    for tag,row,h,arm,g in (head_pairs() if a.head_fixture else ((*t,4) for t in design())):
+    for tag,row,h,arm,g in (spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
         if a.window and g!=2:continue
         if a.layout and g!=4:continue
         d=x/"wire"/tag;d.mkdir(parents=True,mode=0o700)
@@ -92,6 +102,7 @@ def launch(a):
         for p in (d,x/"tmp",Path.home()/".cache/harpq-gpu-locks"):scope+=["--bind",p,p]
         scope+=["--chdir",src,"--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
         if a.head_fixture:scope+=["--client-io"]
+        if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
         scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
@@ -106,4 +117,5 @@ if __name__=="__main__":
     group=p.add_mutually_exclusive_group();group.add_argument("--window",action="store_true")
     group.add_argument("--layout",action="store_true")
     group.add_argument("--expand-lib",type=Path)
-    p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path);launch(p.parse_args())
+    p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path)
+    p.add_argument("--spin-parent",type=Path);launch(p.parse_args())
