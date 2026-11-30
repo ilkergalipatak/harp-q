@@ -23,6 +23,9 @@ def launch(a):
     elif a.mode=="small-band":
         from harpq.qsmall import jobs as small_band_jobs
         jobs=small_band_jobs()
+    elif a.mode=="host-admission":
+        from harpq.qsmall import admission_periods
+        jobs=[(f"g{g}-r{j}-eight-exact","small","scan",j,"row") for g,j in admission_periods()]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
     elif a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan"):
         prefix,arms={"host-full":("full",("gpu","host")), "scan-clock":("scan",("original","probe")),
@@ -48,8 +51,11 @@ def launch(a):
                 dst=a.packs/(n+"."+str(s))
                 if up and b is not None:opts.extend(("--ro-bind",group/dst.name,dst))
                 else:paths.append(dst)
-        cmd=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
+        admission=a.mode=="host-admission"
+        host_gib=int(tag[1]) if admission else 4
+        cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={host_gib}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
+        if admission:cmd.append("--unshare-net")
         for p in paths:cmd.extend(("--ro-bind",p,p))
         cmd+=opts
         for p in (out,locks):cmd.extend(("--bind",p,p))
@@ -72,14 +78,21 @@ def launch(a):
             if tag.endswith("-exact"):
                 lib=a.study/"leaf-queue.so";cmd+=["--ro-bind",lib,lib];argv+=["--leaf-queue",lib]
             if tag.endswith("-eight-exact"):argv+=["--micro"]
-        cmd+=["--chdir",src,"--",sys.executable,"-u",*argv]
+        if admission:
+            lib=a.study/"leaf-queue.so";cmd+=["--ro-bind",lib,lib]
+            argv+=["--host-study","--leaf-queue",lib,"--micro","--host-gib",str(host_gib)]
+        cmd+=["--chdir",src,"--"]
+        if admission:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
+        cmd+=[sys.executable,"-u",*argv]
         with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),stdin=subprocess.DEVNULL,stdout=f,
                               stderr=subprocess.STDOUT,timeout=2700).returncode
+        if rc and admission:
+            print(tag,"failed",rc,"see original log and scope receipts",flush=True);continue
         if rc:raise RuntimeError((out/"log").read_text()[-2200:])
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())

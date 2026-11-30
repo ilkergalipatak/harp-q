@@ -46,6 +46,9 @@ class Packed:
         if getattr(a,"placement",None):
             from harpq.qresident import capacity
             gc,rc,_=capacity(a.budget,a.placement)
+        if getattr(a,"host_gib",None) is not None:
+            from harpq.qsmall import admission_limits
+            gc,rc,_=admission_limits(a.host_gib)
         self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=gc,ram_bytes=rc,
                                auth_workers=4,fenced_upload=True)
         self.op=Mixed(a.kernel);self.gate=None
@@ -179,10 +182,15 @@ class Packed:
 def run(a):
     idle,layers,idx,maps=setup(a)
     placement=getattr(a,"placement",None);rows=None;cg=None
+    admission=getattr(a,"host_gib",None)
+    if admission is not None:
+        if (a.budget,placement,a.mode,a.micro,bool(a.leaf_queue),bool(a.host_down))!=("small","row","scan",True,True,False):
+            raise ValueError("not the quality-qualified eight-page worker")
+        from budget_scope import read_bytes
     if placement:
         from budget_scope import cgroup
         from harpq.qresident import capacity,DirectRow,INDEX,NAME,ROWS,WIDTH
-        cg=cgroup(4);_,_,cap=capacity(a.budget,placement)
+        cg=cgroup(4 if admission is None else admission);_,_,cap=capacity(a.budget,placement)
         torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     start=time.perf_counter_ns()
     if placement=="row":
@@ -210,7 +218,9 @@ def run(a):
             for t,token in enumerate(tokens(a,key)):
                 if host_down:host_down.begin()
                 e.begin();state.names.clear();state.prefix=e.baseplan
-                inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize();begin=time.perf_counter_ns()
+                inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize()
+                if admission is not None:io0=read_bytes()
+                begin=time.perf_counter_ns()
                 if rows is None:
                     y=net(input_ids=inp,past_key_values=cache,use_cache=True)
                 else:
@@ -235,6 +245,7 @@ def run(a):
                 b=np.asarray(list(e.bills.values())).sum(0).tolist()
                 hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
                 items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
+                if admission is not None:items[-1]["guest_read_bytes"]=read_bytes()-io0
                 if e.ahead:
                     if [v[0] for v in e.look]!=(list(range(1,32)) if t else []):raise ValueError("unpriced speculative read")
                     items[-1]["look"]=e.look
@@ -268,6 +279,7 @@ def run(a):
             if result["threads"]!=8:raise ValueError("matched 8-thread study required")
         if e.queue:result["leaf_queue_kernel"]=sha256_file(a.leaf_queue)
         if e.micro:result["up_band_pages"]=8
+        if admission is not None:result["host_admission"]=dict(gib=admission,scope=cg.name,total_gpu_cap_verified=False)
         if e.serial_exact:result["serial_exact"]=True
         write(a.out/"result.json",result)
     finally:
@@ -285,5 +297,6 @@ if __name__=="__main__":
     p.add_argument("--ahead",action="store_true")
     p.add_argument("--leaf-queue",type=Path)
     p.add_argument("--micro",action="store_true")
+    p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
     p.add_argument("--serial-exact",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

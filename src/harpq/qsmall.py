@@ -1,4 +1,17 @@
 """Second, nonresident-base budget: matched physical study only."""
+def admission_periods():
+    return ((2,0),(4,0),(4,1),(2,1))
+
+def admission_limits(host_gib):
+    from .qresident import capacity
+    if type(host_gib) is not int or host_gib not in (2,4):raise ValueError("unregistered host envelope")
+    gpu,ram,cap=capacity("small","row")
+    return gpu,(384<<20 if host_gib==2 else ram),cap
+
+def attempt_status(rc,events):
+    if rc!=0 and events["oom_kill"]>0:return "oom"
+    return "finished" if rc==0 and events["oom"]==events["oom_kill"]==0 else "failed"
+
 def jobs():
     arms=("scan-now","single-exact","eight-exact")
     return [(f"smallband-{rep}-{arm}","small","scan",rep,"row")
