@@ -4,6 +4,14 @@ from harpq.micro_prefill import prefill_bill
 
 
 class PrefillBillTests(unittest.TestCase):
+    def test_one_actual_read_for_each_projection_not_just_a_matching_total(self):
+        from harpq.micro_prefill import verified_base
+        want=[["q",2,100,80],["k",3,60,50]]
+        self.assertEqual(verified_base(want,["disk","disk"],want),[160,130])
+        for seen,src in ((want[::-1],["disk","disk"]),(want,[ "ram","disk"]),
+                         ([["q",2,160,130],["k",3,0,0]],["disk","disk"])):
+            with self.assertRaises(ValueError):verified_base(seen,src,want)
+
     def test_prefill_reconstructs_each_positions_queue_from_actual_layer_order(self):
         from harpq.micro_prefill import position_queue
         trace=[[layer,j] for layer in range(3) for j in range(4)]

@@ -1,6 +1,11 @@
 """Byte-only counterfactual for scheduling the same prompt layer-by-layer."""
 import numpy as np
 
+def verified_base(history,sources,expected):
+    if not expected or history!=expected or sources!=["disk"]*len(expected):
+        raise ValueError("wrong mandatory projection order, depth, tier or byte count")
+    return [sum(row[i] for row in history) for i in (2,3)]
+
 def position_queue(trace,layers,count,position):
     if len(trace)!=layers*count or not 0<=position<count:
         raise ValueError("incomplete layerwise queue")
