@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.selector_witness import describe, selected_sites
+from harpq.selector_witness import contrast, describe, selected_sites
 from harpq.qlayer import micro_pages
 
 
@@ -29,3 +29,13 @@ class SelectorWitnessTests(unittest.TestCase):
         for args in ((g,p,e,b,pages[::-1]),(g,np.zeros_like(p),e,b,pages),
                      (g,p,e,b[::-1],micro_pages(b[::-1]))):
             with self.assertRaises(ValueError):describe(*args)
+
+    def test_input_change_can_exchange_one_band_without_a_tie(self):
+        g,p,e,b,_=self.sample()
+        h=g.copy();h[p[59*32:60*32]]+=1.5
+        f=(h[p].astype('f8')**2).reshape(448,32).sum(-1)
+        c=np.argsort(-f,kind='stable')[:59]
+        r=contrast((g,p,e,b),(h,p,f,c))
+        self.assertEqual((r['left_only'],r['right_only'],r['changed_channels']),([58],[59],32))
+        self.assertEqual(r['exchanges']['59']['ranks_one_based'],[60,59])
+        with self.assertRaises(ValueError):contrast((g,p,e,b),(h,p[::-1],f,c))
