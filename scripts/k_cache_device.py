@@ -7,15 +7,26 @@ from harpq.k_resident import StageReader,allocate,cost
 
 
 class Resident(Engine):
-    def __init__(self,root,index,mapping,checksum,*,ram,gpu,extra,tail_ram=0):
+    def __init__(self,root,index,mapping,checksum,*,ram,gpu,extra,tail_ram=0,reader_type=StageReader):
         super().__init__(root,index,mapping,checksum)
         projs={n:m for n,m in index.items() if n.startswith('blk.')}
-        self.reader=StageReader(root,projs,checksum=checksum)
+        self.reader=reader_type(root,projs,checksum=checksum)
         self.slots=allocate({n:cost(n,m) for n,m in projs.items()},ram,gpu,extra,tail_ram=tail_ram)
         self.host={};self.device={}
 
     def reset(self):
         super().reset();self.sources=[]
+
+    @staticmethod
+    def host_plane(b):
+        return torch.from_numpy(np.frombuffer(b,'u1').copy())
+
+    @staticmethod
+    def device_plane(t,w):
+        return t.cuda().reshape(-1,w)
+
+    def disk_parts(self,name,depth):
+        return self.reader.load(name,depth)
 
     def planes(self,name,depth):
         if not name.startswith('blk.'):return super().planes(name,depth)
@@ -25,9 +36,8 @@ class Resident(Engine):
         if name in self.device:source='gpu';planes=self.device[name][:depth]
         else:
             if name in self.host:source='ram';parts=self.host[name][:depth]
-            else:source='disk';parts,read=self.reader.load(name,depth)
-            planes=[torch.from_numpy(np.frombuffer(b,'u1').copy()).cuda().reshape(-1,w)
-                    for b,w in zip(parts,widths)]
+            else:source='disk';parts,read=self.disk_parts(name,depth)
+            planes=[self.device_plane(self.host_plane(b),w) for b,w in zip(parts,widths)]
             copy=sum(p.nbytes for p in planes)
             if copy!=sum(map(len,parts)):raise ValueError('incorrect H2D')
             if source=='disk' and len(parts)==len(widths):
