@@ -1,5 +1,5 @@
 import unittest
-from harpq.micro_teacher import SENTINELS, panel_row, sentinel_jobs
+from harpq.micro_teacher import SENTINELS, panel_row, sentinel_jobs, sentinel_summary
 
 
 class SentinelTests(unittest.TestCase):
@@ -16,3 +16,13 @@ class SentinelTests(unittest.TestCase):
     def test_unregistered_row_is_rejected_before_opening_panel(self):
         for row in (1,512,False,-1):
             with self.assertRaises(ValueError):panel_row(None,'wiki',row)
+
+    def test_no_partial_source_decision_or_token_as_independent_window(self):
+        import math
+        rows={i:dict(physical_nll=2.+v,archived_harp_nll=2.,external_nll=2.,
+                     strict=(j!=0)) for j,(i,v) in enumerate(zip(SENTINELS,[.01,-.02,0.,.05]))}
+        s=sentinel_summary(rows)
+        self.assertEqual((s['windows'],s['targets'],s['strict_rows'],s['archive_matched_rows']),(4,256,3,1))
+        self.assertAlmostEqual(s['ppl_pct_vs_external'],100*math.expm1(.01))
+        rows.pop(64)
+        with self.assertRaises(ValueError):sentinel_summary(rows)

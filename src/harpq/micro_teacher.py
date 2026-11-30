@@ -12,6 +12,18 @@ def sentinel_jobs():
             for k in (('wiki','play') if j%2==0 else ('play','wiki')) for role in ('dense','physical')]
 
 
+def sentinel_summary(rows):
+    import math
+    if set(rows)!=set(SENTINELS):raise ValueError("incomplete four-window source")
+    data=list(rows.values())
+    if any(not math.isfinite(r[k]) or r[k]<0 for r in data for k in ('physical_nll','external_nll','archived_harp_nll')):
+        raise ValueError("invalid loss")
+    delta=sum(r['physical_nll']-r['external_nll'] for r in data)/len(data)
+    return dict(windows=len(data),targets=64*len(data),strict_rows=sum(r['strict'] for r in data),
+                archive_matched_rows=sum(abs(r['physical_nll']-r['archived_harp_nll'])<=1e-4 for r in data),
+                delta_nll_vs_external=delta,ppl_pct_vs_external=100*math.expm1(delta))
+
+
 def panel_row(path,key,row):
     if type(row) is not int or row not in (0,*SENTINELS):raise ValueError("not a registered teacher row")
     a=np.load(BytesIO(bound_bytes(path,PANELS[key],1<<20)),allow_pickle=False)
