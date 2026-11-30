@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite BF16 partial offload and storage diagnosis](GRANITE_GGUF.md).**
+**Latest (2026-11-30): [Granite Q4 quality and verified memory pressure](GRANITE_Q4_PRESSURE.md).**
+No downloads. Full Q4_K_M, 782.11 MiB tensor payload, RAM/GPU limits
+384/320 MiB. Q4 admitted both tight periods and reproduced its scores;
+mean ~316 ms/token with 375–377 MiB kernel reads vs ~10.5 ms and zero
+warm reads in roomy scopes. HARP-Q development PPL was 16.3%/13.9% lower
+than Q4 but neither tight HARP-Q run admitted (confirmed host OOM).
+With host RAM restored, 320 MiB CUDA allocation also failed. No matched
+HARP speed under pressure and no new independent quality claim.
+Archive: `progressive-1/external-granite-v1/q4-pressure-v1`.
+Three independent Mac/WSL audits agree; Linux 981 Python tests passed;
+Mac 954 passed + 27 platform skips, native 13 passed + 20 skips.
+Next: quality-matched external control, lightweight admission path and
+smaller live GPU weights; unchanged old placement needs >353 MiB before KV.
+
+**Previous (2026-11-30): [Granite BF16 partial offload and storage diagnosis](GRANITE_GGUF.md).**
 All 1.335B source weight values, 14 fixed positions and both development
 PPL panels qualified the external engine. With both engines running under
 640 MiB engine allocation and 6 GiB host limits, four-block BF16 llama.cpp
