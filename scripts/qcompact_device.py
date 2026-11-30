@@ -144,13 +144,16 @@ class Packed:
         if self.mode=="static":self.pgfilled.add(i)
         return dev,(nr,out.size,calls)
 
-    def decision(self,i,g):
+    def decision(self,i,g,pos=None):
         if self.mode=="static":
             ranked,ids=self.fixed[i];return ranked,ids,self.staticmap[i]
         ordered=g.double().square().index_select(-1,self.perm[i])
         if self.micro:
-            bands=ordered.reshape(448,32).sum(-1).argsort(descending=True,stable=True)[:59]
+            energy=ordered.reshape(448,32).sum(-1)
+            bands=energy.argsort(descending=True,stable=True)[:59]
             ix=(bands[:,None]*8+self.offset[:8]).reshape(K)
+            if getattr(self,'witness',None) and (pos,i) in self.witness.sites:
+                self.witness.add(pos,i,g,self.maps[i][0],energy.cpu().numpy(),bands.cpu().numpy())
         else:ix=ordered.reshape(3584,4).sum(-1).argsort(descending=True,stable=True)[:K]
         ranked=ix.cpu().numpy().astype("<u2");ids=np.sort(ranked).astype("int64")
         slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
@@ -168,13 +171,13 @@ class Packed:
                 if d!=2:raise ValueError("missing W4 parent in prefill")
                 ys=[];ranks=[];bills=[]
                 for j in range(16):
-                    ranked,ids,slot=self.decision(i,g[:,j:j+1])
+                    ranked,ids,slot=self.decision(i,g[:,j:j+1],j)
                     page,bill=self.pages(n,i,ids)
                     ys.append(self.op(buf,page,slot,x[:,j:j+1].contiguous(),14336))
                     ranks.append(ranked);bills.append(bill)
                 self.ranked[i]=np.stack(ranks);self.bills[i]=bills
                 return torch.cat(ys,dim=1).index_select(-1,self.inv[i])
-            ranked,ids,slot=self.decision(i,g)
+            ranked,ids,slot=self.decision(i,g,getattr(self,'decode_pos',None))
             self.ranked[i]=ranked
             buf,d=self.base.acquire(n,x,self.baseplan)
             if d!=2:raise ValueError("missing W4 parent in scored run")
@@ -235,6 +238,10 @@ def run(a):
         rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     e=Packed(a,idx,layers,maps)
     try:
+        if getattr(a,'selector_panel',None):
+            from micro_selector_capture import Capture
+            if not teacher:raise ValueError("selector capture requires teacher64")
+            e.witness=Capture(a.selector_panel,64)
         host_down=None
         if getattr(a,"host_down",None):
             from qhost_full import HostDown
@@ -263,6 +270,7 @@ def run(a):
                 prefill,x,c=forward(wire,net,e,rows,state,order,cache)
                 logits.extend(x);choices.extend(c);sequence=islice(sequence,16,None)
             for t,token in sequence:
+                if getattr(e,'witness',None):e.decode_pos=t
                 if host_down:host_down.begin()
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize()
@@ -329,6 +337,7 @@ def run(a):
             if result["threads"]!=8:raise ValueError("matched 8-thread study required")
         if e.queue:result["leaf_queue_kernel"]=sha256_file(a.leaf_queue)
         if e.micro:result["up_band_pages"]=8
+        if getattr(e,'witness',None):result['selector']=e.witness.save(a.out)
         if admission is not None:result["host_admission"]=dict(gib=admission,scope=cg.name,total_gpu_cap_verified=False)
         if e.serial_exact:result["serial_exact"]=True
         if witness_path is not None:
@@ -356,6 +365,7 @@ if __name__=="__main__":
     p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--teacher64",action="store_true")
+    p.add_argument("--selector-panel",choices=('wiki','play'))
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
     p.add_argument("--serial-exact",action="store_true")
     p.add_argument("--client-mode",choices=("identity","cap"))

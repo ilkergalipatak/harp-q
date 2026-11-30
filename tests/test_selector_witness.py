@@ -1,0 +1,31 @@
+import unittest
+import numpy as np
+from harpq.selector_witness import describe, selected_sites
+from harpq.qlayer import micro_pages
+
+
+class SelectorWitnessTests(unittest.TestCase):
+    def test_first_disagreement_and_decode_control_are_frozen(self):
+        self.assertEqual(selected_sites('wiki',64),((8,3),(19,8)))
+        self.assertEqual(selected_sites('wiki',16),((8,3),))
+        self.assertEqual(selected_sites('play',64),((8,13),))
+        with self.assertRaises(ValueError):selected_sites('other',16)
+
+    def sample(self):
+        perm=np.arange(14336)[::-1].astype('i4')
+        gate=np.repeat(np.arange(448,0,-1,dtype='f4'),32)[perm]
+        energy=(gate[perm].astype('f8')**2).reshape(448,32).sum(-1)
+        return gate,perm,energy,np.arange(59),micro_pages(np.arange(59))
+
+    def test_cutoff_is_in_physical_band_order_and_keeps_exact_ties(self):
+        g,p,e,b,pages=self.sample()
+        g[p[59*32:60*32]]=g[p[58*32]];e[59]=e[58]
+        r=describe(g,p,e,b,pages)
+        self.assertEqual((r['last'],r['first_out'],r['gap'],r['tied_at_cutoff']),(58,59,0.,2))
+        self.assertTrue(r['cpu_order_equal'])
+
+    def test_reject_wrong_ranked_pages_permutation_and_wrong_observed_order(self):
+        g,p,e,b,pages=self.sample()
+        for args in ((g,p,e,b,pages[::-1]),(g,np.zeros_like(p),e,b,pages),
+                     (g,p,e,b[::-1],micro_pages(b[::-1]))):
+            with self.assertRaises(ValueError):describe(*args)

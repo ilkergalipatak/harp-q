@@ -54,6 +54,9 @@ class BandEngine(Engine):
                 energy=torch.stack([w.index_select(-1,perm).double().square().reshape(len(w),448,32)
                                     .sum(-1) for w in g]).cpu().numpy()
                 choices,nr=micro_choices(energy);ranges=int(nr.sum())
+                if getattr(self,'witness',None) is not None:
+                    for t,layer in self.witness.sites:
+                        if layer==i:self.witness.add(t,i,g[0,t],p,energy[0,t],choices[0,t])
             bits=np.zeros((*g.shape[:2],448),dtype=bool)
             np.put_along_axis(bits,choices,True,axis=-1)
             mask=torch.from_numpy(bits[...,np.argsort(p)//32]).cuda()
