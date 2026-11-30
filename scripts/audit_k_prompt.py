@@ -33,35 +33,66 @@ def stages(index,traffic):
     return inv
 
 
-def audit(root,previous,fixture,manifest,body=None):
+def audit(root,previous,fixture,manifest,body=None,layer_budget=False):
     internal=bounded(previous/"audit.json",ATTEST_PRIMARY)
     prior=bounded(previous/"wire-audit.json",WIRE_PARENT)
     need(prior["primary"]==ATTEST_PRIMARY,"different external baseline")
     index=bounded(manifest,MANIFEST)["index"];inventory=packet_inventory(manifest)
     seal=bounded(fixture/"wire-weights/seal.json",SEAL);ids=npfile(fixture/"panel/ids.npy",PANEL)
-    cases={};groups=set();lines=[]
+    cases={};groups=set();lines=[];frozen_layout=None
     if body:qualify_body(body)
-    for tag,old,row,h,mode in design(bool(body)):
+    trials=list(design(bool(body)))
+    if layer_budget:
+        from k_layer_budget import design as layer_design, plan, verify_assignment
+        from k_wire_weights import q4_inventory
+        need(not body,"incompatible studies")
+        trials=list(layer_design())
+    for tag,old,row,h,mode in trials:
         d=root/"out"/tag;p=d/"packet";stream=d/"stream";traced=mode=="trace"
-        frozen=bounded(previous/"wire"/old/"stream/raw.json",prior["records"][old]["raw"])
+        external=mode in ("primary","near")
         key=f"a{old[1]}-g4-r{row}-{h}-attested"
         ref=bounded(previous/"out"/key/"packet/run.json",internal["cases"][key]["run"])
-        raw=json.loads((stream/"raw.json").read_bytes());req=json.loads((p/"run.json").read_bytes())
-        out=Path(raw["command"][8])
-        need(out.parts[-3:]==("out",tag,"packet") and raw["command"]==command(frozen["command"],out,mode),
-             "changed client configuration")
-        for v in (raw["idle"],req["idle"]):verify_admission(GPU,v)
-        check_cold_pages(inventory,seal["packet"],raw["cold"]);check_attest_pages(raw["cold_attestation"])
+        if layer_budget:
+            layout=plan(manifest,ref)
+            if frozen_layout is None:frozen_layout=layout
+            need(frozen_layout==layout,"placement changed across input rows")
+        if external:old=old.removesuffix("packet")+"q4"
+        frozen=bounded(previous/"wire"/old/"stream/raw.json",prior["records"][old]["raw"])
+        raw=json.loads((stream/"raw.json").read_bytes());verify_admission(GPU,raw["idle"])
+        arm="q4" if external else "packet"
+        if external:
+            count=14 if mode=="primary" else layout["near"]
+            expected=frozen["command"].copy();expected[2]=str(count)
+            need(raw["command"]==expected and "cold_attestation" not in raw,"changed external client")
+            check_cold_pages(q4_inventory(),seal[arm],raw["cold"])
+            verify_assignment((stream/"stderr").read_text(),count)
+        else:
+            req=json.loads((p/"run.json").read_bytes());out=Path(raw["command"][8])
+            need(out.parts[-3:]==("out",tag,"packet") and raw["command"]==command(frozen["command"],out,mode),
+                 "changed client configuration")
+            verify_admission(GPU,req["idle"])
+            check_cold_pages(inventory,seal[arm],raw["cold"]);check_attest_pages(raw["cold_attestation"])
         events=dict(s.split() for s in raw["memory_events"].splitlines())
         need((raw["gpu"],raw["row"],raw["mode"],raw["panel"],raw["rc"],raw["limit"],raw["swap"],
               raw["swap_current"],raw["client_vram_cap"],raw["cold"]["seal"],raw["cold"]["arm"])==
-             (GPU,row,h,PANEL,0,4<<30,0,0,None,SEAL,"packet") and 0<raw["peak"]<=4<<30
+             (GPU,row,h,PANEL,0,4<<30,0,0,None,SEAL,arm) and raw["peak"]>0 and (layer_budget or raw["peak"]<=4<<30)
              and raw["filesystem_cold_verified"] is True and raw["cgroup"] not in groups
              and raw["cgroup"].endswith(".scope") and events["oom"]==events["oom_kill"]=="0"
              and sha256_file(stream/"stderr")==raw["stderr"],"invalid request envelope")
-        groups.add(raw["cgroup"]);match_head(req,ref,raw)
+        groups.add(raw["cgroup"])
         need(raw["request"]==encode_request(ids[row].tolist(),8,h),"wrong input")
         clock=score_events(raw["launch"],raw["events"],raw["request"],h)
+        if external:
+            oldclock=score_events(frozen["launch"],frozen["events"],frozen["request"],h)
+            need(clock==json.loads((stream/"scores.json").read_bytes()) and
+                 (mode!="primary" or clock["tokens"]==oldclock["tokens"]),"different control result")
+            n=len(raw["events"]);warm_cpu(raw["spin"],"default",raw["client_io"][0][0],count=n)
+            cases[tag]=dict(wire=sha256_file(stream/"raw.json"),ttft=clock["ttft_ns"]/1e6,peak=raw["peak"],
+                            gaps=[v/1e6 for v in clock["decode_ns"]],reads=read_increments(raw["client_io"],n),
+                            tokens=clock["tokens"],stop=clock["stop"],matches_primary=clock["tokens"]==oldclock["tokens"])
+            lines.extend(("START "+tag,"DONE "+tag))
+            continue
+        match_head(req,ref,raw)
         scores=npfile(p/"scores.npy",ref["scores"])
         need(clock==json.loads((stream/"scores.json").read_bytes()) and clock["stop"]==req["stop"]=="horizon"
              and scores.dtype==np.float32 and scores.shape==(8,32000) and np.isfinite(scores).all()
@@ -81,6 +112,7 @@ def audit(root,previous,fixture,manifest,body=None):
             ttft=clock["ttft_ns"]/1e6,forward=first["ns"]/1e6,
             gaps=[v/1e6 for v in clock["decode_ns"]],peak=raw["peak"],
             reads=read_increments(raw["client_io"],9,req["pid"]))
+        if layer_budget:entry.update(tokens=clock["tokens"],stop=clock["stop"])
         if traced:
             inv=stages(index,first["traffic"])
             need(len(inv)==len(set(n for n,_ in inv))==224 and sum(len(v) for _,v in inv)==480,"partial prompt")
@@ -95,6 +127,29 @@ def audit(root,previous,fixture,manifest,body=None):
             entry["upload"]=s["body_upload"]
         lines.extend(("START "+tag,"DONE "+tag))
     need((root/"runs.log").read_text().splitlines()==lines,"missing or reordered client")
+    if layer_budget:
+        summary={}
+        for mode in ("plain","primary","near"):
+            vs=[cases[tag] for tag,_,_,_,m in trials if m==mode]
+            gaps=[t for v in vs for t in v["gaps"]]
+            summary[mode]=dict(ttft=mean(v["ttft"] for v in vs),mean=mean(gaps) if gaps else None,
+                               p50=float(np.median(gaps)) if gaps else None,
+                               p95=float(np.quantile(gaps,.95)) if gaps else None,peak=max(v["peak"] for v in vs),
+                               read=sum(t for v in vs for t in v["reads"])/len(gaps) if gaps else None,
+                               complete=all(v["stop"]=="horizon" and len(v["gaps"])==7 for v in vs))
+        ratio=None
+        if all(v["complete"] and v["peak"]<=4<<30 for v in summary.values()):
+            h,p,n=[summary[k]["mean"] for k in ("plain","primary","near")]
+            if h>p:ratio=(n-p)/(h-p)
+        pairs=[]
+        for rep in (0,1):
+            for row,h in ((1,"own"),(3,"common")):
+                prefix=f"u{rep}-g4-r{row}-{h}-"
+                hc,pc,nc=(cases[prefix+m] for m in ("plain","primary","near"))
+                pairs.append(dict(same_control_tokens=nc["tokens"]==pc["tokens"],
+                                  mean_ms=[mean(c["gaps"]) if c["gaps"] else None for c in (hc,pc,nc)]))
+        return dict(parent=ATTEST_PRIMARY,external=WIRE_PARENT,seal=SEAL,layout=layout,cases=cases,
+                    summary=summary,pairs=pairs,gap_fraction=ratio,formal_gate=False)
     a,b=([cases[tag] for tag,_,_,_,m in design(bool(body)) if m==mode] for mode in ("plain","body" if body else "trace"))
     if body:
         from audit_k_cold import paired
@@ -118,4 +173,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("root","previous","fixture","manifest"):p.add_argument(n,type=Path)
     p.add_argument("--body",type=Path,metavar="SEALED_PROFILE_STUDY")
+    p.add_argument("--layer-budget",action="store_true")
     print(json.dumps(audit(**vars(p.parse_args())),sort_keys=True,allow_nan=False))

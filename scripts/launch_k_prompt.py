@@ -42,10 +42,22 @@ def launch(a):
     need(attest_budgets(primary,primary["expand_kernel"])=={4} and wire["primary"]==ATTEST_PRIMARY,
          "ineligible prefill path")
     if a.body:qualify_body(a.body)
-    for tag,ref,row,h,mode in design(bool(a.body)):
+    trials=design(bool(a.body))
+    if a.layer_budget:
+        from k_layer_budget import design as layer_design, plan
+        from harpq.k_requests import WIRE
+        from audit_k_tail import GGUF
+        key="a0-g4-r1-own-attested"
+        layout=plan(a.layer_budget,bounded(p/"out"/key/"packet/run.json",primary["cases"][key]["run"]))
+        need(layout["near"]==10,"unexpected nearest count")
+        trials=layer_design()
+        q4ref="w0-g4-r1-own-q4"
+        base=bounded(p/"wire"/q4ref/"stream/raw.json",wire["records"][q4ref]["raw"])["command"]
+        need([sha256_file(Path(v)) for v in base[:2]]==[WIRE,GGUF],"different external client/model")
+    for tag,ref,row,h,mode in trials:
         old=bounded(p/"wire"/ref/"stream/raw.json",wire["records"][ref]["raw"])["command"]
         d=y/"out"/tag;out=d/"packet"
-        cmd=command(old,out,mode)
+        cmd=command(old,out,"plain" if mode in ("primary","near") else mode)
         r,packet,cert,panel,lib=map(Path,cmd[3:8]);fixture=packet.parent
         kernel=Path(cmd[9]);host=Path(cmd[cmd.index("--host-lib")+1])
         expand=Path(cmd[cmd.index("--expand-lib")+1]);table=Path(old[-2])
@@ -53,11 +65,19 @@ def launch(a):
              [sha256_file(f) for f in (fixture/"seal.json",panel,kernel,lib,host,expand,table)]==
              [SEAL,PANEL,KERNEL,CRC,cmd[cmd.index("--host-sha")+1],primary["expand_kernel"],TABLE],
              "different inputs, kernel or layout")
-        out.mkdir(parents=True,mode=0o700)
+        allowed=[packet,lib,kernel,cert,host,expand,table]
+        if mode in ("primary","near"):
+            q4ref=ref.removesuffix("packet")+"q4"
+            cmd=bounded(p/"wire"/q4ref/"stream/raw.json",wire["records"][q4ref]["raw"])["command"].copy()
+            need(cmd[:2]==base[:2] and cmd[2:]==["14","16","0","--wire-"+h],"wrong primary control")
+            if mode=="near":cmd[2]=str(layout["near"])
+            allowed=[fixture/"q4",Path(cmd[0])]
+            d.mkdir(parents=True,mode=0o700)
+        else:out.mkdir(parents=True,mode=0o700)
         scope=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
                "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
-        for path in (Path(sys.prefix),r/"lib",y/"src",panel,fixture/"seal.json",packet,lib,kernel,cert,
-                     host,a.llama_lib,expand,table):scope+=["--ro-bind",path,path]
+        for path in (Path(sys.prefix),r/"lib",y/"src",panel,fixture/"seal.json",a.llama_lib,*allowed):
+            scope+=["--ro-bind",path,path]
         for path in (d,y/"tmp",Path.home()/".cache/harpq-gpu-locks"):scope+=["--bind",path,path]
         scope+=["--chdir",y/"src","--",sys.executable,"-u","scripts/measure_anchor_wire.py","--client-io",
                 "--spin","default","--k-fixture",fixture,SEAL,panel,PANEL,str(row),"8",h,"4",d/"stream",*cmd]
@@ -70,5 +90,7 @@ def launch(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("study","previous","llama_lib"):p.add_argument(n,type=Path)
-    p.add_argument("--body",type=Path,metavar="SEALED_PROFILE_STUDY")
+    g=p.add_mutually_exclusive_group()
+    g.add_argument("--body",type=Path,metavar="SEALED_PROFILE_STUDY")
+    g.add_argument("--layer-budget",type=Path,metavar="SEALED_MANIFEST")
     launch(p.parse_args())
