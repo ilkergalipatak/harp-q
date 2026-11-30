@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# One immutable WMT cell, existing assets only. Do not overlap GPU timings.
+set -euo pipefail
+[[ $# == 8 ]] || { echo 'ROOT SRC MARIAN ARCHIVE narrow|wide stream|teacher-stream CRC_LIB FORECAST_SHA' >&2; exit 2; }
+r=$1; src=$2; m=$3; d=$4; cell=$5; arm=$6; crc=$7; pin=$8
+case "$cell" in narrow|wide);; *) exit 2;; esac
+case "$arm" in stream) view=free;; teacher-stream) view=teacher;; *) exit 2;; esac
+[[ $(sha256sum "$d/forecast.json" | cut -c1-64) == "$pin" ]]
+six="$m/six-fc2"; core="$six/core"; wm="$m/wmt-study/free-v1"; inp="$wm/views/$view.json"
+cal="$six/cal-run/result.json"; out="$d/$cell/$arm"
+mkdir -p "$d/$cell"; mkdir "$out"
+systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 -- \
+  bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
+    --ro-bind "$r/model-venv" "$r/model-venv" --ro-bind "$r/lib" "$r/lib" \
+    --ro-bind "$src/src" "$src/src" --ro-bind "$src/scripts" "$src/scripts" \
+    --ro-bind "$inp" "$inp" --ro-bind "$crc" "$crc" --ro-bind "$cal" "$cal" \
+    --ro-bind "$core/config.json" "$core/config.json" --ro-bind "$core/seal.json" "$core/seal.json" \
+    --ro-bind "$core/shared.pt" "$core/shared.pt" --ro-bind "$six/pack" "$six/pack" \
+    --bind "$out" "$out" --chdir "$out" --tmpfs /tmp --setenv TMPDIR /tmp \
+    --setenv HF_HUB_OFFLINE 1 --setenv PYTHONDONTWRITEBYTECODE 1 \
+    --setenv CUDA_VISIBLE_DEVICES GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8 \
+    --setenv CUBLAS_WORKSPACE_CONFIG :4096:8 --setenv PYTHONPATH "$src/src:$src/scripts" \
+    --setenv LD_LIBRARY_PATH "$r/lib:/usr/lib/wsl/lib" \
+    /bin/bash -ec 'for hidden in "$1/oracle" "$2/stream/manifest.json" "$2/teacher-stream/manifest.json" "$3/forecast.json"; do
+      test ! -e "$hidden"; done; shift 3; exec "$@"' _ "$six" "$wm" "$d" \
+    "$r/model-venv/bin/python" "$src/scripts/run_marian_wmt_generate.py" "$arm" \
+    "$inp" "$core" "$six/pack" "$cal" "$out" --lib "$crc" --cache "$cell"
+sha256sum "$out/manifest.json"

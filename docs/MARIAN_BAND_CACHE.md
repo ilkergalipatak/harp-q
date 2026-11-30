@@ -34,8 +34,17 @@ No downloads. Never page active KV or encoder output.
    weights and exact forecast bills. Negative controls for a missing or
    corrupted residual must not become new cache hits. No translation or
    latency improvement may be inferred from a traffic prediction.
-5. For a traffic win require >=10% reduction of **both** expert-free
+5. For a traffic win require >=10% reduction of **both**
    fc2 residual file and H2D byte totals versus zero, on both free and
    teacher streams at each budget, with unchanged outputs. Report failures
    without changing capacities. The original static vs dynamic quality
    question, including the failed FP32 margin, is unchanged.
+
+**Secondary comparator, fixed before replay.** A cached *static* one-band
+policy needs a single cold fetch per layer per nonempty sentence, then only
+GPU hits at either registered capacity. On 256 sentences this is 1,536
+reads = 62,914,560 file bytes and 50,331,648 H2D bytes. This is an
+analytical comparator for immutable files, not a measured static WMT system.
+Report dynamic/this lower-traffic policy as well as dynamic/uncached-dynamic.
+The old static quality arm was dense and had a different free-generation
+length; do not claim equal bytes per translation or a Pareto victory.
