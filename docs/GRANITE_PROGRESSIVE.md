@@ -172,3 +172,29 @@ pass, on 4,096 targets. A failure stops the study, not a tolerance increase.
 Report differences to both historical controls separately. The four-cell
 oracle is a new within-run controlled diagnostic, not a successful replay of
 the older control, an independent test result or an amendment to its gate.
+
+**Deterministic result.** Complete 4,096-target two-pass controls matched
+all losses, argmaxes and 98,304 ordered top-eight decisions per precision.
+Historical BF16/W6 argmaxes differed on 141/135 targets, respectively.
+Training-panel PPL: BF16 **20.7721**, natural W6 **21.6310**, BF16 lists
+only **21.6819**, BF16 coefficients only **21.6315**, both **21.6463**.
+The forced lists corrected all 15,734 differing sets, but the combined
+arm retained a +4.21% PPL gap to BF16 (upper +5.76%). Its ratio to natural
+W6 was 1.00071 (upper 1.00481); none of the three upper bounds vs natural
+W6 was below 1. The result does not support oracle routing as a sufficient
+fix. Do not infer that every individual route change is harmless.
+The new deterministic archive is `progressive-1/route-deterministic-v2`,
+receipt `c15dcc3a8f7f4d3b305063c76ff3b5039c4f26d41803b25221da84db40c46561`.
+The original failure and two isolated diagnostics remain under `route-dev-v1`.
+
+**Next projection intervention (frozen before mixed scores).** On the
+same locked training panel, with deterministic reductions and natural
+routing, cross BF16 and existing group128 HQRA W6 for the expert input
+(gate/up) and output (down) matrices. Quantize all 32 experts in all 24
+layers of the indicated matrix type only. Require ordinary BF16 and
+all-W6 token predictions and losses to reproduce the just-sealed live
+controls exactly. Report all four PPLs, paired bootstrap upper ratios to
+both controls, and designed incremental bytes per type and per recovered
+NLL (the type sizes differ). If either restoration clears the 1% upper
+bound vs BF16 on training, it remains a **development-only intervention**,
+not a signal to tune on held-out data or claim SSD performance.
