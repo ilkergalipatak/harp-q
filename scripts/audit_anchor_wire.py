@@ -20,7 +20,7 @@ FUSED='605d7004ac69babb3ef42580c1af3c3be7e13ad455f66d303359e05decfefe9d'
 
 
 def read_score_rows(path,digest,horizon):
-    if horizon not in (4,32):raise ValueError('unexpected experiment horizon')
+    if horizon not in (4,32,48):raise ValueError('unexpected experiment horizon')
     f=BytesIO(bound_bytes(path,digest,4096+horizon*32000*4))
     mat=np.load(f,allow_pickle=False)
     if (f.read(1) or mat.dtype!=np.float32 or mat.ndim!=2 or mat.shape[1]!=32000

@@ -28,7 +28,7 @@ def run(a,engine_factory=Engine,monitor=None):
     if wire:
         import sys
         from harpq.k_wire import validate_input
-        validate_input(sys.stdin.buffer.read(4097),ids,history)
+        validate_input(sys.stdin.buffer.read(4097),ids,history,a.horizon)
     def mem():
         torch.cuda.synchronize()
         return [torch.cuda.memory_allocated(),torch.cuda.max_memory_allocated(),
@@ -49,7 +49,7 @@ def run(a,engine_factory=Engine,monitor=None):
     storage=[sum(v.nbytes for v in list(mod.parameters())+list(mod.buffers())) for mod in modules]
     sent=ids[:16];steps=[];rows=[]
     horizon=getattr(a,'horizon',4)
-    if horizon not in ((8,) if history else (4,32)):raise ValueError('unsupported request length')
+    if horizon not in ((8,48) if history else (4,32)):raise ValueError('unsupported request length')
     stop='horizon'
     if wire:print("READY",monotonic_ns(),flush=True)
     for i in range(horizon):

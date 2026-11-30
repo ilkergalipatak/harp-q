@@ -102,7 +102,14 @@ int main(int argc, char **argv) {
     std::vector<llama_token> prompt(cohort ? 2*n : n);
     int limit=sustained ? 32 : 4;
     if (wire && n!=16) return 2;
-    if ((incremental || wire) && (!(std::cin >> limit) || limit<1 || limit>32)) return 2;
+    if ((incremental || wire) && (!(std::cin >> limit) || limit<1 || (limit>32
+#ifdef HARPQ_WIRE48
+        && !(wire && limit==48)
+#endif
+#ifdef HARPQ_VERIFY48
+        && !(incremental && limit<=48) // Untimed verifier accepts the observed length, including early EOS.
+#endif
+        ))) return 2;
     if (!quality)
         for (auto &id : prompt) if (!(std::cin >> id) || id < 0 || id >= 32000) return 2;
     std::vector<llama_token> fixed(common_wire ? limit-1 : 0);

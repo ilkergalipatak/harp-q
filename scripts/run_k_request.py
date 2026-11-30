@@ -34,6 +34,7 @@ if __name__ == "__main__":
     p.add_argument("--row", type=int, choices=range(4), required=True)
     p.add_argument("--fresh-history", choices=("own","common"), required=True)
     p.add_argument("--wire",action="store_true",help="consume and emit the existing live-token wire protocol")
+    p.add_argument("--curve48",action="store_true",help="measure the sealed 48-token 2 GiB arrival curve")
     p.add_argument("--fused-head",action="store_true",help="use the sealed K kernel for the single-vector vocabulary head")
     p.add_argument("--stall-trace",action="store_true",help="record frame-service and future-wait intervals")
     p.add_argument("--window",action="store_true",help="two pending disk bundles from this declared dense token")
@@ -77,7 +78,9 @@ if __name__ == "__main__":
         raise ValueError("head trial requires the certified pair or corrected host path")
     if sha256_file(a.kernel) != KERNEL:
         raise ValueError("different kernel")
-    a.mode, a.extra, a.horizon = "packed", 800, 8
+    if a.curve48 and not (a.wire and a.gib==2 and a.window and a.expand_lib):
+        p.error("48 selections require the frozen 2 GiB window serving path")
+    a.mode, a.extra, a.horizon = "packed", 800, 48 if a.curve48 else 8
     staged=a.arm not in ("dense","ahead")
     mon = TransferMonitor(a.gib) if staged else PathMonitor(a.gib)
     mon.digest = KERNEL

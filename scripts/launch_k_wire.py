@@ -9,6 +9,16 @@ from audit_k_tail import GGUF
 from harpq.integrity import sha256_file
 from harpq.k_requests import PANEL,WIRE,KERNEL
 from harpq.lazy_experts import bound_bytes
+from launch_k_host import SEAL
+
+LONG_WIRE="013c77122d7cc605ffeed49b1956c4ef361f42fa9fb80a7284b478f4c0b41d2d"
+CURVE_PARENT="5a89627edc834e7883e29ec124fb416dce8a894ebe26d419f8f89f21a3a8ca45"
+
+
+def curve_qualified(proof):
+    s=proof["summary"]
+    return (proof["primary"]==KEEP_PARENT and proof["fixture"]==SEAL and s["warm_pass"] is True
+            and len(s["pairs"])==8 and min(s["pairs"])>0)
 
 HEAD_PRIMARY="ed81a8c873c8348a0870690d5baf33225df3eb23103e9268f7e573a090dc7034"
 CORRECTED_HOST="d6d52f8c1e0cd06bd35d7a759730bfc7576b0dc23233edec98b5c160a76d2076"
@@ -72,6 +82,8 @@ def launch(a):
     primary=json.loads(bound_bytes((a.rep2 or a.spin_parent or x)/"audit.json",a.sha,1<<20))
     if a.rep2 and (a.sha!=KEEP_PARENT or not a.head_fixture or not a.expand_lib):
         raise ValueError("replication needs the frozen 2 GiB path")
+    if a.curve_from and (not a.rep2 or not curve_qualified(json.loads(bound_bytes(a.curve_from/"audit.json",CURVE_PARENT,1<<20)))):
+        raise ValueError("48-token comparison needs the sealed short replication")
     if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
     if a.keep:
         eligible=(not a.spin_parent and a.head_fixture and a.expand_lib and a.sha==KEEP_RECEIPT and
@@ -90,7 +102,7 @@ def launch(a):
         host_sha=CORRECTED_HOST if a.expand_lib else primary["host_sha"]
         if not a.host or sha256_file(a.host)!=host_sha:raise ValueError("host binary changed")
     if (not eligible or
-            [sha256_file(f) for f in (a.kernel,a.gguf,a.wire,panel)]!=[KERNEL,GGUF,WIRE,PANEL]):
+            [sha256_file(f) for f in (a.kernel,a.gguf,a.wire,panel)]!=[KERNEL,GGUF,LONG_WIRE if a.curve_from else WIRE,PANEL]):
         raise ValueError("unqualified model, packet path or control")
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
@@ -106,6 +118,7 @@ def launch(a):
             cmd=[sys.executable,"-u","scripts/run_k_request.py",r,fixture/arm,cert,panel,a.lib,out,a.kernel,
                  *a.hidden,"--gib",str(g),"--row",str(row),"--arm","host-q8x2" if a.head_fixture else "pair",
                  "--fresh-history",h,"--wire"]
+            if a.curve_from:cmd+=["--curve48"]
             if a.head_fixture:
                 allowed.extend([a.host,a.llama_lib])
                 cmd+=["--host-lib",a.host,"--host-sha",host_sha,"--fused-head"]
@@ -127,7 +140,7 @@ def launch(a):
         if a.head_fixture:scope+=["--client-io"]
         if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
         if a.keep or a.rep2:scope+=["--spin","default"]
-        scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"8",h,str(g),d/"stream",*cmd]
+        scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"48" if a.curve_from else "8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
             subprocess.run(scope,stdout=f,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,check=True,timeout=240)
@@ -144,4 +157,5 @@ if __name__=="__main__":
     p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path)
     sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path)
     sub.add_argument("--keep",action="store_true");sub.add_argument("--rep2",type=Path)
+    p.add_argument("--curve-from",type=Path)
     launch(p.parse_args())

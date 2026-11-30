@@ -21,7 +21,8 @@ def decode_request(data,mode):
     values=list(map(int,data.split()))
     if not values or mode not in ('own','common'):raise ValueError('invalid mode or empty request')
     h,*ids=values
-    if not 1<=h<=32 or len(ids)!=16+(h-1 if mode=='common' else 0) or not all(0<=i<32000 for i in ids):
+    if (not (1<=h<=32 or h==48) or len(ids)!=16+(h-1 if mode=='common' else 0)
+            or not all(0<=i<32000 for i in ids)):
         raise ValueError('invalid prompt, horizon or reference tokens')
     return h,ids[:16],ids[16:]
 
