@@ -73,6 +73,9 @@ def run(a):
     clock=a.clock_period is not None
     if clock and (not physical or (a.cache or "zero")!=order(a.clock_period)):
         raise ValueError("wrong clock path or period")
+    folded=a.static_control=="folded"
+    if a.static_control and (not physical or clock or (folded==bool(a.cache))):
+        raise ValueError("static admission needs either code slots or exactly one resident matrix")
     view_pin = VIEWS["teacher-stream" if teacher else "free"]
     view = read(a.view, view_pin)
     rows = view["rows"]
@@ -91,8 +94,12 @@ def run(a):
     checksum = native_checksum(checked(a.lib, LIB)) if physical else None
     projs = []
     for i,layer in enumerate(model.model.decoder.layers):
-        if physical:
-            args=(SimpleNamespace(weights=a.weights,arm="dynamic"), i, layer.fc2.bias, seal, fixed[i])
+        if folded:
+            from marian_static_projection import FoldedProjection
+            p=FoldedProjection(a.weights,i,layer.fc2.bias,seal,fixed[i],checksum)
+        elif physical:
+            kind="fixed-code-cache" if a.static_control=="cached" else "dynamic"
+            args=(SimpleNamespace(weights=a.weights,arm=kind), i, layer.fc2.bias, seal, fixed[i])
             if a.cache:
                 from marian_cached_projection import CachedProjection
                 p=CachedProjection(*args,a.cache)
@@ -142,7 +149,11 @@ def run(a):
         if clock:entry["clock"]=dict(begin=begin,end=end,calls=calls)
         if teacher:
             entry["loss"]=loss
-        if physical:
+        if folded:
+            entry["resident_calls"]=[p.calls for p in projs]
+            if entry["resident_calls"]!=[len(ids)]*6:raise ValueError("missing fixed projection execution")
+            for p in projs:p.calls=0
+        elif physical:
             traces=[p.rows for p in projs]
             bands=[[t[1] for t in layer] for layer in traces]
             if a.cache:
@@ -160,7 +171,7 @@ def run(a):
             bands=[p.bands.copy() for p in projs]
             for p in projs:
                 p.bands.clear()
-        if physical or a.arm=="dynamic":
+        if (physical and not folded) or a.arm=="dynamic":
             entry["bands"]=np.asarray(bands,dtype="u1").T.tobytes().hex()
         if index<=0:
             warmups.append(entry)
@@ -174,16 +185,19 @@ def run(a):
             batch=[]
     manifest=dict(arm=a.arm,parts=parts,panel=PANEL,view=view_pin,core=SEAL,
                   cal=CAL,gpu=GPU,torch=torch.__version__,streamed=physical,teacher=teacher)
-    if a.cache or clock:
+    if a.cache or clock or folded:
         retained=([sum(p.device_codes.nbytes for p in projs),sum(p.host.nbytes for p in projs)]
                   if a.cache else [0,0])
-        manifest.update(cache=a.cache or "zero",retained_gpu_host_bytes=retained,
+        manifest.update(cache=a.cache or ("folded" if folded else "zero"),retained_gpu_host_bytes=retained,
             group=cg.name,host_cap=int((cg/"memory.max").read_text()),swap=int((cg/"memory.swap.max").read_text()),
             peak=int((cg/"memory.peak").read_text()),events=(cg/"memory.events").read_text(),
             torch_peak=torch.cuda.max_memory_allocated())
     if clock:
         manifest.update(clock_period=a.clock_period,clock_window=[period_start,time.perf_counter_ns()],
                         warmups=warmups)
+    if a.static_control:
+        manifest.update(static_control=a.static_control,fixed=fixed)
+        if folded:manifest["admission"]=[p.admission for p in projs]
     save(a.out/"manifest.json",manifest)
 
 
@@ -195,4 +209,5 @@ if __name__=="__main__":
     p.add_argument("--lib",type=Path)
     p.add_argument("--cache",choices=("narrow","wide"))
     p.add_argument("--clock-period",type=int,choices=range(9))
+    p.add_argument("--static-control",choices=("cached","folded"))
     run(p.parse_args())
