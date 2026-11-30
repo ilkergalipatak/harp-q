@@ -16,8 +16,9 @@ reproduction use the [candidate-specific payload](MISTRAL_NATIVE_PAYLOAD.md),
 not the older private table. The [matched Marian clock](MARIAN_POLICY_CLOCK.md)
 closed the static-vs-dynamic question for this panel. Use static folded
 weights for the latency-oriented resident-base case. For the next
-on-demand experiment [pair Granite expert projections](GRANITE_EXPERT_PAIR.md)
-only if the native reader preserves the memory envelopes and complete outputs.
+on-demand experiment, [Granite's paired expert projections](GRANITE_EXPERT_PAIR.md)
+now pass both native memory envelopes and every full output. Test whether
+halving actual reads at identical bytes [reduces latency](GRANITE_PAIR_CLOCK.md).
 
 | Architecture | What the evidence supports | Next decision |
 | --- | --- | --- |

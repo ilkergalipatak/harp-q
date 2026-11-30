@@ -63,8 +63,9 @@ dinamik yol, belleğe başta yerleştirilen statik yola göre cümle başına
 %95,3, aynı geçmişteki devam çağrısı başına %90,4 daha uzun sürdü.
 Aynı paneldeki +0,341 chrF2 kazanımının bir gecikme bedeli var.
 Granite'ta [seçilen uzmanın iki projeksiyonunu eşleme](GRANITE_EXPERT_PAIR.md)
-öngörüsü okuma çağrılarını yarıya indiriyor, baytları değil; eşlenmiş
-fiziksel motor henüz zamanlanmadı.
+gerçek tam modelde iki bütçede de decode okuma çağrılarını yarıya
+indirdi; aynı baytlar aktarıldı, 256 üretilen token ve tüm skorlar
+korundu. [Bağımsız hız sınaması](GRANITE_PAIR_CLOCK.md) ayrı bir kapıdır.
 
 [Mistral'ın gerçek paket yolu](MISTRAL_MICRO_HOST_ADMISSION.md) iki kısa
 girdide 2 ve 4 GiB toplam host kotasında, swap olmadan aynı çıktıyı verdi.

@@ -91,3 +91,45 @@ counts, bytes and offsets predicted by the paired geometry. Report host
 and tracked-GPU peaks and any OOM. Admit a budget only on both waves;
 if one fails, do not pool its partial output or time the new engine.
 This is qualification, not the independently counterbalanced speed test.
+
+## Native result: the full decoder reproduced the reference within both caps
+
+All four fresh prompt-only processes passed on WSL2/ext4 GPU 0 (RTX 4090,
+driver 610.88, SM89, CUDA 12.9.86, GCC/G++ 12). HQGP1 stores each expert's
+unmodified input/output stages together. The native worker finishes both
+projections of one expert before proceeding to the next; it does **not**
+allocate a layer-sized backlog. It uses one 1,933,312 B aligned raw window,
+retaining the separate authenticated W6 parents and the same cache slots.
+The offline exporter reopened all 768 derived files (1,484,783,616 B).
+An independent native control checked all four prefix bodies vs real original
+stages, suffix-only offsets, absent residual fallback, corruption, wrong
+identity/parent and the actual number of successful direct reads.
+
+| Host / tracked GPU cap (MiB) | Observed decode reads: per projection → per expert | Guest file / expert H2D bytes, same in both layouts | Max cgroup / tracked GPU bytes |
+| --- | ---: | ---: | ---: |
+| 224 / 288 | 85,134 → **42,567** | 63,414,829,056 / 62,556,930,048 | 234,881,024 / 290,611,312 |
+| 384 / 320 | 74,810 → **37,405** | 53,362,753,536 / 58,532,659,200 | 318,115,840 / 321,282,160 |
+
+Per budget: 16 measured inputs plus separate warm-ups, 16 prompt + 16
+continuation forwards, **256 generated IDs, 512 complete score rows ×
+49,152 vocabulary entries, 12,288 ordered layer-router choices** matched the
+qualified independent-quantized-reference path. Each actual request ignored
+24 unselected experts per layer. The score and route files matched their
+prior qualified digests; every physical trace field and every per-position
+open/read count, range offset and byte total was checked, including warm-ups.
+The tight scopes reached their host cap with zero swap and no OOM. No new
+GPU allocation was needed for paired staging. Whole requests (prompt+decode)
+used 86,058 / 76,317 paired reads respectively. These are guest reads, not
+host NAND transactions; tracked GPU allocation is not all device VRAM.
+
+Archive `context32-v1/paired-native-v1`. Release exporter `e3a8f92`,
+native path `80d772c`, auditor `b3ddbe8`. No original file replaced. Replay
+`PYTHONPATH=src:scripts python scripts/audit_granite_pair.py CONTEXT32
+PAIRED_NATIVE PAIRED_NATIVE/receipts.sha256` against the pinned self-fed
+reference. [Evidence ledger](evidence/granite-paired-native.sha256).
+This confirms **half as many calls at identical bytes**, not a latency win,
+new language quality or an external-runtime result. See the separate
+[independent clock protocol](GRANITE_PAIR_CLOCK.md).
+The Linux release passed 1,075 Python tests. Independent Mac replay of
+the four new raw GPU archives produced byte-identical JSON, SHA-256
+`f3295c5dc7b133139b3b12fb839eb584e5882f9ec2b75b36436ce43286d4e014`.

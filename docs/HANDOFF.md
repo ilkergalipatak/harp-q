@@ -1,20 +1,26 @@
 # HARP-Q handoff
 
-**In progress — Granite native pairing:** [admission contract](GRANITE_EXPERT_PAIR.md#native-admission-prospective).
-WSL `context32-v1/paired-native-v1`, no downloads. New immutable derived
-bundle only. Preserve failure evidence; no new clock before both memory
-envelopes reproduce the sealed autonomous decoder.
+**Latest — [Granite native pairing](GRANITE_EXPERT_PAIR.md#native-result-the-full-decoder-reproduced-the-reference-within-both-caps):**
+four GPU 0 scopes passed; in each envelope 256/256 generated IDs, all
+512 full score rows and 12,288 ordered layer routers matched. Decode
+reads were 85,134 → 42,567 (tight) and 74,810 → 37,405 (wide); file/H2D
+bytes unchanged. No extra download, no OOM. WSL `context32-v1/paired-native-v1`,
+source `80d772c`, audit `b3ddbe8`. [Independent deployment clock](GRANITE_PAIR_CLOCK.md)
+registered in `34ea0be`; do not quote admission runtimes.
+After byte-identical Mac replay, the new clock started on GPU 0 at
+20:22 UTC, 2026-11-30. WSL supervisor log
+`context32-v1/paired-native-v1/deployment-clock.log`, fresh workers
+under `context32-v1/paired-clock-v1/{tight,wide}/p<period>-<wave>`.
+First actual worker observed live. Inspect the existing process and final
+receipts; don't start a duplicate. No clock verdict at this checkpoint.
 
-**Latest — [Marian vs folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
+**Marian vs [folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
 eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic
 was 1.953× slower per free sentence and 1.904× per matched teacher
 continuation than folded static. Same-panel +0.341 chrF2, **not** a joint
 win. WSL `classic-marian.wPmFHU/wmt-study/policy-clock-v1`; Mac raw replay
-matched exactly. [Granite pairing](GRANITE_EXPERT_PAIR.md): same routed
-bytes, half as many projected reads in both budgets; one real expert's
-buffered file verified, no full paired inference yet. Sources `554940c`
-(clock) and `18bfd4f` (final audit/fixture), 1,071 Linux tests passed.
-Next: bounded Granite native staging, not more Marian tuning on these docs.
+matched exactly. Sources `554940c` (clock) and `18bfd4f` (final audit/fixture),
+1,071 Linux tests passed. Do not tune further on these documents.
 
 **Mistral (2026-11-30): [layerwise prefill](MISTRAL_LAYER_PREFILL.md#qualification-result).**
 WSL `qconfirm.935ocF/micro-layer-v1`; [four GPU 0 workers](evidence/mistral-layer-prefill.sha256)
