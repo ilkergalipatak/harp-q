@@ -3,6 +3,7 @@ import itertools
 import numpy as np
 import torch
 from granite_dot_geometry import bf,seq
+from harpq.granite_bmm import triple_batches
 
 
 def multiply(values):
@@ -14,17 +15,18 @@ def multiply(values):
 
 
 def identify(n):
-    combos=list(itertools.combinations(range(n),3));test=np.zeros((16,n,64),"f4")
     near={}
-    for i,trio in enumerate(combos):
-        for m,s in enumerate(trio):
-            h,j=divmod(i*3+m,64);a,b=[t for t in trio if t!=s]
-            test[h,a,j],test[h,b,j],test[h,s,j]=2**22,-(2**22),.03125
-    out=multiply(test)
-    for i,trio in enumerate(combos):
-        survivors=[s for m,s in enumerate(trio) if out[divmod(i*3+m,64)]==.03125]
-        if len(survivors)!=1:raise ValueError(f"not a binary FP32 tree: {n} {trio} {survivors}")
-        near[trio]=set(trio)-set(survivors)
+    for combos in triple_batches(n):
+        test=np.zeros((16,n,64),"f4")
+        for i,trio in enumerate(combos):
+            for m,s in enumerate(trio):
+                h,j=divmod(i*3+m,64);a,b=[t for t in trio if t!=s]
+                test[h,a,j],test[h,b,j],test[h,s,j]=2**22,-(2**22),.03125
+        out=multiply(test)
+        for i,trio in enumerate(combos):
+            survivors=[s for m,s in enumerate(trio) if out[divmod(i*3+m,64)]==.03125]
+            if len(survivors)!=1:raise ValueError(f"not a binary FP32 tree: {n} {trio} {survivors}")
+            near[trio]=set(trio)-set(survivors)
     def leaves(t):return leaves(t[0])|leaves(t[1]) if isinstance(t,tuple) else {t}
     nodes=list(range(n))
     while len(nodes)>1:
@@ -38,6 +40,23 @@ def identify(n):
 
 def reduce(x,t):
     return reduce(x,t[0])+reduce(x,t[1]) if isinstance(t,tuple) else x[:,t,:]
+
+
+def same_component_control():
+    """Only move the three nonzero terms; keep every compared output at identical coordinates."""
+    import json
+    torch.use_deterministic_algorithms(True);torch.set_num_threads(2)
+    report={}
+    for n in (13,23,24,25):
+        result=[]
+        for terms in itertools.permutations((float(2**22),float(-2**22),.03125)):
+            x=np.zeros((16,n,64),"f4")
+            for j,v in enumerate(terms):x[:,j,:]=v
+            y=multiply(x)
+            if not np.all(y==y[0,0]):raise ValueError("output topology varies across coordinates")
+            result.append(float(y[0,0]))
+        report[n]=result
+    print(json.dumps(report,sort_keys=True))
 
 
 def run():
@@ -60,4 +79,8 @@ def run():
         if any(chosen or (n>=3 and not serial) for serial,chosen in errors):raise ValueError("tree did not generalize")
 
 
-if __name__=="__main__":run()
+if __name__=="__main__":
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--same-component",action="store_true")
+    if p.parse_args().same_component:same_component_control()
+    else:run()
