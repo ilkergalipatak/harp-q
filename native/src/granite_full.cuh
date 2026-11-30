@@ -112,7 +112,8 @@ struct State {
 int main(int argc,char** argv)try {
     using namespace full;
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
-    bool generate=argc==9 && std::string(argv[5])=="--generate-extents";
+    bool paired=argc==9 && std::string(argv[5])=="--generate-paired";
+    bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32)return 2;
     bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
     bool observe=extents || (argc==9 && std::string(argv[5])=="--stage-io");
@@ -120,7 +121,7 @@ int main(int argc,char** argv)try {
     if(argc!=5 && !reset_only && !cached)return 2;
     int pairs=1;
     if(cached){std::string n=argv[8];need(n=="1" || n=="5","cache periods");pairs=n=="5"?5:1;}
-    gn::Reader reader(argv[1],argv[2],extents);need(gx_probe(),"GPU allocation probe");
+    gn::Reader reader(argv[1],argv[2],extents&&!paired,paired);need(gx_probe(),"GPU allocation probe");
     struct End{~End(){gx_report();}} report;
     Engine g;Shared shared(argv[3]);State s;
     if(cached)g.cache=std::make_unique<PrefixCache>(argv[6],argv[7]);
@@ -175,7 +176,7 @@ int main(int argc,char** argv)try {
             auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
             std::fprintf(stderr,"GNCACHE %d %d %lld %zu %zu %lld\n",request,pos,read_bytes()-step_before,
                          g.cache->owned[0],g.cache->owned[1],static_cast<long long>(ns));
-            if(observe)std::fprintf(stderr,"GNRANGE %d %d %d %zu %zu %zu %zu\n",request,pos,int(extents),
+            if(observe)std::fprintf(stderr,"GNRANGE %d %d %d %zu %zu %zu %zu\n",request,pos,paired?2:int(extents),
                 reader.calls.opens-prior.opens,reader.calls.reads-prior.reads,
                 reader.calls.bytes-prior.bytes,reader.calls.offsets-prior.offsets);
         }

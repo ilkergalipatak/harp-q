@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Offline disposable toolchain; fresh builds only. No GPU or model mount in compiler.
+set -euo pipefail
+[[ $# == 4 ]] || { echo 'SRC FRESH_STUDY COMPILER_DEBS CMAKE_DIR' >&2; exit 2; }
+src=$1; d=$2; debs=$3; cmake=$4
+image=sha256:ee4aa7089fa71510297b404e13e026c7adfffea997be05a34accfd0cdad9fd9b
+mkdir "$d/tight" "$d/wide" "$d/tight/build" "$d/wide/build"
+docker run --rm --network=none --pull=never --entrypoint /bin/sh \
+  -v "$src:/src:ro" -v "$debs:/debs:ro" -v "$cmake:/cmake:ro" \
+  -v "$d/tight/build:/tight" -v "$d/wide/build:/wide" "$image" -ec '
+    dpkg -i /debs/*.deb
+    g++-12 -std=c++17 -O2 -msse4.2 -I/src/native/src /src/scripts/granite_pair_control.cpp \
+      -Wl,-l:libcrypto.so.3 -o /tight/pair-control
+    for budget in tight wide; do
+      tight=OFF; if test "$budget" = tight; then tight=ON; fi
+      /cmake/bin/cmake -S /src -B "/$budget" -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=OFF \
+        -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
+        -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+        -DHARPQ_GRANITE_CONTEXT32=ON -DHARPQ_GRANITE_ATTENTION32=ON -DHARPQ_GRANITE_TIGHT_FULL="$tight"
+      /cmake/bin/cmake --build "/$budget" --target harpq_granite_full -j2
+    done'

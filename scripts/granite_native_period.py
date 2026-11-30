@@ -52,7 +52,8 @@ def run(a):
     if bool(a.histories)!=bool(a.history_sha) or (a.histories and not a.slots):raise ValueError("invalid workload arguments")
     if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
     if a.positions==32 and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
-    if a.prompt_only and (a.positions!=32 or a.layout!="extents" or not a.histories or a.pairs!=5):
+    if a.layout=="paired" and not a.prompt_only:raise ValueError("paired layout requires prompt-only mode")
+    if a.prompt_only and (a.positions!=32 or a.layout not in ("extents","paired") or not a.histories or a.pairs!=5):
         raise ValueError("unsupported prompt-only gate")
     if a.prompt_only:
         ctx=a.histories.parent.parent
@@ -66,8 +67,8 @@ def run(a):
         if a.reset_only:cmd.append("--reset-only")
         data=b"1318 4253 28089 821 225 35 34\n16016 3741 20573 1412 322 13587 438\n"
         if a.slots:
-            mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
-            if a.prompt_only:mode="--generate-extents"
+            if a.prompt_only:mode="--generate-"+a.layout
+            else:mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
             slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
@@ -106,6 +107,6 @@ if __name__=="__main__":
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--prompt-only",action="store_true")
-    p.add_argument("--layout",choices=("stages","extents"))
+    p.add_argument("--layout",choices=("stages","extents","paired"))
     p.add_argument("--positions",type=int,choices=(7,32),default=7)
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())

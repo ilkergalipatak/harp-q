@@ -96,10 +96,12 @@ static void routed(Engine& g,gn::Reader& reader,int l,B* router,int (&ids)[8],st
     int sorted[8];std::copy_n(ids,8,sorted);std::sort(sorted,sorted+8);
     auto depth=[&](int e){return refine&&(e==ids[0]||e==ids[1])?4:3;};
     for(int k=0;k<8;++k){int e=sorted[k],d=depth(e);
+        if(reader.paired){need(bool(g.cache),"paired worker requires prefix cache");g.cache->begin_pair(reader,l,e,d);}
         g.project(reader,l,e,0,d,g.x,g.up+k*1024,io);
         activate<<<2,256>>>(g.up+k*1024,g.act+k*512);
+        if(reader.paired)g.project(reader,l,e,1,d,g.act+k*512,g.down+k*1024,io);
     }
-    for(int k=0;k<8;++k){int e=sorted[k];g.project(reader,l,e,1,depth(e),g.act+k*512,g.down+k*1024,io);}
+    if(!reader.paired)for(int k=0;k<8;++k){int e=sorted[k];g.project(reader,l,e,1,depth(e),g.act+k*512,g.down+k*1024,io);}
     combine<<<4,256>>>(g.down,g.gates,g.mix);cudaok(cudaGetLastError());
 }
 #ifdef HARPQ_GRANITE_FULL

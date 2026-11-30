@@ -54,15 +54,25 @@ struct Reader {
     }
     std::map<std::string,std::array<std::string,4>> index;
     std::string root;
-    bool extents;
+    bool extents,paired;
+    int active_l=-1,active_e=-1,active_start=0,active_want=0,active_stop=0;
     std::unique_ptr<Byte,decltype(&std::free)> raw{nullptr,&std::free};
-    Reader(const std::string& idx,const std::string& pack,bool joined=false):root(pack),extents(joined){
+    Reader(const std::string& idx,const std::string& pack,bool joined=false,bool pair=false):root(pack),extents(joined),paired(pair){
+        need(!(extents&&paired),"ambiguous layout");
         auto v=small(idx,600000,"9666edfb9cb5d49f72fe625547fe69d09432165c1d02a1df6641c01a1622951d");
         std::istringstream in(std::string(v.begin(),v.end()));std::string name,extra;
         for(int l=0;l<24;++l)for(int e=0;e<32;++e)for(int p=0;p<2;++p){
             need(bool(in>>name)&&name==matrix(l,e,p),"index order");for(auto& s:index[name])need(bool(in>>s)&&s.size()==64,"stage pin");
         }need(!(in>>extra),"index tail");
-        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,end(1024,extents?4:1)),"stage buffer");raw.reset(static_cast<Byte*>(ptr));
+        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,paired?pair_end(4):end(1024,extents?4:1)),"stage buffer");raw.reset(static_cast<Byte*>(ptr));
+    }
+    static constexpr int pair_end(int depth){return end(1024,depth)+end(512,depth);}
+    // The second projection authenticates its view of the same direct-read window.
+    void begin_pair(int l,int e,int start,int want){
+        need(paired && (start==0||start==3) && start<want && want<=4,"pair request");
+        active_l=-1;
+        active_stop=read_extent(root+"/"+matrix(l,e,0)+".hqgp1",0,start,want);
+        active_l=l;active_e=e;active_start=start;active_want=want;
     }
     Projection load(int l,int e,int p,int depth){
         return range(l,e,p,0,depth,{});
@@ -82,10 +92,11 @@ private:
         need(fd>=0,"extent open "+path);++calls.opens;
         struct stat st{};int available=1;
         bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode);
-        while(available<=4 && end(cols,available)!=st.st_size)++available;
+        auto boundary=[&](int d){return cols?end(cols,d):pair_end(d);};
+        while(available<=4 && boundary(available)!=st.st_size)++available;
         ok=ok && available<=4;
-        int stop=std::min(depth,available),offset=end(cols,start);
-        if(ok && stop>start)ok=read_image(fd,end(cols,stop)-offset,offset);
+        int stop=std::min(depth,available),offset=boundary(start);
+        if(ok && stop>start)ok=read_image(fd,boundary(stop)-offset,offset);
         int rc=close(fd);need(ok&&!rc,"extent length/read "+path);return stop;
     }
     Projection range(int l,int e,int p,int start,int depth,Parents parent){
@@ -93,12 +104,16 @@ private:
         need(depth>=1&&depth<=4,"precision");Projection r;r.depth=start;
         auto prefix=root+"/"+name+".";
         std::string joined;
-        if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth);}
+        if(paired){
+            need(l==active_l && e==active_e && start==active_start && depth==active_want,"pair identity");
+            depth=active_stop;
+        }else if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth);}
         for(int s=start;s<depth;++s){
             auto path=extents?joined:prefix+std::to_string(s);
             int b=cols*(s?32:40),f=frame_size(cols,s),n=8*f;
             auto image=raw.get();
-            if(extents)image+=end(cols,s)-end(cols,start);
+            if(paired)image+=pair_end(s)-pair_end(start)+(p?end(1024,s+1)-end(1024,s):0);
+            else if(extents)image+=end(cols,s)-end(cols,start);
             else {
                 int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
                 if(fd<0 && errno==ENOENT && s>0)break;
