@@ -2,6 +2,16 @@
 import numpy as np
 
 
+def timed_decoder(step,calls,sync,now):
+    def measured(token):
+        begin=now()
+        result=step(token)
+        sync()
+        calls.append([begin,now()])
+        return result
+    return measured
+
+
 def order(period):
     if type(period) is not int or not 0<=period<9:
         raise ValueError("expected period 0..8")

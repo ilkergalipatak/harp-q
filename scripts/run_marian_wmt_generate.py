@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from harpq.integrity import sha256_file
 from harpq.marian_audit import audit_reads
 from harpq.marian_generate import cap, free_decode
 from harpq.marian_band_cache import receipt
+from harpq.marian_cache_clock import order, visits, timed_decoder
 from harpq.mistral_packing import native_checksum
 from prepare_marian_bands import save
 from run_marian_bands import GPU, Projection, checked
@@ -68,6 +70,9 @@ def run(a):
     physical = teacher or a.arm == "stream"
     if a.cache and not physical:
         raise ValueError("only the physical band path supports a cache")
+    clock=a.clock_period is not None
+    if clock and (not physical or (a.cache or "zero")!=order(a.clock_period)):
+        raise ValueError("wrong clock path or period")
     view_pin = VIEWS["teacher-stream" if teacher else "free"]
     view = read(a.view, view_pin)
     rows = view["rows"]
@@ -98,8 +103,16 @@ def run(a):
         layer.fc2 = p
         projs.append(p)
     model.cuda()
-    parts, batch = [], []
-    for index, row in enumerate(rows,1):
+    parts, batch, warmups = [], [], []
+    warm,measured=visits(rows,a.clock_period) if clock else ([],rows)
+    if clock:
+        torch.cuda.synchronize()
+        period_start=time.perf_counter_ns()
+    for ordinal, row in enumerate(warm+measured,1):
+        index=ordinal-len(warm)
+        if clock:
+            torch.cuda.synchronize()
+            begin=time.perf_counter_ns()
         if a.cache:
             for p in projs:p.tags.reset()
         enc = model.model.encoder(input_ids=torch.tensor([row["src"]],device="cuda"))
@@ -115,12 +128,18 @@ def run(a):
             if teacher:
                 loss.append(float(v.double().logsumexp(0)-v[row["tgt"][len(loss)]].double()))
             return int(v.argmax())
+        if clock:
+            torch.cuda.synchronize()
+            calls=[]
+            step=timed_decoder(step,calls,torch.cuda.synchronize,time.perf_counter_ns)
         if teacher:
             ids=[step(t) for t in [cfg.decoder_start_token_id,*row["tgt"][:-1]]]
             capped=False
         else:
             ids,capped=free_decode(step,cfg.decoder_start_token_id,cfg.eos_token_id,cap(len(row["src"])))
+        if clock:end=time.perf_counter_ns()
         entry=dict(id=row["id"],ids=ids,capped=capped)
+        if clock:entry["clock"]=dict(begin=begin,end=end,calls=calls)
         if teacher:
             entry["loss"]=loss
         if physical:
@@ -143,6 +162,9 @@ def run(a):
                 p.bands.clear()
         if physical or a.arm=="dynamic":
             entry["bands"]=np.asarray(bands,dtype="u1").T.tobytes().hex()
+        if index<=0:
+            warmups.append(entry)
+            continue
         batch.append(entry)
         if index%16==0:
             path=a.out/f"part-{index:03}.json"
@@ -152,12 +174,16 @@ def run(a):
             batch=[]
     manifest=dict(arm=a.arm,parts=parts,panel=PANEL,view=view_pin,core=SEAL,
                   cal=CAL,gpu=GPU,torch=torch.__version__,streamed=physical,teacher=teacher)
-    if a.cache:
-        manifest.update(cache=a.cache,retained_gpu_host_bytes=[
-            sum(p.device_codes.nbytes for p in projs),sum(p.host.nbytes for p in projs)],
+    if a.cache or clock:
+        retained=([sum(p.device_codes.nbytes for p in projs),sum(p.host.nbytes for p in projs)]
+                  if a.cache else [0,0])
+        manifest.update(cache=a.cache or "zero",retained_gpu_host_bytes=retained,
             group=cg.name,host_cap=int((cg/"memory.max").read_text()),swap=int((cg/"memory.swap.max").read_text()),
             peak=int((cg/"memory.peak").read_text()),events=(cg/"memory.events").read_text(),
             torch_peak=torch.cuda.max_memory_allocated())
+    if clock:
+        manifest.update(clock_period=a.clock_period,clock_window=[period_start,time.perf_counter_ns()],
+                        warmups=warmups)
     save(a.out/"manifest.json",manifest)
 
 
@@ -168,4 +194,5 @@ if __name__=="__main__":
         p.add_argument(name,type=Path)
     p.add_argument("--lib",type=Path)
     p.add_argument("--cache",choices=("narrow","wide"))
+    p.add_argument("--clock-period",type=int,choices=range(9))
     run(p.parse_args())

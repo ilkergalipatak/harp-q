@@ -1,9 +1,18 @@
 import unittest
 
-from harpq.marian_cache_clock import order, visits, validate_sample, compare
+from harpq.marian_cache_clock import order, visits, validate_sample, compare, timed_decoder
 
 
 class MarianClockTests(unittest.TestCase):
+    def test_device_work_finishes_before_timestamp_and_token_is_not_replayed(self):
+        events=[];ticks=iter([120,145])
+        def now():events.append("clock");return next(ticks)
+        def step(t):events.append(t);return 11
+        calls=[];f=timed_decoder(step,calls,lambda:events.append("sync"),now)
+        self.assertEqual(f(7),11)
+        self.assertEqual(events,["clock",7,"sync","clock"])
+        self.assertEqual(calls,[[120,145]])
+
     def test_balanced_schedule_and_unscored_warmups_before_reversal(self):
         self.assertEqual([order(i) for i in range(9)],
                          ["zero","narrow","wide","narrow","wide","zero","wide","zero","narrow"])

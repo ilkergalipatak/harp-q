@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # One immutable WMT cell, existing assets only. Do not overlap GPU timings.
 set -euo pipefail
-[[ $# == 8 ]] || { echo 'ROOT SRC MARIAN ARCHIVE narrow|wide stream|teacher-stream CRC_LIB FORECAST_SHA' >&2; exit 2; }
+[[ $# == 8 || $# == 9 ]] || { echo 'ROOT SRC MARIAN ARCHIVE CACHE ARM CRC_LIB FORECAST_SHA [PERIOD]' >&2; exit 2; }
 r=$1; src=$2; m=$3; d=$4; cell=$5; arm=$6; crc=$7; pin=$8
-case "$cell" in narrow|wide);; *) exit 2;; esac
+case "$cell" in narrow|wide);; zero) [[ $# == 9 ]] || exit 2;; *) exit 2;; esac
 case "$arm" in stream) view=free;; teacher-stream) view=teacher;; *) exit 2;; esac
 [[ $(sha256sum "$d/forecast.json" | cut -c1-64) == "$pin" ]]
 six="$m/six-fc2"; core="$six/core"; wm="$m/wmt-study/free-v1"; inp="$wm/views/$view.json"
-cal="$six/cal-run/result.json"; out="$d/$cell/$arm"
-mkdir -p "$d/$cell"; mkdir "$out"
+cal="$six/cal-run/result.json"; out="$d/$cell/$arm"; extra=()
+if [[ $cell != zero ]]; then extra+=(--cache "$cell"); fi
+if [[ $# == 9 ]]; then
+  [[ $9 =~ ^[0-8]$ ]] || exit 2
+  out="$d/$arm/p$9"; extra+=(--clock-period "$9")
+fi
+mkdir -p "$(dirname "$out")"; mkdir "$out"
 systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 -- \
   bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
     --ro-bind "$r/model-venv" "$r/model-venv" --ro-bind "$r/lib" "$r/lib" \
@@ -24,5 +29,5 @@ systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 -- \
     /bin/bash -ec 'for hidden in "$1/oracle" "$2/stream/manifest.json" "$2/teacher-stream/manifest.json" "$3/forecast.json"; do
       test ! -e "$hidden"; done; shift 3; exec "$@"' _ "$six" "$wm" "$d" \
     "$r/model-venv/bin/python" "$src/scripts/run_marian_wmt_generate.py" "$arm" \
-    "$inp" "$core" "$six/pack" "$cal" "$out" --lib "$crc" --cache "$cell"
+    "$inp" "$core" "$six/pack" "$cal" "$out" --lib "$crc" "${extra[@]}"
 sha256sum "$out/manifest.json"
