@@ -97,3 +97,28 @@ distinct calls in ≥20 documents; do not change the primary result.
 These are not randomized interventions. A persistent gap on existing
 all-GPU hits can motivate profiling selection/unpacking/computation,
 but is not a bound on the effect of making *every* request a hit.
+
+**Result (existing WSL GPU 0 records; no new model execution).** All
+17,959 subsequent teacher positions matched in both orders. Counts below
+are distinct calls, not the sum of repeats. Means pool both orders; each
+ratio compares the two policies in one round on the same positions.
+
+| Wide policy: six requested fc2 bands | Calls / documents | Folded / wide ms | Wide/folded ratios (rounds 1, 2) |
+| --- | ---: | ---: | ---: |
+| All six already on GPU | 57 / 38 | 3.712 / 5.577 | 1.504, 1.501 |
+| No file read, at least one RAM→GPU copy | 850 / 160 | 3.711 / 5.849 | 1.580, 1.572 |
+| At least one file read | 17,052 / 170 | 3.709 / 7.126 | 1.923, 1.919 |
+
+The **all-GPU cell is under-supported** (57 < 100): no conclusion about
+the all-hit regime. A gap remains in the supported no-file/RAM-copy
+cell. Disk misses alone do not describe the observed policy cost; this
+analysis cannot split host selection synchronization, copies, unpacking,
+matmul or instrumentation. These are classifications of optional bands,
+not whole-host SSD counters. The original static-vs-dynamic result stands.
+Use a controlled phase profile before redesigning the cache.
+
+Reproduce with `PYTHONPATH=src:scripts python scripts/audit_marian_hit_cost.py
+WMT_STUDY`. Registration `4355e1d`, analyzer `c10ace5`; both WSL and
+Mac replay of the [sealed clock](evidence/marian-policy-clock.sha256)
+produced SHA-256
+`517fbe9b7fc985fe9f650835dabf68dd3e7b21a609158b8d8bda4675ef6aa944`.
