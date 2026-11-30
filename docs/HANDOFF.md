@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [Mistral activation-only transfers for RAM-resident FFNs](MISTRAL_K_HOST.md).**
+**Latest: [full Mistral packed vocabulary head and two-budget external clock](MISTRAL_K_HEAD.md).**
+At unchanged host FFN placement the single-token head cut warm means by
+10.12% (2 GiB) and 23.45% (4 GiB); both four-pair gates and full-score
+parity passed. On two requests not used to select the host FFNs, the fixed
+candidate vs hybrid llama.cpp Q4_K_M: 876 vs 908 ms/token at 2 GiB,
+1.916 vs 2.443 GB read/token, only 3/4 pairs faster; 212 vs 56 ms at
+4 GiB, essentially no warm reads on either side. TTFT lost at both.
+No publication or family gate. WSL `$r/khead.gXcQiS`, Mac
+`build/khead-gXcQiS`; 40 fresh clients, both audits match. Next: measure
+the critical wait for verified SSD bundles at 2 GiB separately from warm
+RAM attention transfers and CPU/GPU boundaries at 4 GiB. No jobs remain.
+
+**Previous: [Mistral activation-only transfers for RAM-resident FFNs](MISTRAL_K_HOST.md).**
 GPU 0, 4 GiB host, no swap, 55 of 224 warm projections computed on CPU.
 FP32 preserved logits but lost speed; Q8 gained speed but failed full-score
 parity. Two-term Q8 activation correction passed both on the same two
