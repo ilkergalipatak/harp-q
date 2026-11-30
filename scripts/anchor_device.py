@@ -9,7 +9,7 @@ from harpq.lazy_experts import bound_bytes
 from harpq.mistral_spec import SHARDS
 
 
-def attach_shared(root,index,engine):
+def attach_shared(root,index,engine,*,stream_input=False):
     from score_mistral_anchor import anchor_skeleton,MistralRotaryEmbedding
     net,state,order,shared,cfg=anchor_skeleton(index,engine)
     meta=json.loads(bound_bytes(root/'shared.json',SHARED,65536))
@@ -19,6 +19,11 @@ def attach_shared(root,index,engine):
     for n,shape in shared_shapes().items():
         parent,key=n.rsplit('.',1);module=net.get_submodule(parent)
         if list(getattr(module,key).shape)!=shape:raise ValueError('shared model geometry')
+        if stream_input and n=='model.embed_tokens.weight':
+            from harpq.qresident import PARENT
+            if meta['tensors'][n]!=PARENT:raise ValueError('row input does not match shared package')
+            # inputs_embeds bypasses this meta parameter; no payload allocated.
+            continue
         words=verified_bf16(root/n,shape,meta['tensors'][n])
         t=torch.from_numpy(words).view(torch.bfloat16).to(device='cuda',dtype=torch.float32)
         host+=words.nbytes;device+=t.nbytes

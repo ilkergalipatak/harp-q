@@ -41,6 +41,9 @@ class Packed:
             self.fds[n]=fd
         if len(self.catalogs)!=32:raise ValueError("missing catalogs")
         gc,rc=limits(a.budget,a.mode)
+        if getattr(a,"placement",None):
+            from harpq.qresident import capacity
+            gc,rc,_=capacity(a.budget,a.placement)
         self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=gc,ram_bytes=rc,
                                auth_workers=4,fenced_upload=True)
         self.op=Mixed(a.kernel);self.gate=None
@@ -119,16 +122,32 @@ class Packed:
 @torch.inference_mode()
 def run(a):
     idle,layers,idx,maps=setup(a)
-    start=time.perf_counter_ns();e=Packed(a,idx,layers,maps)
+    placement=getattr(a,"placement",None);rows=None;cg=None
+    if placement:
+        from budget_scope import cgroup
+        from harpq.qresident import capacity,DirectRow,INDEX,NAME,ROWS,WIDTH
+        cg=cgroup(4);_,_,cap=capacity(a.budget,placement)
+        torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
+    start=time.perf_counter_ns()
+    if placement=="row":
+        rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
+    e=Packed(a,idx,layers,maps)
     try:
-        net,state,order,_,shared=attach_shared(a.shared,idx,e);torch.cuda.synchronize()
+        net,state,order,_,shared=attach_shared(a.shared,idx,e,stream_input=rows is not None);torch.cuda.synchronize()
         init=time.perf_counter_ns()-start;rec={}
         for key in (("wiki","play") if a.rep==0 else ("play","wiki")):
             cache=DynamicCache();e.reset();logits=[];choices=[];items=[]
             for t,token in enumerate(tokens(a,key)):
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize();begin=time.perf_counter_ns()
-                y=net(input_ids=inp,past_key_values=cache,use_cache=True)
+                if rows is None:
+                    y=net(input_ids=inp,past_key_values=cache,use_cache=True)
+                else:
+                    before=rows.bytes
+                    words=torch.from_numpy(np.frombuffer(rows.read(int(token)),dtype="<u2").copy())
+                    bf16=words.view(torch.bfloat16).to(device="cuda")
+                    rowbill=[rows.bytes-before,bf16.numel()*bf16.element_size()]
+                    y=net(inputs_embeds=bf16.float().reshape(1,1,4096),past_key_values=cache,use_cache=True)
                 choice=int(y.logits[0,0].argmax());torch.cuda.synchronize();wall=time.perf_counter_ns()-begin
                 if state.names!=order or y.past_key_values is not cache or len(e.ranked)!=32 or len(e.bills)!=32:
                     raise ValueError("incomplete graph")
@@ -141,6 +160,7 @@ def run(a):
                 b=np.asarray(list(e.bills.values())).sum(0).tolist()
                 hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
                 items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
+                if placement:items[-1]["embedding"]=rowbill if rows is not None else [0,0]
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
             print(key,"done",flush=True)
@@ -148,11 +168,20 @@ def run(a):
             budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
             shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
             peak_reserved=torch.cuda.max_memory_reserved())
+        if placement:
+            result.update(placement=placement,index=INDEX if rows is not None else None,
+                gpu_allocator_cap=cap,gpu_allocated_peak=torch.cuda.max_memory_allocated(),
+                host_cap=int((cg/"memory.max").read_text()),host_peak=int((cg/"memory.peak").read_text()),
+                swap_cap=int((cg/"memory.swap.max").read_text()),memory_events=dict(
+                    (k,int(v)) for k,v in (s.split() for s in (cg/"memory.events").read_text().splitlines())))
         write(a.out/"result.json",result)
-    finally:e.close()
+    finally:
+        if rows is not None:rows.close()
+        e.close()
 
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__)
     for k in ("packs","shared","maps","fit","crc","wiki","play","out","group","kernel"):p.add_argument(k,type=Path)
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
+    p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
     with wsl.gpu_lock(GPU):run(p.parse_args())
