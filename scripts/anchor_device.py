@@ -95,7 +95,7 @@ class DirectEngine:
         self.pending=True
         if self.fence_counts is not None:self.fence_counts['uploads']+=1
 
-    def linear(self,n,x,prefix):
+    def acquire(self,n,x,prefix):
         if x.device!=self.stream.device or self.stream!=torch.cuda.current_stream(x.device):
             raise RuntimeError('stage buffer and activations require one stream')
         depth=prefix[n]
@@ -127,4 +127,8 @@ class DirectEngine:
                 self.filled.add(n)
         self.history.append((n,depth,nread,nh2d))
         self.sources.append(source)
+        return buf,depth
+
+    def linear(self,n,x,prefix):
+        buf,depth=self.acquire(n,x,prefix)
         return self.op(buf,x,*self.index[n]['shape'],depth)

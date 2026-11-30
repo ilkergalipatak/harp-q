@@ -13,20 +13,26 @@ __device__ float sum_warp(float v) {
 __device__ int signed_digit(unsigned v) { return (v&2u) ? int(v)-4 : int(v); }
 
 template<int D>
-__global__ void project(const unsigned char* data,const float* x,float* y,int rows,int cols) {
+__global__ void project(const unsigned char* data,const float* x,float* y,int rows,int cols,
+                        const unsigned char* pages=nullptr,const int* slots=nullptr,int page_count=0) {
   const int row=blockIdx.x, token=blockIdx.y, stripe=row/128, subrow=row%128, words=cols/4;
   const size_t base_size=34ull*cols, res_size=32ull*cols, count=rows/128;
   const auto* base=data+stripe*base_size;
   const auto* residual=data+count*base_size;
   const size_t span=count*res_size, start=stripe*res_size+subrow*words;
   const auto* input=reinterpret_cast<const float4*>(x+size_t(token)*cols);
+  int slot=-1;
+  if constexpr (D==5) slot=slots[row/4];
   float sum=0;
   for (int k=threadIdx.x;k<words;k+=threads) {
     const unsigned hi=base[2*cols+subrow*words+k];
     unsigned lo=0, fine=0, finer=0;
     if constexpr (D>=2) lo=residual[start+k];
-    if constexpr (D>=3) fine=residual[span+start+k];
-    if constexpr (D>=4) finer=residual[2*span+start+k];
+    if constexpr (D==3 || D==4) fine=residual[span+start+k];
+    if constexpr (D==4) finer=residual[2*span+start+k];
+    if constexpr (D==5) {
+      if(slot>=0 && slot<page_count) fine=pages[size_t(slot)*4096+(row%4)*words+k];
+    }
     const float scale=__half2float(reinterpret_cast<const __half*>(base)[subrow*(cols/128)+k/32]);
     const float4 v=input[k];
     const float a[4]={v.x,v.y,v.z,v.w};
@@ -35,7 +41,7 @@ __global__ void project(const unsigned char* data,const float* x,float* y,int ro
       const unsigned shift=2*j, top=(hi>>shift)&3;
       float magnitude=float((top&1)*4 + (D==1 ? 1 : ((lo>>shift)&3)));
       if constexpr (D>=3) magnitude+=0.25f*signed_digit((fine>>shift)&3);
-      if constexpr (D>=4) magnitude+=0.0625f*signed_digit((finer>>shift)&3);
+      if constexpr (D==4) magnitude+=0.0625f*signed_digit((finer>>shift)&3);
       sum=fmaf(a[j],((top&2) ? -magnitude : magnitude)*scale,sum);
     }
   }
@@ -48,6 +54,19 @@ __global__ void project(const unsigned char* data,const float* x,float* y,int ro
     if(!threadIdx.x) y[size_t(token)*rows+row]=sum;
   }
 }
+
+}  // namespace
+
+extern "C" int hq_anchor_mixed_pages(const unsigned char* base,size_t bytes,
+                                      const unsigned char* pages,size_t nbytes,const int* slots,
+                                      const float* x,float* y,int rows,int cols,cudaStream_t stream) {
+  if(!base || !pages || !slots || !x || !y || rows<128 || rows>65536 || rows%128 || cols!=4096 ||
+     bytes!=size_t(rows/128)*cols*66 || !nbytes || nbytes%4096 || nbytes/4096>size_t(rows/4) ||
+     reinterpret_cast<uintptr_t>(base)%2 || reinterpret_cast<uintptr_t>(x)%alignof(float4) ||
+     reinterpret_cast<uintptr_t>(slots)%alignof(int) || reinterpret_cast<uintptr_t>(y)%alignof(float))
+    return int(cudaErrorInvalidValue);
+  project<5><<<rows,threads,0,stream>>>(base,x,y,rows,cols,pages,slots,int(nbytes/4096));
+  return int(cudaGetLastError());
 }
 
 extern "C" int hq_anchor_project(const unsigned char* compact,size_t bytes,const float* x,float* y,
