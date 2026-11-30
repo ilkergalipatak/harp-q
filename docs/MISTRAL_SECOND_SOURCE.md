@@ -104,3 +104,59 @@ passed with no skips; Mac full check had 27 explicitly platform-only
 Python skips. Next gate: real physical eight-page decode against the
 same external runtime at **both** matched host/GPU envelopes; report
 cold first token separately. Internal layout clocks cannot replace it.
+
+## Secondary analysis: does the panel average hide losses on individual windows?
+
+**Yes, relative to Q4_K_M.** This is a post-hoc description of the two
+*existing* confirmation panels, not a new holdout, selection rule or speed
+experiment. The registered 1% margin applies to **panel PPL**, not to each
+64-target window. For each window take `100 * expm1(NLL_candidate − NLL_control)`
+using matched teacher-forced targets. Negative is better for HARP-Q.
+The panel column transforms the mean NLL difference, not the mean of window
+percentages. Other percentiles below are empirical nearest ranks (p95 is
+observation 487 of 512), not confidence bounds.
+
+| Source / control | Panel PPL change | Window p05 / median / p95 | Worst window | >5% better / >5% worse, of 512 |
+| --- | ---: | ---: | ---: | ---: |
+| WikiText / llama.cpp Q4_K_M | −0.085% | −8.52 / +0.22 / +7.51% | +13.63% | 64 / 62 |
+| Shakespeare / llama.cpp Q4_K_M | +0.053% | −9.15 / −0.04 / +10.28% | +20.76% | 85 / 92 |
+| WikiText / fixed eight-page bands | −1.579% | −9.04 / −0.68 / +1.60% | +6.71% | 61 / 1 |
+| Shakespeare / fixed eight-page bands | −1.918% | −8.52 / −1.26 / +1.59% | +3.57% | 70 / 0 |
+| WikiText / dynamic single pages | +0.082% | −1.47 / +0.12 / +1.54% | +2.94% | 0 / 0 |
+| Shakespeare / dynamic single pages | +0.349% | −1.54 / +0.24 / +2.64% | +6.87% | 0 / 4 |
+
+Are the >5% regressions against Q4 specific to grouping pages into bands?
+The complete matched counts against the **same** external reference are:
+
+| Compared with dynamic single pages | Both policies lose >5% | Eight-page only | Single-page only | Neither |
+| --- | ---: | ---: | ---: | ---: |
+| WikiText | 51 | 11 | 8 | 442 |
+| Shakespeare | 78 | 14 | 5 | 415 |
+
+Thus 51/62 and 78/92 of the eight-page policy's >5% losses persist with
+single-page selection. Removing grouping alone would not remove most such
+cases. This does not identify a cause (quantizer, external implementation,
+text difficulty, or any specific layer). Relative to the equal-budget static
+selection, the adaptive candidate was better on 352/512 and 393/512 windows.
+Report the average benefit **and** the external tails. Do not claim uniform
+quality, tune on these windows, count tokens as independent texts, or equate
+a PPL loss with the percentage of wrong generated answers.
+
+**Reproduction.** Source `7aafaed`. From the source checkout:
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_mistral_window_risk.py \
+    "$WIKI_STUDY" "$SHAKESPEARE_STUDY" "$LANG_STUDY" "$MISTRAL_ANCHOR" --raw
+```
+
+The two pinned quality reports authenticate the ordered chunks, their source
+IDs, model and control receipts. With `--raw` the external losses are
+recomputed from all 32 raw FP32 score files (8,388,608,000 B combined);
+without it the verified per-piece loss receipts are used. HARP uses its
+authenticated per-window loss records in both runs. No source text or new
+weights required. Percentages in the emitted JSON are rounded to six decimals.
+WSL raw-logit replay (`qconfirm.935ocF/window-risk-v1/result.json`) and Mac
+receipt replay produced byte-identical JSON, SHA-256
+`ff513cfc9a5e95b66382adeff4483ff1ef33e88cf3d4df9d2eb5d3851dc8ac93`.
+All 1,093 WSL Python tests passed. The two original primary quality reports
+also reproduced byte-for-byte against their original Mac receipts.

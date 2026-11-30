@@ -101,3 +101,11 @@ WSL'de her iki RAM bütçesinde doğrulandı: model başlamadan HARP-Q'da
 1.443.625, Q4_K_M'de 1.066.514 dosya sayfasının hiçbiri misafir Linux
 önbelleğinde değildi. İki motor da kendi önceki çıktısını korudu. Bu,
 disk denetleyicisinin önbelleğini veya istemci VRAM tavanını ölçmez.
+
+[Pencere bazında kalite denetimi](MISTRAL_SECOND_SOURCE.md#secondary-analysis-does-the-panel-average-hide-losses-on-individual-windows):
+Mistral'ın ortalama PPL sonucu her metinde %1 güvence değil. Q4_K_M'ye
+göre %5'ten fazla PPL artışı, WikiText'te 62/512 ve Shakespeare'de 92/512
+pencerede görüldü. Aynı pencerelerin 51 ve 78'inde önceki tek-sayfa seçimi
+de bu kaybı gösterdi. Eşit bütçeli statik seçime göre %5'ten büyük kayıp
+ise yalnız 1 ve 0 pencerede görüldü. Bunlar aynı panellerin ikincil
+analizidir; birincil ortalama-kalite kararını veya gecikme eşiğini değiştirmez.
