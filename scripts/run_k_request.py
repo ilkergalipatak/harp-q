@@ -47,8 +47,11 @@ if __name__ == "__main__":
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
+    p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    if a.stripe and not (a.native_auth=="parallel" and a.gib==4 and a.attention_layout):
+        p.error("FFN stripes require the frozen parallel-auth 4 GiB attention placement")
     if a.native_auth and (not a.expand_lib or not a.wire or a.cold or a.ffn or a.stage_budget
                           or a.qkv or a.native_rows or a.stall_trace or a.island):
         p.error("first-read A/B requires the frozen native expansion path")
@@ -104,6 +107,10 @@ if __name__ == "__main__":
                 if a.arm.startswith("host-"):
                     from k_host_device import HostResident
                     cls=HostResident
+                    if a.stripe:
+                        from k_stripe_device import StripeResident
+                        cls=StripeResident
+                        opts["stripe_mode"]=a.stripe
                     if a.stage_budget:
                         from k_stage_budget_device import StageBudgetResident
                         cls=StageBudgetResident

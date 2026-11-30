@@ -80,12 +80,14 @@ def validate_oom(rec,tag,g):
     gate=(tag.startswith("g") and mode in ("base","share","pair")) or (tag.startswith("t") and mode in ("base","size","keep"))
     gate=gate or (tag.startswith("i") and mode in ("base","split","rows"))
     auth=tag.startswith("c") and mode in ("serial","parallel")
+    stripe=bool(re.fullmatch(r"z[01]-g4-(r1-own|r3-common)-(cpu|serial|overlap)",tag)) and g==4
     starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
     if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
             and f"/out/{tag}/stream " in starts[0] and f" --gib {g} " in starts[0]
-            and (f" --cold {mode}." in starts[0] if not (gate or auth) and mode not in ("base","expand") else " --cold " not in starts[0])
+            and (f" --cold {mode}." in starts[0] if not (gate or auth or stripe) and mode not in ("base","expand") else " --cold " not in starts[0])
             and (not auth or f" --native-auth {mode}." in starts[0])
-            and ((" --expand-lib " in starts[0])==(gate or auth or mode=="expand"))
+            and (not stripe or starts[0].endswith(" --native-auth parallel"+("" if mode=="cpu" else " --stripe "+mode)+"."))
+            and ((" --expand-lib " in starts[0])==(gate or auth or stripe or mode=="expand"))
             and f"{unit}: Failed with result 'oom-kill'." in journal):
         raise ValueError(f"uncertified process failure for {tag}")
 
@@ -145,6 +147,14 @@ def launch(a):
                 or proof["fixture"]!=SEAL or not expand_qualified(proof,a.expand_sha)):
             raise ValueError("first-read comparison requires the qualified native expander")
         trials=expand_design(auth=True)
+    if a.stripe_parent:
+        from harpq.k_stripe import design as stripe_design, PARENT
+        from launch_k_wire import auth_budgets,CORRECTED_HOST
+        from audit_k_tail import bounded
+        if (not a.expand_lib or a.auth_parent or a.pair_lib or a.stage_study or a.island_study
+                or a.sha!=CORRECTED_HOST or 4 not in auth_budgets(bounded(a.stripe_parent/"audit.json",PARENT),a.expand_sha)):
+            raise ValueError("striped FFNs require the qualified 4 GiB parallel-auth client")
+        trials=stripe_design()
     if a.pair_lib:
         if not a.expand_lib or sha256_file(a.pair_lib)!=a.pair_sha:raise ValueError("unsealed gate study")
         trials=gate_design()
@@ -163,7 +173,7 @@ def launch(a):
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
         allowed=[Path(sys.prefix),r/"lib",y/"src",a.kernel,a.lib,cert,panel,fixture/"seal.json",fixture/"packet"]
-        use_expand=a.expand_lib and (a.auth_parent or a.pair_lib or a.stage_study or a.island_study or tag.endswith("-expand"))
+        use_expand=a.expand_lib and (a.stripe_parent or a.auth_parent or a.pair_lib or a.stage_study or a.island_study or tag.endswith("-expand"))
         if a.island_study and tag.endswith("-rows"):allowed.append(a.island_study)
         if use_expand:allowed.append(a.expand_lib)
         if a.pair_lib and tag.endswith("-pair"):allowed.append(a.pair_lib)
@@ -198,6 +208,9 @@ def launch(a):
             if not tag.endswith("-base"):cmd+=["--island",tag.rsplit("-",1)[1]]
             if tag.endswith("-rows"):cmd+=["--island-rows-lib",a.island_study]
         if a.auth_parent:cmd+=["--native-auth",tag.rsplit("-",1)[1]]
+        if a.stripe_parent:
+            cmd+=["--native-auth","parallel"]
+            if not tag.endswith("-cpu"):cmd+=["--stripe",tag.rsplit("-",1)[1]]
         print("START",tag,flush=True)
         track=a.cold=="timing" or a.expand_lib
         if track:
@@ -248,4 +261,5 @@ if __name__=="__main__":
     p.add_argument("--stage-study",action="store_true")
     p.add_argument("--island-study",type=Path,metavar="SEALED_ROW_LIBRARY")
     p.add_argument("--auth-parent",type=Path,metavar="QUALIFIED_EXPANSION_STUDY")
+    p.add_argument("--stripe-parent",type=Path,metavar="QUALIFIED_AUTH_STUDY")
     p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())
