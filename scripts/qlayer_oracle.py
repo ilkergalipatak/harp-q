@@ -58,6 +58,9 @@ def run(a):
         result=dict(idle=idle,gpu=GPU,manifest=MANIFEST,map=MAP,probe=PROBE,inputs=ids,archive=pin)
         if getattr(e,'witness',None):result['selector']=e.witness.save(a.out)
         return write(a.out/"result.json",result)
+    if getattr(a,"rolling_own",False):
+        from micro_rolling_oracle import rolling
+        return rolling(a,e,net,state,order,idle,idx)
     if getattr(a,"own_wire",False):return own_control(a,e,net,state,order,idle,idx)
     ids=np.stack([tokens(a,k) for k in ("wiki","play")])
     y=net(input_ids=torch.from_numpy(ids).cuda(),use_cache=False)
@@ -73,6 +76,7 @@ if __name__=="__main__":
     p=ArgumentParser(description=__doc__)
     for k in ("packs","shared","maps","fit","crc","wiki","play","out"):p.add_argument(k,type=Path)
     p.add_argument("--own-wire",action="store_true")
+    p.add_argument("--rolling-own",action="store_true")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--prefix-only",action="store_true")
     p.add_argument("--selector-panel",choices=('wiki','play'))

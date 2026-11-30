@@ -1,0 +1,32 @@
+import unittest
+import numpy as np
+from harpq.micro_generation import aligned, prompt128
+
+
+class GenerationTests(unittest.TestCase):
+    @staticmethod
+    def scores(tokens):
+        z=np.zeros((15+len(tokens),8),np.float32)
+        for t,k in enumerate(tokens,15):z[t,k]=1
+        return z
+
+    def test_first_different_emission_is_scored_but_not_fed_to_comparison(self):
+        d=[1,3,2];p=[1,4,5,2]
+        r=aligned(d,p,self.scores(d),self.scores(p))
+        self.assertEqual((r['common_emissions'],r['compared_positions'],r['equal']),(1,17,False))
+        self.assertEqual(r['first_difference'],dict(emission_index=1,position=16,dense=3,physical=4,dense_margin=1.0))
+
+    def test_identical_eos_and_late_divergent_eos(self):
+        for d,p,n,equal in [([2],[2],16,True),([2],[1,2],16,False),([1]*16,[1]*15+[2],31,False)]:
+            r=aligned(d,p,self.scores(d),self.scores(p))
+            self.assertEqual((r['compared_positions'],r['equal']),(n,equal))
+
+    def test_short_and_inconsistent_streams_are_not_equivalence(self):
+        for d,p in [([1],[2]),([2,3,2],[2]),([1]*17,[2])]:
+            with self.assertRaises(ValueError):aligned(d,p,self.scores(d),self.scores(p))
+        with self.assertRaises(ValueError):aligned([2],[2],self.scores([1]),self.scores([2]))
+
+    def test_only_registered_prompt_reaches_wire(self):
+        ids=np.zeros((512,65),np.int64);ids[128]=np.arange(65)+20
+        self.assertEqual(prompt128(ids),list(range(20,36)))
+        with self.assertRaises(ValueError):prompt128(ids[:1])

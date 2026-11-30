@@ -21,7 +21,8 @@ def launch(a):
     if clamp and (not teacher or prefix_only or witness):raise ValueError("isolated teacher64 clamp only")
     if witness and not teacher:raise ValueError("selector diagnostic requires teacher64")
     if prefix_only and not teacher:raise ValueError("prefix-only is a teacher64 oracle diagnostic")
-    if teacher!=bool(getattr(a,"quality_panels",None)):raise ValueError("teacher64 requires both sealed panels")
+    free=a.mode=="free16"
+    if (teacher or free)!=bool(getattr(a,"quality_panels",None)):raise ValueError("sealed panels required for teacher64/free16 only")
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
     paired_native=a.mode=='layer-client-cap' and fixture is not None
@@ -29,7 +30,7 @@ def launch(a):
         raise ValueError('native cold admission requires the registered profile and its SHA-256')
     if (fixture is None)!=(a.cold_seal is None) or fixture is not None and not client:
         raise ValueError("cold fixture and pinned seal are only valid together on a client run")
-    wire=client or teacher or a.mode in ("prompt-wire","layer-prefill","layer-clock")
+    wire=client or teacher or free or a.mode in ("prompt-wire","layer-prefill","layer-clock")
     if client:
         import re
         if a.client_library is None or not a.client_library.is_absolute() or not re.fullmatch('[0-9a-f]{64}',a.client_sha256 or ''):
@@ -65,7 +66,7 @@ def launch(a):
         from harpq.page_clamp import JOBS
         jobs=[(f'g2-{arm}-{key}',"small","scan",0,"row") for arm,key in JOBS]
     elif wire:
-        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if teacher or a.mode=="prompt-wire"]
+        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if teacher or free or a.mode=="prompt-wire"]
         if not prefix_only:
             jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
                      ((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))]
@@ -165,9 +166,17 @@ def launch(a):
             import numpy as np
             from harpq.anchor_wire import encode_request
             from harpq.qswap import PINS
-            key=tag.rsplit("-",1)[1];panel=a.swap/"panels"/(key+".npy")
-            data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
-            stream={"input":encode_request(data[0,:16].tolist(),4,"own").encode("ascii")}
+            key=tag.rsplit("-",1)[1]
+            if free:
+                from harpq.micro_generation import registered_prompt
+                prompt=registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
+                if b is None:argv+=["--rolling-own"]
+                else:argv+=["--layer-prefill"]
+            else:
+                panel=a.swap/"panels"/(key+".npy")
+                data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
+                prompt=data[0,:16].tolist()
+            stream={"input":encode_request(prompt,16 if free else 4,"own").encode("ascii")}
             if client:
                 client_mode=a.mode.rsplit("-",1)[1]
                 if paired_native:cmd+=["--native-cold-client",client_mode,a.client_library,a.client_sha256,
@@ -182,14 +191,14 @@ def launch(a):
         with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),**stream,stdout=f,
                               stderr=subprocess.STDOUT,timeout=2700).returncode
-        if rc and (client or teacher):raise RuntimeError(f"{tag} failed; retain original scope and receipts")
+        if rc and (client or teacher or free):raise RuntimeError(f"{tag} failed; retain original scope and receipts")
         if rc and (admission or wire):
             print(tag,"failed",rc,"see original log and scope receipts",flush=True);continue
         if rc:raise RuntimeError((out/"log").read_text()[-2200:])
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16"))
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--oracle-prefix-only",action="store_true")
     p.add_argument("--selector-witness",action="store_true")
