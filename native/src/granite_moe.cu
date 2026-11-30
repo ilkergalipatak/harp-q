@@ -80,15 +80,16 @@ static long long read_bytes(){
     std::ifstream f("/proc/self/io");std::string key;long long n;
     while(f>>key>>n)if(key=="read_bytes:")return n;throw std::runtime_error("no process read counter");
 }
-static void routed(Engine& g,gn::Reader& reader,int l,B* router,int (&ids)[8],std::ofstream& io){
+static void routed(Engine& g,gn::Reader& reader,int l,B* router,int (&ids)[8],std::ofstream& io,bool refine=true){
     g.dot(router,g.x,g.z,32,1024);
     select8<<<1,1>>>(g.z,g.order,g.gates);cudaok(cudaMemcpy(ids,g.order,sizeof(ids),cudaMemcpyDeviceToHost));
     int sorted[8];std::copy_n(ids,8,sorted);std::sort(sorted,sorted+8);
-    for(int k=0;k<8;++k){int e=sorted[k],d=(e==ids[0]||e==ids[1])?4:3;
+    auto depth=[&](int e){return refine&&(e==ids[0]||e==ids[1])?4:3;};
+    for(int k=0;k<8;++k){int e=sorted[k],d=depth(e);
         g.project(reader,l,e,0,d,g.x,g.up+k*1024,io);
         activate<<<2,256>>>(g.up+k*1024,g.act+k*512);
     }
-    for(int k=0;k<8;++k){int e=sorted[k];g.project(reader,l,e,1,(e==ids[0]||e==ids[1])?4:3,g.act+k*512,g.down+k*1024,io);}
+    for(int k=0;k<8;++k){int e=sorted[k];g.project(reader,l,e,1,depth(e),g.act+k*512,g.down+k*1024,io);}
     combine<<<4,256>>>(g.down,g.gates,g.mix);cudaok(cudaGetLastError());
 }
 #ifdef HARPQ_GRANITE_FULL

@@ -45,8 +45,12 @@ __global__ void attend(const B* q,const B* keys,const B* values,B* ctx,int pos){
         if(i<=pos)prob[i]=bf(term/z);
     }
     __syncthreads();
-    float s=0;for(int t=0;t<=pos;++t)s=fmaf(prob[t],val(values[t*512+(h/2)*64+i]),s);
-    ctx[h*64+i]=__float2bfloat16_rn(s);
+    // Small BF16 value BMM: two interleaved FP32 chains, then round the sum once.
+    // Triple-cancellation probes reproduce this for every supported KV length.
+    float even=0,odd=0;
+    for(int t=0;t<=pos;t+=2)even=fmaf(prob[t],val(values[t*512+(h/2)*64+i]),even);
+    for(int t=1;t<=pos;t+=2)odd=fmaf(prob[t],val(values[t*512+(h/2)*64+i]),odd);
+    ctx[h*64+i]=__float2bfloat16_rn(even+odd);
 }
 __global__ void head(const B* w,const B* in,float* y){
     // The tied 49152-row matrix dispatches 16 lanes per row, not 32 like expert GEMV.
@@ -79,7 +83,8 @@ struct State {
 }
 int main(int argc,char** argv)try {
     using namespace full;
-    if(argc!=5)return 2;
+    bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
+    if(argc!=5 && !reset_only)return 2;
     gn::Reader reader(argv[1],argv[2]);need(gx_probe(),"GPU allocation probe");
     struct End{~End(){gx_report();}} report;
     Engine g;Shared shared(argv[3]);State s;
@@ -89,6 +94,7 @@ int main(int argc,char** argv)try {
     auto before=read_bytes();int token;
     for(int request=0;request<2;++request)for(int pos=0;pos<C;++pos){
         need(bool(std::cin>>token)&&token>=0&&token<V,"token");
+        auto step_before=reset_only?read_bytes():0;
         if(pos==0){cudaok(cudaMemset(s.keys,0,L*C*512*sizeof(B)));cudaok(cudaMemset(s.values,0,L*C*512*sizeof(B)));}
         embed<<<4,256>>>(shared.bank+token*H,s.h);
         B* w=shared.bank+V*H;
@@ -103,12 +109,13 @@ int main(int argc,char** argv)try {
             if(debug){dump(trace,s.h,H);dump(trace,g.x,H);dump(trace,s.ctx,H);dump(trace,s.att,H);}
             residual<<<4,256>>>(s.h,s.att);norm<<<1,256>>>(s.h,take(H),g.x);
             if(debug){dump(trace,s.h,H);dump(trace,g.x,H);}
-            int ids[8];routed(g,reader,l,take(32*H),ids,io);
+            int ids[8];routed(g,reader,l,take(32*H),ids,io,!reset_only||pos==0);
             routes.write(reinterpret_cast<char*>(ids),sizeof(ids));residual<<<4,256>>>(s.h,g.mix);
         }
         need(size_t(w+H-shared.bank)*2==(bank_bytes-2048),"model geometry");
         norm<<<1,256>>>(s.h,w,g.x);
         head<<<V/4,64>>>(shared.bank,g.x,s.scores);dump(scores,s.scores,V);
+        if(reset_only)std::fprintf(stderr,"GNSTEP %d %d %lld\n",request,pos,read_bytes()-step_before);
     }
     std::string tail;need(!(std::cin>>tail),"trailing token");
     std::fprintf(stderr,"GNREAD %lld\n",read_bytes()-before);scores.close();routes.close();io.close();

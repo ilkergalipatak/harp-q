@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite genuine-context control](GRANITE_PAST8.md) and [Q6_K comparison](GRANITE_Q6_CONTROL.md).**
+**Latest (2026-11-30): [Granite KV-reset-only experiment](GRANITE_RESET.md).**
+GPU 0: paying for the two W8 refinements only at a true empty KV reduces
+zero-cache expert reads from 291 to 270 MiB per continuation. Two fresh
+384/320 MiB native workers matched every dense quantized score and ordered
+route on two seven-ID requests. Four development cells, same 8,192 targets:
+reset vs always-refine upper PPL ratios 1.01114/1.00880 (A cold/warm),
+1.00545/1.00225 (B cold/warm). All-four gate failed. Default unchanged;
+no held-out or latency claim. Next: test exact small prefix retention in the
+tight native engine, without changing routing or precision. Evidence:
+`progressive-1/reset-v1`; [pins](evidence/granite-reset.sha256).
+
+**Previous (2026-11-30): [Granite genuine-context control](GRANITE_PAST8.md) and [Q6_K comparison](GRANITE_Q6_CONTROL.md).**
 GPU 0, 128 fixed WikiText train windows. Dynamic HARP's 6.04% / 5.24%
 cold PPL advantage over equal-byte static disappears when eight actual
 preceding IDs are provided for the same 8,192 targets: warm ratios

@@ -31,6 +31,8 @@ class Plan:
         mask=torch.zeros_like(ids,dtype=torch.bool)
         if self.policy=="static":
             mask.scatter_(1,self.priority[ids].topk(2,dim=1).indices,True)
+        elif self.policy=="reset":
+            if self.empty_kv:mask[0,:2]=True
         else:
             k={"dynamic":2,"w6":0,"w8":8}[self.policy]
             mask[:,:k]=True
