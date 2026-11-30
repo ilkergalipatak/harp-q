@@ -26,3 +26,28 @@ independent language-quality confirmation. Do not replace or rerun ABBA.
   rows and 12,288/12,288 ordered layer choices **at each cap**, under the
   original budget and measured per-request traffic with no new reads.
   Record failures without replacing the prompt or relaxing the threshold.
+
+## Reproduction (no weight downloads)
+
+Use a **new** `$CTX/self-feed-v1` as `STUDY`. Outside the isolated
+workers, `PYTHONPATH=src:scripts python scripts/granite_self_feed.py
+"$CTX" "$STUDY"` writes only `prompts-0.txt` and `prompts-1.txt`
+(the runner also pins their SHA-256s). Do not mount the parent study,
+old continuation files or the complete prompt manifest inside workers.
+
+From source `d7e5cda`, build `harpq_granite_full` separately in
+`$STUDY/{tight,wide}/build`, CUDA explicitly ON, SM89, CUDA 12.9 and
+G++12, Release, CONTEXT32 and ATTENTION32 ON, TIGHT_FULL ON/OFF. Pin
+both binaries before execution. The new mode copies the native score
+row once into the existing diagnostic path, records the first argmax
+and reuses that ID directly in the C++ embedding lookup. No CPU model
+or Python token selection is involved.
+
+For each budget and wave 0,1, in that order, use
+`bash scripts/run_granite_layout.sh ROOT SRC NATIVE_STUDY BUDGET free32
+EXE_SHA extents WAVE ORACLE_SHA`. The parent `NATIVE_STUDY` is the one
+containing `context32-v1`. After four successful processes, pin the two
+binaries and four `period.json` files (relative to `STUDY`) in a single
+SHA-256 ledger. Run `granite_self_feed.py "$CTX" "$STUDY" --ledger LEDGER`
+outside the worker; replay the same evidence on Mac. Do not use these
+untimed runs to update ABBA or claim production throughput.
