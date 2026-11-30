@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [Mistral offline enrollment and fresh cold requests](MISTRAL_K_ATTEST.md).**
+**Latest: [4 GiB control with nearest decoder payload](MISTRAL_K_LAYER_BUDGET.md).**
+28 fresh requests on physical RTX 4090 GPU 0 across three separate studies.
+[Cold prompt and upload](MISTRAL_K_PROMPT_CLOCK.md): expand/linear took
+120/47 ms (2.29% of TTFT); direct verified-body upload lost 3.45% TTFT.
+Do not promote either. In the final 12 clients HARP vs llama.cpp 14/10
+GPU layers took 125.81/56.98/64.78 ms/token. Matching decoder weight
+bytes more closely closed only 11.33% of the warm gap. All raw audits
+reproduced on Mac. 844 WSL tests; no active GPU job or download. Native
+Ubuntu unreachable. Next: same-weight, same-activation native FFN graph
+with on-demand packet admission; do not change accuracy or assume a
+hard total VRAM cap. No cross-family or publication decision.
+
+**Previous: [Mistral offline enrollment and fresh cold requests](MISTRAL_K_ATTEST.md).**
 Both existing source shards rehashed on WSL; no download. GPU 0: 16/16
 internal clients; TTFT improved 17.97%/19.13% at 2/4 GiB. Warm p95
 regressed 8.24% at 2 GiB, so only 4 GiB advanced. In eight fresh 4 GiB
