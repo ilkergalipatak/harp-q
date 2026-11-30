@@ -45,3 +45,54 @@ Mac verified the content hash and independently found no four-gram
 overlap with the excluded histories or any earlier accepted new span,
 for all 16 prompts. This is an input identity, not a timing result.
 Do not redraw.
+
+### Execution and replay
+
+WSL2 on the Windows host, RTX 4090 GPU 0 only. The frozen supervisor
+(`70a57cd`) runs the same enrolled executable for both modes **within
+each budget**; only B receives the frame table. Both arms retain the
+same post-read integrity requirement. Each process starts from an empty
+request cache, reads only its prompt view and never mounts another arm's
+outputs. Neither weights nor traces with full logits belong in Git.
+
+`scripts/audit_granite_cert_clock.py` rebuilds each projection read
+from that process's ordered top-eight IDs, the frozen placement and the
+previous positions *within the same request*. It checks paired read
+counts, file offsets, byte counts, post-position GPU and RAM residency,
+full-vocabulary score bits and native feedback. It also checks that no
+two process scopes overlap, including across admission and measurement.
+Group peaks are whole-cgroup memory; device peaks cover tracked native
+allocations, not the entire Windows GPU client.
+
+Replay with `PYTHONPATH=src:scripts`. `CTX` is the existing
+`native-granite-v1/context32-v1`; its peer archives contain the sealed
+frequency placement and frame qualification. Inputs are receipts, not
+new prompts. On the GPU host:
+
+```sh
+python scripts/run_granite_cert_clock.py "$ROOT" "$WORKER_SRC" "$CTX"
+python scripts/audit_granite_cert_clock.py "$CTX" "$QUAL_SHA"
+# Save the successful canonical JSON as cert-clock-v1/qualification.json.
+# Use the auditor's scripts directory for the following launcher, and pass
+# the original worker source directory so the supervisor stays unchanged.
+python scripts/run_granite_cert_clock.py "$ROOT" "$WORKER_SRC" "$CTX" --measure-qualified "$QUAL_SHA"
+python scripts/audit_granite_cert_clock.py "$CTX" "$QUAL_SHA" --clock-pin "$CLOCK_SHA"
+```
+
+For offline replay, copy both ledgers, all actual idle/progress receipts
+(`idle-*.json`, `scope.json`, `period.json`), every `native.log` and
+`io.txt`, the four request views, panel, canonical result JSONs, and the
+actual `scores.bin` and `routes.bin` from tight/qA-0 and tight/qA-1.
+Run `python scripts/granite_cert_content.py "$CTX/cert-clock-v1" "$QUAL_SHA"
+--clock-pin "$CLOCK_SHA"` before repeating the audit. Reversal is by whole
+request; the two warm-ups are kept first. Existing or assembled bytes
+must match the corresponding **actual GPU period's digest**. Neither
+timings nor I/O events are synthesized. Qualification-only replay omits
+the clock files and the `--clock-pin` option.
+
+Clock endpoints use synchronized continuation forwards, positions 16–31.
+Secondary observations separate supervisor table authentication, process
+launch to table-ready (includes other startup), first warm-up prediction
+as seen by the supervisor, gross worker duration, and scored prefill
+forward time. The first-prediction observation is polled, not an exact
+GPU timestamp or the first-token distribution of the scored prompts.

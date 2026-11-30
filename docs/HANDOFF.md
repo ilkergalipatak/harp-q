@@ -1,5 +1,17 @@
 # HARP-Q handoff
 
+**Active: Windows machine / WSL2, Granite, GPU 0 only; native Ubuntu is offline.**
+Continue in `context32-v1/cert-clock-v1`. Do **not** launch a second
+copy. Worker source `70a57cd`, auditor `a5c2b15`; the separate
+[ABBA study](GRANITE_CERT_CLOCK.md#execution-and-replay) is gated on
+all eight new-panel qualification scopes. Check `qualification-launch.log`,
+`qualification.sha256`, `qualification.json`, then `measured-launch.log`,
+`clock.sha256` and `clock.json`, in that order. Mere existence of a
+partial log or a pending JSON is not a completed study. First paired
+wave's full scores/routes/physical trace independently matched on Mac.
+Portable archive tool `10a2939`; weights remain on WSL. No new shard
+and no external speed decision in this study.
+
 **WSL2 Granite — bottleneck measured, candidate qualified, new panel frozen.**
 The [two-envelope phase profile](GRANITE_PHASES.md) identified packet
 validation (65.54% / 61.94% of host step time). [Frame certification](GRANITE_FRAME_CERT.md)
