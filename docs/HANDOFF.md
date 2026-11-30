@@ -3,15 +3,18 @@
 **Latest (2026-11-30): [compact Granite attention](GRANITE_BMM_ADMISSION.md).**
 No new data. On GPU 0 the isolated cuBLAS path was exact but OOM at both
 host caps; the compact path matched all 362,464 BF16 outputs twice per cap.
-Both tight stage-file and both tight extent waves pass: all 512 rows and 12,288
+All eight distinct nonoverlapping stage-file/extent waves pass: all 512 rows and 12,288
 ordered routers across 16 prompts (first wave formerly 158/256, now 256/256).
-Same peak device and host memory. [Seals](evidence/granite-bmm.sha256).
+Same tight peak device and host memory as the failed wave. Decode read calls
+fell 259,674 → 85,134 (tight), 218,772 → 74,810 (wide), with identical bytes
+across layouts. Both-budget raw replay matched on Mac. [Seals](evidence/granite-bmm.sha256).
 Source 73c5b7a, clock gate 630f29a. The **original** failed archive remains
 unchanged; new worker outputs live in `context32-v1/compact-v1`. The evidence
-queue is now running wide stages/extents, stopping on the
-first failure. Inspect existing sealed receipts before restarting any wave.
-Long clocks are not a result of these qualifications; verify all eight scopes
-before ABBA timing. No change to Marian or Mistral conclusions.
+queue started the independent long clock: tight ABBA, then wide ABBA, then
+the 24-scope pair report. Inspect existing sealed receipts before restarting
+any wave; an unfinished p-folder is not a completed period. No long latency
+claim until the paired report is sealed and replayed. No change to Marian or
+Mistral conclusions.
 
 **Previous (2026-11-30): [corrected Granite clock](GRANITE_COALESCED.md#independent-clock-repeat-on-the-corrected-release)
 and [longer native qualification](GRANITE_CONTEXT32.md).** Fresh 24-scope

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolated trained-Granite evidence runner; use an already sealed pack and model.
 set -euo pipefail
-if [[ $# != 6 && $# != 9 ]]; then echo "ROOT SRC NATIVE_STUDY tight|wide qualify|audit-qualify|clock EXE_SHA (or wave32|compact32 EXE_SHA stages|extents 0|1 ORACLE_SHA)" >&2; exit 2; fi
+if [[ $# != 6 && $# != 9 ]]; then echo "ROOT SRC NATIVE_STUDY tight|wide qualify|audit-qualify|clock|compact-clock EXE_SHA (or wave32|compact32 EXE_SHA stages|extents 0|1 ORACLE_SHA)" >&2; exit 2; fi
 r=$1; src=$2; gn=$3; budget=$4; phase=$5; pin=$6
 ce="$gn/coalesced-v1"; d="$ce/$budget"; ww="$gn/workload16-v1"; py="$r/model-venv/bin/python"
 case "$budget" in
@@ -51,6 +51,10 @@ if [[ $phase == compact-clock ]]; then
   oracle=ef78ce309ea9776cfd54170c2ac09cdeb65d88cebdaa6033a46825f35b5fc336
   report32() { "$py" "$src/scripts/granite_layout_report.py" "$study" "$1" "$2" --context32 "$oracle" "${@:3}"; }
   report32 qualification.sha256 qualification-pair | cmp - qualification.json
+  if [[ $budget == wide ]]; then
+    sha256sum -c tight/clock.sha256
+    report32 tight/clock.sha256 tight --clock | cmp - tight/final.json
+  fi
   for j in 0 1 2 3; do
     if [[ $j == 0 || $j == 3 ]]; then layout=stages; else layout=extents; fi
     if ((j%2)); then waves=(1 0); else waves=(0 1); fi

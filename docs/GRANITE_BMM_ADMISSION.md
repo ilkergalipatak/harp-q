@@ -91,3 +91,31 @@ decode positions, 24,492/196,608 projection requests read no expert file;
 ext4/O_DIRECT counters, **not** a Windows-host physical NVMe counter.
 Single RTX 4090 GPU 0, driver 610.88, unmodified weights/ranks, batch one.
 Do not use these qualification workers' latencies to claim a speedup.
+
+**Joint admission, both budgets.** Eight distinct nonoverlapping worker
+scopes passed. Each layout/budget matched all 512 complete measured score
+rows and 12,288 ordered layer choices on the **same 16 requests**. Counts
+below are for positions 16–31 only (256 forwards per layout/budget):
+
+| Host / tracked GPU cap | Expert reads: separate → coalesced | Expert-file bytes, either | H2D bytes, either | Peak tracked GPU, either |
+| --- | ---: | ---: | ---: | ---: |
+| 224 / 288 MiB | 259,674 → 85,134 (−67.2%) | 63,414,829,056 | 62,556,930,048 | 290,611,312 B |
+| 384 / 320 MiB | 218,772 → 74,810 (−65.8%) | 53,362,753,536 | 58,532,659,200 | 321,282,160 B |
+
+The larger placement also reduces guest file bytes by 14.7% over **whole**
+requests (128,289,472,512 → 109,423,951,872 B). Across all eight scopes
+there was no swap, OOM or oracle mismatch. WSL and Mac independently replayed
+the raw workers to the same `qualification.json` digest. Mac CPU checks and
+Linux's 1,021 Python tests passed (27 explicit platform skips on Mac, none
+in the Linux Python suite). The seven-position release clock still replays to
+its original digest after extending the reporter. Results below this point
+require new, independent timed periods, not the qualification traces.
+
+To replay: from the compact archive use `granite_layout_report.py ARCHIVE
+qualification.sha256 qualification-pair --context32 ORACLE_SHA` (pins in
+the evidence ledger and original context study). `run_granite_layout.sh
+ROOT SRC NATIVE_STUDY tight|wide compact-clock EXE_SHA` rechecks both
+qualifications, runs ABBA, and verifies all workers' arithmetic and I/O
+again. Wide also verifies the finished tight clock before starting. For a
+finished study, use the union of the binary and 24 receipt pins as the
+ledger and pass `pair --context32 ORACLE_SHA`.
