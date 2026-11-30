@@ -23,12 +23,12 @@ def read_increments(samples,count,pid=None):
     return delta
 
 
-def match_head(actual,ref,raw):
+def match_head(actual,ref,raw,*,host_check=None):
     need(raw["client_io"][0][0]==actual["pid"],"incorrect sampled child")
-    match_head_state(actual,ref,raw)
+    match_head_state(actual,ref,raw,host_check=host_check)
 
 
-def match_head_state(actual,ref,raw):
+def match_head_state(actual,ref,raw,*,host_check=None):
     from audit_k_host import check_head
     need(actual["scope"]==raw["cgroup"] and
          all(actual[k]==ref[k] for k in ("scores","prompt","slots","rows","storage","aux","cal","cert",
@@ -41,8 +41,10 @@ def match_head_state(actual,ref,raw):
              "changed request or packet accounting")
         a,c=s["scope"],b["scope"]; ta,tc=a["transfer"],c["transfer"]
         need(all(a[k]==c[k] for k in ("kernel","dense","fused","limit","swap")) and
-             all(ta[k]==tc[k] for k in ("host_mode","host_sha","uploads","slot_bytes")) and
-             [v[:3] for v in ta["host"]]==[v[:3] for v in tc["host"]],"wrong operator or activation")
+             all(ta[k]==tc[k] for k in ("host_mode","host_sha","uploads","slot_bytes")),"wrong operator")
+        if host_check is None:
+            need([v[:3] for v in ta["host"]]==[v[:3] for v in tc["host"]],"wrong activation")
+        else:host_check(ta,tc,i)
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 

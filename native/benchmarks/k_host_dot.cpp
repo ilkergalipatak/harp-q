@@ -102,3 +102,47 @@ extern "C" int hq_rows_pack(int k,int rows,int cols,const uint8_t *a,const uint8
         block(k,k==4?2:3,a+size_t(i)*w,b+size_t(i)*64,c?c+size_t(i)*64:nullptr,out+size_t(i)*stride);
     return 0;
 }
+
+#ifdef HARPQ_ENABLE_HOST_PAIR
+// Independent opt-in symbol: same two dot calls per row, one activation conversion and team.
+extern "C" int hq_host_pair(int rows,int cols,const int *k,const int *d,const uint8_t *const *p,
+                            const float *x,float *y) {
+    if (!k || !d || !p || !x || !y || rows<=0 || rows>65536 || cols<=0 || cols>16384 || cols%256) return 1;
+    const int n=cols/256;
+    decltype(ggml_get_type_traits_cpu(GGML_TYPE_Q4_K)) cpu[2];
+    for (int a=0;a<2;++a) {
+        if ((k[a]!=4 && k[a]!=6) || d[a]<1 || d[a]>(k[a]==4?2:3) ||
+            !p[a*3] || bool(p[a*3+1])!=(d[a]>=2) || bool(p[a*3+2])!=(d[a]==3)) return 1;
+        const auto type=k[a]==4?GGML_TYPE_Q4_K:GGML_TYPE_Q6_K;
+        cpu[a]=ggml_get_type_traits_cpu(type);
+        if (!cpu[a]->vec_dot || cpu[a]->vec_dot_type!=GGML_TYPE_Q8_K ||
+            ggml_row_size(type,cols)!=size_t(n)*(k[a]==4?144:210)) return 2;
+    }
+    if (ggml_row_size(GGML_TYPE_Q8_K,cols)!=n*sizeof(block_q8_K)) return 2;
+    alignas(64) std::array<block_q8_K,64> act, correction;
+    alignas(64) float residual[16384];
+    const auto quantize=ggml_get_type_traits_cpu(GGML_TYPE_Q8_K)->from_float;
+    quantize(x,act.data(),cols);
+    for (int j=0;j<cols;++j) residual[j]=x[j]-act[j/256].d*float(act[j/256].qs[j%256]);
+    quantize(residual,correction.data(),cols);
+    #pragma omp parallel num_threads(8)
+    {
+        alignas(64) uint8_t packed[64*210];
+        #pragma omp for schedule(static)
+        for (int i=0;i<2*rows;++i) {
+            const int a=i/rows,r=i%rows,w=k[a]==4?80:82,stride=k[a]==4?144:210;
+            const auto *planes=p+3*a;
+            for (int j=0;j<n;++j) {
+                const size_t at=size_t(r)*n+j;
+                block(k[a],d[a],planes[0]+at*w,planes[1]?planes[1]+at*64:nullptr,
+                      planes[2]?planes[2]+at*64:nullptr,packed+j*stride);
+            }
+            float delta;
+            cpu[a]->vec_dot(cols,y+i,0,packed,0,act.data(),0,1);
+            cpu[a]->vec_dot(cols,&delta,0,packed,0,correction.data(),0,1);
+            y[i]+=delta;
+        }
+    }
+    return 0;
+}
+#endif

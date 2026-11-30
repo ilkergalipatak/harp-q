@@ -42,7 +42,13 @@ if __name__ == "__main__":
     p.add_argument("--attention-layout",action="store_true",help="same host/GPU bytes, prioritize attention weights")
     p.add_argument("--cold",choices=("profile","sha","pipe","both"),help="only the initial compulsory projection reads")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
+    p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     a = p.parse_args()
+    if a.ffn or a.pair_lib or a.pair_sha:
+        if not (a.ffn and a.expand_lib and a.gib==4 and a.attention_layout and
+                ((a.ffn=="share" and not a.pair_lib and not a.pair_sha) or
+                 (a.ffn=="pair" and a.pair_lib and sha256_file(a.pair_lib)==a.pair_sha))):
+            p.error("gate/up requires the selected 4 GiB path and a sealed native pair if used")
     if a.expand_lib is not None or a.expand_sha is not None:
         if not (a.expand_lib and a.expand_sha and not a.cold and a.arm=="host-q8x2" and a.fused_head
                 and (a.window if a.gib==2 else a.attention_layout) and sha256_file(a.expand_lib)==a.expand_sha):
@@ -81,6 +87,9 @@ if __name__ == "__main__":
                 if a.arm.startswith("host-"):
                     from k_host_device import HostResident
                     cls=HostResident
+                    if a.ffn:
+                        from k_gate_device import GateResident
+                        cls=GateResident;opts.update(gate_mode=a.ffn,pair_lib=a.pair_lib)
                     if a.stall_trace:
                         from k_stall_device import StallResident
                         cls=StallResident

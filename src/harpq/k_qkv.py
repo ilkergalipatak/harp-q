@@ -17,7 +17,8 @@ def rotary_rows(role,y):
 
 
 class OrderedResults:
-    def __init__(self):
+    def __init__(self,width=3):
+        self.width=width
         self.items=deque()
         self.input=None
 
@@ -26,7 +27,7 @@ class OrderedResults:
 
     def begin(self,x,keys,values):
         self.require_empty()
-        if len(keys)!=3 or len(set(keys))!=3 or len(values)!=3:raise ValueError("invalid attention group")
+        if len(keys)!=self.width or len(set(keys))!=self.width or len(values)!=self.width:raise ValueError("invalid projection group")
         self.items.extend(zip(keys,values))
         self.input=x
 

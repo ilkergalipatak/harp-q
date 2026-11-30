@@ -77,11 +77,12 @@ def cold_design(profile):
 
 def validate_oom(rec,tag,g):
     unit=rec["unit"];journal=rec["journal"];mode=tag.rsplit("-",1)[1]
+    gate=tag.startswith("g") and mode in ("base","share","pair")
     starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
     if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
             and f"/out/{tag}/stream " in starts[0] and f" --gib {g} " in starts[0]
-            and (f" --cold {mode}." in starts[0] if mode not in ("base","expand") else " --cold " not in starts[0])
-            and ((" --expand-lib " in starts[0])==(mode=="expand"))
+            and (f" --cold {mode}." in starts[0] if not gate and mode not in ("base","expand") else " --cold " not in starts[0])
+            and ((" --expand-lib " in starts[0])==(gate or mode=="expand"))
             and f"{unit}: Failed with result 'oom-kill'." in journal):
         raise ValueError(f"uncertified process failure for {tag}")
 
@@ -133,6 +134,9 @@ def launch(a):
     if a.expand_lib:
         if sha256_file(a.expand_lib)!=a.expand_sha:raise ValueError("unsealed expansion library")
         trials=expand_design()
+    if a.pair_lib:
+        if not a.expand_lib or sha256_file(a.pair_lib)!=a.pair_sha:raise ValueError("unsealed gate study")
+        trials=gate_design()
     if a.resume_after or a.resume_unit:
         if not (a.cold=="timing" and a.resume_after and a.resume_unit):raise ValueError("invalid resume")
         trials=resume_cold(y,list(trials),a.resume_after,a.resume_unit)
@@ -141,7 +145,9 @@ def launch(a):
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
         allowed=[Path(sys.prefix),r/"lib",y/"src",a.kernel,a.lib,cert,panel,fixture/"seal.json",fixture/"packet"]
-        if a.expand_lib and tag.endswith("-expand"):allowed.append(a.expand_lib)
+        use_expand=a.expand_lib and (a.pair_lib or tag.endswith("-expand"))
+        if use_expand:allowed.append(a.expand_lib)
+        if a.pair_lib and tag.endswith("-pair"):allowed.append(a.pair_lib)
         if arm!="pair":allowed.extend([a.host,a.llama_lib])
         for p in allowed:cmd+=["--ro-bind",p,p]
         for p in (d,y/"tmp",Path.home()/".cache/harpq-gpu-locks"):cmd+=["--bind",p,p]
@@ -163,7 +169,10 @@ def launch(a):
             if not tag.endswith("-base"):cmd+=["--cold",tag.rsplit("-",1)[1]]
         if a.expand_lib:
             cmd.append("--window" if g==2 else "--attention-layout")
-            if tag.endswith("-expand"):cmd+=["--expand-lib",a.expand_lib,"--expand-sha",a.expand_sha]
+            if use_expand:cmd+=["--expand-lib",a.expand_lib,"--expand-sha",a.expand_sha]
+        if a.pair_lib and not tag.endswith("-base"):
+            cmd+=["--ffn",tag.rsplit("-",1)[1]]
+            if tag.endswith("-pair"):cmd+=["--pair-lib",a.pair_lib,"--pair-sha",a.pair_sha]
         print("START",tag,flush=True)
         track=a.cold=="timing" or a.expand_lib
         if track:
@@ -186,6 +195,15 @@ def expand_design():
                 for mode in order:yield f"c{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
 
 
+def gate_design():
+    modes=("base","share","pair")
+    for rep in (0,1):
+        for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
+            order=modes[i:]+modes[:i]
+            for m in (order if rep==0 else reversed(order)):
+                yield f"g{rep}-g4-r{row}-{h}-{m}",row,h,"host-q8x2",4,True
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("parent","study","previous","original","lib","kernel","host","llama_lib"):p.add_argument(n,type=Path)
@@ -200,4 +218,5 @@ if __name__=="__main__":
     group.add_argument("--placement",action="store_true")
     group.add_argument("--cold",choices=("profile","timing"))
     group.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
+    p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())
