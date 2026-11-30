@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [warm device timeline](MISTRAL_WARM_SPAN.md) and [gate-driven stripes](MISTRAL_GATE_STRIPES.md).**
+**Latest: [Mistral learned channel layout and page-priced refinement](MISTRAL_CHANNEL_GROUPS.md).**
+Six isolated offline GPU 0 clients, existing HQRA and original Mistral shards.
+Fit: 2,048 positions; held out: 4,096 each WikiText and Shakespeare. At
+28/112 packets, learned causal recovered 41.04%/40.81% hidden energy,
+vs 37.52%/37.36% static; even the grouped oracle was below 44%. Both
+mechanism gates failed. Repacking preserved all row bytes and evaluated
+boundary outputs. Exploratory two-row page estimate recovered 45.69%/46.37%
+vs an oracle of 64.84%/65.24%, at 924 logical packets instead of 28.
+No sparse SSD timing or end-to-end NLL claim. Next: price and freeze an
+input-conditioned refinement-error predictor, then use genuinely new windows.
+No new download, GPU job or model-family promotion. Full WSL Python 864/864;
+Mac 840 passed, 24 platform skips; native 13 passed, 20 platform skips.
+
+**Previous: [warm device timeline](MISTRAL_WARM_SPAN.md) and [gate-driven stripes](MISTRAL_GATE_STRIPES.md).**
 20 fresh full clients on GPU 0. During the 112.66 ms sampled forward, the
 device did no visible work in 68.11 ms of host dots; observer +5.71% wire.
 Even free whole-base recipients under the fixed FFN GPU payload leave 91.31
