@@ -1,6 +1,12 @@
 """Byte-only counterfactual for scheduling the same prompt layer-by-layer."""
 import numpy as np
 
+def clock_jobs():
+    cells=((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))
+    first=[(0,g,a,key) for j,(g,key) in enumerate(cells) for a in
+           (("serial","layer") if j%2==0 else ("layer","serial"))]
+    return first+[(1,g,a,key) for _,g,a,key in reversed(first)]
+
 def verified_base(history,sources,expected):
     if not expected or history!=expected or sources!=["disk"]*len(expected):
         raise ValueError("wrong mandatory projection order, depth, tier or byte count")

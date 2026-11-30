@@ -4,6 +4,14 @@ from harpq.micro_prefill import prefill_bill
 
 
 class PrefillBillTests(unittest.TestCase):
+    def test_clock_crosses_both_orders_in_each_host_prompt_cell(self):
+        from harpq.micro_prefill import clock_jobs
+        jobs=clock_jobs();self.assertEqual(len(set(jobs)),16)
+        for g in (2,4):
+            for k in ("wiki","play"):
+                arms=[a for _,b,a,key in jobs if (b,key)==(g,k)]
+                self.assertEqual(arms[:2],arms[2:][::-1]);self.assertEqual(set(arms[:2]),{"serial","layer"})
+
     def test_one_actual_read_for_each_projection_not_just_a_matching_total(self):
         from harpq.micro_prefill import verified_base
         want=[["q",2,100,80],["k",3,60,50]]

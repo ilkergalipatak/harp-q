@@ -1,10 +1,14 @@
 # HARP-Q handoff
 
-[Layerwise Mistral prefill protocol](MISTRAL_LAYER_PREFILL.md) tests the
-serial prompt-only study's byte prediction using the same four physical
-cells; keep the serial, dense and new physical archives separate.
+**Latest (2026-11-30): [layerwise Mistral prefill](MISTRAL_LAYER_PREFILL.md#qualification-result).**
+WSL `qconfirm.935ocF/micro-layer-v1`; [four GPU 0 workers](evidence/mistral-layer-prefill.sha256)
+passed both independent dense and serial controls. All four prefill file/H2D
+bills exactly matched the prediction (5.902 / 5.788 GB, versus serial
+57.103 or 30.431 / 61.916 GB). Same continuation bills. First-token
+observations 13.39–14.29 s. Independent serial/layerwise clock preregistered
+below the qualification result; no outside-engine latency or total GPU cap.
 
-**Latest (2026-11-30): [prompt-only eight-page Mistral](MISTRAL_MICRO_WIRE.md#result-prompt-only-correctness-passed-serial-prefill-is-expensive).**
+**Previous (2026-11-30): [prompt-only eight-page Mistral](MISTRAL_MICRO_WIRE.md#result-prompt-only-correctness-passed-serial-prefill-is-expensive).**
 Both four-token continuations, all 38 score rows and 1,216 layer/page sets
 passed the independent dense control at each host budget. No continuation
 was supplied. Physical first token: 38.51–39.19 s at 2 GiB, 27.51–32.78 s
