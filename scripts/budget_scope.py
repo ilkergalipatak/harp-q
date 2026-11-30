@@ -25,9 +25,13 @@ def read_bytes():
 
 
 def cgroup(gib):
+    return cgroup_mib(gib*1024)
+
+
+def cgroup_mib(mib):
     entry=next(s[3:] for s in Path('/proc/self/cgroup').read_text().splitlines() if s.startswith('0::'))
     p=Path('/sys/fs/cgroup')/entry.lstrip('/')
-    if (p.name.startswith('run-') and int((p/'memory.max').read_text())==gib<<30
+    if (p.name.startswith('run-') and int((p/'memory.max').read_text())==mib<<20
             and (p/'memory.swap.max').read_text().strip()=='0'):
         return p
     raise RuntimeError('worker is not inside the requested transient no-swap memory envelope')

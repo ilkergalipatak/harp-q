@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 import torch
-from budget_scope import cgroup
+from budget_scope import cgroup_mib
 from granite_bf16_control import GPU
 from granite_interval_dev import GROUP_DEV
 from granite_prefix_witness import read
@@ -17,8 +17,8 @@ from harpq.publication_assets import GRANITE
 from prepare_marian_bands import save
 
 
-def start(assets,packed=False):
-    cgroup(6);torch.set_num_threads(2);torch.use_deterministic_algorithms(True)
+def start(assets,packed=False,*,host_mib=6144):
+    cgroup_mib(host_mib);torch.set_num_threads(2);torch.use_deterministic_algorithms(True)
     if (os.environ.get("CUDA_VISIBLE_DEVICES")!=GPU or torch.cuda.device_count()!=1
             or torch.cuda.get_device_name(0)!="NVIDIA GeForce RTX 4090"):
         raise ValueError("physical GPU 0 required")

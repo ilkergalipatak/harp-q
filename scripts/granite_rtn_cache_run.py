@@ -6,7 +6,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from audit_granite_control import GPU,read,require
-from budget_scope import cgroup,read_bytes
+from budget_scope import cgroup_mib,read_bytes
 from granite_rtn_stream import MANIFEST,packet_model,device_weight
 from granite_selected_cal import start
 from granite_selected_clock import INPUTS
@@ -68,8 +68,8 @@ def model_for(a):
 
 
 @torch.inference_mode()
-def run(a):
-    start(a.core,packed=True);cg=cgroup(6)
+def run(a,*,host_mib=6144):
+    start(a.core,packed=True,host_mib=host_mib);cg=cgroup_mib(host_mib)
     require(a.period==-1 or a.cell==PERIODS[a.period],"unregistered period")
     model,plans,slots,projs,copied=model_for(a)
     shared=sum(p.numel()*p.element_size() for p in model.parameters())

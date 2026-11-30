@@ -12,7 +12,11 @@
 #include <unordered_map>
 
 namespace {
-constexpr size_t MiB=1u<<20,cap=640*MiB;
+#ifndef HARPQ_GRANITE_CAP_MIB
+#define HARPQ_GRANITE_CAP_MIB 640
+#endif
+constexpr size_t MiB=1u<<20,cap=HARPQ_GRANITE_CAP_MIB*MiB;
+static_assert(cap==640*MiB || cap==320*MiB);
 struct Ledger {
     std::mutex mu;
     size_t used=0,peak=0,runtime=0,vmm=0,managed=0,rejected=0;
@@ -69,8 +73,9 @@ extern "C" bool gx_probe() {
     if(cudaGetDeviceCount(&devices)!=cudaSuccess || devices!=1 || cudaGetDeviceProperties(&prop,0)!=cudaSuccess ||
        std::strcmp(prop.name,"NVIDIA GeForce RTX 4090") || cudaMemGetInfo(&avail,&total)!=cudaSuccess || avail<3ULL*1024*MiB)return false;
     void *p=nullptr,*q=nullptr;CUmemGenericAllocationHandle h{};CUmemAllocationProp a{};
-    if(cudaMalloc(&p,400*MiB)!=cudaSuccess || cudaMalloc(&q,241*MiB)!=cudaErrorMemoryAllocation ||
-       cudaFree(p)!=cudaSuccess || cuMemCreate(&h,641*MiB,&a,0)!=CUDA_ERROR_OUT_OF_MEMORY ||
+    constexpr size_t part=cap/8*5;
+    if(cudaMalloc(&p,part)!=cudaSuccess || cudaMalloc(&q,cap-part+MiB)!=cudaErrorMemoryAllocation ||
+       cudaFree(p)!=cudaSuccess || cuMemCreate(&h,cap+MiB,&a,0)!=CUDA_ERROR_OUT_OF_MEMORY ||
        cudaMalloc(&p,MiB)!=cudaSuccess || cudaFree(p)!=cudaSuccess)return false;
     cudaGetLastError();
     auto &b=book();std::lock_guard<std::mutex> l(b.mu);

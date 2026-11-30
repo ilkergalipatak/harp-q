@@ -15,18 +15,19 @@ from prepare_marian_bands import save
 CAP=640<<20
 
 
-def enforce():
+def enforce(cap=CAP):
+    require(cap in (320<<20,CAP),"unregistered engine cap")
     gpu=0;total=torch.cuda.get_device_properties(gpu).total_memory
     free,_=torch.cuda.mem_get_info(gpu);require(free>3*(1<<30),"insufficient headroom for isolated cap probe")
-    torch.cuda.set_per_process_memory_fraction(CAP/total,gpu)
+    torch.cuda.set_per_process_memory_fraction(cap/total,gpu)
     limit=round(torch.cuda.get_per_process_memory_fraction(gpu)*total)
-    require(limit==CAP,"allocator did not retain cap")
+    require(limit==cap,"allocator did not retain cap")
     p=torch.empty(1<<20,dtype=torch.uint8,device="cuda");del p
-    try:torch.empty(CAP+(1<<20),dtype=torch.uint8,device="cuda")
+    try:torch.empty(cap+(1<<20),dtype=torch.uint8,device="cuda")
     except torch.OutOfMemoryError:pass
     else:raise ValueError("allocator cap was not enforced")
     torch.cuda.empty_cache();torch.cuda.reset_peak_memory_stats()
-    return dict(limit=limit,device_total=total,free_before=free,probe_bytes=[1<<20,CAP+(1<<20)])
+    return dict(limit=limit,device_total=total,free_before=free,probe_bytes=[1<<20,cap+(1<<20)])
 
 
 @torch.inference_mode()

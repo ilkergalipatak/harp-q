@@ -9,6 +9,9 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#ifdef HARPQ_PRESSURE_CLOCK
+#include "granite_pressure_observer.hpp"
+#endif
 
 constexpr int V=49152;
 using Clock=std::chrono::steady_clock;
@@ -32,6 +35,10 @@ int main(int argc,char** argv) {
     if(!gx_probe())return 8;
     struct FinalBudget {~FinalBudget(){gx_report();}} budget;
 #endif
+#ifdef HARPQ_PRESSURE_CLOCK
+    if(!timed)return 2;
+    const auto epoch=Clock::now(); pressure_sample(-2,-1,-1,0,0);
+#endif
     ggml_backend_load_all();llama_backend_init();
     auto mp=llama_model_default_params();mp.n_gpu_layers=std::stoi(ngl);mp.use_mmap=true;
     auto *m=llama_model_load_from_file(argv[1],mp);
@@ -41,6 +48,9 @@ int main(int argc,char** argv) {
     cp.n_ctx=128;cp.n_batch=cp.n_ubatch=64;cp.n_threads=cp.n_threads_batch=2;
     auto *ctx=llama_init_from_model(m,cp);if(!ctx) return 3;
     auto batch=llama_batch_init(64,0,1);
+#ifdef HARPQ_PRESSURE_CLOCK
+    pressure_sample(-2,-1,0,0,std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-epoch).count());
+#endif
     std::vector<float> reference(timed?14*V:0);
     for(int rep=-1;rep<(timed?4:0);rep++) {
         for(int pos=0;pos<rows;pos++) {
@@ -57,6 +67,9 @@ int main(int argc,char** argv) {
                 if(llama_decode(ctx,batch)) return 4;
                 llama_synchronize(ctx);
                 auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-begin).count();
+#ifdef HARPQ_PRESSURE_CLOCK
+                pressure_sample(rep,q,s,ns,std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-epoch).count());
+#endif
                 for(int i=0;i<n;i++) {
                     const float *z=llama_get_logits_ith(ctx,i);
                     if(!z || !std::all_of(z,z+V,[](float x){return std::isfinite(x);})) return 5;
