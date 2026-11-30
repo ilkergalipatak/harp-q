@@ -28,7 +28,10 @@ if __name__ == "__main__":
     p.add_argument("--row", type=int, choices=range(4), required=True)
     p.add_argument("--fresh-history", choices=("own","common"), required=True)
     p.add_argument("--wire",action="store_true",help="consume and emit the existing live-token wire protocol")
+    p.add_argument("--fused-head",action="store_true",help="use the sealed K kernel for the single-vector vocabulary head")
     a = p.parse_args()
+    if a.fused_head and a.arm not in ("pair","host-q8x2"):
+        raise ValueError("head trial requires the certified pair or corrected host path")
     if sha256_file(a.kernel) != KERNEL:
         raise ValueError("different kernel")
     a.mode, a.extra, a.horizon = "packed", 800, 8

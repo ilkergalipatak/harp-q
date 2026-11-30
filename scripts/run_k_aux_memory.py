@@ -36,7 +36,13 @@ def run(a,engine_factory=Engine,monitor=None):
     torch.cuda.init();torch.cuda.reset_peak_memory_stats();start=mem()
     setup_start=perf_counter_ns()
     e=engine_factory(a.packs,m['index'],mapping,native_checksum(a.lib))
-    net,state,order=attach_k_model(a.packs,m,e,PackedAux if a.mode=='packed' else None)
+    aux_factory=PackedAux if a.mode=='packed' else None
+    fused_head=getattr(a,"fused_head",False)
+    if fused_head:
+        from functools import partial
+        if aux_factory is None:raise ValueError("fused vocabulary requires packed weights")
+        aux_factory=partial(PackedAux,project=e.project)
+    net,state,order=attach_k_model(a.packs,m,e,aux_factory)
     ready=mem();aux=e.traffic.copy();modules=(net.model.embed_tokens,net.lm_head)
     setup_ns=perf_counter_ns()-setup_start
     if monitor is not None:initial=monitor.scope();empty=e.occupancy()
@@ -61,6 +67,8 @@ def run(a,engine_factory=Engine,monitor=None):
         row=ret.logits[0,-1].cpu().numpy().copy();del ret
         steps.append(dict(input=sent[-1],count=len(sent),token=int(row.argmax()),kv=sum(v.nbytes for v in kv),
                           memory=mem(),traffic=e.traffic.copy()))
+        if fused_head:
+            steps[-1]["head"]=[net.lm_head.fused_calls,net.lm_head.expanded_rows,net.model.embed_tokens.fused_calls]
         if monitor is not None:
             if token!=steps[-1]['token']:raise ValueError('emission mismatch')
             steps[-1].update(ns=elapsed,io=[io0,io1],sources=e.sources.copy(),occupied=e.occupancy(),scope=monitor.scope())
