@@ -6,6 +6,8 @@ from harpq.wmt_chrf import stats, score, paired_chrf
 class ChrFTests(unittest.TestCase):
     def test_hand_calculation_and_character_settings(self):
         self.assertAlmostEqual(score(stats("abc","abd")),100*(2/3+1/2)/3)
+        # Recall = 1; precision is the unweighted mean of 3/6, 2/5, 1/4.
+        self.assertAlmostEqual(score(stats("abcdef","abc")),11500/152)
         self.assertAlmostEqual(score(stats("ß\nÀ b","ßÀb")),100.)
         self.assertLess(score(stats("Äpfel","äpfel")),100.)
         self.assertEqual(score(stats("","abc")),0.)

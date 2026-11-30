@@ -99,6 +99,8 @@ def witness(a):
                 identical_bands_same_prefix=shared_set,comparable_bands=shared,first_differences=first,
                 teacher_top1=teacher_top,teacher_targets=len(err),teacher_max_abs_target_nll=float(err.max()),
                 teacher_mean_abs_target_nll=float(err.mean()))
+    for k in sufficient:
+        counts[k]["identical_ids_to_static"]=sum(r["ids"]==s["ids"] for r,s in zip(runs[k],runs["static"],strict=True))
     return dict(stats=sufficient,counts=counts,io=io,parity=parity,loss_sums=sums,docs=[r["doc"] for r in panel],
                 target_counts=[len(r["tgt"]) for r in panel],pins=a.pins),ta
 

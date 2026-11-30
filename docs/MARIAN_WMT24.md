@@ -65,3 +65,40 @@ chrF2 and streamed WMT parity remain outstanding, so no claim of improved
 translation quality. Do not pool WMT with the twelve authored sentences.
 WSL archive: `wmt-study/teacher-audit.json` under Marian, SHA-256
 `8aa292d4d2c990875f1e2d605730f8513a821947ecb0d4da12242dc3dadeda7e`.
+
+## Replaying the free-generation and physical controls
+
+Run `scripts/split_marian_free.py PANEL VIEW_DIR` on the original sealed
+panel. The free view contains only segment IDs and English source IDs
+(SHA-256 `f7cd7ed508850d7ea032d4f46142778ff8733bcdb0fcb55d591b8e9097dfa606`).
+The separate teacher view adds target IDs, not reference strings
+(`f4a0cd771b10a72b3a0ff51b447238c7d01622fcb10031ad41da4f32b999f8b1`).
+Each arm needs an empty output directory. On the profiled WSL2 GPU 0, run
+one arm at a time with a 4 GiB/no-swap cgroup, no network, TF32 off and
+`CUBLAS_WORKSPACE_CONFIG=:4096:8`. Hide the original model, full WMT
+panel, tokenizer and other arms' outputs from the worker. Bind read-only
+the stripped six-fc2 core and sealed calibration. For a dense arm bind
+the independent original/W4/W6 oracle directory, **not** the pack. For
+a physical arm bind the pack and pinned native checksum library, **not**
+the oracle directory. Commands below are inside the respective namespaces:
+
+```sh
+# ARM = fp32, w4, full, static, dynamic
+python scripts/run_marian_wmt_generate.py "$ARM" "$FREE" "$CORE" "$ORACLE" "$CAL" "$OUT"
+python scripts/run_marian_wmt_generate.py stream "$FREE" "$CORE" "$PACK" "$CAL" "$OUT" --lib "$CRC"
+python scripts/run_marian_wmt_generate.py teacher-stream "$TEACHER" "$CORE" "$PACK" "$CAL" "$OUT" --lib "$CRC"
+```
+
+Greedy means raw-logit argmax, no logits processors or beam search; preserve
+KV state only within each sentence. Only the six fc2 projections are under
+test: the remaining FP32 model and KV stay on GPU. Every 16 segments produce
+a hash-linked part; the worker seals a manifest only after 256. The separate
+scorer `scripts/audit_marian_wmt_generate.py` takes manifest hashes in order
+`fp32 w4 full static dynamic stream teacher-stream`. It sees the tokenizer
+and original references only after inference. The [SacreBLEU v2.5.1 chrF
+definition](https://github.com/mjpost/sacrebleu/blob/v2.5.1/sacrebleu/metrics/chrf.py)
+is the scoring convention; integer per-segment sufficient statistics permit
+CPU replay without model weights, reference strings or generated text.
+Teacher parity compares the incremental physical worker to the previously
+frozen dense full-sequence teacher control. Free parity instead compares
+two independent incremental trajectories, including their selected bands.
