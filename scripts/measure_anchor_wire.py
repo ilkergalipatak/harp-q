@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
+from contextlib import nullcontext
 import numpy as np
 
 from budget_scope import cgroup
@@ -33,14 +35,22 @@ def main(a):
     if ids.ndim!=2 or ids.dtype!=np.int64 or not 0<=a.row<len(ids):raise ValueError('invalid panel')
     request=encode_request(ids[a.row].tolist(),a.horizon,a.mode)
     if not a.command or not Path(a.command[0]).is_absolute():raise ValueError('absolute child executable required')
-    with wsl.gpu_lock(selected):
+    # This specific client acquires and verifies the same GPU lock internally.
+    child_locks=(a.command[:3]==[sys.executable,"-u","scripts/run_k_request.py"] and "--wire" in a.command)
+    with (nullcontext() if child_locks else wsl.gpu_lock(selected)):
         idle=wsl.check_idle(selected);wsl.verify_cuda_mask(selected)
+        cold=None
+        if getattr(a,"k_fixture",None):
+            from k_wire_weights import cold_view
+            root,seal=a.k_fixture
+            cold=cold_view(Path(root),seal,"packet" if child_locks else "q4")
         with (a.out/'stderr').open('xb') as err:launch,events,rc=capture(a.command,request,err)
     raw=dict(purpose='WSL protocol diagnostic; not a capped comparison',gpu=selected,idle=idle,
              mode=a.mode,request=request,row=a.row,panel=a.sha,command=a.command,launch=launch,events=events,
              rc=rc,stderr=sha256_file(a.out/'stderr'),cgroup=g.name,limit=int((g/'memory.max').read_text()),
              swap=int((g/'memory.swap.max').read_text()),peak=int((g/'memory.peak').read_text()),
              memory_events=(g/'memory.events').read_text(),client_vram_cap=None,filesystem_cold_verified=False)
+    if cold is not None:raw.update(cold=cold,filesystem_cold_verified=True,swap_current=int((g/'memory.swap.current').read_text()))
     with (a.out/'raw.json').open('x') as f:json.dump(raw,f,sort_keys=True)
     if rc:raise RuntimeError(f'child failed ({rc}); retained raw events and stderr')
     v=score_events(launch,events,request,a.mode)
@@ -50,6 +60,7 @@ def main(a):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--k-fixture",nargs=2,metavar=("ROOT","SHA256"))
     p.add_argument('panel',type=Path);p.add_argument('sha');p.add_argument('row',type=int)
     p.add_argument('horizon',type=int);p.add_argument('mode',choices=('own','common'))
     p.add_argument('gib',type=int,choices=(2,4));p.add_argument('out',type=Path)

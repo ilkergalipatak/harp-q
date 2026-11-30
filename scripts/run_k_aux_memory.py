@@ -1,6 +1,6 @@
 """Four real shared-history Mistral forwards with allocator memory receipts in a fresh process."""
 import argparse,json
-from time import perf_counter_ns
+from time import perf_counter_ns,monotonic_ns
 from pathlib import Path
 import numpy as np
 import torch
@@ -24,6 +24,11 @@ def run(a,engine_factory=Engine,monitor=None):
     history=getattr(a,'fresh_history',None)
     digest,count=(PANEL,4) if history else (CAL,16)
     ids=panel(a.cal,digest,count)[row_index].tolist();cache=DynamicCache()
+    wire=getattr(a,"wire",False)
+    if wire:
+        import sys
+        from harpq.k_wire import validate_input
+        validate_input(sys.stdin.buffer.read(4097),ids,history)
     def mem():
         torch.cuda.synchronize()
         return [torch.cuda.memory_allocated(),torch.cuda.max_memory_allocated(),
@@ -40,6 +45,7 @@ def run(a,engine_factory=Engine,monitor=None):
     horizon=getattr(a,'horizon',4)
     if horizon not in ((8,) if history else (4,32)):raise ValueError('unsupported request length')
     stop='horizon'
+    if wire:print("READY",monotonic_ns(),flush=True)
     for i in range(horizon):
         e.reset();state.names.clear();state.prefix='full'
         if monitor is not None:
@@ -48,6 +54,7 @@ def run(a,engine_factory=Engine,monitor=None):
         if monitor is not None:
             token=int(ret.logits[0,-1].argmax().item());torch.cuda.synchronize()
             elapsed=perf_counter_ns()-t0;io1=monitor.read_bytes()
+            if wire:print("TOKEN",i,sent[-1],token,monotonic_ns(),flush=True)
         if state.names!=order or ret.past_key_values is not cache:raise ValueError('incorrect decoder')
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if len(kv)!=64 or any(not a.is_cuda or a.shape!=(1,8,16+i,128) for a in kv):raise ValueError('bad KV')
@@ -72,7 +79,7 @@ def run(a,engine_factory=Engine,monitor=None):
           **(dict(history=history,stop=stop,prompt=ids[:16]) if history else {}),
           **(dict(initial=initial,empty=empty,setup_ns=setup_ns,slots=e.slots,row=row_index,gib=a.gib,extra=a.extra,
                   pid=monitor.pid,scope=monitor.path.name) if monitor is not None else {})))
-    print(a.mode,ready,final,flush=True)
+    if not wire:print(a.mode,ready,final,flush=True)
 
 
 if __name__=='__main__':

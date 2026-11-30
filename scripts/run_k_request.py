@@ -8,20 +8,30 @@ from k_lookahead_device import AheadResident
 from run_k_fused import CountDense, GPU, PathMonitor, run, sha256_file, wsl
 
 
+class TransferMonitor(PathMonitor):
+    def scope(self):
+        s=super().scope()
+        if self.engine is not None and hasattr(self.engine,"ring"):
+            s["transfer"]=self.engine.stats()
+        return s
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for n in ("parent","packs","cert","cal","lib","out","kernel"):
         p.add_argument(n, type=Path)
     p.add_argument("hidden", nargs=3, type=Path)
-    p.add_argument("--arm", choices=("dense","ahead"), required=True)
+    p.add_argument("--arm", choices=("dense","ahead","pair","timeline","same","same-time"), required=True)
     p.add_argument("--gib", type=int, choices=(2,4), required=True)
     p.add_argument("--row", type=int, choices=range(4), required=True)
     p.add_argument("--fresh-history", choices=("own","common"), required=True)
+    p.add_argument("--wire",action="store_true",help="consume and emit the existing live-token wire protocol")
     a = p.parse_args()
     if sha256_file(a.kernel) != KERNEL:
         raise ValueError("different kernel")
     a.mode, a.extra, a.horizon = "packed", 800, 8
-    mon = PathMonitor(a.gib)
+    staged=a.arm not in ("dense","ahead")
+    mon = TransferMonitor(a.gib) if staged else PathMonitor(a.gib)
     mon.digest = KERNEL
 
     def factory(*args):
@@ -29,7 +39,13 @@ if __name__ == "__main__":
         if a.arm == "dense":
             mon.engine = CountDense(*args, **opts)
         else:
-            mon.engine = AheadResident(*args, **opts, library=a.kernel, reader_type=WitnessReader)
+            cls=AheadResident
+            if staged:
+                from k_transfer_device import TransferResident
+                cls=TransferResident
+                opts["timeline"]=a.arm in ("timeline","same-time")
+                opts["shared_stream"]=a.arm in ("same","same-time")
+            mon.engine = cls(*args, **opts, library=a.kernel, reader_type=WitnessReader)
             mon.engine.reader.select(mon.engine.reader.index.keys() - mon.engine.slots.keys())
         return mon.engine
 
@@ -37,6 +53,7 @@ if __name__ == "__main__":
         with wsl.gpu_lock(GPU):
             run(a, factory, mon)
     finally:
-        if mon.engine is not None and a.arm == "ahead":
+        if mon.engine is not None and a.arm != "dense":
+            if getattr(mon.engine,"ring",None) is not None:mon.engine.ring.close()
             mon.engine.ahead.close()
             mon.engine.reader.close()
