@@ -26,6 +26,8 @@ from qswap_wire import PACKAGE,MAP,PROBE,MANIFEST,GPU,write
 class Packed:
     def __init__(self,a,idx,layers,maps):
         self.mode=a.mode;self.maps=maps;self.crc=native_checksum(a.crc)
+        self.micro=getattr(a,"micro",False)
+        if self.micro and not getattr(a,"leaf_queue",None):raise ValueError("band clock requires exact queued reads")
         self.baseplan={n:(2 if n.endswith(".up_proj") else 4 if n.endswith(".down_proj") and
                        int(n.split(".")[2]) in layers else depth(n,"full")) for n in idx}
         self.mats=dict(idx);self.catalogs={};self.fds={}
@@ -147,8 +149,11 @@ class Packed:
             if self.mode=="static":
                 ranked,ids=self.fixed[i];slot=self.staticmap[i]
             else:
-                energy=g.double().square().index_select(-1,self.perm[i]).reshape(3584,4).sum(-1)
-                ix=energy.argsort(descending=True,stable=True)[:K]
+                ordered=g.double().square().index_select(-1,self.perm[i])
+                if self.micro:
+                    bands=ordered.reshape(448,32).sum(-1).argsort(descending=True,stable=True)[:59]
+                    ix=(bands[:,None]*8+self.offset[:8]).reshape(K)
+                else:ix=ordered.reshape(3584,4).sum(-1).argsort(descending=True,stable=True)[:K]
                 ranked=ix.cpu().numpy().astype("<u2");ids=np.sort(ranked).astype("int64")
                 slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
                 slot.scatter_(0,ix.sort().values,self.offset)
@@ -262,6 +267,7 @@ def run(a):
             result.update(host_study=True,threads=torch.get_num_threads(),host_kernel=sha256_file(a.host_down) if host_down else None)
             if result["threads"]!=8:raise ValueError("matched 8-thread study required")
         if e.queue:result["leaf_queue_kernel"]=sha256_file(a.leaf_queue)
+        if e.micro:result["up_band_pages"]=8
         if e.serial_exact:result["serial_exact"]=True
         write(a.out/"result.json",result)
     finally:
@@ -278,5 +284,6 @@ if __name__=="__main__":
     p.add_argument("--page-probe",action="store_true")
     p.add_argument("--ahead",action="store_true")
     p.add_argument("--leaf-queue",type=Path)
+    p.add_argument("--micro",action="store_true")
     p.add_argument("--serial-exact",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

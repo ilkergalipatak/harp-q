@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest: [full-model demand vs scan](MISTRAL_SCAN_COST.md) and [equal-byte quality screen](MISTRAL_20PAGE_SCREEN.md).**
+**Latest: [Mistral 32-KiB demand bands](MISTRAL_LAYER_BANDS.md).** Both coarse
+five-/59-range policies failed on fresh development data. Eight-page bands,
+still 472 pages per layer, passed the separate internal quality screen.
+GPU 0: 192 timed full-model forwards, 24/24 greedy choices and 768/768
+selected sets match the independent eight-page dense oracle. At the same
+59 MiB/token optional up read, warm means 377→215 and 342→216 ms vs exact
+single-page QD64. Vs 448 MiB look-ahead scan, 203.8 vs 201.9 and 203.5 vs
+198.6 ms: 86.8% fewer optional file bytes, not a latency victory over scan.
+External Q4_K_M development PPL 18.0490 vs 18.1371; upper +1.320% fails
+the external 1% gate. No default/model-family promotion. Next: freeze a
+larger independent external-quality confirmation before more tuning.
+WSL Python 917/917, Mac 891 passed + 26 explicit skips; Mac CPU native
+13 passed + 20 explicit platform skips. No downloads or new model packs.
+
+**Previous: [full-model demand vs scan](MISTRAL_SCAN_COST.md) and [equal-byte quality screen](MISTRAL_20PAGE_SCREEN.md).**
 384 full-model latency forwards, GPU 0. Exact QD64 read 59 MiB residual
 instead of 448 MiB/token; all logits and rankings matched the previous
 host-down witness. 5.55–5.88× faster *than the equal-byte serial reader*
