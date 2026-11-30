@@ -1,0 +1,30 @@
+import io
+import unittest
+
+import numpy as np
+
+from harpq.granite_vendor_witness import cases, compare
+
+
+class VendorWitnessTests(unittest.TestCase):
+    def test_fixed_panel_covers_all_lengths_and_six_same_coordinate_permutations(self):
+        panel = list(cases())
+        self.assertEqual(len(panel), 32 * 8 + 4 * 6)
+        self.assertEqual([n for n, rep in panel if rep == 0], list(range(1, 33)))
+        self.assertEqual([n for n, rep in panel if rep == 13], [13, 23, 24, 25])
+
+    def test_sign_bit_difference_and_wrong_framing_cannot_pass(self):
+        panel = [(1, 0), (24, 8)]
+        count = sum(16 * (n + 64) for n, _ in panel)
+        a = np.zeros(count, '<u2')
+        b = a.copy()
+        b[16 + 3] = 0x8000
+        b[-1025] = 1
+        def diff(raw):
+            return compare(io.BytesIO(a.tobytes()), io.BytesIO(raw), panel)
+        self.assertEqual(diff(b.tobytes()), [
+            {'length': 1, 'rep': 0, 'qk': 0, 'av': 1},
+            {'length': 24, 'rep': 8, 'qk': 1, 'av': 0}])
+        for raw in (a.tobytes()[:-2], a.tobytes() + b'x'):
+            with self.assertRaises(ValueError):
+                diff(raw)

@@ -18,6 +18,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_
   target_compile_definitions(harpq_granite_full PRIVATE HARPQ_GRANITE_FULL=1)
   if(HARPQ_GRANITE_CONTEXT32)
     target_compile_definitions(harpq_granite_full PRIVATE HARPQ_GRANITE_CONTEXT32=1)
+    if(HARPQ_GRANITE_ATTENTION32)
+      target_compile_definitions(harpq_granite_full PRIVATE HARPQ_GRANITE_ATTENTION32=1)
+    endif()
+    add_executable(harpq_granite_vendor_witness EXCLUDE_FROM_ALL
+      ../tests/granite_vendor_witness.cpp ../../scripts/granite_ggml_budget.cpp)
+    target_compile_features(harpq_granite_vendor_witness PRIVATE cxx_std_17)
+    target_compile_definitions(harpq_granite_vendor_witness PRIVATE
+      HARPQ_GRANITE_CAP_MIB=$<IF:$<BOOL:${HARPQ_GRANITE_TIGHT_FULL}>,288,320>)
+    target_link_options(harpq_granite_vendor_witness PRIVATE -Wl,--export-dynamic)
+    target_link_libraries(harpq_granite_vendor_witness PRIVATE CUDA::cudart CUDA::cuda_driver ${CMAKE_DL_LIBS})
+    add_executable(harpq_granite_compact_witness EXCLUDE_FROM_ALL ../tests/granite_vendor_witness.cpp
+      ../tests/granite_compact_witness.cu ../../scripts/granite_ggml_budget.cpp)
+    target_include_directories(harpq_granite_compact_witness PRIVATE ../src)
+    target_compile_features(harpq_granite_compact_witness PRIVATE cxx_std_17 cuda_std_17)
+    set_target_properties(harpq_granite_compact_witness PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+    target_compile_definitions(harpq_granite_compact_witness PRIVATE HARPQ_GRANITE_COMPACT_WITNESS=1
+      HARPQ_GRANITE_CAP_MIB=$<IF:$<BOOL:${HARPQ_GRANITE_TIGHT_FULL}>,288,320>)
+    target_link_options(harpq_granite_compact_witness PRIVATE -Wl,--export-dynamic)
+    target_link_libraries(harpq_granite_compact_witness PRIVATE CUDA::cudart CUDA::cuda_driver ${CMAKE_DL_LIBS})
   endif()
 endif()
 

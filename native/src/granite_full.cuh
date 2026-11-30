@@ -2,6 +2,9 @@
 #include <iostream>
 #include <chrono>
 #include <math_constants.h>
+#ifdef HARPQ_GRANITE_ATTENTION32
+#include "granite_attention32.cuh"
+#endif
 namespace full {
 constexpr int H=1024,V=49152,L=24;
 #ifdef HARPQ_GRANITE_CONTEXT32
@@ -38,6 +41,18 @@ __global__ void rotate(B* v,int pos){
     v[j]=__float2bfloat16_rn(bf(a*cs)+bf(-b*sn));
     v[j+32]=__float2bfloat16_rn(bf(b*cs)+bf(a*sn));
 }
+#ifdef HARPQ_GRANITE_ATTENTION32
+// In-place rounded scores -> probabilities, one warp per head.
+__global__ void probabilities(B* a,int n){
+    int i=threadIdx.x,width=n<=8?8:(n<=16?16:32);
+    B* row=a+blockIdx.x*n;
+    float x=i<n?bf(val(row[i])/64.f):-CUDART_INF_F,mx=x;
+    for(int d=width/2;d;d/=2)mx=fmaxf(mx,__shfl_xor_sync(0xffffffffu,mx,d,width));
+    float term=i<n?expf(x-mx):0.f,z=term;
+    for(int d=width/2;d;d/=2)z+=__shfl_xor_sync(0xffffffffu,z,d,width);
+    if(i<n)row[i]=__float2bfloat16_rn(term/z);
+}
+#endif
 __global__ void attend(const B* q,const B* keys,const B* values,B* ctx,int pos){
     int h=blockIdx.x,i=threadIdx.x;__shared__ float prob[C];
     if(i<=pos){
@@ -58,7 +73,7 @@ __global__ void attend(const B* q,const B* keys,const B* values,B* ctx,int pos){
     }
     __syncthreads();
     // Small BF16 value BMM: two interleaved FP32 chains, then round the sum once.
-    // Triple-cancellation probes reproduce this for every supported KV length.
+    // Verified for the legacy seven-position path, not all longer contexts.
     float even=0,odd=0;
     for(int t=0;t<=pos;t+=2)even=fmaf(prob[t],val(values[t*512+(h/2)*64+i]),even);
     for(int t=1;t<=pos;t+=2)odd=fmaf(prob[t],val(values[t*512+(h/2)*64+i]),odd);
@@ -126,7 +141,16 @@ int main(int argc,char** argv)try {
             g.dot(take(H*H),g.x,s.q,H,H);g.dot(take(512*H),g.x,keys+pos*512,512,H);
             g.dot(take(512*H),g.x,values+pos*512,512,H);
             rotate<<<16,32>>>(s.q,pos);rotate<<<8,32>>>(keys+pos*512,pos);
-            attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);g.dot(take(H*H),s.ctx,s.att,H,H);
+#ifdef HARPQ_GRANITE_ATTENTION32
+            // Reuse the future output-projection buffer (16*32 <= H). Same stream
+            // and grouped device KV as before; no packed matrix or new allocation.
+            granite32::product<false>(true,keys,s.q,s.att,pos+1);
+            probabilities<<<16,32>>>(s.att,pos+1);
+            granite32::product<false>(false,values,s.att,s.ctx,pos+1);
+#else
+            attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);
+#endif
+            g.dot(take(H*H),s.ctx,s.att,H,H);
             if(debug){dump(trace,s.h,H);dump(trace,g.x,H);dump(trace,s.ctx,H);dump(trace,s.att,H);}
             residual<<<4,256>>>(s.h,s.att);norm<<<1,256>>>(s.h,take(H),g.x);
             if(debug){dump(trace,s.h,H);dump(trace,g.x,H);}

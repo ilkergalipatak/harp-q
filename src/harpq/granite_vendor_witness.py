@@ -1,0 +1,27 @@
+"""Frozen schedule and strict bitwise comparison for the isolated attention worker."""
+import numpy as np
+
+
+def cases():
+    for n in range(1, 33):
+        for rep in range(8):
+            yield n, rep
+    for n in (13, 23, 24, 25):
+        for rep in range(8, 14):
+            yield n, rep
+
+
+def compare(expected, actual, panel):
+    differences = []
+    for n, rep in panel:
+        row = {'length': n, 'rep': rep}
+        for op, count in (('qk', 16*n), ('av', 16*64)):
+            size = 2 * count
+            a, b = expected.read(size), actual.read(size)
+            if len(a) != size or len(b) != size:
+                raise ValueError('short BF16 row')
+            row[op] = int(np.count_nonzero(np.frombuffer(a, '<u2') != np.frombuffer(b, '<u2')))
+        differences.append(row)
+    if expected.read(1) or actual.read(1):
+        raise ValueError('trailing BF16 rows')
+    return differences
