@@ -17,6 +17,7 @@ from budget_scope import cgroup
 from harpq.integrity import sha256_file
 from harpq.marian_audit import audit_reads
 from harpq.marian_generate import cap, free_decode
+from harpq.marian_band_cache import receipt
 from harpq.mistral_packing import native_checksum
 from prepare_marian_bands import save
 from run_marian_bands import GPU, Projection, checked
@@ -56,7 +57,7 @@ class Oracle(nn.Module):
 
 @torch.inference_mode()
 def run(a):
-    cgroup(4)
+    cg=cgroup(4)
     if (os.environ.get("CUDA_VISIBLE_DEVICES")!=GPU or torch.cuda.device_count()!=1
             or torch.cuda.get_device_name(0)!="NVIDIA GeForce RTX 4090"):
         raise RuntimeError("isolated GPU 0 required")
@@ -65,6 +66,8 @@ def run(a):
     torch.set_num_threads(2)
     teacher = a.arm == "teacher-stream"
     physical = teacher or a.arm == "stream"
+    if a.cache and not physical:
+        raise ValueError("only the physical band path supports a cache")
     view_pin = VIEWS["teacher-stream" if teacher else "free"]
     view = read(a.view, view_pin)
     rows = view["rows"]
@@ -84,7 +87,11 @@ def run(a):
     projs = []
     for i,layer in enumerate(model.model.decoder.layers):
         if physical:
-            p = Projection(SimpleNamespace(weights=a.weights,arm="dynamic"), i, layer.fc2.bias, seal, fixed[i])
+            args=(SimpleNamespace(weights=a.weights,arm="dynamic"), i, layer.fc2.bias, seal, fixed[i])
+            if a.cache:
+                from marian_cached_projection import CachedProjection
+                p=CachedProjection(*args,a.cache)
+            else:p=Projection(*args)
             p.reader.checksum = checksum
         else:
             p = Oracle(a.arm,i,layer.fc2.bias,a.weights,seal,fixed[i])
@@ -93,6 +100,8 @@ def run(a):
     model.cuda()
     parts, batch = [], []
     for index, row in enumerate(rows,1):
+        if a.cache:
+            for p in projs:p.tags.reset()
         enc = model.model.encoder(input_ids=torch.tensor([row["src"]],device="cuda"))
         kv, loss = None, []
         def step(token):
@@ -116,8 +125,16 @@ def run(a):
             entry["loss"]=loss
         if physical:
             traces=[p.rows for p in projs]
-            entry["file_h2d"]=audit_reads("dynamic",traces,len(ids),fixed)
             bands=[[t[1] for t in layer] for layer in traces]
+            if a.cache:
+                require_shape=(len(ids),6)
+                chosen=np.asarray(bands,dtype="u1").T
+                if chosen.shape!=require_shape or any(len(p.events)!=len(ids) for p in projs):
+                    raise ValueError("incomplete cache witness")
+                events=(p.events[t] for t in range(len(ids)) for p in projs)
+                entry.update(receipt(chosen.tobytes(),events))
+                for p in projs:p.events.clear()
+            else:entry["file_h2d"]=audit_reads("dynamic",traces,len(ids),fixed)
             for p in projs:
                 p.rows.clear()
         elif a.arm=="dynamic":
@@ -133,8 +150,15 @@ def run(a):
             parts.append(sha256_file(path))
             print(a.arm,index,"/ 256",flush=True)
             batch=[]
-    save(a.out/"manifest.json",dict(arm=a.arm,parts=parts,panel=PANEL,view=view_pin,core=SEAL,
-                                    cal=CAL,gpu=GPU,torch=torch.__version__,streamed=physical,teacher=teacher))
+    manifest=dict(arm=a.arm,parts=parts,panel=PANEL,view=view_pin,core=SEAL,
+                  cal=CAL,gpu=GPU,torch=torch.__version__,streamed=physical,teacher=teacher)
+    if a.cache:
+        manifest.update(cache=a.cache,retained_gpu_host_bytes=[
+            sum(p.device_codes.nbytes for p in projs),sum(p.host.nbytes for p in projs)],
+            group=cg.name,host_cap=int((cg/"memory.max").read_text()),swap=int((cg/"memory.swap.max").read_text()),
+            peak=int((cg/"memory.peak").read_text()),events=(cg/"memory.events").read_text(),
+            torch_peak=torch.cuda.max_memory_allocated())
+    save(a.out/"manifest.json",manifest)
 
 
 if __name__=="__main__":
@@ -143,4 +167,5 @@ if __name__=="__main__":
     for name in ("view","core","weights","cal","out"):
         p.add_argument(name,type=Path)
     p.add_argument("--lib",type=Path)
+    p.add_argument("--cache",choices=("narrow","wide"))
     run(p.parse_args())

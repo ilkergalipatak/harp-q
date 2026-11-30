@@ -44,6 +44,11 @@ class Projection(torch.nn.Module):
             # Keep only sealed digests on the reader once tensors move to GPU.
             del self.reader.base, self.reader.signed_scale
 
+    def get_codes(self, band, device):
+        payload,extents=self.reader.fetch(band)
+        if payload is None:return None,[]
+        return torch.from_numpy(np.frombuffer(payload,"u1").copy()).to(device),extents
+
     def forward(self, x):
         if tuple(x.shape) != (1, 1, 2048) or not x.is_cuda:
             raise ValueError("expected one GPU decoder token")
@@ -59,10 +64,9 @@ class Projection(torch.nn.Module):
             result = F.linear(x, self.base, self.bias)
             if self.reader is not None:
                 for b in range(8) if self.arm == "full" else (chosen,):
-                    payload, extents = self.reader.fetch(b)
-                    if payload is None:
+                    codes, extents = self.get_codes(b,x.device)
+                    if codes is None:
                         continue
-                    codes = torch.from_numpy(np.frombuffer(payload, "u1").copy()).to(x.device)
                     digits = ((codes[:,None] >> torch.arange(0, 8, 2, device=x.device, dtype=torch.uint8)) & 3).to(torch.int8)
                     ds = torch.where(digits >= 2, digits-4, digits).view(256, 512)
                     bs = slice(b*256, (b+1)*256)
