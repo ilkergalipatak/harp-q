@@ -89,3 +89,20 @@ two independent dense logit oracles, one GPU, zero payload retention,
 measured 24 decode latencies per arm per request. No clock-based rescue
 of a failed quality gate; no fresh held-out data. Runtime controls mount
 neither original experts nor oracle scores.
+
+### Next systems screen: retained packets, unchanged precision
+
+Before cache replay: do not retune the failed quality policy. Keep the
+dynamic two high experts and their exact scores. Replay its existing
+two development traces, resetting residency at each 64-position window.
+The simulation admits whole compact W6 input+output bundles lazily on
+their first routed request. Keep two or four designated experts per
+layer in GPU slots; keep four or eight **different** experts respectively
+in RAM. No evictions, no preload, no RAM copy of GPU hits; always read
+and upload the last W8 suffix for the selected two. Calibrate the fixed
+placement on the **opposite** panel's all-eight activation frequencies;
+tie by ID. Compare zero cache and a capacity-matched seeded ID permutation
+(seed 620417). Require strictly lower logical file AND H2D bytes than
+both controls, at both budgets on both panels, before proposing actual
+timed cache experiments. Count cold first touches. This is a teacher-forced
+trace estimate, not observed guest I/O, CUDA traffic, VRAM usage or latency.
