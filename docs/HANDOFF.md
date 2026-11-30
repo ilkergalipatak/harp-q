@@ -1,5 +1,12 @@
 # HARP-Q handoff
 
+**WSL while native Ubuntu is offline:** [hybrid Mistral quality replication](MISTRAL_HYBRID_QUALITY.md#result-offload-placement-did-not-change-the-quality-conclusion),
+GPU 0, `qconfirm.935ocF/hybrid-quality-v1`. All 32 independently regenerated
+14-layer Q4 score files exactly matched the 33-layer reference; HARP's
+two-panel quality decision stands. No matched VRAM/speed claim. Next WSL
+functional question: does the actual HARP streaming worker preserve the
+scored reference over longer, matched token histories at both host limits?
+
 **Native Mistral next action:** [four-client matched admission commands](MISTRAL_NATIVE_PAYLOAD.md#native-matched-admission-four-clients-on-one-registered-server),
 source `5202881`. Run only after the native Ubuntu host is reachable and its
 private 2,560 MiB MPS server and verified inputs are ready. WSL registration

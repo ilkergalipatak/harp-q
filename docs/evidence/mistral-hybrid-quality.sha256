@@ -1,0 +1,5 @@
+# qconfirm.935ocF/hybrid-quality-v1 (Mac replay in the local compact mirror).
+968776aa3d4b272e880de709d18795db2c1b337024b691ac558a6adbf9ce5809  receipts.sha256
+6cd48de882b1855356aabe109fa392e7972f69ce79e46ca28e7ed08388c4ad22  result-raw.json
+82ff7ec1563e68fd25d794746e6b242e2d94a9f586a826b541d1260de30a9389  replay-mac.json
+4a9e486b678c2963f863febdec5e0df52233ced2496e14f7e8eb025450805b46  compact-receipts.tar.gz

@@ -109,3 +109,9 @@ pencerede görüldü. Aynı pencerelerin 51 ve 78'inde önceki tek-sayfa seçimi
 de bu kaybı gösterdi. Eşit bütçeli statik seçime göre %5'ten büyük kayıp
 ise yalnız 1 ve 0 pencerede görüldü. Bunlar aynı panellerin ikincil
 analizidir; birincil ortalama-kalite kararını veya gecikme eşiğini değiştirmez.
+
+**WSL dağıtım yerleşimi kontrolü:** [Q4_K_M'de 14 ve 33 GPU katmanı](MISTRAL_HYBRID_QUALITY.md#result-offload-placement-did-not-change-the-quality-conclusion)
+iki sabit panelin 65.536 hedefinde aynı ham skorları verdi. Yükleyici
+tamponları farklıydı. Bu yüzden HARP-Q'nun hibrit kontrole göre ortalama
+kalite kararı da değişmedi. Uzun, token-token SSD yürütmesi ve eşit
+toplam VRAM altında hız karşılaştırması bu deneyin kapsamında değil.
