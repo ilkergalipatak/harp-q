@@ -20,6 +20,20 @@ class ConcurrentReader(WitnessReader):
             wait(jobs)
 
 
+def counted_reader(mode):
+    """Same counter in both experimental arms; failed frames never count as authenticated."""
+    if mode not in ("serial","parallel"):raise ValueError("unknown first-read verifier")
+    class Counted(ConcurrentReader if mode=="parallel" else WitnessReader):
+        frames=first_bytes=0
+        def first(self,name,i,size,raw,parent):
+            value=super().first(name,i,size,raw,parent)
+            self.frames+=1;self.first_bytes+=len(raw)
+            return value
+        def auth_receipt(self):
+            return dict(mode=mode,frames=self.frames,bytes=self.first_bytes,**self.stats())
+    return Counted
+
+
 class ProfileReader(WitnessReader):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)

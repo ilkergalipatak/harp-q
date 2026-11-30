@@ -36,6 +36,12 @@ def expand_qualified(receipt,sha):
             all(receipt["summary"][g]["contrasts"]["base:expand"]["passed"] is True for g in ("2","4")))
 
 
+def auth_budgets(receipt,sha):
+    if (receipt.get("native_parent")!=KEEP_PARENT or receipt.get("fixture")!=SEAL or
+            receipt.get("expand_kernel")!=sha or len(receipt["cases"])!=16):return set()
+    return {g for g in (2,4) if receipt["summary"][str(g)]["contrasts"]["serial:parallel"]["passed"] is True}
+
+
 def window_qualified(receipt):
     return receipt["primary"]==HEAD_PRIMARY and receipt["summary"]["diagnostic_pass"] is True
 
@@ -85,7 +91,10 @@ def launch(a):
     if a.curve_from and (not a.rep2 or not curve_qualified(json.loads(bound_bytes(a.curve_from/"audit.json",CURVE_PARENT,1<<20)))):
         raise ValueError("48-token comparison needs the sealed short replication")
     if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
-    if a.keep:
+    if a.native_auth:
+        budgets=auth_budgets(primary,sha256_file(a.expand_lib)) if a.expand_lib else set()
+        eligible=a.head_fixture and budgets
+    elif a.keep:
         eligible=(not a.spin_parent and a.head_fixture and a.expand_lib and a.sha==KEEP_RECEIPT and
                   keep_qualified(primary,sha256_file(a.expand_lib)))
     elif a.expand_lib:
@@ -107,6 +116,7 @@ def launch(a):
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
     for tag,row,h,arm,g in (replicate_pairs() if a.rep2 else spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
+        if a.native_auth and g not in budgets:continue
         if a.keep and g!=4:continue
         if a.window and g!=2:continue
         if a.layout and g!=4:continue
@@ -127,6 +137,7 @@ def launch(a):
                     cmd+=["--window" if g==2 else "--attention-layout","--expand-lib",a.expand_lib,
                           "--expand-sha",primary["expand"] if a.keep else primary["expand_kernel"]]
                     if a.keep:cmd+=["--stage-budget","keep"]
+                    if a.native_auth:cmd+=["--native-auth","parallel"]
                 if a.window:cmd.append("--window")
                 if a.layout:cmd.append("--attention-layout")
         else:
@@ -139,7 +150,7 @@ def launch(a):
         scope+=["--chdir",src,"--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
         if a.head_fixture:scope+=["--client-io"]
         if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
-        if a.keep or a.rep2:scope+=["--spin","default"]
+        if a.keep or a.rep2 or a.native_auth:scope+=["--spin","default"]
         scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"48" if a.curve_from else "8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
@@ -157,5 +168,6 @@ if __name__=="__main__":
     p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path)
     sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path)
     sub.add_argument("--keep",action="store_true");sub.add_argument("--rep2",type=Path)
+    sub.add_argument("--native-auth",action="store_true")
     p.add_argument("--curve-from",type=Path)
     launch(p.parse_args())

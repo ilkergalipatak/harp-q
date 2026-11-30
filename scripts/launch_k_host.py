@@ -79,11 +79,13 @@ def validate_oom(rec,tag,g):
     unit=rec["unit"];journal=rec["journal"];mode=tag.rsplit("-",1)[1]
     gate=(tag.startswith("g") and mode in ("base","share","pair")) or (tag.startswith("t") and mode in ("base","size","keep"))
     gate=gate or (tag.startswith("i") and mode in ("base","split","rows"))
+    auth=tag.startswith("c") and mode in ("serial","parallel")
     starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
     if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
             and f"/out/{tag}/stream " in starts[0] and f" --gib {g} " in starts[0]
-            and (f" --cold {mode}." in starts[0] if not gate and mode not in ("base","expand") else " --cold " not in starts[0])
-            and ((" --expand-lib " in starts[0])==(gate or mode=="expand"))
+            and (f" --cold {mode}." in starts[0] if not (gate or auth) and mode not in ("base","expand") else " --cold " not in starts[0])
+            and (not auth or f" --native-auth {mode}." in starts[0])
+            and ((" --expand-lib " in starts[0])==(gate or auth or mode=="expand"))
             and f"{unit}: Failed with result 'oom-kill'." in journal):
         raise ValueError(f"uncertified process failure for {tag}")
 
@@ -135,6 +137,14 @@ def launch(a):
     if a.expand_lib:
         if sha256_file(a.expand_lib)!=a.expand_sha:raise ValueError("unsealed expansion library")
         trials=expand_design()
+    if a.auth_parent:
+        from launch_k_wire import KEEP_PARENT,CORRECTED_HOST,expand_qualified
+        from audit_k_tail import bounded
+        proof=bounded(a.auth_parent/"audit.json",KEEP_PARENT)
+        if (not a.expand_lib or a.pair_lib or a.stage_study or a.island_study or a.sha!=CORRECTED_HOST
+                or proof["fixture"]!=SEAL or not expand_qualified(proof,a.expand_sha)):
+            raise ValueError("first-read comparison requires the qualified native expander")
+        trials=expand_design(auth=True)
     if a.pair_lib:
         if not a.expand_lib or sha256_file(a.pair_lib)!=a.pair_sha:raise ValueError("unsealed gate study")
         trials=gate_design()
@@ -153,7 +163,7 @@ def launch(a):
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
         allowed=[Path(sys.prefix),r/"lib",y/"src",a.kernel,a.lib,cert,panel,fixture/"seal.json",fixture/"packet"]
-        use_expand=a.expand_lib and (a.pair_lib or a.stage_study or a.island_study or tag.endswith("-expand"))
+        use_expand=a.expand_lib and (a.auth_parent or a.pair_lib or a.stage_study or a.island_study or tag.endswith("-expand"))
         if a.island_study and tag.endswith("-rows"):allowed.append(a.island_study)
         if use_expand:allowed.append(a.expand_lib)
         if a.pair_lib and tag.endswith("-pair"):allowed.append(a.pair_lib)
@@ -187,6 +197,7 @@ def launch(a):
             cmd+=["--stage-budget","keep"]
             if not tag.endswith("-base"):cmd+=["--island",tag.rsplit("-",1)[1]]
             if tag.endswith("-rows"):cmd+=["--island-rows-lib",a.island_study]
+        if a.auth_parent:cmd+=["--native-auth",tag.rsplit("-",1)[1]]
         print("START",tag,flush=True)
         track=a.cold=="timing" or a.expand_lib
         if track:
@@ -201,11 +212,12 @@ def launch(a):
         print("DONE",tag,flush=True)
 
 
-def expand_design():
+def expand_design(auth=False):
+    pair=("serial","parallel") if auth else ("base","expand")
     for rep in (0,1):
         for g in ((2,4) if rep==0 else (4,2)):
             for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
-                order=("base","expand") if (i+rep+g//2)%2==0 else ("expand","base")
+                order=pair if (i+rep+g//2)%2==0 else reversed(pair)
                 for mode in order:yield f"c{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
 
 
@@ -235,4 +247,5 @@ if __name__=="__main__":
     p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-study",action="store_true")
     p.add_argument("--island-study",type=Path,metavar="SEALED_ROW_LIBRARY")
+    p.add_argument("--auth-parent",type=Path,metavar="QUALIFIED_EXPANSION_STUDY")
     p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())

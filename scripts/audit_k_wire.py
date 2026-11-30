@@ -48,12 +48,17 @@ def match_head_state(actual,ref,raw,*,host_check=None):
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 
-def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None,spin_parent=None,keep=False):
+def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None,spin_parent=None,keep=False,native_auth=False):
     old=bounded(prior/"audit.json",PRIMARY)
     first=bounded((spin_parent or root)/"audit.json",primary)
     if spin_parent:need(expand_sha and primary=="7ef618df41740016b70a3d25b5ed0a72d4c03eeed17aab1a49987819ee32ed6e","wrong policy baseline")
     heads=head_fixture is not None
-    if keep:
+    if native_auth:
+        from launch_k_wire import auth_budgets
+        budgets=auth_budgets(first,expand_sha)
+        need(heads and budgets and first["fixture"]==seal and not (keep or spin_parent or window or layout),
+             "unqualified first-read experiment")
+    elif keep:
         need(heads and expand_sha and primary==KEEP_RECEIPT and not spin_parent and
              keep_qualified(first,expand_sha) and first["fixture"]==seal,"ineligible demand retention")
     elif expand_sha:
@@ -70,6 +75,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
     ids=npfile(prior/"panel/ids.npy",PANEL)
     records={};lines=[];scopes=set()
     for name,row,h,arm,g in (spin_pairs() if spin_parent else head_pairs() if heads else ((*t,4) for t in design())):
+        if native_auth and g not in budgets:continue
         if keep and g!=4:continue
         if window and g!=2:continue
         if layout and g!=4:continue
@@ -108,11 +114,18 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                     need(cmd[cmd.index("--expand-sha")+1]==expand_sha and "--expand-lib" in cmd and
                          not {"--cold","--ffn","--pair-lib"}.intersection(cmd) and
                          ("--stage-budget" in cmd)==keep,"different first-read or expansion path")
+                    if native_auth:
+                        need(cmd[-2:]==["--native-auth","parallel"],"wrong first-read verifier")
+                        tag=f"c{name[1]}-g{g}-r{row}-{h}-parallel"
+                    elif "--native-auth" in cmd:raise ValueError("unexpected first-read comparison")
                     if keep:
                         need(cmd[cmd.index("--stage-budget")+1]=="keep","wrong retention")
                         tag=f"t{name[1]}-g4-r{row}-{h}-keep"
                 ref=bounded((spin_parent or root)/"out"/tag/"packet/run.json",first["cases"][tag]["run"])
                 match_head(actual,ref,r)
+                if native_auth:
+                    need(all(s["scope"]["auth"]==b["scope"]["auth"] and s["memory"]==b["memory"]
+                             for s,b in zip(actual["steps"],ref["steps"],strict=True)),"changed authentication or memory")
                 if expand_sha:
                     need(all(s["scope"].get("expanded",[])==b["scope"].get("expanded",[]) for s,b in
                              zip(actual["steps"],ref["steps"],strict=True)),"changed native expansion schedule")
@@ -137,9 +150,9 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
         if heads:
             records[name]["read_bytes"]=read_increments(r["client_io"],len(r["events"]))
             records[name]["gib"]=g
-        if spin_parent or keep:
+        if spin_parent or keep or native_auth:
             from harpq.k_spin import warm_cpu
-            records[name]["cpu_ms"]=warm_cpu(r["spin"],"default" if keep else name.rsplit("-",1)[1],r["client_io"][0][0])
+            records[name]["cpu_ms"]=warm_cpu(r["spin"],"default" if keep or native_auth else name.rsplit("-",1)[1],r["client_io"][0][0])
     need((root/"wire.log").read_text().splitlines()==lines,"incomplete series")
     summary={}
     if heads:
@@ -160,7 +173,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                         cpu_ms=float(np.mean([v["cpu_ms"] for v in rows])),read=float(np.mean([v["read_bytes"] for v in rows])))
             for mode in ("default","zero"):summary["external:"+mode]=compare(group("q4",mode),group("packet",mode))
             return dict(primary=primary,fixture=seal,control=WIRE,records=records,summary=summary,formal_gate=False)
-        for g in ((4,) if layout or keep else (2,) if window else (2,4)):
+        for g in (sorted(budgets) if native_auth else (4,) if layout or keep else (2,) if window else (2,4)):
             by={arm:[records[k] for k,row,h,a,gg in head_pairs() if gg==g and a==arm] for arm in ("packet","q4")}
             clock=gains([v["gaps_ms"] for v in by["q4"]],[v["gaps_ms"] for v in by["packet"]])
             summary[g]=dict(clock=clock)
@@ -169,7 +182,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                 summary[g][arm]=dict(first_ms=float(np.mean([v["ttft_ms"] for v in rows])),
                                      mean_read=float(np.mean(reads)),p50_read=float(np.median(reads)),sum_read=sum(reads),
                                      peak=max(v["peak"] for v in rows),over_peak=sum(not v["within_peak"] for v in rows))
-            if keep:
+            if keep or native_auth:
                 t=summary[g];c=t["clock"]
                 t["passed"]=bool(c["passed"] and t["packet"]["first_ms"]<=1.05*t["q4"]["first_ms"] and
                                  c["new"]["p95"]<=1.05*c["old"]["p95"] and not(t["packet"]["over_peak"] or t["q4"]["over_peak"]))
@@ -196,4 +209,5 @@ if __name__=="__main__":
     group.add_argument("--layout",action="store_true")
     group.add_argument("--expand-sha")
     sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path);sub.add_argument("--keep",action="store_true")
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha,a.spin_parent,a.keep),sort_keys=True,allow_nan=False))
+    sub.add_argument("--native-auth",action="store_true")
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha,a.spin_parent,a.keep,a.native_auth),sort_keys=True,allow_nan=False))
