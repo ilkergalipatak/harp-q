@@ -5,11 +5,12 @@ from pathlib import Path
 def digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
-def workload(path,pin,pairs):
+def workload(path,pin,pairs,*,positions=7):
+    if positions not in (7,32):raise ValueError("unsupported history length")
     if path.stat().st_size>2048 or digest(path)!=pin:raise ValueError("unsealed ID stream")
     data=path.read_bytes()
     rows=[list(map(int,line.split())) for line in data.splitlines()]
-    if len(rows)!=2*pairs or not all(len(row)==7 and all(0<=t<49152 for t in row) for row in rows):
+    if len(rows)!=2*pairs or not all(len(row)==positions and all(0<=t<49152 for t in row) for row in rows):
         raise ValueError("invalid ID stream")
     if data!=b"".join((" ".join(map(str,row))+"\n").encode() for row in rows):raise ValueError("noncanonical IDs")
     return data
@@ -32,6 +33,7 @@ def run(a):
     if a.pairs!=1 and not a.slots:raise ValueError("clock needs cache-capable worker")
     if bool(a.histories)!=bool(a.history_sha) or (a.histories and not a.slots):raise ValueError("invalid workload arguments")
     if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
+    if a.positions==32 and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
     data=None
     if a.shared:
         if any((a.capture/k).exists() for k in ("inputs.u16","routers.u16")):
@@ -44,7 +46,7 @@ def run(a):
             slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
-            if a.histories:data=workload(a.histories,a.history_sha,a.pairs)
+            if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions)
     else:cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16",scores,io))
     with log.open("xb") as f:
         started=time.monotonic_ns()
@@ -62,6 +64,7 @@ def run(a):
         if a.slots:result.update(policy="prefix-cache",map_sha=slot_pin,pairs=a.pairs)
         if a.histories:result.update(history_sha=a.history_sha,interval_ns=[started,stopped])
         if a.layout:result["layout"]=a.layout
+        if a.positions==32:result["positions"]=32
     path=a.out/"period.json"
     with path.open("x") as f:json.dump(result,f,sort_keys=True)
     print(digest(path),result["rc"],result["peak"],flush=True)
@@ -74,4 +77,5 @@ if __name__=="__main__":
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--layout",choices=("stages","extents"))
+    p.add_argument("--positions",type=int,choices=(7,32),default=7)
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())

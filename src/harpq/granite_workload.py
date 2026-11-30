@@ -2,16 +2,17 @@
 import numpy as np
 
 
-def choose(ids,excluded,specials,count=16):
-    if count<=0 or len(ids)<4*count:raise ValueError("insufficient strata")
+def choose(ids,excluded,specials,count=16,*,width=4,seed=620419):
+    if count<=0 or width<4 or len(ids)<width*count:raise ValueError("insufficient strata")
     used={tuple(r[i:i+4]) for r in excluded for i in range(len(r)-3)}
-    rng=np.random.default_rng(620419);starts=[];rows=[]
+    rng=np.random.default_rng(seed);starts=[];rows=[]
     for j in range(count):
         lo,hi=len(ids)*j//count,len(ids)*(j+1)//count
-        for offset in rng.permutation(hi-lo-3):
-            s=lo+int(offset);row=tuple(ids[s:s+4])
-            if row not in used and not specials.intersection(row):
-                starts.append(s);rows.append(list(row));used.add(row);break
+        for offset in rng.permutation(hi-lo-width+1):
+            s=lo+int(offset);row=tuple(ids[s:s+width])
+            grams={row[i:i+4] for i in range(width-3)}
+            if used.isdisjoint(grams) and not specials.intersection(row):
+                starts.append(s);rows.append(list(row));used.update(grams);break
         else:raise ValueError("empty eligible stratum")
     return starts,rows
 

@@ -3,7 +3,12 @@
 #include <chrono>
 #include <math_constants.h>
 namespace full {
-constexpr int H=1024,V=49152,L=24,C=7;
+constexpr int H=1024,V=49152,L=24;
+#ifdef HARPQ_GRANITE_CONTEXT32
+constexpr int C=32;
+#else
+constexpr int C=7;
+#endif
 constexpr size_t bank_bytes=253333504, chunk=1<<20;
 __device__ float val(B a){return __bfloat162float(a);}
 __device__ float bf(float a){return val(__float2bfloat16_rn(a));}
@@ -44,10 +49,11 @@ __global__ void attend(const B* q,const B* keys,const B* values,B* ctx,int pos){
     }
     __syncthreads();
     if(i<32){
+        int width=C==7 || pos<8 ? 8 : (pos<16 ? 16 : 32);
         float v=i<=pos?prob[i]:-CUDART_INF_F,mx=v;
-        for(int d=4;d;d/=2)mx=fmaxf(mx,__shfl_xor_sync(0xffffffffu,mx,d,8));
+        for(int d=width/2;d;d/=2)mx=fmaxf(mx,__shfl_xor_sync(0xffffffffu,mx,d,width));
         float term=i<=pos?expf(v-mx):0.f,z=term;
-        for(int d=4;d;d/=2)z+=__shfl_xor_sync(0xffffffffu,z,d,8);
+        for(int d=width/2;d;d/=2)z+=__shfl_xor_sync(0xffffffffu,z,d,width);
         if(i<=pos)prob[i]=bf(term/z);
     }
     __syncthreads();

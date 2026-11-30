@@ -7,7 +7,8 @@ import numpy as np
 from harpq.granite_workload import choose,clock_panel,traffic_panel
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from granite_native_period import workload
-from audit_granite_native_cache import check_guard
+from audit_granite_native_cache import check_guard,reference
+from harpq.granite_native_cache import slot_map
 
 
 class WorkloadTests(unittest.TestCase):
@@ -31,6 +32,21 @@ class WorkloadTests(unittest.TestCase):
     def test_no_silent_substitution_of_a_missing_stratum(self):
         with self.assertRaises(ValueError):choose([4]*128,[],set(),16)
 
+    def test_long_spans_exclude_interior_fourgrams_and_cross_prompt_repeats(self):
+        ids=list(range(900));blocked=[ids[115:129],ids[630:647]]
+        ids[58:101]=ids[370:413]
+        args=dict(count=16,width=16,seed=620421)
+        starts,rows=choose(ids,blocked,{14,180},**args)
+        self.assertEqual((starts,rows),choose(ids,blocked,{14,180},**args))
+        seen={tuple(r[i:i+4]) for r in blocked for i in range(len(r)-3)}
+        for j,(s,row) in enumerate(zip(starts,rows,strict=True)):
+            self.assertTrue(900*j//16<=s<=900*(j+1)//16-16)
+            grams={tuple(row[i:i+4]) for i in range(13)}
+            self.assertFalse(grams & seen);seen.update(grams)
+            self.assertEqual(row,ids[s:s+16]);self.assertFalse(set(row)&{14,180})
+        with self.assertRaises(ValueError):choose(list(range(12))*4,[],set(),count=2,width=16,seed=1)
+        with self.assertRaises(ValueError):choose(ids,[],set(),width=3)
+
     def test_worker_rejects_noncanonical_or_changed_id_stream(self):
         with TemporaryDirectory() as d:
             p=Path(d)/"ids";rows=b"1 2 3 4 5 6 7\n"*2
@@ -53,3 +69,22 @@ class WorkloadTests(unittest.TestCase):
         bills[1,:5,1]=100
         self.assertFalse(traffic_panel(bills)["pass"])
         with self.assertRaises(ValueError):clock_panel(ns[:,:8])
+
+    def test_context32_never_implicitly_extends_a_legacy_stream(self):
+        with TemporaryDirectory() as d:
+            p=Path(d)/"ids";raw=(" ".join(["49151"]*32)+"\n").encode()*10
+            p.write_bytes(raw);pin=hashlib.sha256(raw).hexdigest()
+            self.assertEqual(workload(p,pin,5,positions=32),raw)
+            for size in (7,8,31,33):
+                with self.assertRaises(ValueError):workload(p,pin,5,positions=size)
+            p.write_bytes(raw[:-6]);pin=hashlib.sha256(p.read_bytes()).hexdigest()
+            with self.assertRaises(ValueError):workload(p,pin,5,positions=32)
+
+    def test_cache_oracle_counts_first_touches_after_seven_positions(self):
+        ranks=np.tile(np.arange(32),(24,1));tiers=np.frombuffer(slot_map(ranks,True,width=1),"u1").reshape(24,32)
+        routes=np.tile(np.arange(6,14),(32,24,1));routes[30:,:,0]=0
+        tr,per,size=reference(dict(ordered=routes),ranks,tiers,True,width=1,archived=False)
+        self.assertEqual(tr.shape,(32,24,2,8,8))
+        self.assertEqual(tr[30,0,0,0,7],0);self.assertEqual(tr[31,0,0,0,7],1)
+        self.assertEqual(size[29].sum(),0);self.assertGreater(size[30,0],0)
+        np.testing.assert_array_equal(per,tr[:,:,:,:,[5,6]].sum((1,2,3)))

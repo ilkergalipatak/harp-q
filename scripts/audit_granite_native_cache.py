@@ -21,8 +21,8 @@ PRIOR=("4b289d0253b6aab4256748652a5cdb827822b1b08da1cf4c4976a5f8b8b066f9",
 def reference(w,order,tiers,enabled,*,archived=True,width=2):
     ids=np.asarray(w["ordered"]);raw,per,peak=expected_trace(ids,order,width if enabled else 0)
     if archived:require(raw==w["io"] and np.array_equal(peak,w["payload"]),"archived expert trace mismatch")
-    trace=np.empty((7,24,2,8,8),np.int64);sizes=np.zeros((7,2),np.int64);seen=set()
-    for t in range(7):
+    n=len(ids);trace=np.empty((n,24,2,8,8),np.int64);sizes=np.zeros((n,2),np.int64);seen=set()
+    for t in range(n):
         if t:sizes[t]=sizes[t-1]
         for l in range(24):
             for p,part in enumerate(("input","output")):

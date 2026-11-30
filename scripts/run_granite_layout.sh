@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolated trained-Granite evidence runner; use an already sealed pack and model.
 set -euo pipefail
-if [[ $# != 6 ]]; then echo "ROOT SRC NATIVE_STUDY tight|wide qualify|audit-qualify|clock EXE_SHA" >&2; exit 2; fi
+if [[ $# != 6 && $# != 9 ]]; then echo "ROOT SRC NATIVE_STUDY tight|wide qualify|audit-qualify|clock EXE_SHA (or wave32 EXE_SHA stages|extents 0|1 ORACLE_SHA)" >&2; exit 2; fi
 r=$1; src=$2; gn=$3; budget=$4; phase=$5; pin=$6
 ce="$gn/coalesced-v1"; d="$ce/$budget"; ww="$gn/workload16-v1"; py="$r/model-venv/bin/python"
 case "$budget" in
@@ -9,7 +9,13 @@ case "$budget" in
   wide) mib=384; slots="$gn/small-cache-v1/maps/frequency2.slots";;
   *) exit 2;;
 esac
-case "$phase" in qualify|audit-qualify|clock) ;; *) exit 2;; esac
+posargs=()
+case "$phase" in
+  qualify|audit-qualify|clock) [[ $# == 6 ]] || exit 2;;
+  wave32) [[ $# == 9 && ($7 == stages || $7 == extents) && ($8 == 0 || $8 == 1) ]] || exit 2
+    ww="$gn/context32-v1"; d="$ww/$budget"; posargs=(--positions 32);;
+  *) exit 2;;
+esac
 exe="$d/build/native/cuda/harpq_granite_full"; script="$src/scripts/granite_native_period.py"
 test "$(sha256sum "$exe" | cut -c1-64)" = "$pin"
 export PYTHONPATH="$src/src:$src/scripts"
@@ -26,8 +32,16 @@ wave() {
     --ro-bind "$slots" "$slots" --ro-bind "$ids" "$ids" --bind "$out" "$out" --chdir "$out" \
     --tmpfs /tmp --setenv TMPDIR /tmp --setenv PYTHONPATH "" /usr/bin/python3 "$script" \
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
-    --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib"
+    --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
+if [[ $phase == wave32 ]]; then
+  out="$d/q-$7-$8"; wave "$7" "q-$7" "$8" 0
+  receipt=$(sha256sum "$out/period.json" | cut -c1-64)
+  (set -C; "$py" "$src/scripts/audit_granite_workload.py" "$ww" "$budget/q-$7-$8" \
+    "$([[ $budget == tight ]] && echo frequency1 || echo frequency2)" "$8" 0 "$receipt" \
+    --context32 "$9" --exe "$pin" >"$out/qualification.json")
+  sha256sum "$out/qualification.json"; exit 0
+fi
 report() { "$py" "$src/scripts/granite_layout_report.py" "$ce" "$1" "$budget" "${@:2}"; }
 cd "$ce"
 q="$d/qualification.sha256"
