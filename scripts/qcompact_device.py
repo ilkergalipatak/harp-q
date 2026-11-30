@@ -151,6 +151,9 @@ class Packed:
         if self.micro:
             energy=ordered.reshape(448,32).sum(-1)
             bands=energy.argsort(descending=True,stable=True)[:59]
+            if getattr(self,'clamp',None):
+                applied=self.clamp.choose(pos,i,bands.cpu().numpy())
+                bands=torch.from_numpy(applied.astype('i8')).cuda()
             ix=(bands[:,None]*8+self.offset[:8]).reshape(K)
             if getattr(self,'witness',None) and (pos,i) in self.witness.sites:
                 self.witness.add(pos,i,g,self.maps[i][0],energy.cpu().numpy(),bands.cpu().numpy())
@@ -238,6 +241,10 @@ def run(a):
         rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     e=Packed(a,idx,layers,maps)
     try:
+        if getattr(a,'page_clamp',None):
+            from harpq.page_clamp import load_clamp
+            if not teacher or a.selector_panel or admission!=2:raise ValueError("diagnostic-only page plan")
+            arm,key,plan=a.page_clamp;e.clamp=load_clamp(Path(plan),key,wire.history,arm)
         if getattr(a,'selector_panel',None):
             from micro_selector_capture import Capture
             if not teacher:raise ValueError("selector capture requires teacher64")
@@ -270,7 +277,7 @@ def run(a):
                 prefill,x,c=forward(wire,net,e,rows,state,order,cache)
                 logits.extend(x);choices.extend(c);sequence=islice(sequence,16,None)
             for t,token in sequence:
-                if getattr(e,'witness',None):e.decode_pos=t
+                if getattr(e,'witness',None) or getattr(e,'clamp',None):e.decode_pos=t
                 if host_down:host_down.begin()
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize()
@@ -338,6 +345,10 @@ def run(a):
         if e.queue:result["leaf_queue_kernel"]=sha256_file(a.leaf_queue)
         if e.micro:result["up_band_pages"]=8
         if getattr(e,'witness',None):result['selector']=e.witness.save(a.out)
+        if getattr(e,'clamp',None):
+            arm,key,plan=a.page_clamp;dest=a.out/'natural.bands'
+            with dest.open('xb') as f:f.write(e.clamp.finish())
+            result['page_clamp']=dict(phase=arm,panel=key,plan=sha256_file(Path(plan)),natural=sha256_file(dest))
         if admission is not None:result["host_admission"]=dict(gib=admission,scope=cg.name,total_gpu_cap_verified=False)
         if e.serial_exact:result["serial_exact"]=True
         if witness_path is not None:
@@ -366,6 +377,7 @@ if __name__=="__main__":
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--selector-panel",choices=('wiki','play'))
+    p.add_argument("--page-clamp",nargs=3,metavar=('PHASE','PANEL','PLAN'))
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
     p.add_argument("--serial-exact",action="store_true")
     p.add_argument("--client-mode",choices=("identity","cap"))
