@@ -31,6 +31,8 @@ def device_weight(raw,rows,cols,depth):
 
 
 class PackedExperts(nn.Module):
+    decode_weight=staticmethod(device_weight)
+
     def __init__(self,reader,layer,part,depth,host):
         super().__init__()
         self.reader,self.layer,self.part,self.depth,self.host=reader,layer,part,depth,host
@@ -52,7 +54,7 @@ class PackedExperts(nn.Module):
         for (depth,used),idx in batch.items():
             # Only real body bytes go to GPU, not 4096 padding or unused higher stages.
             cpu=np.ascontiguousarray(self.host[idx,:used])
-            weight=device_weight(torch.from_numpy(cpu).to(x.device),rows,cols,depth)
+            weight=self.decode_weight(torch.from_numpy(cpu).to(x.device),rows,cols,depth)
             for n,j in enumerate(idx):
                 out[j]=F.linear(x[j:j+1],weight[n])
         self.trace.append(records)

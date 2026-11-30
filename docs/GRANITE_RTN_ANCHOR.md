@@ -70,3 +70,6 @@ prefixes and the predeclared two-of-eight whole-expert W8 policy of this
 and same-group RTN controls. Qualify an explicitly versioned, aligned
 reader/writer and repeat real packet parity before transferring runtime
 or performance claims. No standardized benchmark or cross-hardware win yet.
+
+Follow-up: the [separate on-disk qualification and mixed-prefix screen](GRANITE_RTN_MIXED.md)
+are now complete; the numerical endpoint above is unchanged.

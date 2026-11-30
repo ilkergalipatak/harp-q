@@ -30,7 +30,7 @@ def dense_weight(w, depth):
     return (np.copysign(scale,groups)*q).reshape(a.shape)
 
 
-def write_matrix(root,name,w,checksum=crc32c):
+def write_matrix(root,name,w,checksum=crc32c,*,encoder=encode_stripe,framer=frame):
     rows,cols=w.shape
     if min(rows,cols)<=0 or rows%128 or cols%128:
         raise ValueError("unaligned expert")
@@ -39,8 +39,8 @@ def write_matrix(root,name,w,checksum=crc32c):
         files=[stack.enter_context((root/f"{name}.{s}").open("xb")) for s in range(4)]
         for row in range(0,rows,128):
             parent=bytes(32)
-            for s,body in enumerate(encode_stripe(w[row:row+128])):
-                blob=frame(name,row,cols,s,parent,body,checksum)
+            for s,body in enumerate(encoder(w[row:row+128])):
+                blob=framer(name,row,cols,s,parent,body,checksum)
                 files[s].write(blob);hashes[s].update(blob);parent=sha256(blob).digest()
         sizes=[f.tell() for f in files]
     return dict(shape=[rows,cols],sha=[h.hexdigest() for h in hashes],size=sizes)

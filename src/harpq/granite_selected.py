@@ -48,7 +48,7 @@ def replay_choices(routes,applied,policy,counts):
     return chosen
 
 
-def check_io(route,high,rows,quota=2):
+def check_io(route,high,rows,quota=2,*,pricing=budget):
     ids=sorted(map(int,_routes(np.asarray(route)[None])[0]))
     chosen=set(map(int,high))
     if quota not in (2,8) or len(high)!=quota or len(chosen)!=quota or not chosen.issubset(ids):
@@ -58,7 +58,7 @@ def check_io(route,high,rows,quota=2):
         expected=[]
         for e in ids:
             d=4 if e in chosen else 3
-            bill=budget(part,d);totals+=bill
+            bill=pricing(part,d);totals+=bill
             expected.append([e,d,*bill])
         if actual!=expected:raise ValueError("unexpected expert, depth, or transfer")
     return totals

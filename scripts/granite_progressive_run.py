@@ -39,12 +39,16 @@ def create(a,depth,numerical=dense_weight):
     seal=read(a.assets/"pack.json",SEAL)
     if sha256_file(a.assets/"shared.pt")!=seal["core"]:raise ValueError("shared core pin")
     reader=CompactReader(a.pack,seal["matrices"],checksum=native_checksum(a.lib))
+    return from_reader(cfg,a.assets,reader,depth)
+
+
+def from_reader(cfg,core,reader,depth):
     host=np.empty((8,reader.max_payload),"u1")
     with torch.device("meta"):model=GraniteMoeForCausalLM(cfg)
     model.model.rotary_emb=GraniteMoeRotaryEmbedding(cfg,device="cpu")
     for i,layer in enumerate(model.model.layers):
         for p in ("input","output"):setattr(layer.block_sparse_moe,p+"_linear",PackedExperts(reader,i,p,depth,host))
-    state=torch.load(a.assets/"shared.pt",weights_only=True,map_location="cpu")
+    state=torch.load(core/"shared.pt",weights_only=True,map_location="cpu")
     missing,extra=model.load_state_dict(state,assign=True,strict=False)
     if set(missing)!={"lm_head.weight"} or extra:raise ValueError("shared-only model inventory")
     model.tie_weights()

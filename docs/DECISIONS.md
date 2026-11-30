@@ -896,6 +896,19 @@ residency without reading payload bytes. This is untimed preparation for
 both arms. It establishes a **guest page-cache cold** condition, not a cold
 drive or host cache. Past timing receipts remain historical and unchanged.
 
+## D-056 — Version the RTN8-exact Granite prefix format separately
+
+`HQRG3201` is an opt-in experimental 128-row stripe container with signed
+group32 RTN8 magnitudes split across four ordered 2-bit stages. Its larger
+base also contains FP16 scales. Retain HQRA0001 and HARP pack v2 unchanged:
+an existing stage must never be reinterpreted with the other decoder.
+Each aligned frame binds matrix identity, position, shape/column width,
+ordinal, parent frame SHA, payload SHA and CRC32C. Pin the complete stage
+file and manifest. A missing optional suffix falls back to the last complete
+prefix; corruption is an error, not a missing file. The shared BF16 core
+is independently pinned. For the [qualification and limitations](GRANITE_RTN_MIXED.md),
+the physical worker may not mount any original expert weights.
+
 ## Open decisions for Linux evidence
 
 HQLF0001 is an experimental detached stage-2 catalog only for the
