@@ -1,8 +1,13 @@
 import unittest
-from harpq.micro_teacher import Teacher64,parse_inputs,row_loss
+from harpq.micro_teacher import Teacher64,parse_inputs,row_loss,oracle_inputs
 
 
 class TeacherTests(unittest.TestCase):
+    def test_oracle_prefix_removes_only_the_future_positions(self):
+        text=' '.join(map(str,range(64)))
+        self.assertEqual(oracle_inputs(text,True),list(range(16)))
+        self.assertEqual(oracle_inputs(text,False),list(range(64)))
+        with self.assertRaises(ValueError):oracle_inputs(text+' 64',True)
     def test_archived_loss_is_next_token_not_self_prediction(self):
         import numpy as np
         ids=[1,0]*32+[1];x=np.zeros((64,32000),dtype=np.float32)

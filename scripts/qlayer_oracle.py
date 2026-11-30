@@ -42,12 +42,12 @@ def run(a):
     net,state,order,_,_=attach_shared(a.shared,idx,e);state.prefix="micro"
     if getattr(a,"teacher64",False):
         import sys
-        from harpq.micro_teacher import parse_inputs
+        from harpq.micro_teacher import oracle_inputs
         if a.wiki.exists() or a.play.exists() or a.own_wire:raise ValueError("invalid teacher oracle")
-        ids=parse_inputs(sys.stdin.read(2048))
+        ids=oracle_inputs(sys.stdin.read(2048),a.prefix_only)
         y=net(input_ids=torch.tensor([ids],device="cuda"),use_cache=False)
         if (state.names!=order or len(order)!=224 or e.gate is not None or len(e.capture)!=32
-                or y.logits.shape!=(1,64,32000) or y.past_key_values is not None
+                or y.logits.shape!=(1,len(ids),32000) or y.past_key_values is not None
                 or e.read!=sum(sum(idx[n]["size"][:e.depths[n]]) for n in order)):
             raise ValueError("incomplete matched-history oracle")
         c=np.stack([e.capture[i][0] for i in range(32)],axis=1)
@@ -70,4 +70,5 @@ if __name__=="__main__":
     for k in ("packs","shared","maps","fit","crc","wiki","play","out"):p.add_argument(k,type=Path)
     p.add_argument("--own-wire",action="store_true")
     p.add_argument("--teacher64",action="store_true")
+    p.add_argument("--prefix-only",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

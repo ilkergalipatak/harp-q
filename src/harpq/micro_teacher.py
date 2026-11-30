@@ -25,6 +25,11 @@ def row_loss(logits,ids):
     return float(token_losses(logits[None],np.asarray(ids[1:])[None]).mean())
 
 
+def oracle_inputs(text,prefix_only):
+    ids=parse_inputs(text)
+    return ids[:16] if prefix_only else ids
+
+
 class Teacher64:
     def __init__(self,ids):
         if len(ids)!=64 or not all(type(x) is int and 0<=x<32000 for x in ids):

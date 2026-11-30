@@ -13,7 +13,8 @@ from harpq.qlang import depth
 from qcompact_oracle import MANIFEST
 
 def launch(a):
-    teacher=a.mode=="teacher64"
+    teacher=a.mode=="teacher64";prefix_only=getattr(a,"oracle_prefix_only",False)
+    if prefix_only and not teacher:raise ValueError("prefix-only is a teacher64 oracle diagnostic")
     if teacher!=bool(getattr(a,"quality_panels",None)):raise ValueError("teacher64 requires both sealed panels")
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
@@ -52,8 +53,9 @@ def launch(a):
         jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
     elif wire:
         jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if teacher or a.mode=="prompt-wire"]
-        jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
-                 ((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))]
+        if not prefix_only:
+            jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
+                     ((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
     elif a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan"):
         prefix,arms={"host-full":("full",("gpu","host")), "scan-clock":("scan",("original","probe")),
@@ -137,6 +139,7 @@ def launch(a):
             ids=first_row(a.quality_panels[("wiki","play").index(key)],key)
             stream={"input":" ".join(map(str,ids[:64])).encode("ascii")}
             cmd+=["--teacher64"];argv+=["--teacher64"]
+            if prefix_only:argv+=["--prefix-only"]
             if b is not None:argv+=["--layer-prefill"]
         elif wire:
             from io import BytesIO
@@ -169,6 +172,7 @@ def launch(a):
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64"))
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
+    p.add_argument("--oracle-prefix-only",action="store_true")
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
     p.add_argument("--cold-fixture",type=Path);p.add_argument("--cold-seal")
