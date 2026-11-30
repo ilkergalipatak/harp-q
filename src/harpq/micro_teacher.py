@@ -5,12 +5,22 @@ from .lazy_experts import bound_bytes
 from .qconfirm import PANEL
 
 PANELS={'wiki':PANEL,'play':'5bbee6dc7787fae9c68822ebdb6b76f2986e7ad09011bb1d6dd1447e772c1a90'}
+SENTINELS=(64,192,320,448)
+
+def sentinel_jobs():
+    return [(k,row,role) for j,row in enumerate(SENTINELS)
+            for k in (('wiki','play') if j%2==0 else ('play','wiki')) for role in ('dense','physical')]
+
+
+def panel_row(path,key,row):
+    if type(row) is not int or row not in (0,*SENTINELS):raise ValueError("not a registered teacher row")
+    a=np.load(BytesIO(bound_bytes(path,PANELS[key],1<<20)),allow_pickle=False)
+    if a.dtype!=np.int64 or a.shape!=(512,65):raise ValueError("wrong confirmation panel")
+    return a[row].tolist()
 
 
 def first_row(path,key):
-    a=np.load(BytesIO(bound_bytes(path,PANELS[key],1<<20)),allow_pickle=False)
-    if a.dtype!=np.int64 or a.shape!=(512,65):raise ValueError("wrong confirmation panel")
-    return a[0].tolist()
+    return panel_row(path,key,0)
 
 
 def parse_inputs(text):
