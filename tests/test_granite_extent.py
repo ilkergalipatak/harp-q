@@ -2,12 +2,23 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import numpy as np
 
-from harpq.granite_extent import bundle,span
+from harpq.granite_extent import bundle,span,check_ranges
 from harpq.granite_rtn_wire import projection_bill
 
 
 class GraniteExtentTests(unittest.TestCase):
+    def test_physical_calls_and_offsets_not_just_payload_bytes(self):
+        a,h=projection_bill("input",3);b,j=projection_bill("output",3);c,k=projection_bill("output",4)
+        trace=np.array([[0,5,0,3,3,a,h,0],[0,5,1,4,4,c-b,k,2],[0,9,1,3,3,0,0,1]])
+        n=a+c-b
+        for layout,observed in (("extents",[2,2,n,b]),("stages",[4,4,n,0])):
+            check_ranges(trace,layout,observed)
+            for i in range(4):
+                wrong=observed.copy();wrong[i]+=1
+                with self.assertRaises(ValueError):check_ranges(trace,layout,wrong)
+
     def test_only_requested_prefix_and_only_missing_suffix(self):
         for part in ("input","output"):
             base,base_gpu=projection_bill(part,3)

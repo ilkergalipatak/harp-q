@@ -2,6 +2,7 @@
 from hashlib import sha256
 from os import link
 from tempfile import NamedTemporaryFile
+import numpy as np
 from .granite_progressive import name_for
 from .granite_rtn_wire import projection_bill
 
@@ -13,6 +14,27 @@ def span(part,prior,depth):
     file,h2d=projection_bill(part,depth)
     off,hbase=projection_bill(part,3) if prior else (0,0)
     return off,file-off,h2d-(hbase if prior==1 else 0),depth-(3 if prior else 0)
+
+
+def check_ranges(trace,layout,observed):
+    """Compare counters at the open/pread sites with the routed fetches for a token."""
+    rows=np.asarray(trace)
+    if layout not in ("stages","extents") or rows.ndim!=2 or rows.shape[1]!=8:
+        raise ValueError("invalid range trace")
+    part,depth,actual,file,h2d,tier=rows[:,2:].T
+    if (not np.array_equal(depth,actual) or not np.isin(depth,[3,4]).all()
+            or not np.isin(tier,[0,1,2]).all() or not np.isin(part,[0,1]).all()):
+        raise ValueError("unexpected projection/depth/tier")
+    counts=offsets=0
+    for p,name in enumerate(("input","output")):
+        for t in range(3):
+            for d in (3,4):
+                mask=(part==p)&(tier==t)&(depth==d)
+                off,n,h,stages=span(name,t,d);m=int(mask.sum())
+                if not np.all((file[mask]==n)&(h2d[mask]==h)):raise ValueError("changed byte bill")
+                counts+=m*(stages if layout=="stages" else int(n>0))
+                if n and layout=="extents":offsets+=off*m
+    if list(observed)!=[counts,counts,int(file.sum()),offsets]:raise ValueError("physical call ledger differs")
 
 
 def bundle(source,dest,layer,expert,part,pins):

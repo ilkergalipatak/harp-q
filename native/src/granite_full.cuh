@@ -90,11 +90,13 @@ struct State {
 int main(int argc,char** argv)try {
     using namespace full;
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
-    bool cached=argc==9 && std::string(argv[5])=="--prefix-cache";
+    bool extents=argc==9 && std::string(argv[5])=="--extent-io";
+    bool observe=extents || (argc==9 && std::string(argv[5])=="--stage-io");
+    bool cached=observe || (argc==9 && std::string(argv[5])=="--prefix-cache");
     if(argc!=5 && !reset_only && !cached)return 2;
     int pairs=1;
     if(cached){std::string n=argv[8];need(n=="1" || n=="5","cache periods");pairs=n=="5"?5:1;}
-    gn::Reader reader(argv[1],argv[2]);need(gx_probe(),"GPU allocation probe");
+    gn::Reader reader(argv[1],argv[2],extents);need(gx_probe(),"GPU allocation probe");
     struct End{~End(){gx_report();}} report;
     Engine g;Shared shared(argv[3]);State s;
     if(cached)g.cache=std::make_unique<PrefixCache>(argv[6],argv[7]);
@@ -105,6 +107,7 @@ int main(int argc,char** argv)try {
     for(int request=0;request<2*pairs;++request)for(int pos=0;pos<C;++pos){
         need(bool(std::cin>>token)&&token>=0&&token<V,"token");
         auto step_before=(reset_only||cached)?read_bytes():0;
+        auto prior=reader.calls;
         std::chrono::steady_clock::time_point started;
         if(cached){started=std::chrono::steady_clock::now();if(pos==0)g.cache->clear();}
         if(pos==0){cudaok(cudaMemset(s.keys,0,L*C*512*sizeof(B)));cudaok(cudaMemset(s.values,0,L*C*512*sizeof(B)));}
@@ -131,6 +134,9 @@ int main(int argc,char** argv)try {
             auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
             std::fprintf(stderr,"GNCACHE %d %d %lld %zu %zu %lld\n",request,pos,read_bytes()-step_before,
                          g.cache->owned[0],g.cache->owned[1],static_cast<long long>(ns));
+            if(observe)std::fprintf(stderr,"GNRANGE %d %d %d %zu %zu %zu %zu\n",request,pos,int(extents),
+                reader.calls.opens-prior.opens,reader.calls.reads-prior.reads,
+                reader.calls.bytes-prior.bytes,reader.calls.offsets-prior.offsets);
         }
         if(reset_only)std::fprintf(stderr,"GNSTEP %d %d %lld\n",request,pos,read_bytes()-step_before);
     }

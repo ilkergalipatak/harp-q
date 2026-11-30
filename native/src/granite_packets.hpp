@@ -45,16 +45,24 @@ using Parents=std::array<Hash,8>;
 struct Projection {int depth=0;size_t file=0;std::vector<Byte> body;Parents w6{};};
 struct Reader {
     static constexpr int hdr=120;
+    struct Calls {size_t opens=0,reads=0,bytes=0,offsets=0;} calls;
+    static constexpr int frame_size(int cols,int stage){
+        return (hdr+cols*(stage?32:40)+4095)/4096*4096;
+    }
+    static constexpr int end(int cols,int depth){
+        return depth?8*(frame_size(cols,0)+(depth-1)*frame_size(cols,1)):0;
+    }
     std::map<std::string,std::array<std::string,4>> index;
     std::string root;
+    bool extents;
     std::unique_ptr<Byte,decltype(&std::free)> raw{nullptr,&std::free};
-    Reader(const std::string& idx,const std::string& pack):root(pack){
+    Reader(const std::string& idx,const std::string& pack,bool joined=false):root(pack),extents(joined){
         auto v=small(idx,600000,"9666edfb9cb5d49f72fe625547fe69d09432165c1d02a1df6641c01a1622951d");
         std::istringstream in(std::string(v.begin(),v.end()));std::string name,extra;
         for(int l=0;l<24;++l)for(int e=0;e<32;++e)for(int p=0;p<2;++p){
             need(bool(in>>name)&&name==matrix(l,e,p),"index order");for(auto& s:index[name])need(bool(in>>s)&&s.size()==64,"stage pin");
         }need(!(in>>extra),"index tail");
-        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,8*45056),"stage buffer");raw.reset(static_cast<Byte*>(ptr));
+        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,end(1024,extents?4:1)),"stage buffer");raw.reset(static_cast<Byte*>(ptr));
     }
     Projection load(int l,int e,int p,int depth){
         return range(l,e,p,0,depth,{});
@@ -63,20 +71,42 @@ struct Reader {
         return range(l,e,p,3,4,w6);
     }
 private:
+    bool read_image(int fd,int n,int offset){
+        if(pread(fd,raw.get(),n,offset)!=n)return false;
+        ++calls.reads;calls.bytes+=n;calls.offsets+=offset;return true;
+    }
+    int read_extent(const std::string& path,int cols,int start,int depth){
+        int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
+        need(fd>=0,"extent open "+path);++calls.opens;
+        struct stat st{};int available=1;
+        bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode);
+        while(available<=4 && end(cols,available)!=st.st_size)++available;
+        ok=ok && available<=4;
+        int stop=std::min(depth,available),offset=end(cols,start);
+        if(ok && stop>start)ok=read_image(fd,end(cols,stop)-offset,offset);
+        int rc=close(fd);need(ok&&!rc,"extent length/read "+path);return stop;
+    }
     Projection range(int l,int e,int p,int start,int depth,Parents parent){
         const auto name=matrix(l,e,p);const auto id=sha(name.data(),name.size());const int cols=p?512:1024;
         need(depth>=1&&depth<=4,"precision");Projection r;r.depth=start;
+        auto prefix=root+"/"+name+".";
+        std::string joined;
+        if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth);}
         for(int s=start;s<depth;++s){
-            auto path=root+"/"+name+"."+std::to_string(s);
-            int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
-            if(fd<0 && errno==ENOENT && s>0)break;
-            need(fd>=0,"stage open "+path);struct stat st{};
-            int b=cols*(s?32:40),f=(hdr+b+4095)/4096*4096,n=8*f;
-            bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_size==n&&pread(fd,raw.get(),n,0)==n;
-            int rc=close(fd);need(ok&&!rc,"stage length/read "+path);
-            need(hex(sha(raw.get(),n))==index.at(name)[s],"stage digest "+path);
+            auto path=extents?joined:prefix+std::to_string(s);
+            int b=cols*(s?32:40),f=frame_size(cols,s),n=8*f;
+            auto image=raw.get();
+            if(extents)image+=end(cols,s)-end(cols,start);
+            else {
+                int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
+                if(fd<0 && errno==ENOENT && s>0)break;
+                need(fd>=0,"stage open "+path);++calls.opens;struct stat st{};
+                bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_size==n&&read_image(fd,n,0);
+                int rc=close(fd);need(ok&&!rc,"stage length/read "+path);
+            }
+            need(hex(sha(image,n))==index.at(name)[s],"stage digest "+path);
             for(int j=0;j<8;++j){
-                auto h=raw.get()+j*f,a=h+hdr;auto body=sha(a,b);
+                auto h=image+j*f,a=h+hdr;auto body=sha(a,b);
                 need(!std::memcmp(h,"HQRG3201",8)&&u32(h+8)==unsigned(j*128)&&u32(h+12)==unsigned(cols)&&u32(h+16)==unsigned(s)
                      && !std::memcmp(h+20,id.data(),32)&&!std::memcmp(h+52,parent[j].data(),32)&&!std::memcmp(h+84,body.data(),32)
                      && u32(h+116)==crc(a,b)&&std::all_of(a+b,h+f,[](Byte z){return !z;}),"frame authenticity "+path);

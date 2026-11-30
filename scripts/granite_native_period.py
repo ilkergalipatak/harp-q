@@ -31,6 +31,7 @@ def run(a):
     if a.slots and (a.reset_only or not a.shared):raise ValueError("cache experiment needs native always-refine")
     if a.pairs!=1 and not a.slots:raise ValueError("clock needs cache-capable worker")
     if bool(a.histories)!=bool(a.history_sha) or (a.histories and not a.slots):raise ValueError("invalid workload arguments")
+    if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
     data=None
     if a.shared:
         if any((a.capture/k).exists() for k in ("inputs.u16","routers.u16")):
@@ -39,7 +40,8 @@ def run(a):
         if a.reset_only:cmd.append("--reset-only")
         data=b"1318 4253 28089 821 225 35 34\n16016 3741 20573 1412 322 13587 438\n"
         if a.slots:
-            slot_pin=digest(a.slots);cmd.extend(("--prefix-cache",a.slots,slot_pin,str(a.pairs)))
+            mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
+            slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
             if a.histories:data=workload(a.histories,a.history_sha,a.pairs)
@@ -59,6 +61,7 @@ def run(a):
         if a.reset_only:result["policy"]="reset"
         if a.slots:result.update(policy="prefix-cache",map_sha=slot_pin,pairs=a.pairs)
         if a.histories:result.update(history_sha=a.history_sha,interval_ns=[started,stopped])
+        if a.layout:result["layout"]=a.layout
     path=a.out/"period.json"
     with path.open("x") as f:json.dump(result,f,sort_keys=True)
     print(digest(path),result["rc"],result["peak"],flush=True)
@@ -70,4 +73,5 @@ if __name__=="__main__":
     p.add_argument("pin");p.add_argument("--shared",type=Path);p.add_argument("--reset-only",action="store_true")
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
+    p.add_argument("--layout",choices=("stages","extents"))
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())
