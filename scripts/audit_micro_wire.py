@@ -16,6 +16,10 @@ from harpq.qswap import PINS
 HOST="eb829cf8b136e8a9bb0b6d91c4637fd908fe5a8572888872bf6a3cc45bde7562"
 PERIODS=("g4-oracle-wiki","g4-oracle-play","g2-physical-wiki","g4-physical-play","g4-physical-wiki","g2-physical-play")
 
+def check_policy(record):
+    for field,expected in dict(budget="small",placement="row",mode="scan",up_band_pages=8,threads=8).items():
+        if record.get(field)!=expected:raise ValueError("wrong physical policy: "+field)
+
 def audit(root,swap,host,ledger):
     prior=read(host,HOST);pairs=[line.split() for line in ledger.read_text().splitlines()]
     pins={path:pin for pin,path in pairs}
@@ -45,12 +49,12 @@ def audit(root,swap,host,ledger):
         if role=="oracle":
             require(r["inputs"]==ids and r["emitted"]==tokens);dense[key]=(ids,x,c);continue
         previous=prior["periods"][f"g{g}-r0-eight-exact"];expected=previous["panels"][key]
+        check_policy(r)
         require(r["host_admission"]==dict(gib=g,scope=end["scope"],total_gpu_cap_verified=False)
                 and r["pool"]==previous["pool"] and 0<r["host_peak"]<=end["peak"] and
                 r["host_cap"]==g<<30 and r["swap_cap"]==r["memory_events"]["oom"]==r["memory_events"]["oom_kill"]==0
                 and 0<r["gpu_allocated_peak"]<=r["peak_reserved"]<=r["gpu_allocator_cap"]==admission_limits(g)[2]
                 and (r["kernel"],r["leaf_queue_kernel"],r["package"],r["index"])==(LIB,QUEUE,PKG,INDEX)
-                and (r["budget"],r["placement"],r["mode"],r["up_band_pages"],r["threads"])==("small","row","scan",8)
                 and r["host_kernel"] is None and r["static_gpu"]==0 and set(r["panels"])=={"own"})
         steps=r["panels"]["own"]["steps"];require(len(steps)==n)
         for i,step in enumerate(steps):

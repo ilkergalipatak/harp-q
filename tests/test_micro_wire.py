@@ -8,6 +8,15 @@ from harpq.micro_wire import OwnStream
 
 
 class MicroWireTests(unittest.TestCase):
+    def test_wire_policy_checks_threads_and_band_width_independently(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+        try:from audit_micro_wire import check_policy
+        finally:sys.path.pop(0)
+        r=dict(budget="small",placement="row",mode="scan",up_band_pages=8,threads=8)
+        check_policy(r)
+        for k,v in (("up_band_pages",1),("threads",1),("placement","full")):
+            with self.assertRaises(ValueError):check_policy({**r,k:v})
+
     def test_page_set_difference_only_on_last_generated_position_is_not_missed(self):
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
         try:from audit_qcompact import compare_outputs
