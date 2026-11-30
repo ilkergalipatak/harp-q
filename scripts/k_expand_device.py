@@ -27,13 +27,15 @@ class PackedExpand:
             return out
 
 
-def install(engine,lib):
+def install(engine,lib,clock=None):
     op=PackedExpand(lib);original=engine.matrix;engine.expanded=[]
     def matrix(name,depth,certify=False,*,row_offset=None):
         if certify or row_offset is not None or not name.startswith("blk."):
             return original(name,depth,certify,row_offset=row_offset)
         m=engine.index[name];planes=engine.planes(name,depth)
+        if clock is not None:clock.start(name,len(planes))
         out=op(m["kind"],planes,*m["shape"])
+        if clock is not None:clock.expanded()
         engine.dense_keys.append(name);engine.expanded.append([name,len(planes)])
         return out
     engine.matrix=matrix

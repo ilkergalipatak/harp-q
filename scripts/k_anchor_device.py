@@ -72,7 +72,11 @@ class Engine:
     def linear(self,name,x,arm):
         key=self.mapping[name];m=self.index[key]
         depth=len(WIDTH[m['kind']]) if arm=='full' else 2
-        y=torch.nn.functional.linear(x,self.matrix(key,depth))
+        clock=getattr(self,"prompt_clock",None)
+        if clock is None:
+            y=torch.nn.functional.linear(x,self.matrix(key,depth))
+        else:
+            y=clock.linear(key,x,self.matrix(key,depth))
         # b6000 HF->GGUF interleaves head coordinates for rotary Q and K.
         if '.attn_q.' in key or '.attn_k.' in key:
             return y.reshape(*y.shape[:-1],-1,64,2).transpose(-1,-2).reshape_as(y)

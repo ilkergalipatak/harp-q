@@ -22,6 +22,9 @@ class TransferMonitor(PathMonitor):
                 s["cold_jobs"],self.engine.cold_jobs=self.engine.cold_jobs,[]
             if getattr(self.engine,"expanded",None):
                 s["expanded"],self.engine.expanded=self.engine.expanded,[]
+                if getattr(self.engine,"prompt_clock",None) is not None:
+                    s["prompt_events"]=self.engine.prompt_clock.finish()
+                    self.engine.prompt_clock=None
                 if getattr(self,"copy_clock",None) is not None:
                     s["cold_copy"]=self.copy_clock.finish()
                     self.copy_clock=None
@@ -51,12 +54,15 @@ if __name__ == "__main__":
     p.add_argument("--native-auth",choices=("serial","parallel","paced","overlap"),help="count first-read checks with native prefill fixed")
     p.add_argument("--copy-trace",action="store_true",help="time serial cold read/verify and pageable host staging/upload calls")
     p.add_argument("--attestation",nargs=2,metavar=("TABLE","PUBLISHER_PIN"))
+    p.add_argument("--prompt-events",action="store_true",help="profile only the 16-token attested prefill")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
     p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    if a.prompt_events and not (a.attestation and a.gib==4 and a.attention_layout and not a.curve48):
+        p.error("prompt clock requires the selected short 4 GiB attestation path")
     if a.attestation and (a.native_auth!="parallel" or a.copy_trace or a.stripe):
         p.error("enrollment study requires the qualified parallel-auth configuration")
     if a.copy_trace and (a.native_auth!="parallel" or a.stripe or a.curve48):
@@ -169,7 +175,10 @@ if __name__ == "__main__":
             mon.engine = cls(*args, **opts, library=a.kernel, reader_type=reader)
             if a.expand_lib:
                 from k_expand_device import install
-                install(mon.engine,a.expand_lib)
+                if a.prompt_events:
+                    from k_prompt_events import PromptEvents
+                    mon.engine.prompt_clock=PromptEvents()
+                install(mon.engine,a.expand_lib,getattr(mon.engine,"prompt_clock",None))
             if a.attention_layout:
                 from harpq.k_place import attention_layout
                 from harpq.k_resident import cost
@@ -179,7 +188,7 @@ if __name__ == "__main__":
                 e.capacity=e.staging_capacity()
                 if a.stage_budget:e.configure_stage(a.stage_budget)
             mon.engine.reader.select(mon.engine.reader.index.keys() - mon.engine.slots.keys())
-            if a.copy_trace:
+            if a.copy_trace or a.prompt_events:
                 from harpq.k_copy_trace import ColdCopyTrace
                 mon.copy_clock=ColdCopyTrace(mon.engine)
         return mon.engine
