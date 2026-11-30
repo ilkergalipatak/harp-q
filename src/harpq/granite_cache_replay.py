@@ -7,7 +7,7 @@ from .granite_rtn_wire import projection_bill
 def expected_trace(ids,priority,g):
     x=_routes(ids);priority=np.asarray(priority)
     if (x.ndim!=3 or priority.shape!=(x.shape[1],32) or
-            not np.all(np.sort(priority,axis=1)==np.arange(32)) or g not in (0,2,4)):
+            not np.all(np.sort(priority,axis=1)==np.arange(32)) or g not in (0,1,2,4)):
         raise ValueError("invalid placement")
     n,layers,_=x.shape;rows=[];per=np.zeros((n,2),dtype="i8");owned=np.zeros(2,dtype="i8")
     for l in range(layers):

@@ -12,10 +12,11 @@ struct PrefixCache {
     PrefixCache(const char* path,const char* pin):placement(gn::small(path,768,pin)){
         need(placement.size()==768,"cache map size");
         bool zero=std::all_of(placement.begin(),placement.end(),[](U v){return v==0;});
+        const int g=zero?0:(HARPQ_GRANITE_CAP_MIB==288?1:2);
         for(int l=0;l<24;++l){
             auto it=placement.begin()+32*l;
-            need(std::count(it,it+32,0)==(zero?32:26) && std::count(it,it+32,1)==(zero?0:2)
-                 && std::count(it,it+32,2)==(zero?0:4),"cache placement quota");
+            need(std::count(it,it+32,0)==32-3*g && std::count(it,it+32,1)==g
+                 && std::count(it,it+32,2)==2*g,"cache placement quota");
         }
     }
     void clear(){slots.clear();owned[0]=owned[1]=0;}

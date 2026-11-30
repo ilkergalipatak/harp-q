@@ -18,8 +18,8 @@ PRIOR=("4b289d0253b6aab4256748652a5cdb827822b1b08da1cf4c4976a5f8b8b066f9",
        "f74dc67e301ea4485afa56b0c4413287e1e15600aedba16d0a31c8cb98f2a9ab")
 
 
-def reference(w,order,tiers,enabled,*,archived=True):
-    ids=np.asarray(w["ordered"]);raw,per,peak=expected_trace(ids,order,2 if enabled else 0)
+def reference(w,order,tiers,enabled,*,archived=True,width=2):
+    ids=np.asarray(w["ordered"]);raw,per,peak=expected_trace(ids,order,width if enabled else 0)
     if archived:require(raw==w["io"] and np.array_equal(peak,w["payload"]),"archived expert trace mismatch")
     trace=np.empty((7,24,2,8,8),np.int64);sizes=np.zeros((7,2),np.int64);seen=set()
     for t in range(7):
@@ -66,17 +66,23 @@ def worker(d,cell,pairs,pin,exe,cr,ranks,base_peak):
                 full_score_rows=n*7,ordered_routes=n*7*24,projection_fetches=n*7*384),ns
 
 
-def scope(d,r,table,pairs,exe):
-    require(r["rc"]==r["swap"]==0 and not r["debug"] and r["host_cap"]==384<<20 and 0<r["peak"]<=r["host_cap"]
+def check_guard(probe,budget,device):
+    require(device in (288,320) and probe==[[device<<20,(device*5//8)<<20,2]],"missing device guard")
+    (cap,engine,total,vmm,managed,denied),=budget
+    require(cap==device<<20 and 0<engine<=cap and vmm==managed==denied==0,"GPU envelope")
+    return engine,total
+
+
+def scope(d,r,table,pairs,exe,*,tight=False):
+    host,device=(224,288) if tight else (384,320)
+    require(r["rc"]==r["swap"]==0 and not r["debug"] and r["host_cap"]==host<<20 and 0<r["peak"]<=r["host_cap"]
             and (r["policy"],r["map_sha"],r["pairs"],r["exe"])==("prefix-cache",sha256(table).hexdigest(),pairs,exe)
             and all(sha256_file(d/f)==r[k] for f,k in (("native.log","log"),("routes.bin","routes"),
                         ("scores.bin","scores"),("io.txt","io"))),"worker seals or scope")
     events=dict(v.split() for v in r["events"].splitlines());require(events["oom"]==events["oom_kill"]=="0","OOM")
     log=(d/"native.log").read_text().splitlines()
     def lines(tag):return [list(map(int,v.split()[1:])) for v in log if v.startswith(tag+" ")]
-    require(lines("GXPROBE")==[[320<<20,200<<20,2]],"missing device guard")
-    (cap,engine,total,vmm,managed,denied),=lines("GXBUDGET")
-    require(cap==320<<20 and 0<engine<=cap and vmm==managed==denied==0,"GPU envelope")
+    engine,total=check_guard(lines("GXPROBE"),lines("GXBUDGET"),device)
     return log,engine,total
 
 

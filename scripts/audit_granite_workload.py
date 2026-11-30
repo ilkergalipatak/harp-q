@@ -7,6 +7,7 @@ from audit_granite_control import GPU,read,require
 from audit_granite_native_cache import SLOTS,scope,reference
 from harpq.granite_full import exact_rows
 from harpq.granite_native_cache import slot_map
+from harpq.granite_rtn_placement import replay
 from harpq.integrity import sha256_file
 
 PROMPTS="c4bef186e7f7648989dbe04e73492fd09665d79414686ac928f6481f2a482fd5"
@@ -14,7 +15,9 @@ ORACLE="02c22108f4c1efa834eb23be5a32bc266b2d475ced396b55797966631ff2bd67"
 EXE="8cc423964bd6510164e0db30a9c0500fb972f908f2c0ca60dda9542cfe454f38"
 
 
-def wave(root,d,cell,wave,rev,pin,exe=EXE):
+def wave(root,d,cell,wave,rev,pin,exe=EXE,*,tight=False):
+    width=1 if tight else 2
+    require(cell in ("zero",f"frequency{width}",f"seeded{width}"),"wrong placement for envelope")
     prompts=read(root/"input/prompts.json",PROMPTS);o=read(root/"oracle/oracle.json",ORACLE)
     require((o["policy"],o["gpu"],o["prompts"])==("dynamic",GPU,PROMPTS) and
             [v[:4] for v in o["inputs"][2:]]==prompts["prompts"],"changed oracle inputs")
@@ -26,8 +29,8 @@ def wave(root,d,cell,wave,rev,pin,exe=EXE):
     require([[int(t) for t in row.split()] for row in r["inputs"]]==rows and
             r["history_sha"]==sha256(("".join(" ".join(map(str,row))+"\n" for row in rows)).encode()).hexdigest(),
             "changed ID stream")
-    ranks=read(root.parent.parent/"rtn-cache-v1/ranks.json",SLOTS);order=ranks["seeded" if cell=="seeded2" else "frequency"]
-    table=slot_map(order,cell!="zero");log,peak,total=scope(d,r,table,5,exe)
+    ranks=read(root.parent.parent/"rtn-cache-v1/ranks.json",SLOTS);order=ranks["seeded" if cell.startswith("seeded") else "frequency"]
+    table=slot_map(order,cell!="zero",width=width);log,peak,total=scope(d,r,table,5,exe,tight=tight)
     def logs(tag):return np.array([list(map(int,v.split()[1:])) for v in log if v.startswith(tag+" ")])
     z=np.memmap(d/"scores.bin","<f4",mode="r").reshape(10,7,49152)
     ids=np.fromfile(d/"routes.bin","<i4").reshape(10,7,24,8)
@@ -38,7 +41,11 @@ def wave(root,d,cell,wave,rev,pin,exe=EXE):
         w=o["witness"][q];ref=np.asarray(w["ordered"]);same=(ids[i]==ref).all(-1)
         require(all(exact_rows(want[q],w["logits"])) and np.array_equal(want[q,3:6].argmax(1),rows[i][4:]),"not actual greedy continuation")
         exact=np.array(exact_rows(z[i],w["logits"]));top=(z[i].argmax(1)==want[q].argmax(1))
-        trace,per,size=reference(dict(ordered=ids[i]),order,np.frombuffer(table,"u1").reshape(24,32),cell!="zero",archived=False)
+        trace,per,size=reference(dict(ordered=ids[i]),order,np.frombuffer(table,"u1").reshape(24,32),cell!="zero",archived=False,width=width)
+        if tight:
+            g=width if cell!="zero" else 0
+            forecast=replay(ref[None],order,g,2*g)
+            require(per.sum(0).tolist()==[forecast["file"],forecast["h2d"]],"published forecast differs")
         require(np.array_equal(trace,tr[i]) and np.array_equal(size,s[i,:,3:5]) and np.all(s[i,:,0]==i) and
                 np.array_equal(s[i,:,1],np.arange(7)) and np.all(s[i,:,2]>=per[:,0]) and np.all(s[i,:,5]>0),
                 "actual route, packets, bytes or allocation differ")
@@ -54,7 +61,9 @@ def wave(root,d,cell,wave,rev,pin,exe=EXE):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("root",type=Path);p.add_argument("folder");p.add_argument("cell",choices=("zero","frequency2","seeded2"))
+    p.add_argument("root",type=Path);p.add_argument("folder");p.add_argument("cell",choices=("zero","frequency2","seeded2","frequency1","seeded1"))
     p.add_argument("wave",type=int,choices=(0,1));p.add_argument("reverse",type=int,choices=(0,1));p.add_argument("pin")
     p.add_argument("--exe",default=EXE)
-    a=p.parse_args();print(json.dumps(wave(a.root,a.root/a.folder,a.cell,a.wave,a.reverse,a.pin,a.exe),sort_keys=True))
+    p.add_argument("--tight",action="store_true")
+    a=p.parse_args();ref=a.root.parent/"workload16-v1" if a.tight else a.root
+    print(json.dumps(wave(ref,a.root/a.folder,a.cell,a.wave,a.reverse,a.pin,a.exe,tight=a.tight),sort_keys=True))

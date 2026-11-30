@@ -2,15 +2,16 @@
 import numpy as np
 
 
-def slot_map(order,enabled):
+def slot_map(order,enabled,*,width=2):
+    if type(width)!=int or width not in (1,2):raise ValueError("unsupported native cache width")
     ranks=np.asarray(order)
     if (ranks.shape!=(24,32) or not np.issubdtype(ranks.dtype,np.integer) or
             not np.all(np.sort(ranks,axis=1)==np.arange(32))):
         raise ValueError("expected all 32 experts in each layer")
     table=np.zeros((24,32),np.uint8)
     if enabled:
-        np.put_along_axis(table,ranks[:,:2],1,axis=1)
-        np.put_along_axis(table,ranks[:,2:6],2,axis=1)
+        np.put_along_axis(table,ranks[:,:width],1,axis=1)
+        np.put_along_axis(table,ranks[:,width:3*width],2,axis=1)
     return table.tobytes()
 
 

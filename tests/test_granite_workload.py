@@ -7,9 +7,17 @@ import numpy as np
 from harpq.granite_workload import choose,clock_panel,traffic_panel
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from granite_native_period import workload
+from audit_granite_native_cache import check_guard
 
 
 class WorkloadTests(unittest.TestCase):
+    def test_tight_receipt_needs_both_probe_denials_and_exact_guard(self):
+        def verify(cap,part,blocked,measured,denied=0):
+            check_guard([[cap<<20,part<<20,blocked]],[[measured<<20,277<<20,300<<20,0,0,denied]],288)
+        verify(288,180,2,288)
+        for case in ((320,200,2,320),(288,180,1,288),(288,180,2,320),(288,180,2,288,1)):
+            with self.assertRaises(ValueError):verify(*case)
+
     def test_frozen_strata_reject_duplicates_and_specials(self):
         stream=list(range(256));old=[stream[32:39],stream[100:112]]
         starts,rows=choose(stream,old,{0,31,120},16)

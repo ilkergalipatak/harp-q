@@ -16,7 +16,7 @@ namespace {
 #define HARPQ_GRANITE_CAP_MIB 640
 #endif
 constexpr size_t MiB=1u<<20,cap=HARPQ_GRANITE_CAP_MIB*MiB;
-static_assert(cap==640*MiB || cap==320*MiB);
+static_assert(cap==640*MiB || cap==320*MiB || cap==288*MiB);
 struct Ledger {
     std::mutex mu;
     size_t used=0,peak=0,runtime=0,vmm=0,managed=0,rejected=0;

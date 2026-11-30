@@ -70,4 +70,4 @@ if __name__=="__main__":
     p.add_argument("pin");p.add_argument("--shared",type=Path);p.add_argument("--reset-only",action="store_true")
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
-    p.add_argument("--host",type=int,choices=(384,1536),default=384);run(p.parse_args())
+    p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())
