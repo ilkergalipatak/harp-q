@@ -1,16 +1,22 @@
 # HARP-Q handoff
 
-**WSL page clamp complete; autonomous sentinels started.**
+**WSL autonomous sentinels complete; all 16 model scopes closed.**
+[Eight new physical 64-position histories](MISTRAL_PHYSICAL_SENTINELS.md#result-all-eight-streamed-histories-passed-the-q4-comparison-depends-on-the-text)
+all passed both numerical and archived-loss checks. Zero changed sets, 15
+within-set rank changes, zero changed greedy IDs. Physical vs Q4_K_M on the
+four-window source subsets: WikiText −0.7609% PPL, Shakespeare +2.5058%.
+Mac replay SHA matches the WSL report. Do not treat this as restoring old
+row-zero parity or as a full-panel physical quality or latency claim.
+Next WSL GPU 0 slice: implement the [prompt-only independent generation
+check](MISTRAL_AUTONOMOUS_GENERATION_PLAN.md), registered at `76ab770`.
+
+**Prior WSL page clamp.**
 [Four causal interventions](MISTRAL_PAGE_CLAMP.md#result-prefill-choices-explain-most-of-this-wikitext-rows-error):
 WikiText prefill-only matched the all-clamp logits bit-for-bit and reduced
 the worst row error by 99.45%; decode-only still failed. Shakespeare logits
 did not change. The original autonomous failure stands. Mac replay matched
-WSL, 1,112 Linux Python tests passed. [Next eight physical histories](MISTRAL_PHYSICAL_SENTINELS.md)
-are in `qconfirm.935ocF/physical-sentinels-v1` on WSL GPU 0, worker
-`7f21177`, auditor `81c66b5`. Launch already issued: check the existing
-launcher process and `launch.log`/scope receipts before doing anything;
-do not start a second run. After 16 scopes, verify the ledger and full
-report, copy only score/receipt evidence, and independently replay on Mac.
+WSL, 1,112 Linux Python tests passed. The subsequent sentinel archives
+are in `qconfirm.935ocF/physical-sentinels-v1`, worker `7f21177`, auditor `81c66b5`.
 
 **Latest WSL Mistral selector diagnosis:** [first prefill/decode boundary checks](MISTRAL_TEACHER64.md#how-to-diagnose-a-changed-page-without-changing-the-selector).
 Six GPU 0 model reruns reproduced their uninstrumented score/selection archive

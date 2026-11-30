@@ -1,0 +1,5 @@
+# Relative to WSL qconfirm.935ocF. Archives contain numerical scores and receipts and are kept outside Git.
+367d4f130ae03def4741ce3463644da4d666a41f5013760ee3c157a624bcbac0  physical-sentinels-v1/receipts.sha256
+726f08aab604b2048c728d0db04559e1583102f18cc0526f9b89a6efa9803a53  physical-sentinels-v1/verified.json
+713371c94c21cf747d72f09edd29c15b34d289bf995fe9fbd998e63ac91e1e22  sentinel-replay-v1/first-half.tar.gz
+89a61dbfd94e842f049527d192811e9a56cd55f849e7f3b57fa7319a103f631a  sentinel-replay-v1/second-half.tar.gz

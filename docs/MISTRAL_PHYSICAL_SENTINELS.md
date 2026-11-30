@@ -31,6 +31,46 @@ with `--sentinel-rows` instead of clamp/capture flags, in a fresh study.
 Keep the two model processes in distinct scopes, the original teacher64
 row-zero results unchanged, and all logits and packet plans out of Git.
 
+## Result: all eight streamed histories passed; the Q4 comparison depends on the text
+
+All 16 isolated workers finished. WSL2/ext4, RTX 4090 GPU 0, driver 610.88,
+batch one, 4 GiB host RAM, no swap or OOM; largest physical-worker cgroup
+peak 3,758,309,376 bytes. No new weights and no forced choices. The physical
+path and dense64 reference had **zero changed page sets in 16,384
+position–layer decisions**, 15 within-set ranking changes, and identical
+top-1 choices at **512/512** teacher-forced positions. The largest absolute
+logit difference was 0.00053144 (limit 0.003), largest relative row-norm
+error 0.00002598 (limit 0.0001). All eight physical 64-target losses also
+matched their archived batch64 HARP counterparts within 0.00000312 nat/token.
+
+| Source (4 windows, 256 targets per source) | Physical mean NLL | Q4_K_M mean NLL | Physical relative PPL vs Q4 | Archived dense HARP on the same quartet |
+| --- | ---: | ---: | ---: | ---: |
+| WikiText | 3.154308 | 3.161946 | −0.7609% | −0.7609% |
+| Shakespeare | 2.904711 | 2.879962 | +2.5058% | +2.5058% |
+
+Lower NLL/PPL is better. The Shakespeare quartet exceeds the numerical
+1% relative PPL margin **descriptively**; it is not a four-window statistical
+test. Its penalty is already present on these same windows in the dense
+policy. On this evidence, streaming did not introduce that penalty. The
+quartets do not overturn either the 512-window dense study or the earlier
+autonomous WikiText row-zero failure. These are scored corpus inputs,
+not 512 free-generated tokens. No claim of throughput or total-client VRAM.
+
+Each physical history requested 5,902,041,088 file bytes during prefill
+and 81,462,165,504 during continuation. Across eight histories: 698,913,652,736
+logical file bytes and 1,506,933,735,424 H2D bytes. Raw NVMe traffic was
+not measured. Every position's queue receipts and embedding/base bills were
+checked. The portable [eight-row results](evidence/mistral-physical-sentinels.tsv)
+contain no text, weights or raw logits.
+
+Worker `7f21177`, auditor `81c66b5`, WSL full suite 1,112 tests passed.
+For a complete study run `scripts/audit_physical_sentinels.py STUDY LEDGER_SHA CONFIRMATION`
+with `PYTHONPATH=src:scripts`. Mac independently reconstructed the WSL report
+byte-for-byte from 16 score archives, 48 scope and result JSON files, sealed
+panels and authenticated comparator records. [SHA-256 receipts](evidence/mistral-physical-sentinels.sha256).
+Next: the [separately registered free-generation test](MISTRAL_AUTONOMOUS_GENERATION_PLAN.md);
+this pilot neither runs it nor supplies its continuations.
+
 ## How much can the choice of four windows change the apparent quality?
 
 Secondary planning check using **only the previously scored dense panels**;

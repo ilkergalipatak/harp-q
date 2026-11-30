@@ -130,3 +130,11 @@ eşlemek, kalan 48 konum otonomken en büyük logit hatasını %99,45 düşürd�
 Yalnız devamı eşlemek başlangıçtan taşınan hatayı silmedi. Bu, dağıtım
 modunda elde edilmiş bir iyileşme değil. Gerçek otonom yolun başka
 pencerelerdeki karşılaştırması [ayrıca kayda alındı](MISTRAL_PHYSICAL_SENTINELS.md).
+
+[Sekiz otonom fiziksel pencere](MISTRAL_PHYSICAL_SENTINELS.md#result-all-eight-streamed-histories-passed-the-q4-comparison-depends-on-the-text)
+4 GiB host kotasında yoğun referansla sayfa kümesi, top-1 ve logit
+toleransı kontrollerini geçti. Dört pencerelik alt kümelerde fiziksel PPL
+Q4_K_M'ye göre WikiText’te %0,761 düşük, Shakespeare’de %2,506 yüksek.
+Aynı alt kümelerde yoğun HARP sonucuyla neredeyse aynı fark görüldü.
+Böylece bu satırlarda paketli yürütme doğrulandı; geniş fiziksel kalite,
+serbest üretim genellemesi veya eşit bütçede rakibe karşı hız henüz kanıtlanmadı.
