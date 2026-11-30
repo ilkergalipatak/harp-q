@@ -19,6 +19,8 @@ GROUP_ARMS=("bf16","i128w6","i128w8","i32w6","i32w8","r32w6")
 @torch.inference_mode()
 def run(a):
     cgroup(6);torch.set_num_threads(2)
+    if getattr(a,"deterministic",False):
+        torch.use_deterministic_algorithms(True)
     if os.environ.get("CUDA_VISIBLE_DEVICES")!=GPU or torch.cuda.device_count()!=1:raise ValueError("GPU 0")
     a.backend="dense";d=0 if a.arm=="bf16" else int(a.arm[-1])//2
     pin=DEV
@@ -33,12 +35,15 @@ def run(a):
     model=create(a,d,fn)
     h=score(model,a.panel,a.out,pin,64)
     with (a.out/"result.json").open("x") as f:
-        json.dump(dict(arm=a.arm,quality=h,panel=pin,gpu=GPU),f,sort_keys=True)
+        z=dict(arm=a.arm,quality=h,panel=pin,gpu=GPU)
+        if getattr(a,"deterministic",False):z["deterministic"]=torch.are_deterministic_algorithms_enabled()
+        json.dump(z,f,sort_keys=True)
     print(a.arm,h,flush=True)
 
 
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("arm",choices=ARMS+GROUP_ARMS)
     p.add_argument("--group-panel",action="store_true")
+    p.add_argument("--deterministic",action="store_true")
     for k in ("assets","panel","out"):p.add_argument(k,type=Path)
     run(p.parse_args())

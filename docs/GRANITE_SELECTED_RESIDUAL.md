@@ -30,3 +30,17 @@ paging, expert cache, test-set fitting or new assets.
   selected expert's stage-dependent framed file and unpadded H2D bytes;
   report actual direct-read traffic separately from dense quality estimates.
   No speed claim is made by this screen.
+
+### Independent numerical-replay lane
+
+The earlier interval-group experiment used nondeterministic expert
+reductions and came close to the 1% margin. Independently of the two-of-eight
+result, rerun its **same six original arms** on the identical group training
+panel, with deterministic CUDA reductions throughout. Two separate processes
+per arm; require byte-identical target losses, argmaxes and routes at every
+position. No refit, new model, new threshold, or choosing between repeats.
+Keep the old result. Reuse its rule: prefer W6, then W8, only if group32's
+upper PPL ratio is <=1.01 vs BF16 **and** <1 vs group128 at the same depth.
+This is a numerical replication, not extra independent data. Only a passing
+deterministic screen can trigger the previously specified new 256-window
+confirmation. No direct-I/O or speed claim for interval group32.
