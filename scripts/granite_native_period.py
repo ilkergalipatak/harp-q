@@ -5,15 +5,33 @@ from pathlib import Path
 def digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
-def workload(path,pin,pairs,*,positions=7):
+def workload(path,pin,pairs,*,positions=7,prompt_only=False):
     if positions not in (7,32):raise ValueError("unsupported history length")
+    if prompt_only and positions!=32:raise ValueError("prompt-only worker is context32")
     if path.stat().st_size>2048 or digest(path)!=pin:raise ValueError("unsealed ID stream")
     data=path.read_bytes()
     rows=[list(map(int,line.split())) for line in data.splitlines()]
-    if len(rows)!=2*pairs or not all(len(row)==positions and all(0<=t<49152 for t in row) for row in rows):
+    if len(rows)!=2*pairs or not all(len(row)==(16 if prompt_only else positions) and all(0<=t<49152 for t in row) for row in rows):
         raise ValueError("invalid ID stream")
     if data!=b"".join((" ".join(map(str,row))+"\n").encode() for row in rows):raise ValueError("noncanonical IDs")
     return data
+
+def feed_history(prompts,log,steps,vocab):
+    """Recover what the binary consumed, never supply or infer an oracle continuation."""
+    rows=[list(map(int,line.split())) for line in prompts.splitlines()]
+    events=[list(map(int,line.split()[1:])) for line in log if line.startswith("GNFEED ")]
+    if not rows or len(events)!=len(rows)*steps:raise ValueError("incomplete native feedback")
+    full=[];choices=[]
+    for i,row in enumerate(rows):
+        if not 0<len(row)<steps:raise ValueError("not a prompt")
+        used=[];pred=[]
+        for pos in range(steps):
+            req,t,token,nxt=events[i*steps+pos]
+            if ((req,t)!=(i,pos) or token!=(row[pos] if pos<len(row) else pred[-1])
+                    or not 0<=token<vocab or not 0<=nxt<vocab):raise ValueError("invalid feedback chain")
+            used.append(token);pred.append(nxt)
+        full.append(" ".join(map(str,used))+"\n");choices.append(pred)
+    return "".join(full).encode(),choices
 
 def run(a):
     rel=next(s[3:] for s in Path("/proc/self/cgroup").read_text().splitlines() if s.startswith("0::"))
@@ -34,6 +52,12 @@ def run(a):
     if bool(a.histories)!=bool(a.history_sha) or (a.histories and not a.slots):raise ValueError("invalid workload arguments")
     if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
     if a.positions==32 and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
+    if a.prompt_only and (a.positions!=32 or a.layout!="extents" or not a.histories or a.pairs!=5):
+        raise ValueError("unsupported prompt-only gate")
+    if a.prompt_only:
+        ctx=a.histories.parent.parent
+        if any((ctx/p).exists() for p in ("oracle","input/prompts.json","compact-v1")):
+            raise ValueError("prompt-only worker can see prior histories or outputs")
     data=None
     if a.shared:
         if any((a.capture/k).exists() for k in ("inputs.u16","routers.u16")):
@@ -43,10 +67,11 @@ def run(a):
         data=b"1318 4253 28089 821 225 35 34\n16016 3741 20573 1412 322 13587 438\n"
         if a.slots:
             mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
+            if a.prompt_only:mode="--generate-extents"
             slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
-            if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions)
+            if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions,prompt_only=a.prompt_only)
     else:cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16",scores,io))
     with log.open("xb") as f:
         started=time.monotonic_ns()
@@ -63,6 +88,10 @@ def run(a):
         if a.reset_only:result["policy"]="reset"
         if a.slots:result.update(policy="prefix-cache",map_sha=slot_pin,pairs=a.pairs)
         if a.histories:result.update(history_sha=a.history_sha,interval_ns=[started,stopped])
+        if a.prompt_only and not rc:
+            actual,_=feed_history(data,log.read_text().splitlines(),32,49152)
+            result.update(input_mode="prompt-only-native",prompt_sha=a.history_sha,
+                          inputs=actual.decode().splitlines(),history_sha=hashlib.sha256(actual).hexdigest())
         if a.layout:result["layout"]=a.layout
         if a.positions==32:result["positions"]=32
     path=a.out/"period.json"
@@ -76,6 +105,7 @@ if __name__=="__main__":
     p.add_argument("pin");p.add_argument("--shared",type=Path);p.add_argument("--reset-only",action="store_true")
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
+    p.add_argument("--prompt-only",action="store_true")
     p.add_argument("--layout",choices=("stages","extents"))
     p.add_argument("--positions",type=int,choices=(7,32),default=7)
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())

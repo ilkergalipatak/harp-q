@@ -1,6 +1,7 @@
 // Fixed-geometry evidence path. Shared BF16 stays on device, expert planes never do.
 #include <iostream>
 #include <chrono>
+#include "granite_greedy.hpp"
 #include <math_constants.h>
 #ifdef HARPQ_GRANITE_ATTENTION32
 #include "granite_attention32.cuh"
@@ -111,7 +112,9 @@ struct State {
 int main(int argc,char** argv)try {
     using namespace full;
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
-    bool extents=argc==9 && std::string(argv[5])=="--extent-io";
+    bool generate=argc==9 && std::string(argv[5])=="--generate-extents";
+    if(generate && C!=32)return 2;
+    bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
     bool observe=extents || (argc==9 && std::string(argv[5])=="--stage-io");
     bool cached=observe || (argc==9 && std::string(argv[5])=="--prefix-cache");
     if(argc!=5 && !reset_only && !cached)return 2;
@@ -124,9 +127,11 @@ int main(int argc,char** argv)try {
     std::string dir=argv[4];std::ofstream scores(dir+"/scores.bin",std::ios::binary),io(dir+"/io.txt"),routes(dir+"/routes.bin",std::ios::binary);
     bool debug=std::getenv("HARPQ_FULL_DEBUG")!=nullptr;std::ofstream trace;
     if(debug)trace.open(dir+"/boundary.bin",std::ios::binary);
-    auto before=read_bytes();int token;
+    auto before=read_bytes();int token,next=-1;
+    std::vector<float> generated_row(generate?V:0);
     for(int request=0;request<2*pairs;++request)for(int pos=0;pos<C;++pos){
-        need(bool(std::cin>>token)&&token>=0&&token<V,"token");
+        if(generate && pos>=16){need(next>=0,"no native continuation");token=next;}
+        else need(bool(std::cin>>token)&&token>=0&&token<V,"token");
         auto step_before=(reset_only||cached)?read_bytes():0;
         auto prior=reader.calls;
         std::chrono::steady_clock::time_point started;
@@ -159,7 +164,13 @@ int main(int argc,char** argv)try {
         }
         need(size_t(w+H-shared.bank)*2==(bank_bytes-2048),"model geometry");
         norm<<<1,256>>>(s.h,w,g.x);
-        head<<<V/4,64>>>(shared.bank,g.x,s.scores);dump(scores,s.scores,V);
+        head<<<V/4,64>>>(shared.bank,g.x,s.scores);
+        if(generate){
+            cudaok(cudaMemcpy(generated_row.data(),s.scores,V*sizeof(float),cudaMemcpyDeviceToHost));
+            next=gn::greedy_id(generated_row.data(),V);
+            need(bool(scores.write(reinterpret_cast<const char*>(generated_row.data()),V*sizeof(float))),"generated scores");
+            std::fprintf(stderr,"GNFEED %d %d %d %d\n",request,pos,token,next);
+        }else dump(scores,s.scores,V);
         if(cached){
             auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
             std::fprintf(stderr,"GNCACHE %d %d %lld %zu %zu %lld\n",request,pos,read_bytes()-step_before,

@@ -14,9 +14,13 @@ case "$phase" in
   qualify|audit-qualify|clock) [[ $# == 6 ]] || exit 2;;
   compact-clock) [[ $# == 6 ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/compact-v1/$budget"; posargs=(--positions 32);;
-  wave32|compact32) [[ $# == 9 && ($7 == stages || $7 == extents) && ($8 == 0 || $8 == 1) ]] || exit 2
+  wave32|compact32|free32) [[ $# == 9 && ($7 == stages || $7 == extents) && ($8 == 0 || $8 == 1) ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/$budget"; posargs=(--positions 32)
-    if [[ $phase == compact32 ]]; then d="$ww/compact-v1/$budget"; fi;;
+    if [[ $phase == compact32 ]]; then d="$ww/compact-v1/$budget"; fi
+    if [[ $phase == free32 ]]; then
+      [[ $7 == extents && $9 == ef78ce309ea9776cfd54170c2ac09cdeb65d88cebdaa6033a46825f35b5fc336 ]] || exit 2
+      d="$ww/self-feed-v1/$budget"; posargs+=(--prompt-only)
+    fi;;
   *) exit 2;;
 esac
 exe="$d/build/native/cuda/harpq_granite_full"; script="$src/scripts/granite_native_period.py"
@@ -26,7 +30,12 @@ wave() {
   local layout=$1 tag=$2 k=$3 rev=$4 pack out ids idpin
   if [[ $layout == stages ]]; then pack="$gn/../rtn-wire-v1/pack"; else pack="$ce/bundle"; fi
   pack=$(realpath "$pack"); ids="$ww/oracle/ids-$k-$rev.txt"; out="$d/$tag-$k"
-  idpin=$(sha256sum "$ids" | cut -c1-64); mkdir "$out"
+  if [[ $phase == free32 ]]; then
+    ids="$ww/self-feed-v1/prompts-$k.txt";out="$d/w$k"
+    local pins=(360a1c823ce923457190011b9ef7d599e80519c1e8a99290c6e8244d346ef7e8 db923a556ba1823ac29a5eb93985d6ccfba978193e3781d5ca3e604a3125d3ec)
+    idpin=${pins[$k]}; [[ $(sha256sum "$ids" | cut -c1-64) == "$idpin" ]]
+  else idpin=$(sha256sum "$ids" | cut -c1-64); fi
+  mkdir "$out"
   systemd-run --user --quiet --scope -p MemoryMax="${mib}M" -p MemorySwapMax=0 -- \
     bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
     --ro-bind "$r/lib" "$r/lib" --ro-bind "$exe" "$exe" --ro-bind "$script" "$script" \
@@ -37,6 +46,7 @@ wave() {
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
     --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
+if [[ $phase == free32 ]]; then wave extents free "$8" 0; exit 0; fi
 if [[ $phase == wave32 || $phase == compact32 ]]; then
   out="$d/q-$7-$8"; wave "$7" "q-$7" "$8" 0
   receipt=$(sha256sum "$out/period.json" | cut -c1-64)
