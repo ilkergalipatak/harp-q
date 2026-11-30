@@ -16,7 +16,9 @@ ve rakibe karşı genel bir kazanım ayrı iddialardır.
 **Daha sonraki gerçek model deneyleri bu son satırı kapatmıyor.**
 Mistral'da [yeni kalite politikası](MISTRAL_512_CONFIRM.md) 512 ayrı WikiText
 penceresindeki 32.768 hedefte Q4_K_M'ye karşı %1 PPL marjını karşıladı.
-Aynı penceredeki tokenlar bağımsız tekrar sayılmadı. [Dar bütçeli okuma
+Aynı penceredeki tokenlar bağımsız tekrar sayılmadı. [İkinci kaynağın](MISTRAL_SECOND_SOURCE.md)
+ayrı 512 penceresinde de aynı aday %1 PPL marjını karşıladı (en yüksek üst
+sınır +%0,529); bu bir dış gecikme ölçümü değildir. [Dar bütçeli okuma
 kazancı](MISTRAL_SMALL_BANDS.md) iki panelde birden gecikme kazancına
 dönüşmedi. Eğitilmiş tam Granite MoE'de [native küçük önbellek](GRANITE_NATIVE_CACHE.md)
 384 MiB host / 320 MiB motor sınırında iki isteği hızlandırdı.
