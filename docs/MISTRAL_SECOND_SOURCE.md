@@ -67,3 +67,40 @@ panels, the WikiText confirmation and between chosen windows. The WSL
 freezer additionally checked the original tokenized sources, historical
 WikiText intervals and training-anchor neighborhoods. This is input
 admission only, not evidence for noninferiority on Shakespeare.
+
+## Result: the unchanged quality candidate passed on the second source
+
+WSL2/ext4, RTX 4090 GPU 0, driver 610.88; batch of independent 65-ID
+histories, 64 targets each (HARP 64 windows per chunk, external in two
+pieces of 32); four arms, **32,768 identical targets per arm**. The
+Q4_K_M scorer used 33/33 GPU layers for quality. Each worker had a 4 GiB
+host cap and no swap; no claim about a 2,560 MiB total GPU client limit.
+
+| Shakespeare arm | PPL | HARP candidate vs arm | One-sided 95% upper PPL change: adjacent pairs / strata |
+| --- | ---: | ---: | ---: |
+| HARP eight-page (candidate) | 20.90124 | — | — |
+| llama.cpp Q4_K_M | 20.89021 | +0.0528% | +0.5018% / +0.5293% |
+| HARP dynamic472, single pages | 20.82849 | +0.3493% | +0.4502% / +0.4577% |
+| Matched static eight-page | 21.30999 | −1.9181% | −1.7286% / −1.7518% |
+
+Both resampling schemes passed the unchanged joint rule. The candidate
+beat the external comparator on 256/512 windows, dynamic472 on 200/512
+and equal-band static on 393/512. The sign vs Q4_K_M changed across
+sources (WikiText −0.0847%, Shakespeare +0.0528%); the noninferiority
+decision did **not**. Thus the ≤1% quality claim has now been tested on
+two distinct sources, **not** 65,536 independent examples, all literature,
+free generation, or an equal-memory external throughput benchmark.
+
+WSL audited all 16 external raw-FP32 logit pieces. Mac independently
+replayed every worker receipt and ID subset; PPLs, raw NLL deltas and
+intervals, external comparisons and all decisions matched. **Not
+byte-identical JSON**: only the displayed `primary.dynamic472.upper_pct`
+differs by 1.11e−16 percentage points (two binary64 ULPs) after
+`100*expm1` of the identical log limit. Both original report digests are
+in the [result ledger](evidence/mistral-second-source-quality.sha256).
+No rerun or threshold adjustment. Source `a643795`, isolated archive
+`qconfirm.935ocF/second-source-score-v1`. All 1,048 Linux Python tests
+passed with no skips; Mac full check had 27 explicitly platform-only
+Python skips. Next gate: real physical eight-page decode against the
+same external runtime at **both** matched host/GPU envelopes; report
+cold first token separately. Internal layout clocks cannot replace it.

@@ -17,10 +17,15 @@ source `ec42868`. No time comparison to these static workers yet.
 [Second-source Mistral protocol](MISTRAL_SECOND_SOURCE.md) uses existing
 Tiny Shakespeare and the unchanged WikiText candidate. The 512 guarded
 windows and eight chunks were [pinned before scoring](evidence/mistral-second-source-panel.sha256).
-GPU 0 is scoring `qconfirm.935ocF/second-source-score-v1`, source `a643795`;
-require sixteen manifests and the offline raw-logit audit. Don't substitute
-the short Shakespeare clocks or a partial score for the complete panel.
-No additional downloads or production defaults changed.
+GPU 0 completed `qconfirm.935ocF/second-source-score-v1`, source `a643795`;
+all sixteen manifests and external raw logits audited. Relative PPL vs
+Q4_K_M +0.0528%, upper +0.5018% / +0.5293%; the same candidate now
+passes the 1% noninferiority criterion on both sources. The Mac [replay](evidence/mistral-second-source-quality.sha256)
+matched every decision and log interval, with one 2-ULP derived percentage
+difference. All 1,048 Linux tests passed after scoring. No GPU worker
+remains in these studies; no extra model/data downloads, policy tuning
+or production-default change. Next: admission and real external latency
+at both client budgets, **not** another held-out text to optimize on.
 
 **Previous (2026-11-30): [32-position Granite clock](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader) and [Marian cache](MARIAN_BAND_CACHE.md).**
 GPU 0, 24 disjoint scopes, stage vs contiguous extent: at 224/288 MiB,

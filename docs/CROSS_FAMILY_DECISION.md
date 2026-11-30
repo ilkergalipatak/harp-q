@@ -47,3 +47,13 @@ paylaşılan uzmanlar ve seçilen uzmanların paket kayıtlarıyla **tam model**
 gerekir. Tek blok veya bütün uzmanları önceden GPU'ya koymak yeterli değil.
 Model revizyonu, lisans, veri ve disk bütçesi geçişten önce sabitlenir.
 Bu belge yeni model indirmez.
+
+**30 Kasım 2026 — kapıların durumu (eşikler değişmedi).** Aynı sekiz-sayfa
+Mistral politikası [WikiText](MISTRAL_512_CONFIRM.md) ve
+[Shakespeare](MISTRAL_SECOND_SOURCE.md) üzerinde Q4_K_M karşısında %1 PPL
+sınırını geçti; iki bloklama yönteminin en yüksek üst sınırları sırasıyla
++%0,271 ve +%0,529. Bu, dış kontrolle **kalite** satırını karşılıyor.
+İki bütçede aynı rakibe karşı gerçek üretim gecikmesi ve ikinci donanım
+doğrulaması açık. [Marian'daki hızlanma](MARIAN_CACHE_CLOCK.md) önbelleksiz
+dinamik yola, [Granite'teki hızlanma](GRANITE_CONTEXT32.md) aynı motorun
+diğer fiziksel paket düzenine göre. İkisini dış kıyasın yerine koyma.
