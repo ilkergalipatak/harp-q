@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite native expert operator](GRANITE_NATIVE.md).**
+**Latest (2026-11-30): [Granite full native decoder admission](GRANITE_NATIVE.md#token-only-full-decoder-the-registered-admission-gate-passed).**
+RTX 4090 GPU 0; two new 384 MiB/no-swap scopes, 320 MiB engine guard.
+Token IDs only; all 24 decoder layers and tied head. All 14 complete
+vocabulary rows (688,128 values), 336 ordered routes and 5,376 routed
+projection reads verified in each. 122.07/115.00 MiB host peaks, 246.73 MiB
+tracked device peak; zero expert retention, 291 MiB expert file bytes per
+position, shared bank extra at startup. Audit SHA identical on Mac and WSL.
+No free generation, BF16-equivalence or speed claim. Next: development-only
+Q6_K quality equivalence before a matched-budget latency comparison. No
+new assets. Archive: `progressive-1/native-granite-v1/full-v1`.
+
+**Previous (2026-11-30): [Granite native expert operator](GRANITE_NATIVE.md).**
 GPU 0: two exact 336-boundary passes in separate 384 MiB/no-swap host
 and 320 MiB engine scopes. Host peaks 137.14/128.05 MiB, device engine
 4.61 MiB. Every gate, projection, activation and mixture bit matched.

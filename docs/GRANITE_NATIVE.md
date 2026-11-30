@@ -129,3 +129,83 @@ python scripts/granite_native_edges.py audit "$GN/edges-mounted" "$PREFIX_ORACLE
 
 All three reports reproduced byte-for-byte on Mac and WSL. No weights,
 large scores, credentials or compiler binaries in Git.
+
+## Token-only full decoder: the registered admission gate passed
+
+GPU 0, same WSL2/ext4, driver, CUDA build, fixed IDs and reference as
+above. Two sequential **fresh** 384 MiB cgroups, swap disabled, 320 MiB
+process-local device allocation guard, batch 1, two histories × seven single-token
+forward calls. No timing warmup or latency sample: this is an untimed acceptance
+test. The worker reads 14 integer IDs from stdin; no captured activation,
+route, expected score, publisher shard or PyTorch runtime is mounted from the study.
+The preparation process separately checked all 170 shared tensor ranges against
+the publisher-derived index. On admission the worker reads its padded 253,333,504-byte
+shared bank via O_DIRECT in chunks ≤1 MiB, checks each chunk SHA against a
+pinned digest inventory, and uploads it once. The output head reuses the
+embedding allocation. Causal K/V stays on GPU and is cleared at each request
+boundary. The 24 layers rank their own experts: W8 for the first two, W6 for
+the other six, no expert retention between calls. All quantities below are
+per run, not pooled.
+
+| | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Host cgroup peak (includes supervisor), MiB | 122.07 | 115.00 |
+| Peak tracked engine allocations, MiB | 246.73 | 246.73 |
+| Whole 49,152-value vocabulary rows with matching SHA | 14/14 | 14/14 |
+| Matching ordered top-8 routes | 336/336 | 336/336 |
+| Verified selected expert projections | 5,376 | 5,376 |
+| Expert packet file bytes per position | 305,135,616 | 305,135,616 |
+| Process kernel read bytes inside decode loop | 4,271,902,720 | 4,271,898,624 |
+
+The complete score, route and per-projection trace files have identical hashes
+across the two runs. Guest kernel reads in run 1 exceed expert file bytes by
+4 KiB; no claim about physical NAND. The shared bank read at startup is extra
+and deliberately excluded from the decode-loop count. Engine allocations
+are **not** whole-device VRAM usage: context, driver and other processes
+are not charged by this guard. No managed allocation, denied model allocation
+or host OOM in either final run.
+
+**Why this was not an automatic pass.** The first token-driven build had
+all routes right but only 4/14 matching vocabulary rows. Every shared-layer
+boundary matched through the first 12 positions; on the second request,
+position 6 (1-based), layer 18 (0-based), one attention probability changed
+nine context components. Independent CUDA cancellation probes distinguished
+16 interleaved lanes per output-head row from 32 in the expert kernel, and
+four 16-term accumulators for Q·K. The revised build reproduced 12/14 rows
+in two groups, not 14. At the first divergence Q, K, V, the rounded dot scores,
+and the reference-weighted V accumulation were unchanged. Two synthetic six-key
+softmax panels exposed 5/8 BF16 mismatches for serial summation, zero with the
+short-row XOR reduction on each panel. Only the corrected token-only build
+qualified. Intermediate comparisons took place *outside* the native worker.
+One Linux idle-guard regression rejected a concurrent experiment; its log was
+preserved. The exclusive Linux run passed all 988 tests. Mac: 961 pass, 27
+explicit skips; CPU native: 13 pass, 20 platform skips.
+
+**Limits / next decision.** This proves that the full model can execute with
+the shared weights resident and only routed expert packets entering from
+guest storage. It is exact against the **quantized** oracle on the fixed
+histories, not against publisher BF16, not free generation, and not evidence
+of speed or long-context quality. The worker currently supports only this
+short-history experiment. Keep the independent quality panel closed. Next
+test the unmodified llama.cpp b6000 **Q6_K** recipe using the existing BF16
+GGUF and development IDs; use the same two-sided equivalence gate as the Q4
+study (both paired one-sided 95% upper PPL ratios ≤1.01 on **both** panels).
+Report a failure as such; use equal-budget latency language only after
+quality and memory admission both pass. Separate startup and warm decode.
+
+**Replay.** Use `prepare_granite_shared.py ASSETS INDEX OUT` separately.
+Build opt-in target `harpq_granite_full` with the CUDA flags above, then
+run the stdlib supervisor in a new systemd user scope/bwrap namespace per
+run (384 MiB RAM, zero swap, only GPU 0). Hide the study tree with tmpfs;
+from it bind only the executable, supervisor, CUDA runtime libraries,
+`capture/inventory.txt`, the shared bank and pins, and the expert pack
+read-only; bind a new output directory writable. No `HARPQ_FULL_DEBUG`:
+
+```sh
+python3 granite_native_period.py "$EXE" "$CAPTURE_DIR" "$PACK" "$OUT" "$EXE_SHA" --shared "$SHARED"
+# Independent audit outside either worker:
+python scripts/audit_granite_full.py "$FULL/final1" "$REFERENCE" "$P1" --pair "$FULL/final2" "$P2"
+```
+
+The pair audit reproduced byte-for-byte on Mac and WSL. Archive
+`progressive-1/native-granite-v1/full-v1`; [pinned artifacts](evidence/granite-full-native.sha256).

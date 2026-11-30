@@ -12,14 +12,15 @@ on-demand packet mechanism. Do not infer a universal quality or latency win.
 | --- | --- | --- |
 | [Dense Mistral](MISTRAL_512_CONFIRM.md) | On 32,768 independent targets the upper PPL gap to llama.cpp Q4_K_M was +0.271%; this passes the 1% quality margin. [Smaller-budget traffic](MISTRAL_SMALL_BANDS.md) fell 19.38% vs scan, but two-panel latency did not pass. | Treat quality and end-to-end latency as separate gates. |
 | [Classic Marian EN→DE](MARIAN_WMT24.md) | On 256 WMT24++ segments, actual one-band demand matched the quantized oracle. Equal **per-step** refinement beat static on both teacher NLL and free chrF2; the separate joint FP32 margin failed. | Before generalizing, replicate on another untouched panel/language pair or projection scope; not evidence for compressing the entire model. |
-| [Whole Granite MoE](GRANITE_RTN_MIXED.md) | Top-two W8 beats equal-byte static by 6.04% / 5.24% PPL on development; BF16 margin fails on B. [Physical retention](GRANITE_RTN_CACHE.md) improves internal latency; [roomy BF16 partial offload](GRANITE_GGUF.md) is still 23× faster. [Q4_K_M under verified pressure](GRANITE_Q4_PRESSURE.md) runs at 384 MiB host + 320 MiB engine with ~375 MiB read/token; current HARP-Q does not fit. HARP development PPL is 16.3% / 13.9% lower than Q4, not equivalent quality. | Keep held-out quality closed. Qualify a higher-precision conventional comparator and redesign host startup plus device residency. Require real HARP-Q admission and unchanged outputs at both limits before any new speed claim. |
+| [Whole Granite MoE](GRANITE_RTN_MIXED.md) | Top-two W8 beats equal-byte static by 6.04% / 5.24% PPL on development; BF16 margin fails on B. [Physical retention](GRANITE_RTN_CACHE.md) improves internal latency; [roomy BF16 partial offload](GRANITE_GGUF.md) is still 23× faster than that worker. [Q4_K_M under pressure](GRANITE_Q4_PRESSURE.md) and the new native decoder both run at 384 MiB host + 320 MiB engine. HARP development PPL is 16.3% / 13.9% lower than Q4, not equivalent quality. | Keep held-out quality closed. Test standard Q6_K on the same two development panels; require equivalent quality and matching resource limits before comparing speed. |
 
-**Granite tight-budget update:** the [native expert operator](GRANITE_NATIVE.md)
-now reproduces all 336 route/depth decisions and every BF16 intermediate
-and mixture in two 384/320 MiB runs. It takes actual MoE activation
-inputs, not token IDs. At zero expert retention it read 291 MiB per model
-position; this is a memory/correctness milestone, not reduced traffic
-or a full-model latency win. Next integrate the shared layers and GPU KV.
+**Granite tight-budget update:** the [native token-only decoder](GRANITE_NATIVE.md#token-only-full-decoder-the-registered-admission-gate-passed)
+now runs both seven-ID histories through all shared layers, live GPU KV,
+on-demand expert packets and tied head. All 688,128 quantized-reference scores
+and 336 ordered selections matched in each of two separate 384/320 MiB runs.
+291 MiB of expert file reads per position, zero expert retention. This is
+full-model memory admission and numerical correctness on the two short histories;
+no external speed win or new independent quality result.
 
 **Earlier result:** [expanded trained block-0 panel](MIXTRAL_BLOCK0_PANEL.md).
 Across 16 preselected contexts at four prefixes, all quantized-reference routes,
