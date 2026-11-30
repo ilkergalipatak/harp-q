@@ -135,3 +135,11 @@ def tail_overlap(band,alternative,external):
     b,a=(_window_losses(v)-ref>math.log1p(.05) for v in (band,alternative))
     return dict(both=int((b&a).sum()),band_only=int((b&~a).sum()),
                 alternative_only=int((~b&a).sum()),neither=int((~b&~a).sum()))
+
+
+def placement_replay(original,hybrid):
+    """Freeze all HARP arms; only replace the paired external comparator."""
+    if "external" not in original:raise ValueError("missing full-offload reference")
+    result=decision(dict(original,external=hybrid))
+    result["hybrid_vs_full"]=window_risk(hybrid,original["external"])
+    return result
