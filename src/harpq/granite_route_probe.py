@@ -1,0 +1,13 @@
+"""Paired estimates for a development-only Granite routing intervention."""
+import numpy as np
+from .granite_progressive import quality_delta
+
+
+def summarize(losses):
+    if set(losses)!={"bf16","native","sets","gates","both"}:
+        raise ValueError("missing factorial control")
+    cells={arm:dict(ppl=float(np.exp(x.mean())),vs_native=quality_delta(x,losses["native"],64),
+                    vs_bf16=quality_delta(x,losses["bf16"],64)) for arm,x in losses.items()}
+    n,s,g,b,f=[losses[k].mean() for k in ("native","sets","gates","both","bf16")]
+    return dict(cells=cells,interaction_nll=float(b-s-g+n),residual_nll=float(b-f),
+                external_oracle_recovery_fraction=float((n-b)/(n-f)) if n!=f else None)

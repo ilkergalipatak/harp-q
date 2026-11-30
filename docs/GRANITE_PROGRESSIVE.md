@@ -133,3 +133,23 @@ vs the quantized path's own choices. Distinguish set substitution, gate
 coefficients and expert-value error; oracle routing is **not deployable**
 and should not be used as a production claim. The independently preregistered
 Marian free-generation/streamed WMT gate is also still open.
+
+### Frozen route intervention (development, not deployable)
+
+Reuse only the first 64-window **training** panel (seed 620415); keep the
+original HQRA W6 experts, BF16 shared path, batch 1, 64 teacher-forced
+targets per window. Record BF16's full 32 router logits for every layer
+and position. On the W6 expert path cross two choices independently:
+the ordered top-eight list from that path or BF16, and the mixture
+coefficients from current or BF16 logits restricted to the chosen eight
+and normalized there. Thus even a changed expert has a defined coefficient.
+Do not use router output to change target tokens. Require the untouched
+BF16 and W6 controls to reproduce the previous development predictions;
+the reconstructed self/self router must reproduce the native router's
+actual grouping, gates and expert sizes. Record all four PPLs, paired
+block-bootstrap upper ratios vs ordinary W6 and BF16, and residual NLL
+with both routing interventions. A negative difference means improvement;
+no presumption that either intervention helps. A residual gap includes
+expert-value error propagated through later layers; it is not a pure
+per-layer weight-error estimate. No new test data, no packet/threshold
+change, no deployable policy or latency claim from oracle interventions.
