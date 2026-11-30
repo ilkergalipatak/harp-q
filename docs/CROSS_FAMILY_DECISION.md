@@ -57,3 +57,9 @@ sınırını geçti; iki bloklama yönteminin en yüksek üst sınırları sıra
 doğrulaması açık. [Marian'daki hızlanma](MARIAN_CACHE_CLOCK.md) önbelleksiz
 dinamik yola, [Granite'teki hızlanma](GRANITE_CONTEXT32.md) aynı motorun
 diğer fiziksel paket düzenine göre. İkisini dış kıyasın yerine koyma.
+
+[Mistral'ın gerçek paket yolu](MISTRAL_MICRO_HOST_ADMISSION.md) iki kısa
+girdide 2 ve 4 GiB toplam host kotasında, swap olmadan aynı çıktıyı verdi.
+Dar kotada sıcak konum başına dosya okuması 2,05 katına çıktı; GPU'ya kopyalanan
+bayt değişmedi. Bu yalnızca **host RAM** koşulunu sınar: 2.560 MiB toplam GPU
+istemci kotası ve dış rakibe karşı gecikme kapıları henüz geçilmedi.

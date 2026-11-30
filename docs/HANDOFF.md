@@ -1,6 +1,14 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [completed Marian clock](MARIAN_CACHE_CLOCK.md#result-the-continuation-became-faster-not-the-first-token).**
+**Latest (2026-11-30): [Mistral physical host admission](MISTRAL_MICRO_HOST_ADMISSION.md#result-both-host-budgets-admitted-narrow-ram-costs-205-the-reads).**
+The quality-qualified eight-page candidate completed 2/4/4/2 GiB no-swap scopes;
+the Mac replay matched [the 12 receipts and report](evidence/mistral-micro-host-admission.sha256).
+Same GPU slots, logits and selected pages, but shrinking host RAM increased
+warm file reads from 1,697,128,448 to 3,475,251,200 B/position, H2D unchanged.
+One narrow process hit memory.max exactly. Not a whole-client GPU cap, external
+clock or autonomous generation result. Archive `qconfirm.935ocF/micro-host-v1`.
+
+**Previous (2026-11-30): [completed Marian clock](MARIAN_CACHE_CLOCK.md#result-the-continuation-became-faster-not-the-first-token).**
 Source `b3a292c`, WSL `classic-marian.wPmFHU/wmt-study/clock-v1`; all
 18 GPU 0 periods passed physical parity, all four paired latency gates
 passed, and Mac reproduced [the report bytes](evidence/marian-cache-clock.sha256).
