@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [Mistral input-row/base placement and cold external control](MISTRAL_ROW_RESIDENCY.md).**
+**Latest: [compact RAM down dots in the full Mistral clock](MISTRAL_HOST_DOWN.md).**
+Large row/scan, equal existing host/GPU slots: warm full-model mean
+361→283 ms (WikiText), 359→278 ms (Shakespeare); p95 fell 21–23%.
+The host arm saves ~1.50 GB weight H2D/token, not SSD reads. Cold first
+position costs ~0.3–0.4 s more. 24/24 greedy predictions and 768/768
+selected page sets unchanged; 18 layer/position rankings differ within
+sets, worst logit error 2.15e−5. Micro, both orders and full-model receipts
+replay on WSL/Mac. This is an internal large-budget win, still far behind
+the external ~31 ms control; independent WikiText quality not closed.
+Next: isolate sequential residual read, authentication/gather and upload
+costs before choosing an equal-RAM cache/region ablation. No new weights
+or model family. WSL 904/904; Mac 879 passed + 25 platform skips.
+
+**Previous: [Mistral input-row/base placement and cold external control](MISTRAL_ROW_RESIDENCY.md).**
 288 full GPU 0 forwards matched the prior packed logits bit-for-bit and all page
 rankings. Replacing the 500 MiB GPU input table with one verified 8 KiB
 O_DIRECT row made room for 496 MiB more prefixes at identical placement/cgroup

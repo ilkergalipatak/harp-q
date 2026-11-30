@@ -133,6 +133,11 @@ def run(a):
         rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     e=Packed(a,idx,layers,maps)
     try:
+        host_down=None
+        if getattr(a,"host_down",None):
+            from qhost_full import HostDown
+            if (a.budget,placement,a.mode)!=("large","row","scan"):raise ValueError("host arm outside scope")
+            host_down=HostDown(e.base,a.host_down);e.base.linear=host_down.linear
         net,state,order,_,shared=attach_shared(a.shared,idx,e,stream_input=rows is not None);torch.cuda.synchronize()
         init=time.perf_counter_ns()-start;rec={}
         for key in (("wiki","play") if a.rep==0 else ("play","wiki")):
@@ -147,6 +152,7 @@ def run(a):
                     return y
                 e.base.linear=observe
             for t,token in enumerate(tokens(a,key)):
+                if host_down:host_down.begin()
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize();begin=time.perf_counter_ns()
                 if rows is None:
@@ -165,11 +171,16 @@ def run(a):
                 h=e.base.history
                 if any(d!=e.baseplan[n] for n,d,_,_ in h):raise ValueError("unplanned fallback")
                 base=[sum(q[j] for q in h) for j in (2,3)]
-                if base!=expected_step(e.mats,e.baseplan,e.base.slots,t>0):raise ValueError("unpriced residency")
+                expected=expected_step(e.mats,e.baseplan,e.base.slots,t>0)
+                if host_down:
+                    from harpq.qhost import host_bill
+                    expected,extra=host_bill(t>0,expected,host_down.count,host_down.replaced)
+                if base!=expected:raise ValueError("unpriced residency")
                 b=np.asarray(list(e.bills.values())).sum(0).tolist()
                 hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
                 items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
                 if placement:items[-1]["embedding"]=rowbill if rows is not None else [0,0]
+                if host_down:items[-1].update(host_dot_io=extra,repack_ns=host_down.repack_ns)
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
             if getattr(a,"capture_down",False):
@@ -188,6 +199,9 @@ def run(a):
                 host_cap=int((cg/"memory.max").read_text()),host_peak=int((cg/"memory.peak").read_text()),
                 swap_cap=int((cg/"memory.swap.max").read_text()),memory_events=dict(
                     (k,int(v)) for k,v in (s.split() for s in (cg/"memory.events").read_text().splitlines())))
+        if getattr(a,"host_study",False):
+            result.update(host_study=True,threads=torch.get_num_threads(),host_kernel=sha256_file(a.host_down) if host_down else None)
+            if result["threads"]!=8:raise ValueError("matched 8-thread study required")
         write(a.out/"result.json",result)
     finally:
         if rows is not None:rows.close()
@@ -199,4 +213,5 @@ if __name__=="__main__":
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
+    p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())
