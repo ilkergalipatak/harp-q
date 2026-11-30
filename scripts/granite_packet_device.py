@@ -36,11 +36,14 @@ class PackedExperts(nn.Module):
         self.reader,self.layer,self.part,self.depth,self.host=reader,layer,part,depth,host
         self.trace=[]
 
+    def requested_depth(self,expert):
+        return self.depth
+
     def forward(self,x,sizes):
         ids=expert_indices(sizes);batch={};records=[];out=[None]*8
         for j,e in enumerate(ids):
             name=name_for(self.layer,e,self.part)
-            depth,physical,used=self.reader.load(name,self.depth,self.host[j])
+            depth,physical,used=self.reader.load(name,self.requested_depth(e),self.host[j])
             rows,cols=self.reader.index[name]["shape"]
             if x.shape!=(8,cols) or not x.is_cuda:
                 raise ValueError("one routed GPU token required")

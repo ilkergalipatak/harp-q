@@ -36,6 +36,18 @@ def budget(part,depth):
     return tuple(8*sum(f(cols,s) for s in range(depth)) for f in (frame_size,length))
 
 
+def replay_choices(routes,applied,policy,counts):
+    x=_routes(routes)
+    if x.ndim!=3 or applied.shape!=(2,*x.shape[:-1]) or counts.shape!=(x.shape[1],32):
+        raise ValueError("bad joint-depth witness")
+    chosen=np.stack([refine(x[:,i],policy,c) for i,c in enumerate(counts)],axis=1)
+    mask=(x[...,None]==chosen[:,:,None,:]).any(-1)
+    bits=(mask*(1<<np.arange(8))).sum(-1)
+    if not all(np.array_equal(b,bits) for b in applied):
+        raise ValueError("one or both projection depths differ from native-route policy")
+    return chosen
+
+
 def check_io(route,high,rows):
     ids=sorted(map(int,_routes(np.asarray(route)[None])[0]))
     chosen=set(map(int,high))

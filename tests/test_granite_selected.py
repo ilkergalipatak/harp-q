@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.granite_selected import counts_from_routes, refine, check_io, budget
+from harpq.granite_selected import counts_from_routes, refine, check_io, budget, replay_choices
 
 
 class SelectedExpertTests(unittest.TestCase):
@@ -22,3 +22,10 @@ class SelectedExpertTests(unittest.TestCase):
         self.assertEqual(tuple(v*24 for v in check_io(routes[0],selected,rows)),(273<<20,int(238.5*2**20)))
         rows[1][0],rows[1][1]=rows[1][1],rows[1][0]
         with self.assertRaises(ValueError):check_io(routes[0],selected,rows)
+
+    def test_applied_masks_are_in_router_order_and_match_in_both_matrices(self):
+        r=np.array([[[7,5,3,1,0,4,31,6]]])
+        c=np.zeros((1,32),int);mask=np.full((2,1,1),3,dtype="u1")
+        self.assertEqual(replay_choices(r,mask,"dynamic",c).tolist(),[[[7,5]]])
+        for bad in (np.array([[[3]],[[5]]]),np.full((2,1,1),5)):
+            with self.assertRaises(ValueError):replay_choices(r,bad,"dynamic",c)
