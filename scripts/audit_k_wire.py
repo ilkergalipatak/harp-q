@@ -9,7 +9,7 @@ from harpq.anchor_private import check_cold_pages
 from harpq.anchor_wire import encode_request,score_events
 from harpq.k_requests import PANEL,KERNEL,WIRE
 from k_wire_weights import packet_inventory,q4_inventory
-from launch_k_wire import design,head_pairs,spin_pairs,window_qualified,layout_qualified,expand_qualified
+from launch_k_wire import design,head_pairs,spin_pairs,window_qualified,layout_qualified,expand_qualified,keep_qualified,KEEP_RECEIPT
 
 
 def read_increments(samples,count,pid=None):
@@ -48,12 +48,15 @@ def match_head_state(actual,ref,raw,*,host_check=None):
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 
-def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None,spin_parent=None):
+def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None,spin_parent=None,keep=False):
     old=bounded(prior/"audit.json",PRIMARY)
     first=bounded((spin_parent or root)/"audit.json",primary)
     if spin_parent:need(expand_sha and primary=="7ef618df41740016b70a3d25b5ed0a72d4c03eeed17aab1a49987819ee32ed6e","wrong policy baseline")
     heads=head_fixture is not None
-    if expand_sha:
+    if keep:
+        need(heads and expand_sha and primary==KEEP_RECEIPT and not spin_parent and
+             keep_qualified(first,expand_sha) and first["fixture"]==seal,"ineligible demand retention")
+    elif expand_sha:
         need(heads and expand_qualified(first,expand_sha) and first["fixture"]==seal,"ineligible expansion")
     elif layout:
         need(heads and layout_qualified(first) and first["fixture"]==seal,"ineligible placement")
@@ -67,6 +70,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
     ids=npfile(prior/"panel/ids.npy",PANEL)
     records={};lines=[];scopes=set()
     for name,row,h,arm,g in (spin_pairs() if spin_parent else head_pairs() if heads else ((*t,4) for t in design())):
+        if keep and g!=4:continue
         if window and g!=2:continue
         if layout and g!=4:continue
         lines.extend(["START "+name,"DONE "+name])
@@ -102,12 +106,21 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                 if expand_sha:
                     tag=f"c{name[1]}-g{g}-r{row}-{h}-expand";cmd=r["command"]
                     need(cmd[cmd.index("--expand-sha")+1]==expand_sha and "--expand-lib" in cmd and
-                         not {"--cold","--ffn","--pair-lib"}.intersection(cmd),"different first-read or expansion path")
+                         not {"--cold","--ffn","--pair-lib"}.intersection(cmd) and
+                         ("--stage-budget" in cmd)==keep,"different first-read or expansion path")
+                    if keep:
+                        need(cmd[cmd.index("--stage-budget")+1]=="keep","wrong retention")
+                        tag=f"t{name[1]}-g4-r{row}-{h}-keep"
                 ref=bounded((spin_parent or root)/"out"/tag/"packet/run.json",first["cases"][tag]["run"])
                 match_head(actual,ref,r)
                 if expand_sha:
                     need(all(s["scope"].get("expanded",[])==b["scope"].get("expanded",[]) for s,b in
                              zip(actual["steps"],ref["steps"],strict=True)),"changed native expansion schedule")
+                if keep:
+                    for s,b in zip(actual["steps"],ref["steps"],strict=True):
+                        need(all(s["scope"]["transfer"][k]==b["scope"]["transfer"][k] for k in
+                                 ("moved","fallback","old_capacity","reachable_capacity")) and
+                             s["memory"]==b["memory"],"different retention or allocator ledger")
             else:
                 ref_name=f"r{row}-{h}-4-ahead"
                 ref=bounded(prior/"out"/ref_name/"run.json",old["cases"][ref_name]["raw"])
@@ -124,9 +137,9 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
         if heads:
             records[name]["read_bytes"]=read_increments(r["client_io"],len(r["events"]))
             records[name]["gib"]=g
-        if spin_parent:
+        if spin_parent or keep:
             from harpq.k_spin import warm_cpu
-            records[name]["cpu_ms"]=warm_cpu(r["spin"],name.rsplit("-",1)[1],r["client_io"][0][0])
+            records[name]["cpu_ms"]=warm_cpu(r["spin"],"default" if keep else name.rsplit("-",1)[1],r["client_io"][0][0])
     need((root/"wire.log").read_text().splitlines()==lines,"incomplete series")
     summary={}
     if heads:
@@ -147,7 +160,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                         cpu_ms=float(np.mean([v["cpu_ms"] for v in rows])),read=float(np.mean([v["read_bytes"] for v in rows])))
             for mode in ("default","zero"):summary["external:"+mode]=compare(group("q4",mode),group("packet",mode))
             return dict(primary=primary,fixture=seal,control=WIRE,records=records,summary=summary,formal_gate=False)
-        for g in ((4,) if layout else (2,) if window else (2,4)):
+        for g in ((4,) if layout or keep else (2,) if window else (2,4)):
             by={arm:[records[k] for k,row,h,a,gg in head_pairs() if gg==g and a==arm] for arm in ("packet","q4")}
             clock=gains([v["gaps_ms"] for v in by["q4"]],[v["gaps_ms"] for v in by["packet"]])
             summary[g]=dict(clock=clock)
@@ -156,6 +169,10 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
                 summary[g][arm]=dict(first_ms=float(np.mean([v["ttft_ms"] for v in rows])),
                                      mean_read=float(np.mean(reads)),p50_read=float(np.median(reads)),sum_read=sum(reads),
                                      peak=max(v["peak"] for v in rows),over_peak=sum(not v["within_peak"] for v in rows))
+            if keep:
+                t=summary[g];c=t["clock"]
+                t["passed"]=bool(c["passed"] and t["packet"]["first_ms"]<=1.05*t["q4"]["first_ms"] and
+                                 c["new"]["p95"]<=1.05*c["old"]["p95"] and not(t["packet"]["over_peak"] or t["q4"]["over_peak"]))
         return dict(primary=primary,fixture=seal,control=WIRE,records=records,summary=summary,
                     certified_total_vram=False,publication_verdict=False)
     for arm in ("packet","q4"):
@@ -178,5 +195,5 @@ if __name__=="__main__":
     group=p.add_mutually_exclusive_group();group.add_argument("--window",action="store_true")
     group.add_argument("--layout",action="store_true")
     group.add_argument("--expand-sha")
-    p.add_argument("--spin-parent",type=Path)
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha,a.spin_parent),sort_keys=True,allow_nan=False))
+    sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path);sub.add_argument("--keep",action="store_true")
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha,a.spin_parent,a.keep),sort_keys=True,allow_nan=False))

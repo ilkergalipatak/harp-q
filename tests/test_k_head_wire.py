@@ -9,6 +9,15 @@ from audit_k_wire import read_increments
 
 
 class WindowQualification(unittest.TestCase):
+    def test_keep_requires_speed_not_a_total_vram_or_memory_claim(self):
+        from launch_k_wire import keep_qualified, KEEP_PARENT
+        case=dict(parent=KEEP_PARENT,expand="k",cases={str(i):{} for i in range(12)},
+                  summary={"base:keep":dict(passed=True,memory_pass=False)})
+        self.assertTrue(keep_qualified(case,"k"))
+        for bad in (case|{"parent":"other"},case|{"expand":"x"},case|{"cases":{}},
+                    case|{"summary":{"base:keep":dict(passed=False,memory_pass=True)}}):
+            self.assertFalse(keep_qualified(bad,"k"))
+
     def test_layout_cannot_run_external_on_score_or_latency_failure(self):
         r=dict(head=HEAD_PRIMARY,summary={"base-layout":{"passed":True}})
         self.assertTrue(layout_qualified(r))

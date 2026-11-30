@@ -12,6 +12,13 @@ from harpq.lazy_experts import bound_bytes
 
 HEAD_PRIMARY="ed81a8c873c8348a0870690d5baf33225df3eb23103e9268f7e573a090dc7034"
 CORRECTED_HOST="d6d52f8c1e0cd06bd35d7a759730bfc7576b0dc23233edec98b5c160a76d2076"
+KEEP_PARENT="7ef618df41740016b70a3d25b5ed0a72d4c03eeed17aab1a49987819ee32ed6e"
+KEEP_RECEIPT="c1ab0e966ad37693f7676d0edccfbf27e7a24baae20972d170537902c2d7d2b3"
+
+
+def keep_qualified(receipt,sha):
+    return (receipt.get("parent")==KEEP_PARENT and receipt.get("expand")==sha and
+            len(receipt["cases"])==12 and receipt["summary"]["base:keep"]["passed"] is True)
 
 
 def expand_qualified(receipt,sha):
@@ -55,7 +62,10 @@ def launch(a):
     x,r=a.study,a.parent;src=x/"wire-src";prev=a.head_fixture or x;panel=prev/"panel/ids.npy"
     primary=json.loads(bound_bytes((a.spin_parent or x)/"audit.json",a.sha,1<<20))
     if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
-    if a.expand_lib:
+    if a.keep:
+        eligible=(not a.spin_parent and a.head_fixture and a.expand_lib and a.sha==KEEP_RECEIPT and
+                  keep_qualified(primary,sha256_file(a.expand_lib)))
+    elif a.expand_lib:
         eligible=a.head_fixture is not None and expand_qualified(primary,sha256_file(a.expand_lib))
     elif a.layout:
         eligible=a.head_fixture is not None and layout_qualified(primary)
@@ -74,6 +84,7 @@ def launch(a):
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
     for tag,row,h,arm,g in (spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
+        if a.keep and g!=4:continue
         if a.window and g!=2:continue
         if a.layout and g!=4:continue
         d=x/"wire"/tag;d.mkdir(parents=True,mode=0o700)
@@ -90,7 +101,8 @@ def launch(a):
                 if a.expand_lib:
                     allowed.append(a.expand_lib)
                     cmd+=["--window" if g==2 else "--attention-layout","--expand-lib",a.expand_lib,
-                          "--expand-sha",primary["expand_kernel"]]
+                          "--expand-sha",primary["expand"] if a.keep else primary["expand_kernel"]]
+                    if a.keep:cmd+=["--stage-budget","keep"]
                 if a.window:cmd.append("--window")
                 if a.layout:cmd.append("--attention-layout")
         else:
@@ -103,6 +115,7 @@ def launch(a):
         scope+=["--chdir",src,"--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
         if a.head_fixture:scope+=["--client-io"]
         if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
+        if a.keep:scope+=["--spin","default"]
         scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
@@ -118,4 +131,5 @@ if __name__=="__main__":
     group.add_argument("--layout",action="store_true")
     group.add_argument("--expand-lib",type=Path)
     p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path)
-    p.add_argument("--spin-parent",type=Path);launch(p.parse_args())
+    sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path)
+    sub.add_argument("--keep",action="store_true");launch(p.parse_args())

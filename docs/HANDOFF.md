@@ -6,8 +6,12 @@ without increasing either allocator peak. Retaining three 2.25 MiB attention
 weights on first warm demand saved 17.12% mean latency (4/4 pairs), but raised
 peak reserved memory by 2 MiB. Same full scores; no claim of total-VRAM parity.
 [Shared gate/up](MISTRAL_K_FFN.md) and [zero spin](MISTRAL_K_WORKER_POLICY.md)
-failed their speed gates. All 784 Linux tests passed; no new weights.
-Next: compare the frozen demand-retention path against unchanged llama.cpp.
+failed their speed gates. Fresh 4 GiB head-to-head: HARP 138.11 vs unchanged
+llama.cpp 58.20 ms/token, TTFT 10.02 vs 5.03 s. Lost all four pairs.
+RAM FFN dot averaged 66.77 ms alone, above the entire control time in
+each pair. Next: target RAM FFN arithmetic and activation crossings together,
+not more SSD caching in a zero-warm-read regime. No family promotion.
+785 Linux tests passed; no new weights or pending runs.
 
 **Previous: [Mistral first-token authentication and native projection expansion](MISTRAL_K_COLD.md).**
 Same two requests, real model, single WSL RTX 4090, 2/4 GiB hard RAM,

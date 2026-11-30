@@ -57,6 +57,51 @@ PYTHONPATH=src:scripts python scripts/audit_k_gate.py build/kringreuse-Nkmfqr \
 ```
 
 Her iki makinede SHA-256: `c1ab0e966ad37693f7676d0edccfbf27e7a24baae20972d170537902c2d7d2b3`.
-WSL: 784/784 Python testi; Mac: 765 geçti, 19 platform atlaması. Varsayılan
-yol değişmedi. Sonraki dış karşılaştırmada yalnız hız eşiğini geçen
-politika aday, llama.cpp olağan bekleme politikasıyla kontrol olmalı.
+WSL: 784/784 Python testi; Mac: 765 geçti, 19 platform atlaması.
+
+## Dış karşılaştırma: hızlanan sürüm rakibi yakaladı mı?
+
+**Hayır.** Hız kriterini geçen `keep` sürümü ve aynı b6000
+llama.cpp Q4_K_M kontrolü (14/33 GPU offload) ile sekiz **yeni** istemci.
+Aynı iki geliştirme girdisi ve tersine çevrilen sıra, 4 GiB sert host
+sınırı, swap 0; varsayılan işçi bekleme politikası her iki çalışan
+süreçte doğrulandı. Kol başına dört soğuk TTFT, 28 sıcak aralık.
+
+| Kol | Sıcak ort. / p50 / p95 (ms) | İlk token (s) | Sıcak guest süreç okuması (B/token) |
+|---|---:|---:|---:|
+| HARP, ilk kullanımda tut | 138,11 / 125,27 / 171,57 | 10,02 | 0 |
+| llama.cpp Q4_K_M | 58,20 / 58,63 / 66,38 | 5,03 | 59.392 |
+
+HARP dört eşleşmede de kaybetti; ortalama 2,37 kat zaman. HARP'ın
+skorları kendi dondurulmuş kaydıyla bit bit aynı; rakiple skor eşitliği
+iddiası yok. Hiçbir süreç host sınırını aşmadı veya OOM olmadı. Host
+sınırı ortak, **toplam VRAM eşitliği belgelenmedi**. Zamanlamalar tam
+Mistral'e ait; yalnız iki metinle kalite veya yayın kararı verilemez.
+
+Sıradaki deneyi daraltan bulgu: HARP sıcak adımında 80 RAM projeksiyonu
+için aktivasyonu CPU'ya alma, native dot çağrısı ve sonucu GPU'ya
+aktarma bölümleri sırasıyla ortalama 25,06 / **66,77** / 15,07 ms.
+Her istekte yalnız ortalama dot bölümü bile rakibin *tüm* ortalama token
+süresinden uzundu (62,40 vs 56,01; 66,10 vs 60,16; 64,64 vs 55,02;
+73,93 vs 61,60 ms). Hesap: her sıcak adımın `scope.transfer.host`
+listesindeki 3., 4., 5. sıfır tabanlı alanları topla, ardından 28 adımın
+ortalamasını al. Bunlar senkron çağrı duvar süreleri; salt CPU çevrimi,
+PCIe servis zamanı veya farklı yerleşimin garantili kazancı değiller.
+Sırf SSD okumasını azaltmak bu farkı açıklamıyor. Yeni adayda önce
+RAM'deki FFN hesabını ve CPU–GPU geçişlerini **birlikte** azaltmak
+gerek; ilk-token açılış maliyeti ayrı bir sorun. Yol varsayılan yapılmadı.
+
+```sh
+primary=c1ab0e966ad37693f7676d0edccfbf27e7a24baae20972d170537902c2d7d2b3
+seal=7572e1200a3be69524115590d4f57ac2048ef7f51ac44ba8d1ab43cfb4a09e57
+expand=a9a211ee34d62278c3911ea9cb9f327226fd79d1697466fc71dd698eb0e6bc17
+PYTHONPATH=src:scripts python scripts/audit_k_wire.py build/kringreuse-Nkmfqr \
+  build/krequests-qsSTeu build/kanchor-Zb7skB/packs/manifest.json "$primary" "$seal" \
+  --head-fixture build/ktransfer-RIqH5J --expand-sha "$expand" --keep
+```
+
+Kaynak WSL `$r/kringreuse.Nkmfqr/wire-src`, kanıt aynı kökte `wire/`,
+`wire.log`, `external.json`; Mac'te de aynı yapı.
+İki makinede dış denetim SHA-256: `5a66806bcfa70727247c5129b3410cb715d89748d24bf42a14af9ee65d892631`.
+Son sürüm WSL: 785/785 Python testi; Mac: 766 geçti, 19 açık platform
+atlaması, CTest 13 geçti / 20 atlandı. Tam aile geçişi yapılmadı.
