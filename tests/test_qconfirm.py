@@ -28,3 +28,11 @@ class ConfirmTests(unittest.TestCase):
         self.assertTrue(decision(scores)["pass_all"])
         scores["micro"]=x[:64]
         with self.assertRaises(ValueError):decision(scores)
+
+    def test_spatial_clustering_can_block_promotion(self):
+        micro=np.ones(512)
+        clustered=np.repeat(np.tile([-.025,.033],16),16)
+        result=decision(dict(micro=micro,external=micro-clustered,staticmicro=micro+.02,dynamic472=micro))
+        self.assertTrue(result["pass_primary"])
+        self.assertFalse(result["pass_all"])
+        self.assertGreater(result["coarse"]["external"]["upper_pct"],1.)

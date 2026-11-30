@@ -1,6 +1,15 @@
 # HARP-Q handoff
 
-**Latest: [Mistral 32-KiB demand bands](MISTRAL_LAYER_BANDS.md).** Both coarse
+**Latest (2026-11-30): [Mistral independent quality](MISTRAL_512_CONFIRM.md),
+[second memory budget](MISTRAL_SMALL_BANDS.md), [classic Marian handoff](MARIAN_CLASSIC.md).**
+On GPU 0 the frozen demand policy passed the 1% external quality margin on
+512 fresh windows (upper +0.271%). At the tighter budget total model file
+bytes fell 19.38% vs scan, but only one of two texts met the latency criterion.
+The pinned Marian EN→DE assets are now on WSL; a network-isolated FP32
+CPU decode passed. Next is the selected-band Marian decoder FFN comparison,
+not another download. No validated Marian speed or quality claim yet.
+
+**Previous: [Mistral 32-KiB demand bands](MISTRAL_LAYER_BANDS.md).** Both coarse
 five-/59-range policies failed on fresh development data. Eight-page bands,
 still 472 pages per layer, passed the separate internal quality screen.
 GPU 0: 192 timed full-model forwards, 24/24 greedy choices and 768/768

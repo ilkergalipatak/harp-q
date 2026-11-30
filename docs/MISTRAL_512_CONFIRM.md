@@ -26,3 +26,28 @@ upper bound. Repeat bounds with 32 positional strata resampled as whole
 blocks to expose source clustering. A win not robust to the coarser check
 is reported as sensitive, not as a family-wide promotion. HARP-Q stays
 a prototype regardless of this one language screen.
+
+## Result (2026-11-30)
+
+The gate passed under both block sizes, on a single RTX 4090 (WSL2, GPU 0).
+This confirms the prespecified noninferiority margin, **not superiority** over
+llama.cpp. All four arms scored the same 32,768 next-token targets.
+
+| Arm | PPL (lower is better) | Candidate vs arm | Upper 95%, neighboring pairs / whole strata |
+| --- | ---: | ---: | ---: |
+| HARP-Q eight-page demand (candidate) | 18.54095 | — | — |
+| llama.cpp Q4_K_M | 18.55667 | −0.0847% | +0.2709% / +0.2619% |
+| HARP-Q dynamic472, single pages | 18.52576 | +0.0820% | +0.1460% / +0.1554% |
+| HARP-Q staticmicro, matched budget | 18.83850 | −1.5795% | −1.3493% / −1.3336% |
+
+The candidate beat the external comparator on 243/512 windows and staticmicro
+on 352/512. This does not establish long-context, free-generation or
+cross-model quality, and is not a matched-latency comparison.
+
+The archived panel SHA-256 is
+`d8fc80620098c8f8fb61c23f529e2419d84bae80083b757586f215386a506964`;
+the pre-score seal is `5694b949aa29dbb87cec40d1bf3c0c44dec2dc84fe94d010170365a131780b47`.
+The GPU-host audit of all external raw logits and independent Mac summary replay
+produced identical `quality.json` (`83d280c497122130c4b499e75619c3913e9bd55803802bd85f74ab413e231fcf`).
+Use `scripts/audit_qconfirm.py ROOT LANG ANCHOR PIN...` with the 16 ordered
+digests under `pins` in that receipt; add `--raw` on the host retaining the logits.
