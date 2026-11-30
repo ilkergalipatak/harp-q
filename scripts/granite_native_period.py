@@ -5,6 +5,28 @@ from pathlib import Path
 def digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
+
+def observe_start(cmd,data,out,log):
+    """Poll first warm-up only. Child still writes directly to its ordinary log."""
+    marks={};start=time.monotonic_ns();pending=b''
+    with log.open('rb') as reader,subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=out,stderr=out) as p:
+        try:
+            p.stdin.write(data);p.stdin.close()
+            while 'first_prediction' not in marks:
+                block=reader.read(65536);now=time.monotonic_ns()
+                lines=(pending+block).split(b'\n');pending=lines.pop()
+                for line in lines:
+                    for prefix,key in ((b'GNCERT ','table_ready'),(b'GXPROBE ','probe'),
+                                       (b'GNFEED 0 0 ','first_position'),(b'GNFEED 0 15 ','first_prediction')):
+                        if line.startswith(prefix):marks.setdefault(key,now)
+                if not block and p.poll() is not None:break
+                if now-start>420_000_000_000:raise TimeoutError('first native token')
+                if 'first_prediction' not in marks:time.sleep(.01)
+            rc=p.wait(timeout=max(.01,420-(time.monotonic_ns()-start)/1e9))
+        except BaseException:
+            p.kill();p.wait();raise
+    return start,time.monotonic_ns(),rc,marks
+
 def workload(path,pin,pairs,*,positions=7,prompt_only=False):
     if positions not in (7,32):raise ValueError("unsupported history length")
     if prompt_only and positions!=32:raise ValueError("prompt-only worker is context32")
@@ -52,10 +74,11 @@ def run(a):
     if bool(a.histories)!=bool(a.history_sha) or (a.histories and not a.slots):raise ValueError("invalid workload arguments")
     if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
     if a.positions==32 and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
-    cert=getattr(a,'frame_cert',None)
+    cert=getattr(a,'frame_cert',None);pre=time.monotonic_ns()
     if cert and (not a.prompt_only or a.layout!='paired' or
                  digest(cert)!='c9ca197ff0466c68a4aaf4d40142b8867a1418017041a9e3b2b89700c9fc76d3'):
         raise ValueError("uncertified paired input")
+    cert_check_ns=time.monotonic_ns()-pre if cert else 0
     if a.layout=="paired" and not a.prompt_only:raise ValueError("paired layout requires prompt-only mode")
     if a.prompt_only and (a.positions!=32 or a.layout not in ("extents","paired") or not a.histories or a.pairs!=5):
         raise ValueError("unsupported prompt-only gate")
@@ -80,13 +103,19 @@ def run(a):
             if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions,prompt_only=a.prompt_only)
     else:cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16",scores,io))
     with log.open("xb") as f:
-        started=time.monotonic_ns()
-        rc=subprocess.run(cmd,input=data,stdout=f,stderr=f,timeout=420).returncode
-        stopped=time.monotonic_ns()
+        marks=None
+        if getattr(a,'observe_start',False):
+            if not a.prompt_only or a.layout!='paired':raise ValueError('wrong startup observation')
+            started,stopped,rc,marks=observe_start(cmd,data,f,log)
+        else:
+            started=time.monotonic_ns()
+            rc=subprocess.run(cmd,input=data,stdout=f,stderr=f,timeout=420).returncode
+            stopped=time.monotonic_ns()
     result=dict(group=cg.name,host_cap=a.host<<20,swap=0,peak=int((cg/"memory.peak").read_text()),
                 events=(cg/"memory.events").read_text(),rc=rc,exe=a.pin,log=digest(log),
                 child_blocks=resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock,
                 scores=digest(scores) if scores.exists() else None,io=digest(io) if io.exists() else None)
+    if marks is not None:result.update(startup=marks,supervisor_table_ns=cert_check_ns)
     if a.shared:
         result["inputs"]=data.decode().splitlines()
         result["routes"]=digest(a.out/"routes.bin") if (a.out/"routes.bin").is_file() else None
@@ -114,6 +143,7 @@ if __name__=="__main__":
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--prompt-only",action="store_true")
     p.add_argument("--frame-cert",type=Path)
+    p.add_argument("--observe-start",action="store_true")
     p.add_argument("--layout",choices=("stages","extents","paired"))
     p.add_argument("--positions",type=int,choices=(7,32),default=7)
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())
