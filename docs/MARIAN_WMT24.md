@@ -161,3 +161,15 @@ how many of the 170 reduced panels retain the original joint bootstrap
 decision. Use original seed, 5,000 paired document resamples per deletion
 and unchanged margins; no retuning or new draws to rescue a result. The
 overlapping panels are an influence diagnostic, not 170 independent tests.
+
+The direction survives **170/170** whole-document deletions: physical
+dynamic minus static NLL ranges from −0.001884 to −0.001514 and chrF2
+from +0.235 to +0.387 points. The joint uncertainty gate survives **162/170**:
+the NLL upper bound is negative every time, but the chrF2 lower bound
+ranges from −0.054 to +0.082. Thus no single document explains the sign
+of the advantage, yet the translation-quality confidence margin is fragile.
+Against FP32, the joint gate survives **0/170**: upper PPL ratios range
+from 1.01511 to 1.01553. This is neither a new independent translation
+panel nor an inference about other language pairs. CPU-only replay:
+`PYTHONPATH=src:scripts python scripts/marian_wmt_influence.py WITNESS`.
+Report SHA-256: `737316cd5827a2775b19464216f61abd531f008debec85764bfe6c3c106c295f`.
