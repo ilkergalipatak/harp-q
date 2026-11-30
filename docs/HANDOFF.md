@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+**WSL2 GPU 0 — [prompt-only Mistral generation passed](MISTRAL_AUTONOMOUS_GENERATION_PLAN.md#result-both-prompts-kept-the-same-16-token-continuation-at-both-ram-limits).**
+All six scopes completed: both references and four streamed arms reached
+16 emissions, with zero changed IDs, sets or rankings. Bit-identical
+scores/rankings between 2 and 4 GiB host RAM; 51.2% fewer decode file
+bytes at 4 GiB, same H2D. Mac replay matched. Registered `76ab770`,
+worker `e1f8988`, auditor `40acabf`, archive `qconfirm.935ocF/free16-v1`.
+No new shard, external speed claim or whole-client VRAM admission.
+Do not rerun these prompts for a wider claim. With native Ubuntu offline,
+the next lower-cost WSL mechanism check is to attribute Granite reader
+validation versus direct I/O and compute before changing its paired layout;
+the [terminal SHA work screen](GRANITE_PAIR_CLOCK.md#is-the-terminal-packet-digest-a-promising-next-optimization)
+does not itself justify a latency trial. Latest WSL regression: 1,118 tests passed.
+
 **WSL autonomous sentinels complete; all 16 model scopes closed.**
 [Eight new physical 64-position histories](MISTRAL_PHYSICAL_SENTINELS.md#result-all-eight-streamed-histories-passed-the-q4-comparison-depends-on-the-text)
 all passed both numerical and archived-loss checks. Zero changed sets, 15
@@ -7,8 +20,7 @@ within-set rank changes, zero changed greedy IDs. Physical vs Q4_K_M on the
 four-window source subsets: WikiText −0.7609% PPL, Shakespeare +2.5058%.
 Mac replay SHA matches the WSL report. Do not treat this as restoring old
 row-zero parity or as a full-panel physical quality or latency claim.
-Next WSL GPU 0 slice: implement the [prompt-only independent generation
-check](MISTRAL_AUTONOMOUS_GENERATION_PLAN.md), registered at `76ab770`.
+The separately registered generation check above is now complete.
 
 **Prior WSL page clamp.**
 [Four causal interventions](MISTRAL_PAGE_CLAMP.md#result-prefill-choices-explain-most-of-this-wikitext-rows-error):

@@ -138,3 +138,12 @@ Q4_K_M'ye göre WikiText’te %0,761 düşük, Shakespeare’de %2,506 yüksek.
 Aynı alt kümelerde yoğun HARP sonucuyla neredeyse aynı fark görüldü.
 Böylece bu satırlarda paketli yürütme doğrulandı; geniş fiziksel kalite,
 serbest üretim genellemesi veya eşit bütçede rakibe karşı hız henüz kanıtlanmadı.
+
+[İki yeni istemde serbest üretim](MISTRAL_AUTONOMOUS_GENERATION_PLAN.md#result-both-prompts-kept-the-same-16-token-continuation-at-both-ram-limits)
+testinde paketli Mistral her iki RAM bütçesinde de bağımsız kuantize
+referansın 16 tokenını kendi geçmişinden üretti. Dört kolun hepsi geçti;
+seçilen sayfalarda ve sıralarında değişiklik yoktu. 2 GiB yerine 4 GiB
+host RAM, devam adımı başına mantıksal dosya okumasını %51,2 düşürdü;
+H2D değişmedi. Bu iki örnekte mekanizma çalışıyor. BF16 kalite eşliği,
+eşit toplam VRAM'de Q4_K_M'ye karşı hız veya eski WikiText hatasının
+giderildiği sonucunu çıkarmıyoruz.

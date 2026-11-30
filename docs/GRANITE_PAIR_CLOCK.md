@@ -105,3 +105,5 @@ hash input bytes, **not** elapsed CPU time, extra disk reads or a bound
 on speedup. This screen does not justify a new GPU clock on its own.
 Profile validation versus I/O and projection compute before changing the
 reader. The previous two failed 10% latency gates remain failed.
+Mac and WSL reproduced identical analysis bytes (source `50c4ed9`):
+`05745fa509205935055a55868fbd11e8fb71053194d28a9917190498482cd9be`.
