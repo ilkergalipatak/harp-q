@@ -150,3 +150,14 @@ report `f7520ff4e520bcee79cff10cbe438255d360258939e77b6ab450de0dc25c513a`.
 reproduced every numerical field and decision. This establishes a benefit
 of dynamic allocation in these **six projections** on this language pair,
 not compression of the entire model or general translation superiority.
+
+### Secondary influence analysis (same WMT panel, not a replication)
+
+Before computing deletions: remove each of the 170 entire documents once,
+keeping the other documents' original segments, token counts and corpus
+character statistics. Compare the **physical** dynamic path to equal-band
+static and separately to FP32. Report ranges of paired point effects and
+how many of the 170 reduced panels retain the original joint bootstrap
+decision. Use original seed, 5,000 paired document resamples per deletion
+and unchanged margins; no retuning or new draws to rescue a result. The
+overlapping panels are an influence diagnostic, not 170 independent tests.
