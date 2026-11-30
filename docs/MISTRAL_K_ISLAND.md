@@ -67,3 +67,47 @@ Bu aşamada WSL 788/788 Python testi; Mac 768 geçti, 20 açık platform
 atlaması; CPU CTest 13 geçti, 20 platform atlaması. İki geliştirme
 metni bağımsız dil kalitesi testi değildir; eşit toplam GPU istemci
 belleği doğrulanmadı. [Aile geçiş koşulları](CROSS_FAMILY_DECISION.md) aynı.
+
+## Aynı RAM yükünde salt tarama ve gerçek native çarpım
+
+GPU zamanlamasından sonra aynı WSL hostunda ayrı 4 GiB cgroup, sıfır
+swap, CUDA görünmez. Kontrolün ilk sıcak adımındaki 80 gerçek RAM
+matrisinin tamamı bağımlılık, CRC ve SHA denetimleriyle sırayla okundu
+(2.824.781.824 hizalı dosya baytı); her matriste aynı doğrulanmış native
+satırlar kullanıldı (2.824.077.312 B payload). Matris başına sabit,
+sentetik FP32 girdi (PCG64 530117); bu bir token üretimi değildir.
+Salt okuma, her 64 bitlik sözcüğü okur ve XOR indirger. Referans sağlama
+değeri NumPy ile; her dot çıktısının SHA'sı dondurulmuş 8 işçili GGML
+kitaplığıyla karşılaştırıldı. Yeni derlenen 8-işçi ikilisi eski ikiliyle
+bit bit aynı. 16-işçi ikilisinde yalnız OpenMP ekip sayısı değişti.
+Çekirdek sabitleme yok; guest 16 fiziksel / 32 mantıksal CPU görüyor.
+
+Her yol bir tam tur ısındı; dört yolun sırası döndürüldü ve ters çevrildi.
+Yol başına sekiz ölçülen tam tur; çıktı SHA doğrulama zamanı hariç.
+
+| 80 matrislik tur | Ortalama / p50 / p95 (ms) | Yararlı payload / ortalama süre (GB/s) |
+|---|---:|---:|
+| Oku + XOR, 8 işçi | 57,69 / 57,54 / 58,49 | 48,96 |
+| İki düzeltmeli dot, 8 işçi | 68,23 / 66,24 / 78,26 | 41,39 |
+| Oku + XOR, 16 işçi | 52,97 / 52,93 / 54,37 | 53,31 |
+| İki düzeltmeli dot, 16 işçi | 61,18 / 60,81 / 62,41 | 46,16 |
+
+16 işçi dot süresini %10,33 düşürdü; sekiz eşleşmenin altısı daha hızlı.
+Tam modele terfi ölçütü en az %20 ve sekizde sekizdi: **geçmedi**.
+Guest sıcak okuma sıfır; host tepe 3.138.072.576 B, OOM yok. Tarama
+süresi dot süresine yakın: çalışma kümesi ciddi bir maliyet. Bu farklı
+iki çekirdeğin farkını saf aritmetik süresi, belleğin fiziksel bant
+genişliği veya hızlanmanın teorik alt sınırı olarak yorumlamıyoruz.
+
+Kaynak: `scripts/probe_k_ram.py`; kayıt `probe/result.json`, SHA-256
+`7ceda432312f05c7008d66c62957496d7b3b2b6cd822088374d228ea130ae366`.
+Derleme: [host komutu](MISTRAL_K_HOST.md), ek tanım
+`-DHARPQ_HOST_WORKERS=8` veya `=16`; tarama için
+`g++ -std=c++17 -O3 -march=native -fopenmp -shared -fPIC native/benchmarks/k_ram_scan.cpp -o scan.so`.
+Komut (önceki WSL değişkenleriyle; `OMP_DYNAMIC=FALSE`, BLAS 1, OMP 2):
+
+```sh
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 -- \
+  "$py" scripts/probe_k_ram.py "$p2" "$x/wire-weights/packet" "$lib" \
+  "$HARPQ_K_ROWS_LIB" "$p2/probe/dot8.so" "$p2/probe/dot16.so" "$p2/probe/scan.so"
+```

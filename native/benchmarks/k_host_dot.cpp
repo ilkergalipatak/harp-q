@@ -5,6 +5,10 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#ifndef HARPQ_HOST_WORKERS
+#define HARPQ_HOST_WORKERS 8
+#endif
+static_assert(HARPQ_HOST_WORKERS==8 || HARPQ_HOST_WORKERS==16, "unqualified CPU team size");
 
 // Rebuild one GGML row in thread-private scratch, not a second model cache.
 static inline void block(int k, int depth, const uint8_t *a, const uint8_t *b,
@@ -50,7 +54,7 @@ static int dot(int k,int depth,int rows,int cols,int q8,
             quantize(residual,correction.data(),cols);
         }
     }
-    #pragma omp parallel num_threads(8)
+    #pragma omp parallel num_threads(HARPQ_HOST_WORKERS)
     {
         alignas(64) uint8_t packed[64*210];
         alignas(64) float decoded[16384];
