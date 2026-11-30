@@ -1,5 +1,13 @@
 # HARP-Q handoff
 
+**Native Mistral next action:** [four-client matched admission commands](MISTRAL_NATIVE_PAYLOAD.md#native-matched-admission-four-clients-on-one-registered-server),
+source `5202881`. Run only after the native Ubuntu host is reachable and its
+private 2,560 MiB MPS server and verified inputs are ready. WSL registration
+and both native launchers refused before starting model jobs; replay of the
+existing two-budget cold identity study was unchanged and cap relabeling failed.
+Archive `qconfirm.935ocF/native-pair-preflight-v1`, 1,089 Linux tests passed.
+No native admission, external clock, or new weights. Do not repeat the WSL clock.
+
 **Latest — [Granite native pairing](GRANITE_EXPERT_PAIR.md#native-result-the-full-decoder-reproduced-the-reference-within-both-caps):**
 four GPU 0 scopes passed; in each envelope 256/256 generated IDs, all
 512 full score rows and 12,288 ordered layer routers matched. Decode

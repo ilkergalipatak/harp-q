@@ -256,3 +256,14 @@ weight pages and unchanged per-engine results. A reboot/server restart
 invalidates the registration. Preserve failed outputs; never complete an
 old series with replacement scopes. A pass only opens the separate external
 timing study; neither admission durations nor synthetic tests are speed results.
+
+**Verified boundary (not native admission):** on WSL2 kernel
+`6.6.87.2-microsoft-standard-WSL2`, source `5202881`, real registration,
+HARP cap launch and Q4 cap launch each refused before producing a profile
+or model output. The offline auditor rejected relabeling the four existing
+WSL identity receipts as cap receipts. Replaying their original identity
+comparison reproduced `8646d7ef…934de1` byte-for-byte. Linux: all 1,089
+Python tests passed, including observing an actual executable mapping in
+procfs. See the [raw log and replay hashes](evidence/mistral-native-preflight.sha256).
+The native Ubuntu SSH endpoint timed out; no native profile, measured cap,
+new model/data download or latency comparison resulted from these checks.
