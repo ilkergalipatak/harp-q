@@ -36,6 +36,14 @@ class GroupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reorder_chunks(src, 256, p * 0)
 
+    def test_real_three_stage_source_does_not_need_an_unbought_w8_file(self):
+        rng=np.random.default_rng(322)
+        src=[encode_stripe(rng.normal(size=(128,128)))[:3] for _ in range(2)]
+        p=rng.permutation(256)
+        result=reorder_chunks(src,128,p)
+        self.assertEqual(reorder_chunks(result,128,np.argsort(p)),src)
+        with self.assertRaises(ValueError):reorder_chunks([src[0],src[1][:2]],128,p)
+
     def test_ratio_of_sums_and_gate(self):
         arms = {k: [[10, 4, 20, 13], [30, 19, 40, 24]] for k in ("causal", "oracle")}
         arms["static"] = [[10, 2, 20, 17], [30, 8, 40, 33]]

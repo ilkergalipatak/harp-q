@@ -40,15 +40,16 @@ def channel_order(signature, width=128):
 def reorder_chunks(src, cols, perm):
     """Move existing row codes and scales; no dequantization or re-rounding."""
     p = np.asarray(perm)
-    if (p.dtype.kind not in "iu" or p.ndim!=1 or len(p)!=128*len(src) or
+    if (not src or not 1<=len(src[0])<=4 or any(len(b)!=len(src[0]) for b in src)
+            or p.dtype.kind not in "iu" or p.ndim!=1 or len(p)!=128*len(src) or
             not np.array_equal(np.sort(p),np.arange(len(p)))):
-        raise ValueError("not a row permutation")
+        raise ValueError("expected uniform contiguous prefixes and a row permutation")
     def parts(stage,start,stop):
         arr=np.concatenate([np.frombuffer(b[stage][start:stop],dtype="u1").reshape(128,-1) for b in src])
         return arr[p].reshape(len(src),128,-1)
     scales=parts(0,0,2*cols)
-    codes=[parts(i,2*cols if i==0 else 0,None) for i in range(4)]
-    return [tuple((scales[j].tobytes() if i==0 else b"")+codes[i][j].tobytes() for i in range(4))
+    codes=[parts(i,2*cols if i==0 else 0,None) for i in range(len(src[0]))]
+    return [tuple((scales[j].tobytes() if i==0 else b"")+codes[i][j].tobytes() for i in range(len(codes)))
             for j in range(len(src))]
 
 

@@ -78,7 +78,8 @@ seçmenin küçük katkısı ne de dış kontrole karşı %1 marjı doğrulandı
 paylaşılan batched kalite işçisindeki okuması eski kolda 5.337.251.840,
 yeni kolda 5.396.496.384 B/panel; bu işçi bütün up W6'yı gördüğü için
 eşit gerçek dosya okumasını kanıtlamaz. Önceki 924'lerin dinamik ve sabit
-pencere skorları ile 4.096×32 seçim hash'leri ise arşivle birebir eşleşti.
+pencere skorları ile her katmanda 4.096 seçimi kapsayan 32 özet arşivle
+birebir eşleşti.
 
 **Yeni doğrulamanın gücü.** Pilot çiftleri üzerinden tek-yanlı %5 ve
 %80 güç için normal yaklaşımla pencere sayısı
@@ -112,3 +113,54 @@ b8edae41f372ee3e9223a8b2c821272cc7838a57b4db4ebd80c6bda196b91569
 
 WSL ve Mac ana denetimi SHA-256
 `c564f869c3acfeea55797dd43910ed0c0f9a88f587d9605be48888280deed4da`.
+
+## Tam modelde fiziksel seçim: iki yol aynı gerçek projeksiyon baytında
+
+Her iki politika için 6 konum × 32 katmanın tamamında fiziksel işçinin
+sıralı sayfa seçim özetleri kendi yoğun referansıyla **birebir** eşleşti.
+Altı tam 32.000 elemanlı logit vektöründe en büyük mutlak fark iki kolda
+da **0**. Dört prompt tokenından sonra açgözlü üretilen 3 token kimliği
+her ikisinde de `10931, 28808, 415`. İki farklı politikanın *birbirleriyle*
+tüm logitlerinin eşit olduğu iddia edilmiyor. 64 KV tensörü GPU'da kaldı,
+şekilleri her konumda birer arttı; BF16 shard'ları hiçbir işçiye bağlanmadı.
+
+| Kaynak, konum başına | 924 up | Dört down + 472 up |
+|---|---:|---:|
+| Seçili up sayfaları: O_DIRECT → pinned RAM → GPU | 115,5 MiB | 59 MiB |
+| Ek down W8: normal paket okuması | 0 | 56,5 MiB |
+| Ortak zorunlu paketler: normal okuma | 4.852.809.728 B | 4.852.809.728 B |
+| **Toplam projeksiyon dosyalarından dönen bayt** | **4.973.920.256** | **4.973.920.256** |
+| Seçili sayfalarda doğrudan okuma çağrısı min–maks | 14.060–20.357 | 8.828–12.254 |
+
+Bir defalık 32 katalog okuması 4.246.144 B, GPU'daki ortak embedding /
+norm / head 1.049.640.960 B; yukarıdaki projeksiyon paydasına dahil değil.
+Süreç başına PyTorch CUDA rezervasyon tepeleri sırasıyla 1.707.081.728 ve
+1.539.309.568 B; **bunlar toplam süreç VRAM'i veya kesin bellek tasarrufu
+değil**. Tablodaki O_DIRECT yalnız optional up için; normal okumalarda
+işletim sistemi sayfa önbelleği devrede olabilir. NAND trafiği veya decode
+hızı ölçülmedi. Bu yol hâlâ büyük ortak W4/W6/W8 tabanını her token'da
+yeniden okuyor ve bir projeksiyonu FP32'ye açıyor; modelin tamamını bir
+kerede açmaması onu kendiliğinden hızlı yapmaz.
+
+Tekrar: `scripts/qswap_package.py PACKS PRIOR_MAP CRC NEW_GROUP` (yalnız W4/W6
+kaynağından kayıpsız; paketi Git'e ekleme), sonra
+`scripts/launch_qswap_wire.py PARENT STUDY PRIOR_LANG HIDDEN_MODEL PACKS SHARED CRC`.
+`scripts/audit_qswap_wire.py STUDY ANCHOR` ardından dört kayıt:
+
+```text
+392495433a85054bf8c2969fd7d638b0c3020c7658e89d4c25ec13cf03be0a08
+5243fb311b8825b52fcfc1880b7333cc15151c92d005bd7859d5b66e5e23e7f8
+710e32c5d481675571e65cb79780500711a9851c11c6030c66dae79a98eafc7a
+58b7d6199545a86f6792988762ff9218e85a77bf5e37697918945481542ba917
+```
+
+Mac/WSL fiziksel denetim SHA-256
+`d5054d46f1bc6c3f7f03c89c04369492e757e963e8415cc4c60d273fad9cff37`.
+Son kontrol: WSL Python 889/889; Mac Python 865 geçti + 24 açık platform
+atlaması; native CTest 13 geçti + 20 açık platform atlaması. Yukarıdaki
+işçi SHA'ları bu çalışmanın arşivine aittir; yeni bir donanım/boşluk
+telemetrisi aynı matematiksel sonucu verse bile JSON özetini değiştirebilir.
+Sıradaki sistem sorusu: bu kesin seçimi koruyarak ortak tabanı sıkıştırılmış
+GPU/RAM önbelleğinde tutmak ve matrisin tamamını açmadan hesaplamak, iki
+sabit bütçede gerçekten ortalama/p95 gecikmesini düşürüyor mu? Eşit bütçeli
+sıralı okuma ve sabit seçimi koru. Model ailesi geçişi açık değildir.

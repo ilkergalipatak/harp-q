@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
-**Latest: [all-layer Mistral language test](MISTRAL_FULL_LEAF_NLL.md) and
+**Latest: [full Mistral equal-byte down/up trade and physical decode](MISTRAL_EQUAL_RESIDUAL_SWAP.md).**
+Train-only probes chose down layers 1,24,29,30. At 115.5 MiB optional,
+perplexity on fresh WikiText/Shakespeare was 17.585/21.743 vs old dynamic
+18.163/22.956 and Q4_K_M 17.457/21.978. Shakespeare passed; WikiText did
+not resolve the external 1% margin or superiority over the new static arm.
+Keep this policy frozen; do not promote model families. Pilot power points
+to ~1,292 fresh Wiki windows for external confirmation vs at most 1,243 left.
+In separate batch-one full-model runs, all 384 layer choices and both sets
+of six vocabulary vectors matched the corresponding dense witnesses exactly.
+Physical file bytes per step identical: 4,973,920,256; up O_DIRECT payload
+115.5 vs 59 MiB, bought down +56.5 MiB. Shared/state and metadata billed
+separately, no total VRAM or latency claim. Next: bounded compact caches and
+a packed selected-row kernel vs equal-budget sequential/static controls;
+independent text for statistical confirmation. No new download.
+
+**Previous: [all-layer Mistral language test](MISTRAL_FULL_LEAF_NLL.md) and
 [equal-RAM physical region reads](MISTRAL_REGION_CACHE.md).** On GPU 0
 the 924/3,584-page selector retained 88.33% / 87.30% of full up-refinement's
 NLL improvement over a W4 up, but missed the external Q4_K_M gate on both
