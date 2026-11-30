@@ -12,11 +12,14 @@ This clock replays matched histories, not an external engine.
 even a clairvoyant replacement can save at most 3.72% more H2D in the tight
 slot geometry; the proposed two-budget 5% screen failed.
 
-Next independent gates (existing data only): [Marian sentence-local cache](MARIAN_BAND_CACHE.md)
-source 600c3fd; WSL and Mac reproduced the same cold-sentence forecasts,
-SHA-256 `270915300c6f2bcff2239122e37c41cb351818fce8d9820f327df46ff56f1633`.
-Four no-network GPU workers run sequentially in `wmt-study/cache-v1`.
-Compare actual reads/copies and every output, not elapsed time. [Granite autonomous
+The [Marian sentence-local cache](MARIAN_BAND_CACHE.md) completed all four
+GPU 0 workers, source 600c3fd, archive `wmt-study/cache-v1`. At narrow /
+wide, free residual file bytes fell 37.97% / 59.93% and H2D 22.69% / 37.97%
+vs uncached dynamic, unchanged 256 translations. Teacher reductions: file
+34.42% / 57.05%, H2D 20.88% / 34.42%; every target loss bit unchanged.
+All source/range/copy checks passed; [Mac and WSL seals](evidence/marian-cache.sha256).
+Static remains cheaper analytically; no timing or independent quality claim.
+Next GPU 0 gate: [Granite autonomous
 continuations](GRANITE_SELF_FEED.md) source d7e5cda; build new small/large
 extent workers, mount 16-ID prompts and no continuation, check all 256
 generated IDs at each cap. Neither gate is a new independent quality set.

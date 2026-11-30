@@ -65,3 +65,36 @@ These are **predicted** savings vs uncached dynamic, not measured hits:
 
 All four *forecast* thresholds pass vs uncached dynamic, yet static has
 much less predicted traffic. Neither comparison measures elapsed time.
+
+## Physical result on GPU 0
+
+All four independent workers **reproduced every byte total** in the
+prediction table (now also measurements for the dynamic columns). For
+both capacities, all 256 free ID sequences, stop/cap flags and 104,784
+selected bands matched the original physical path. At 18,215 teacher
+targets the IDs, 109,290 selected bands and double-precision recorded
+losses were bit-identical to the original *physical* incremental worker.
+Every source and range/copy receipt matched the independent stack-distance
+replay. No change to the separate dense teacher tolerance or FP32 result.
+
+| Physical path | GPU hits | RAM hits | Direct file reads | H2D copies |
+| --- | ---: | ---: | ---: | ---: |
+| Narrow, free | 23,779 | 16,011 | 64,994 | 81,005 |
+| Narrow, teacher | 22,818 | 14,805 | 71,667 | 86,472 |
+| Wide, free | 39,790 | 23,009 | 41,985 | 64,994 |
+| Wide, teacher | 37,623 | 24,724 | 46,943 | 71,667 |
+
+Single RTX 4090, WSL2/ext4, driver 610.88, torch 2.7.1+cu126, batch
+one, sentence-local cold tags. Four fresh 4 GiB/no-swap scopes, no OOM;
+host peaks 1,055,223,808–1,343,512,576 B and PyTorch peak allocations
+373,913,088–376,616,448 B. These are distinct from retained-payload
+budgets, and PyTorch does not account for the entire CUDA context.
+Both budgets passed the predeclared 10% threshold vs uncached dynamic.
+The static traffic column **remains analytical**; neither policy was
+timed, and no new translation-quality superiority claim follows.
+
+[Ledger](evidence/marian-cache.sha256), archive `wmt-study/cache-v1`.
+Run `PYTHONPATH=src:scripts python scripts/audit_marian_cache.py
+ORIGINAL_FREE_V1 CACHE_V1 FORECAST_SHA CACHE_V1/receipts.sha256`.
+Mac and WSL produced identical result bytes from all four sets of raw
+workers. The source passed 1,033 Python tests on Linux with no skips.
