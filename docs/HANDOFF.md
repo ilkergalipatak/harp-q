@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [Mistral first-read authentication with native expansion fixed](MISTRAL_K_NATIVE_AUTH.md).**
+**Latest: [Mistral on-demand quarter-row FFN split](MISTRAL_K_STRIPE.md).**
+12 cold clients on WSL GPU 0, 4 GiB host/no swap, no new shards.
+Warm CPU control / serial split / overlapped split: 125.00 / 198.46 /
+172.14 ms. Overlap helped all four serial comparisons but lost all four
+primary comparisons. The split costs 706,019,328 extra H2D weight bytes
+per warm token, with zero guest reads. Same selections, within tolerance
+over full logits, identical serial/overlap scores. No cache/default changes
+or family promotion. Both audits match, WSL 808 tests passed, no live jobs.
+Next: replicate the 2 GiB cold-to-48 crossing with the qualified parallel
+verifier, the other two texts, and unchanged external control. Do not use
+the old 30–32 token crossing as a measurement of the new verifier.
+
+**Previous: [Mistral first-read authentication with native expansion fixed](MISTRAL_K_NATIVE_AUTH.md).**
 On GPU 0, parallel SHA reduced TTFT by 17.62% / 17.67% vs serial at 2/4 GiB
 (eight paired wins), without changing full scores, bytes or active GPU KV.
 Fresh unchanged llama.cpp comparison: 2 GiB warm 776.30 vs 911.91 ms,
