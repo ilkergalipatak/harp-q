@@ -57,15 +57,15 @@ class Engine:
         p=channel_order(np.concatenate(sig).T)
         self.maps[i]=(p,static_plan(e.cpu().numpy(),p,K))
 
-    def select(self,i,g,arm):
+    def select(self,i,g,arm,k=K):
         p,s=self.maps[i]
         inv=torch.from_numpy(np.argsort(p)).cuda();perm=torch.from_numpy(p.astype("int64")).cuda()
         chunks=[]
         # The decision uses only W4 gate activations, before opening this up residual.
         for w in g:
             if arm=="dynamic":
-                idx=rank(w.double().square().index_select(-1,perm).reshape(64,3584,4).sum(-1),K)
-            else:idx=torch.from_numpy(s.astype("int64")).cuda().expand(64,-1)
+                idx=rank(w.double().square().index_select(-1,perm).reshape(len(w),3584,4).sum(-1),k)
+            else:idx=torch.from_numpy(s[:k].astype("int64")).cuda().expand(len(w),-1)
             chunks.append(idx)
         ids=torch.stack(chunks);raw=ids.cpu().numpy().astype("<u2")
         self.selections[i]=dict(pages=raw.size,hash=sha256(raw.tobytes()).hexdigest())
@@ -100,6 +100,18 @@ def restore(e,fit):
     return r["maps"]
 
 
+def score_windows(logits,ids):
+    window=[]
+    for j in range(0,len(ids),2):
+        z=logits[j:j+2];labels=ids[j:j+2,1:]
+        losses=token_losses(z.cpu().numpy(),labels)
+        use=z.double();ix=torch.from_numpy(labels.copy()).cuda().unsqueeze(-1)
+        gpu=(use.logsumexp(-1)-use.gather(-1,ix).squeeze(-1)).cpu().numpy()
+        if not np.allclose(gpu,losses,rtol=0,atol=1e-10):raise ValueError("FP64 scorer")
+        window.extend(losses.mean(1).tolist())
+    return window
+
+
 @torch.inference_mode()
 def run(a):
     idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
@@ -127,15 +139,7 @@ def run(a):
         expected=sum(sum(index[n]["size"][:precision(n,arm)]) for n in order)
         if (state.names!=order or e.read!=expected or y.logits.shape!=(batch,64,32000)
                 or y.past_key_values is not None or e.gate is not None):raise ValueError("incomplete graph/bill")
-        window=[]
-        for j in range(0,batch,2):
-            z=y.logits[j:j+2];labels=ids[j:j+2,1:]
-            losses=token_losses(z.cpu().numpy(),labels)
-            use=z.double();ix=torch.from_numpy(labels.copy()).cuda().unsqueeze(-1)
-            gpu=(use.logsumexp(-1)-use.gather(-1,ix).squeeze(-1)).cpu().numpy()
-            if not np.allclose(gpu,losses,rtol=0,atol=1e-10):raise ValueError("FP64 scorer")
-            window.extend(losses.mean(1).tolist())
-        del y,z,use
+        window=score_windows(y.logits,ids);del y
         if arm in ("dynamic","static") and (set(e.selections)!=set(range(32)) or
                 any(v["pages"]!=batch*64*K for v in e.selections.values())):raise ValueError("selection bill")
         if arm=="fit":

@@ -16,6 +16,7 @@ from harpq.lazy_experts import bound_bytes
 from harpq.qpredict import add_prior,PANEL_SEAL as PREDICT,PINS as PREDICT_IDS
 from harpq.qgroup import SEAL as QGROUP
 from harpq.qleaf import SEAL as LEAF,PINS as LEAF_IDS
+from harpq.qlang import SEAL as LANG,PINS as LANG_IDS
 
 
 def freeze(a):
@@ -53,6 +54,10 @@ def freeze(a):
     if leaf is not None:
         if predictor is None:raise ValueError("missing page study exclusion")
         add_prior(leaf,spans,seen,pin=LEAF,pins=LEAF_IDS)
+    lang=getattr(a,"after_lang",None)
+    if lang is not None:
+        if leaf is None:raise ValueError("missing language study exclusion")
+        add_prior(lang,spans,seen,pin=LANG,pins={k:LANG_IDS[k] for k in spans})
     a.out.mkdir(mode=0o700)
     meta = {}
     for key,path,pin,count,seed in (("fit",a.train,TRAIN_SHA,32,620351),("wiki",a.test,TEST_SHA,64,620352),
@@ -65,6 +70,7 @@ def freeze(a):
         if previous is not None:seed+=10
         if predictor is not None:seed+=10
         if leaf is not None:seed+=10
+        if lang is not None:seed+=10
         starts, rows = stratified(ids,count,spans[key],seen,seed)
         seen.append(rows)
         out = a.out/(key+".npy")
@@ -75,6 +81,7 @@ def freeze(a):
         if previous is not None:seal["excluded_qgroup"]=QGROUP
         if predictor is not None:seal["excluded_predictor"]=PREDICT
         if leaf is not None:seal["excluded_leaf"]=LEAF
+        if lang is not None:seal["excluded_lang"]=LANG
         json.dump(seal,f,sort_keys=True)
     print(sha256_file(a.out/"seal.json"), flush=True)
 
@@ -87,4 +94,5 @@ if __name__=="__main__":
     p.add_argument("--after-qgroup",type=Path,help="select disjoint predictor study with fixed seeds 620361–3")
     p.add_argument("--after-predictor",type=Path,help="select disjoint detached-page study, seeds 620371–3")
     p.add_argument("--after-leaf",type=Path,help="disjoint full-model language screen, seeds 620381–3")
+    p.add_argument("--after-lang",type=Path,help="disjoint down/up budget test, seeds 620391–3")
     freeze(p.parse_args())

@@ -16,6 +16,13 @@ def launch(a):
         args=[a.external/"score-control",a.external/"gguf-exact/mistral-q4_k_m.gguf",
               a.external/"external/replay.json",old,pan/"wiki.npy",pan/"play.npy"]
         paths+=[*args,a.external/"llama-build/bin"];script="qlang_external"
+    elif a.swap is not None:
+        prior=a.swap;panel=(prior/"panels/wiki.npy" if job=="replay" else pan/(("fit" if job=="probe" else job)+".npy"))
+        maps=prior/"fit/maps.npz";fit=a.study/"probe/result.json";ref=prior/"wiki/result.json"
+        paths+=[a.model,a.anchor/"packs",a.crc,panel,maps]
+        if job in ("wiki","play"):paths.append(fit)
+        if job=="replay":paths.append(ref)
+        script="qswap_model";args=[job,panel,a.model,a.anchor/"packs",a.crc,maps,fit,ref]
     else:
         panel=old if job=="replay" else pan/(job.removeprefix("diag-")+".npy")
         ref=a.anchor/"run1/4.json";fit=a.study/"fit"
@@ -28,6 +35,7 @@ def launch(a):
     for path in paths:cmd.extend(("--ro-bind",path,path))
     for path in (out,locks):cmd.extend(("--bind",path,path))
     cmd+=["--chdir",src,"--",sys.executable,"-u","scripts/"+script+".py",*args,out]
+    if a.swap is not None and job=="external":cmd.append("--swap")
     with (out/"log").open("x") as f:
         ret=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
                            env=dict(os.environ,TMPDIR=str(tmp)),timeout=3600)
@@ -37,6 +45,7 @@ def launch(a):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("job",choices=("external","replay","fit","wiki","play","diag-wiki","diag-play"))
+    p.add_argument("job",choices=("external","replay","fit","wiki","play","diag-wiki","diag-play","probe"))
+    p.add_argument("--swap",type=Path,help="prior frozen language-study root; enable the equal-byte study")
     for k in ("parent","study","external","anchor","model","crc"):p.add_argument(k,type=Path)
     launch(p.parse_args())

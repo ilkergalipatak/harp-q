@@ -14,13 +14,13 @@ from score_llama_control import GGUF
 
 REFERENCE="6eee6ae198c2391a83fa9ea110565e1a705611e2be718fdcf0fcc6b6e142bc84"
 
-def main(a):
+def main(a,pins=PINS):
     if (sha256_file(a.exe),sha256_file(a.gguf),sha256_file(a.ref))!=(EXECUTABLE,GGUF,REFERENCE):
         raise ValueError("external asset changed")
     idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     results={}
     for panel,path in (("replay",a.replay),("wiki",a.wiki),("play",a.play)):
-        if sha256_file(path)!=PINS[panel]:raise ValueError("input changed")
+        if sha256_file(path)!=pins[panel]:raise ValueError("input changed")
         ids=np.load(path,allow_pickle=False)
         if ids.shape!=(64,65) or ids.dtype!=np.int64:raise ValueError("wrong panel")
         windows=[];parts=[]
@@ -29,7 +29,7 @@ def main(a):
             d=a.out/stem
             score_gguf(SimpleNamespace(mode="q4_k_m",gguf=a.gguf,exe=a.exe,out=d),piece,sha256_file(piece))
             rec=json.loads((d/"report.json").read_bytes());windows+=rec["windows"];parts.append(sha256_file(d/"report.json"))
-        row=dict(panel=PINS[panel],parts=parts,windows=windows,nll=float(np.mean(windows)))
+        row=dict(panel=pins[panel],parts=parts,windows=windows,nll=float(np.mean(windows)))
         if panel=="replay":
             row["max_window_error"]=float(np.max(np.abs(np.array(windows)-json.loads(a.ref.read_bytes())["windows"])))
             if row["max_window_error"]>.002:raise ValueError("external replay diverged")
@@ -41,4 +41,7 @@ def main(a):
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__)
     for k in ("exe","gguf","ref","replay","wiki","play","out"):p.add_argument(k,type=Path)
-    with wsl.gpu_lock(GPU):main(p.parse_args())
+    p.add_argument("--swap",action="store_true")
+    a=p.parse_args()
+    from harpq.qswap import PINS as swap_pins
+    with wsl.gpu_lock(GPU):main(a,swap_pins if a.swap else PINS)
