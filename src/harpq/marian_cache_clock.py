@@ -31,6 +31,41 @@ def policy_schedule(period):
     return ("wide", "folded", "folded", "wide")[period], period >= 2
 
 
+def policy_cost(folded, wide, docs, *, teacher):
+    """Paired D/F means. Count one free request or one matched teacher continuation."""
+    n=len(docs)
+    if not n or any(len(arm)!=2 or any(len(run)!=n for run in arm) for arm in (folded,wide)):
+        raise ValueError("two complete rounds per policy required")
+    if teacher and any(len(row[2])!=len(folded[0][i][2])
+                       for run in (*folded,*wide) for i,row in enumerate(run)):
+        raise ValueError("teacher positions changed")
+    keys,ix=np.unique(docs,return_inverse=True)
+    def summarize(arm):
+        sums=np.zeros(len(keys),dtype=np.int64)
+        rounds=[]; pooled=[]
+        for run in arm:
+            rows=[np.asarray(row[2] if teacher else [row[0]],dtype=np.int64) for row in run]
+            values=np.concatenate(rows)
+            if not len(values) or min(values)<=0:raise ValueError("invalid clocks")
+            np.add.at(sums,ix,[v.sum() for v in rows])
+            rounds.append(values.mean())
+            pooled.append(values)
+        x=np.concatenate(pooled)/1e6
+        return (dict(mean_ms=float(x.mean()),p50_ms=float(np.median(x)),
+                     p95_ms=float(np.quantile(x,.95)),samples=len(x)),sums,np.asarray(rounds))
+    f,fs,fr=summarize(folded);w,ws,wr=summarize(wide)
+    draws=np.random.default_rng(620429).integers(0,len(keys),(5000,len(keys)))
+    denom=fs[draws].sum(axis=1)
+    if min(denom)<=0:raise ValueError("no positions in document draw")
+    ci=np.quantile(ws[draws].sum(axis=1)/denom,[.025,.975])
+    ratios=wr/fr
+    label=("slower" if ci[0]>1 and min(ratios)>1 else
+           "faster" if ci[1]<1 and max(ratios)<1 else "inconclusive")
+    return dict(wide=w,folded=f,mean_ratio=w["mean_ms"]/f["mean_ms"],
+                mean_delta_ms=w["mean_ms"]-f["mean_ms"],round_ratios=ratios.tolist(),
+                ratio_ci95=ci.tolist(),classification=label)
+
+
 def validate_sample(x,n):
     begin,end,calls=x["begin"],x["end"],x["calls"]
     if (type(begin) is not int or type(end) is not int or not 0<begin<end or n<1 or len(calls)!=n):
