@@ -1,11 +1,19 @@
 # HARP-Q handoff
 
+**Latest WSL Mistral:** [64-position physical teacher histories](MISTRAL_TEACHER64.md#result-identical-across-ram-budgets-not-always-equivalent-to-dense-inference).
+Both host budgets produced the same scores and ranked pages, and both rows
+matched the original NLL threshold. The strict dense64 gate **failed** on
+WikiText (11 different sets), passed on Shakespeare. A two-worker dense16
+intervention traced the seven WikiText prefill differences to a reference-
+length-sensitive comparison; it did not explain four continuation differences.
+WSL `qconfirm.935ocF/teacher64-{v1,prefix-v1}`, eight completed scopes,
+Mac reports byte-identical, 1,101 WSL tests passed. Next: capture boundary
+scores/selector inputs at first divergence; don't retune on these rows.
+
 **WSL while native Ubuntu is offline:** [hybrid Mistral quality replication](MISTRAL_HYBRID_QUALITY.md#result-offload-placement-did-not-change-the-quality-conclusion),
 GPU 0, `qconfirm.935ocF/hybrid-quality-v1`. All 32 independently regenerated
 14-layer Q4 score files exactly matched the 33-layer reference; HARP's
-two-panel quality decision stands. No matched VRAM/speed claim. Next WSL
-functional question: does the actual HARP streaming worker preserve the
-scored reference over longer, matched token histories at both host limits?
+two-panel quality decision stands. No matched VRAM/speed claim.
 
 **Native Mistral next action:** [four-client matched admission commands](MISTRAL_NATIVE_PAYLOAD.md#native-matched-admission-four-clients-on-one-registered-server),
 source `5202881`. Run only after the native Ubuntu host is reachable and its

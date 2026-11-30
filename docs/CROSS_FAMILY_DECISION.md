@@ -115,3 +115,11 @@ iki sabit panelin 65.536 hedefinde aynı ham skorları verdi. Yükleyici
 tamponları farklıydı. Bu yüzden HARP-Q'nun hibrit kontrole göre ortalama
 kalite kararı da değişmedi. Uzun, token-token SSD yürütmesi ve eşit
 toplam VRAM altında hız karşılaştırması bu deneyin kapsamında değil.
+
+[64-konumluk fiziksel doğrulama](MISTRAL_TEACHER64.md#result-identical-across-ram-budgets-not-always-equivalent-to-dense-inference):
+iki doğrulama satırında gerçek paket yolu 2 ve 4 GiB host sınırlarında
+bit düzeyinde aynı skorları verdi. Buna rağmen yoğun referansla sayfa
+kümesi ve skor eşliği WikiText satırında geçmedi (11 konum–katmanda
+değişim); Shakespeare satırı geçti. Bu, geniş panel kalite sonucunu
+geçersiz kılmaz, ama gerçek dağıtımın o sonucu her metinde aynen yeniden
+ürettiğine kanıt sayılamaz. Dış rakiple bellek eşlemeli hız iddiası yok.

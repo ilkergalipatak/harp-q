@@ -1,0 +1,6 @@
+# Paths relative to WSL qconfirm.935ocF; independent Mac replays matched both reports exactly.
+7efd2f866b87e9a2e893cc126bfd91e69736b67d2e79b2ee98117b9c9279afee  teacher64-v1/receipts.sha256
+b76f6869d1fd9db53c207b24b8310bfec6030b14c64c8c5ddb49d3dc5b519223  teacher64-v1/verified.json
+d151f3b33fdaf1941a9e22eb86bb7f637d22bcca2f8e2feb4ac9e5113583f9ea  teacher64-prefix-v1/receipts.sha256
+f33b718bdd4bcf391503ecc04287d7b4eedfc2597a1dc1394f96d79002ecdc64  teacher64-prefix-v1/verified.json
+de2e4c9b3c8c02ac26e35df5b30207070c238120ccbd2a91f7b31a809231ec70  teacher64-prefix-v1/score-receipts.tar.gz
