@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite full native decoder admission](GRANITE_NATIVE.md#token-only-full-decoder-the-registered-admission-gate-passed).**
+**Latest (2026-11-30): [Granite genuine-context control](GRANITE_PAST8.md) and [Q6_K comparison](GRANITE_Q6_CONTROL.md).**
+GPU 0, 128 fixed WikiText train windows. Dynamic HARP's 6.04% / 5.24%
+cold PPL advantage over equal-byte static disappears when eight actual
+preceding IDs are provided for the same 8,192 targets: warm ratios
+0.99985 / 1.00159, upper bounds 1.00499 / 1.00385. Q6_K is not quality
+equivalent on both panels (warm B upper 1.0100495). All no-prefix controls
+reproduced; 835,584 layer/position policy choices checked. No speed or
+held-out claim. Next: test residuals only at a true KV reset, then W6 on
+continuation; gate quality and native file reads separately. Archive
+`progressive-1/past8-v1`, `progressive-1/external-granite-v1/q6-quality-v1`.
+
+**Previous (2026-11-30): [Granite full native decoder admission](GRANITE_NATIVE.md#token-only-full-decoder-the-registered-admission-gate-passed).**
 RTX 4090 GPU 0; two new 384 MiB/no-swap scopes, 320 MiB engine guard.
 Token IDs only; all 24 decoder layers and tied head. All 14 complete
 vocabulary rows (688,128 values), 336 ordered routes and 5,376 routed
