@@ -1,11 +1,18 @@
 # HARP-Q handoff
 
-[Eight-page Mistral prompt-only qualification](MISTRAL_MICRO_WIRE.md):
-isolated GPU 0 workers, two frozen development prompts, four greedy emissions
-or EOS, independent dense controls, same 2/4 GiB host slots. No reference
-continuations in the workers and no external speed claim.
+**Latest (2026-11-30): [prompt-only eight-page Mistral](MISTRAL_MICRO_WIRE.md#result-prompt-only-correctness-passed-serial-prefill-is-expensive).**
+Both four-token continuations, all 38 score rows and 1,216 layer/page sets
+passed the independent dense control at each host budget. No continuation
+was supplied. Physical first token: 38.51–39.19 s at 2 GiB, 27.51–32.78 s
+at 4 GiB; no external clock, calibrated cold startup, or client GPU cap.
+Serial 16-ID prefill charged 57.10/30.43 GB file respectively. Next:
+fetch mandatory projection weights once per prompt/layer with the current
+optional staging, then test causal correctness, actual bytes and TTFT.
+The 5.90 GB file estimate for that schedule is **not** a measurement.
+Raw WSL archive `qconfirm.935ocF/micro-wire-v1`. Do not overwrite the
+first failed audit's empty `result.json`; use `replayed.json`.
 
-**Latest (2026-11-30): [Mistral physical host admission](MISTRAL_MICRO_HOST_ADMISSION.md#result-both-host-budgets-admitted-narrow-ram-costs-205-the-reads).**
+**Previous (2026-11-30): [Mistral physical host admission](MISTRAL_MICRO_HOST_ADMISSION.md#result-both-host-budgets-admitted-narrow-ram-costs-205-the-reads).**
 The quality-qualified eight-page candidate completed 2/4/4/2 GiB no-swap scopes;
 the Mac replay matched [the 12 receipts and report](evidence/mistral-micro-host-admission.sha256).
 Same GPU slots, logits and selected pages, but shrinking host RAM increased
