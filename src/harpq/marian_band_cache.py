@@ -7,7 +7,7 @@ BANDS = 8
 CODE = 32768
 FRAME_PAIR = 40960
 CAPS = {"zero": (0, 0), "narrow": (1, 2), "wide": (2, 4)}
-FILE, RAM, GPU = range(3)
+FILE, RAM, GPU, MISSING = range(4)
 
 
 def sources(bands: bytes, gpu_slots: int, host_slots: int) -> bytes:
@@ -41,7 +41,9 @@ def receipt(bands, events):
         raise ValueError("invalid selection witness")
     fmt=Struct("<BBiII"); digest=sha256(); src=bytearray(); total=[0,0]
     for b,(s,off,n,h) in zip(bands,events,strict=True):
-        wanted={FILE:(b*FRAME_PAIR,FRAME_PAIR,CODE),RAM:(-1,0,CODE),GPU:(-1,0,0)}
+        # The live path may execute W4 if the optional file doesn't exist.
+        # The complete-study audit separately rejects this as a forecast mismatch.
+        wanted={FILE:(b*FRAME_PAIR,FRAME_PAIR,CODE),RAM:(-1,0,CODE),GPU:(-1,0,0),MISSING:(-1,0,0)}
         if s not in wanted or (off,n,h)!=wanted[s]:
             raise ValueError("wrong selected extent or H2D copy")
         digest.update(fmt.pack(b,s,off,n,h));src.append(s);total[0]+=n;total[1]+=h
@@ -86,7 +88,7 @@ class BandResidence:
         if src == FILE:
             payload, extents = fetch(band)
             if payload is None and not extents:
-                return None,[3,-1,0,0]
+                return None,[MISSING,-1,0,0]
             if not isinstance(payload,bytes) or len(payload)!=CODE or extents!=[(band*FRAME_PAIR,FRAME_PAIR)]:
                 raise ValueError("unverified residual extent or payload")
             offset,n = extents[0]
