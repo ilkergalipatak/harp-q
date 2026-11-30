@@ -1,6 +1,13 @@
 """Byte-only counterfactual for scheduling the same prompt layer-by-layer."""
 import numpy as np
 
+def position_queue(trace,layers,count,position):
+    if len(trace)!=layers*count or not 0<=position<count:
+        raise ValueError("incomplete layerwise queue")
+    rows=trace[position::count]
+    if [r[0] for r in rows]!=list(range(layers)):raise ValueError("queue lost layer order")
+    return rows
+
 
 def prefill_bill(pages,base,*,row=8192,page=4096):
     ids=np.asarray(pages)

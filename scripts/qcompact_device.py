@@ -144,22 +144,37 @@ class Packed:
         if self.mode=="static":self.pgfilled.add(i)
         return dev,(nr,out.size,calls)
 
+    def decision(self,i,g):
+        if self.mode=="static":
+            ranked,ids=self.fixed[i];return ranked,ids,self.staticmap[i]
+        ordered=g.double().square().index_select(-1,self.perm[i])
+        if self.micro:
+            bands=ordered.reshape(448,32).sum(-1).argsort(descending=True,stable=True)[:59]
+            ix=(bands[:,None]*8+self.offset[:8]).reshape(K)
+        else:ix=ordered.reshape(3584,4).sum(-1).argsort(descending=True,stable=True)[:K]
+        ranked=ix.cpu().numpy().astype("<u2");ids=np.sort(ranked).astype("int64")
+        slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
+        slot.scatter_(0,ix.sort().values,self.offset)
+        return ranked,ids,slot
+
     def linear(self,n,x,prefix):
         i=int(n.split(".")[2])
         if n.endswith(".up_proj"):
             if self.gate is None or self.gate[0]!=i:raise ValueError("wrong gate")
             _,g=self.gate;self.gate=None
-            if self.mode=="static":
-                ranked,ids=self.fixed[i];slot=self.staticmap[i]
-            else:
-                ordered=g.double().square().index_select(-1,self.perm[i])
-                if self.micro:
-                    bands=ordered.reshape(448,32).sum(-1).argsort(descending=True,stable=True)[:59]
-                    ix=(bands[:,None]*8+self.offset[:8]).reshape(K)
-                else:ix=ordered.reshape(3584,4).sum(-1).argsort(descending=True,stable=True)[:K]
-                ranked=ix.cpu().numpy().astype("<u2");ids=np.sort(ranked).astype("int64")
-                slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
-                slot.scatter_(0,ix.sort().values,self.offset)
+            if getattr(self,"prompt_block",False):
+                if x.shape!=(1,16,4096) or g.shape!=(1,16,14336):raise ValueError("unexpected prompt shape")
+                buf,d=self.base.acquire(n,x,self.baseplan)
+                if d!=2:raise ValueError("missing W4 parent in prefill")
+                ys=[];ranks=[];bills=[]
+                for j in range(16):
+                    ranked,ids,slot=self.decision(i,g[:,j:j+1])
+                    page,bill=self.pages(n,i,ids)
+                    ys.append(self.op(buf,page,slot,x[:,j:j+1].contiguous(),14336))
+                    ranks.append(ranked);bills.append(bill)
+                self.ranked[i]=np.stack(ranks);self.bills[i]=bills
+                return torch.cat(ys,dim=1).index_select(-1,self.inv[i])
+            ranked,ids,slot=self.decision(i,g)
             self.ranked[i]=ranked
             buf,d=self.base.acquire(n,x,self.baseplan)
             if d!=2:raise ValueError("missing W4 parent in scored run")
@@ -223,7 +238,15 @@ def run(a):
                     return y
                 e.base.linear=observe
             if wire:wire.ready()
-            for t,token in enumerate(wire.inputs if wire else tokens(a,key)):
+            prefill=None
+            sequence=enumerate(wire.inputs if wire else tokens(a,key))
+            if getattr(a,"layer_prefill",False):
+                from itertools import islice
+                from micro_layer_forward import forward
+                if not wire:raise ValueError("layerwise prefill requires the prompt-only wire")
+                prefill,x,c=forward(wire,net,e,rows,state,order,cache)
+                logits.extend(x);choices.extend(c);sequence=islice(sequence,16,None)
+            for t,token in sequence:
                 if host_down:host_down.begin()
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize()
@@ -267,6 +290,7 @@ def run(a):
                 if host_down:items[-1].update(host_dot_io=extra,repack_ns=host_down.repack_ns)
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
+            if prefill is not None:rec[key]["prefill"]=prefill
             if getattr(a,"capture_down",False):
                 e.base.linear=linear
                 x,y=witness.finish(len(items));dest=a.out/(key+"-down.npz")
@@ -308,5 +332,6 @@ if __name__=="__main__":
     p.add_argument("--micro",action="store_true")
     p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
+    p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
     p.add_argument("--serial-exact",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

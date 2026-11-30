@@ -13,7 +13,7 @@ from harpq.qlang import depth
 from qcompact_oracle import MANIFEST
 
 def launch(a):
-    wire=a.mode=="prompt-wire"
+    wire=a.mode in ("prompt-wire","layer-prefill")
     src=a.study/"src";group=a.swap/"grouped";maps=a.lang/"fit/maps.npz";fit=a.swap/"probe/result.json"
     panels=[a.swap/"panels"/(k+".npy") for k in ("wiki","play")]
     locks=Path.home()/".cache/harpq-gpu-locks";mats=json.loads(bound_bytes(a.packs/"manifest.json",MANIFEST,1<<20))["matrices"]
@@ -28,7 +28,7 @@ def launch(a):
         from harpq.qsmall import admission_periods
         jobs=[(f"g{g}-r{j}-eight-exact","small","scan",j,"row") for g,j in admission_periods()]
     elif wire:
-        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play")]
+        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if a.mode=="prompt-wire"]
         jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
                  ((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
@@ -99,6 +99,7 @@ def launch(a):
             data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
             stream={"input":encode_request(data[0,:16].tolist(),4,"own").encode("ascii")}
             cmd+=["--wire"];argv+=["--own-wire"]
+            if a.mode=="layer-prefill":argv+=["--layer-prefill"]
         cmd+=[sys.executable,"-u",*argv]
         with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),**stream,stdout=f,
@@ -109,6 +110,6 @@ def launch(a):
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())
