@@ -17,7 +17,7 @@ FIT="d431e6853e8b93caf55a77fa0145720bc3adcd6eaf3b6a981f049910b6c7d9f8"
 LIB="e96500ce029fc3181341680f3955010864aea2adf3d644c940eb79c02595840f"
 
 def archive(path,pin,positions=12):
-    require(1<=positions<=63)
+    require(1<=positions<=64)
     with np.load(BytesIO(bound_bytes(path,pin,positions*(176<<10))),allow_pickle=False) as z:
         x,c=z["logits"],z["choices"]
     require(x.dtype==np.float32 and x.shape==(positions,32000) and np.isfinite(x).all()
