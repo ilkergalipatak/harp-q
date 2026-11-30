@@ -33,7 +33,7 @@ def stages(index,traffic):
     return inv
 
 
-def audit(root,previous,fixture,manifest,body=None,layer_budget=False):
+def audit(root,previous,fixture,manifest,body=None,layer_budget=False,warm_span=False):
     internal=bounded(previous/"audit.json",ATTEST_PRIMARY)
     prior=bounded(previous/"wire-audit.json",WIRE_PARENT)
     need(prior["primary"]==ATTEST_PRIMARY,"different external baseline")
@@ -42,6 +42,12 @@ def audit(root,previous,fixture,manifest,body=None,layer_budget=False):
     cases={};groups=set();lines=[];frozen_layout=None
     if body:qualify_body(body)
     trials=list(design(bool(body)))
+    last_arrival=0
+    if warm_span:
+        from launch_k_prompt import span_design
+        from k_warm_span import TARGET, account as span_account, summary as span_summary
+        need(not body and not layer_budget,"incompatible warm clock")
+        trials=span_design()
     if layer_budget:
         from k_layer_budget import design as layer_design, plan, verify_assignment
         from k_wire_weights import q4_inventory
@@ -68,7 +74,9 @@ def audit(root,previous,fixture,manifest,body=None,layer_budget=False):
             verify_assignment((stream/"stderr").read_text(),count)
         else:
             req=json.loads((p/"run.json").read_bytes());out=Path(raw["command"][8])
-            need(out.parts[-3:]==("out",tag,"packet") and raw["command"]==command(frozen["command"],out,mode),
+            expected=command(frozen["command"],out,"plain" if mode=="span" else mode)
+            if mode=="span":expected+=["--warm-span",str(out.parents[2]/"span.so")]
+            need(out.parts[-3:]==("out",tag,"packet") and raw["command"]==expected,
                  "changed client configuration")
             verify_admission(GPU,req["idle"])
             check_cold_pages(inventory,seal[arm],raw["cold"]);check_attest_pages(raw["cold_attestation"])
@@ -113,6 +121,16 @@ def audit(root,previous,fixture,manifest,body=None,layer_budget=False):
             gaps=[v/1e6 for v in clock["decode_ns"]],peak=raw["peak"],
             reads=read_increments(raw["client_io"],9,req["pid"]))
         if layer_budget:entry.update(tokens=clock["tokens"],stop=clock["stop"])
+        if warm_span:
+            need(raw["launch"]>last_arrival,"overlapping or reordered clients")
+            last_arrival=raw["events"][-1][1]
+            entry.update(sample_forward=mean(req["steps"][i]["ns"] for i in TARGET)/1e6,
+                         sample_wire=mean(entry["gaps"][i-1] for i in TARGET))
+            cap=p/"warm.json"
+            need(cap.exists()==(mode=="span"),"missing or unrequested capture")
+            if mode=="span":
+                need(cap.stat().st_size<4<<20,"oversized capture")
+                entry.update(sample=span_account(json.loads(cap.read_bytes()),req,raw),capture=sha256_file(cap))
         if traced:
             inv=stages(index,first["traffic"])
             need(len(inv)==len(set(n for n,_ in inv))==224 and sum(len(v) for _,v in inv)==480,"partial prompt")
@@ -126,6 +144,9 @@ def audit(root,previous,fixture,manifest,body=None,layer_budget=False):
                  s["body_upload"]==dict(planes=480,bytes=total,runtime=RUNTIME),"wrong immutable upload bill")
             entry["upload"]=s["body_upload"]
         lines.extend(("START "+tag,"DONE "+tag))
+    if warm_span:
+        need({d.name for d in (root/"out").iterdir()}==set(cases),"missing or extra client")
+        return dict(parent=ATTEST_PRIMARY,external=WIRE_PARENT,seal=SEAL,**span_summary(cases))
     need((root/"runs.log").read_text().splitlines()==lines,"missing or reordered client")
     if layer_budget:
         summary={}
@@ -174,4 +195,5 @@ if __name__=="__main__":
     for n in ("root","previous","fixture","manifest"):p.add_argument(n,type=Path)
     p.add_argument("--body",type=Path,metavar="SEALED_PROFILE_STUDY")
     p.add_argument("--layer-budget",action="store_true")
+    p.add_argument("--warm-span",action="store_true")
     print(json.dumps(audit(**vars(p.parse_args())),sort_keys=True,allow_nan=False))

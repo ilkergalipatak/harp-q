@@ -31,6 +31,11 @@ def command(previous,out,mode):
                 "capture":["--capture-block2"]}[mode]
 
 
+def span_design():
+    return [("t"+tag[1:].replace("-trace","-span"),ref,row,h,"span" if mode=="trace" else mode)
+            for tag,ref,row,h,mode in design()]
+
+
 def qualify_body(path):
     p=bounded(path/"audit.json",PROMPT)
     need(p["parent"]==ATTEST_PRIMARY and p["external"]==WIRE_PARENT and p["decision"]["representative"]
@@ -44,6 +49,10 @@ def launch(a):
          "ineligible prefill path")
     if a.body:qualify_body(a.body)
     trials=design(bool(a.body))
+    if getattr(a,"warm_span",None):
+        from k_warm_capture import ADAPTER
+        need(sha256_file(a.warm_span)==ADAPTER,"different native activity tracer")
+        trials=span_design()
     if getattr(a,"capture_block2",False):
         trials=[(f"capture-r{row}-{h}",f"w0-g4-r{row}-{h}-packet",row,h,"capture")
                 for row,h in ((1,"own"),(3,"common"))]
@@ -61,7 +70,7 @@ def launch(a):
     for tag,ref,row,h,mode in trials:
         old=bounded(p/"wire"/ref/"stream/raw.json",wire["records"][ref]["raw"])["command"]
         d=y/"out"/tag;out=d/"packet"
-        cmd=command(old,out,"plain" if mode in ("primary","near") else mode)
+        cmd=command(old,out,"plain" if mode in ("primary","near","span") else mode)
         r,packet,cert,panel,lib=map(Path,cmd[3:8]);fixture=packet.parent
         kernel=Path(cmd[9]);host=Path(cmd[cmd.index("--host-lib")+1])
         expand=Path(cmd[cmd.index("--expand-lib")+1]);table=Path(old[-2])
@@ -70,6 +79,9 @@ def launch(a):
              [SEAL,PANEL,KERNEL,CRC,cmd[cmd.index("--host-sha")+1],primary["expand_kernel"],TABLE],
              "different inputs, kernel or layout")
         allowed=[packet,lib,kernel,cert,host,expand,table]
+        if mode=="span":
+            cmd+=["--warm-span",str(a.warm_span)]
+            allowed.append(a.warm_span)
         if mode in ("primary","near"):
             q4ref=ref.removesuffix("packet")+"q4"
             cmd=bounded(p/"wire"/q4ref/"stream/raw.json",wire["records"][q4ref]["raw"])["command"].copy()
@@ -98,4 +110,5 @@ if __name__=="__main__":
     g.add_argument("--body",type=Path,metavar="SEALED_PROFILE_STUDY")
     g.add_argument("--layer-budget",type=Path,metavar="SEALED_MANIFEST")
     g.add_argument("--capture-block2",action="store_true")
+    g.add_argument("--warm-span",type=Path)
     launch(p.parse_args())

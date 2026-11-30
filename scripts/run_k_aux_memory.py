@@ -52,8 +52,13 @@ def run(a,engine_factory=Engine,monitor=None):
     if horizon not in ((8,48) if history else (4,32)):raise ValueError('unsupported request length')
     stop='horizon'
     if wire:print("READY",monotonic_ns(),flush=True)
+    warm=None
+    if getattr(a,"warm_span",None):
+        from k_warm_capture import WarmCapture
+        warm=WarmCapture(a.warm_span)
     for i in range(horizon):
         e.reset();state.names.clear();state.prefix='full'
+        if warm:warm.before(i,e)
         if monitor is not None:
             io0=monitor.read_bytes();torch.cuda.synchronize();t0=perf_counter_ns()
         ret=net(input_ids=torch.tensor([sent],device='cuda'),use_cache=True,past_key_values=cache)
@@ -61,6 +66,7 @@ def run(a,engine_factory=Engine,monitor=None):
             token=int(ret.logits[0,-1].argmax().item());torch.cuda.synchronize()
             elapsed=perf_counter_ns()-t0;io1=monitor.read_bytes()
             if wire:print("TOKEN",i,sent[-1],token,monotonic_ns(),flush=True)
+            if warm:warm.after(i,t0,t0+elapsed)
         if state.names!=order or ret.past_key_values is not cache:raise ValueError('incorrect decoder')
         kv=tuple(cache.key_cache)+tuple(cache.value_cache)
         if len(kv)!=64 or any(not a.is_cuda or a.shape!=(1,8,16+i,128) for a in kv):raise ValueError('bad KV')
@@ -81,6 +87,7 @@ def run(a,engine_factory=Engine,monitor=None):
         else:sent=[ids[16+i]]
     stats=[[mod.expanded_rows,mod.peak_rows] for mod in modules] if a.mode=='packed' else []
     final=mem();p=a.out/'scores.npy'
+    if warm:warm.save(a.out/"warm.json")
     with p.open('xb') as f:np.save(f,np.stack(rows),allow_pickle=False)
     write(a.out/'run.json',dict(mode=a.mode,seal=MANIFEST,cert=CERT,cal=digest,gpu=GPU,idle=idle,
           start=start,ready=ready,final=final,aux=aux,storage=storage,steps=steps,rows=stats,scores=sha256_file(p),

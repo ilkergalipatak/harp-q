@@ -34,6 +34,7 @@ class HostResident(TransferResident):
         computed = perf_counter_ns()
         y = torch.from_numpy(out).to(device=x.device).reshape(*x.shape[:-1],-1)
         self.host_calls.append([key,vec.nbytes,out.nbytes,copied-start,computed-copied,perf_counter_ns()-computed])
+        if hasattr(self,"warm_dot_start"):self.warm_dot_start=start
         self.traffic.append([key,len(parts),0,0])
         self.sources.append("ram")
         return y

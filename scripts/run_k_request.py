@@ -60,12 +60,16 @@ if __name__ == "__main__":
     p.add_argument("--prompt-events",action="store_true",help="profile only the 16-token attested prefill")
     p.add_argument("--body-upload",action="store_true",help="upload verified immutable bodies during first demand")
     p.add_argument("--capture-block2",action="store_true",help="untimed seven-step FFN oracle")
+    p.add_argument("--warm-span",type=Path,help="sample warm-forward device activity on the attested 4 GiB client")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
     p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    if a.warm_span and not (a.attestation and a.gib==4 and a.attention_layout and not
+                            (a.curve48 or a.body_upload or a.capture_block2 or a.prompt_events)):
+        p.error("warm clock needs the frozen short attested client")
     capture = None
     if a.capture_block2:
         if not (a.attestation and a.gib==4 and a.attention_layout and not
