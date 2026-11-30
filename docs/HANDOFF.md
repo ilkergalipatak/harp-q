@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest: [cold staging versus verification on Mistral](MISTRAL_K_COPY_TRACE.md).**
+**Latest: [Mistral offline enrollment and fresh cold requests](MISTRAL_K_ATTEST.md).**
+Both existing source shards rehashed on WSL; no download. GPU 0: 16/16
+internal clients; TTFT improved 17.97%/19.13% at 2/4 GiB. Warm p95
+regressed 8.24% at 2 GiB, so only 4 GiB advanced. In eight fresh 4 GiB
+clients HARP lost to llama.cpp: 7.187 vs 4.957 s TTFT, 118.32 vs 55.43
+ms/token warm. Zero warm HARP guest process reads; the 80 host FFN dots
+alone took 64.41 ms/token. No publication, default or family change. All
+three reports reproduce on Mac; 838 WSL tests. No active GPU job. Next:
+separate native expansion and matmul in the cold 16-token prefill from
+other work before investing in a fused kernel.
+
+**Previous: [cold staging versus verification on Mistral](MISTRAL_K_COPY_TRACE.md).**
 On physical RTX 4090 GPU 0, 16/16 fresh traced/plain requests completed.
 At 2/4 GiB, second host preparation took 0.421/0.649 s, only 5.52%/8.18%
 of TTFT; blocking GPU upload took 0.294/0.296 s. No copy-only backend.

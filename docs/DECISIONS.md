@@ -873,6 +873,19 @@ Whole-pack scanning remains available, with its different detection time
 for corruption of an unused residual. No pack rewrite or default change.
 [Matched transfer, integrity and timing evidence](EXPERT_PACKET_AUTH.md).
 
+## D-054 — Enroll verified HQKA frames without changing runtime defaults
+
+HQAT0001 is an optional publisher-side companion, not a replacement for the
+HQKA manifest/frame format. Only trusted offline enrollment over a complete
+validated package can establish the table pin. Bind its version, manifest,
+ordered decoder inventory and every aligned file chunk; validate demanded
+bytes and dependencies before releasing an immutable body. No sidecar is
+needed by existing readers. A missing optional residual may still stop at a
+valid prefix; a bad proof is not equivalent to a missing residual. This
+amortizes setup across requests without preloading future weights. Do not
+promote it by default: the [cold-request experiment](MISTRAL_K_ATTEST.md)
+passed the internal gate only at 4 GiB and lost to the external control.
+
 ## Open decisions for Linux evidence
 
 - final tile aggregation and coalescing metadata;
