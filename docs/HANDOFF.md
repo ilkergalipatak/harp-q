@@ -7,13 +7,19 @@ passed, and Mac reproduced [the report bytes](evidence/marian-cache-clock.sha256
 Free sentence mean: 551.41 ms zero → 514.83 narrow / 469.76 wide; subsequent
 calls: 8.031 → 7.486 / 6.816 ms. First-ID mean did not improve.
 Teacher sentence mean: 595.98 → 563.44 / 511.45 ms. Do not claim an
-external or static latency win. The [six fixed-band qualification workers](MARIAN_STATIC_PHYSICAL.md)
-started only after this clock ended, in `wmt-study/static-physical-v1`,
-source `ec42868`; check their final ledger before claiming parity.
+external or static latency win. [Six fixed-band qualification workers](MARIAN_STATIC_PHYSICAL.md)
+then passed: cached static read 60 MiB / copied 48 MiB per WMT panel;
+folded static read 240 KiB of optional data plus six matrix uploads
+(24 MiB) at startup, zero optional file/H2D in decode. Every free ID,
+stop flag and teacher top-1 matched dense static. Mac replay matched the
+[WSL result](evidence/marian-static-physical.sha256), `wmt-study/static-physical-v1`,
+source `ec42868`. No time comparison to these static workers yet.
 [Second-source Mistral protocol](MISTRAL_SECOND_SOURCE.md) uses existing
-Tiny Shakespeare and the unchanged WikiText candidate. Select the 512
-windows offline, independently pin the seal before scoring, and don't
-substitute the short Shakespeare clocks for blind quality evidence.
+Tiny Shakespeare and the unchanged WikiText candidate. The 512 guarded
+windows and eight chunks were [pinned before scoring](evidence/mistral-second-source-panel.sha256).
+GPU 0 is scoring `qconfirm.935ocF/second-source-score-v1`, source `a643795`;
+require sixteen manifests and the offline raw-logit audit. Don't substitute
+the short Shakespeare clocks or a partial score for the complete panel.
 No additional downloads or production defaults changed.
 
 **Previous (2026-11-30): [32-position Granite clock](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader) and [Marian cache](MARIAN_BAND_CACHE.md).**
