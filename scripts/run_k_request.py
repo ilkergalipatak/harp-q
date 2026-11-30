@@ -44,7 +44,13 @@ if __name__ == "__main__":
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
+    p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    if a.island or a.island_rows_lib:
+        if (not a.island or a.stage_budget!="keep" or a.arm!="host-q8x2" or not a.fused_head
+                or (a.island=="rows")!=bool(a.island_rows_lib) or
+                (a.island_rows_lib and sha256_file(a.island_rows_lib)!="d129131aed80f896c12a391c38402f0f968c9024e337826164bdd640b6ec2633")):
+            p.error("island requires verified demand retention and corrected dots")
     if a.stage_budget and not (a.expand_lib and a.gib==4 and a.attention_layout and not a.ffn):
         p.error("stage budget requires the unchanged selected 4 GiB FFN path")
     if a.ffn or a.pair_lib or a.pair_sha:
@@ -93,6 +99,10 @@ if __name__ == "__main__":
                     if a.stage_budget:
                         from k_stage_budget_device import StageBudgetResident
                         cls=StageBudgetResident
+                        if a.island:
+                            from k_island_device import IslandResident,NativeIsland
+                            cls=IslandResident if a.island=="split" else NativeIsland
+                            if a.island_rows_lib:opts["rows_lib"]=a.island_rows_lib
                     if a.ffn:
                         from k_gate_device import GateResident
                         cls=GateResident;opts.update(gate_mode=a.ffn,pair_lib=a.pair_lib)
