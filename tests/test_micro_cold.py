@@ -1,12 +1,30 @@
 import os
+from hashlib import sha256
+import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from harpq.micro_cold import visible_files, verify_views
 
 
 class MicroColdTests(unittest.TestCase):
+    def test_script_supervisor_reaches_and_rejects_writable_worker_view(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        try:from micro_cold_scope import qualify
+        finally:sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp);shared=d/'shared';shared.mkdir();(shared/'row').write_bytes(b'x')
+            raw=json.dumps({'external/model.gguf':[1,'x'],'shared/row':[1,'y']}).encode()
+            (d/'files.json').write_bytes(raw);(d/'seal.json').write_bytes(b'{}')
+            argv=['python','-u','scripts/qcompact_device.py',d/'p',shared,d/'m',d/'f',
+                  'crc','wiki','play','out',d/'g','--row-index',d/'r']
+            with patch('harpq.micro_cold.PAYLOAD',sha256(raw).hexdigest()):
+                with self.assertRaisesRegex(ValueError,'writable worker view'):
+                    qualify(d,sha256(b'{}').hexdigest(),argv)
+
     def test_model_aliases_include_both_grouped_base_views_but_not_other_stages(self):
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp); p,s,g,t=d/'p',d/'s',d/'g',d/'t'

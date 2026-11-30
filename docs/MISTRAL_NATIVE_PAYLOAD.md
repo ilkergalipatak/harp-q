@@ -151,3 +151,11 @@ controller or NAND cache state.
   HARP score/selection archives, independent own-token parity within
   each engine, no OOM/swap and zero final guest residency in both arms
   at both caps. Keep each scope receipt. No HARP/Q4 timing decision on WSL.
+
+The first WSL scope (`micro-cold-client-v1/g2-client-wiki`) stopped on a
+Python import error in the lightweight supervisor, **before** a model PID
+or page census existed. Preserve the failed scope. A fresh execution in
+`micro-cold-client-v2` reuses the already sealed independent inodes
+(`aa534bb2c3c1bed316e6ec3a4aac8f90bcba8d5319763b5d924b379eb9d02a39`)
+and the unchanged prompt, policy and thresholds, with only the supervisor
+import fixed. Never backfill the failed scope from the new one.
