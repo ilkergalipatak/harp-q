@@ -22,9 +22,15 @@ def run(a):
     start(a.assets,packed)
     a.backend="stream" if packed else "dense"
     policy=ABBA[a.period] if packed else "w8"
-    model=create(a,3 if packed else 4)
-    states=[]
-    if packed:
+    new=a.codec=="HQRG3201"
+    if new:
+        from granite_rtn_stream import packet_model,MANIFEST
+        from harpq.granite_rtn_mixed import midpoint
+        if packed:model,states=packet_model(a.assets,a.manifest,a.pack,a.lib,policy,np.zeros((24,32),dtype="i8"))
+        else:model=create(a,4,midpoint)
+    else:model=create(a,3 if packed else 4)
+    if not new:states=[]
+    if packed and not new:
         for l in model.model.layers:
             block=l.block_sparse_moe;p=Plan(policy,[0]*32);states.append(p)
             block.router.register_forward_hook(p.route)
@@ -63,11 +69,14 @@ def run(a):
             else:require(witness==signatures[req],"repeat changed logits, routes, depths or actual file bytes")
         if repeat!=-1:logs.append(clocks.tolist())
     save(a.out/"result.json",dict(policy=policy,period=a.period,gpu=GPU,inputs=INPUTS,
-                                  warmup=1 if packed else 0,ns=logs,witness=signatures,torch=torch.__version__))
+                                  warmup=1 if packed else 0,ns=logs,witness=signatures,torch=torch.__version__,
+                                  **(dict(codec=a.codec,manifest=MANIFEST) if new else {})))
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("period",type=int,choices=range(-1,4))
     for k in ("assets","out"):p.add_argument(k,type=Path)
     for k in ("pack","lib"):p.add_argument("--"+k,type=Path)
+    p.add_argument("--codec",choices=("HQRA0001","HQRG3201"),default="HQRA0001")
+    p.add_argument("--manifest",type=Path)
     run(p.parse_args())

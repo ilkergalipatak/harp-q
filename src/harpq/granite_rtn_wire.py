@@ -17,6 +17,13 @@ def frame_size(cols,stage):
     return (HDR.size+length(cols,stage)+4095)//4096*4096
 
 
+def projection_bill(part,depth):
+    """Full Granite expert is 1024 rows in eight stripes, not one tile."""
+    if part not in ("input","output") or depth not in range(1,5):raise ValueError("bad projection/prefix")
+    cols=1024 if part=="input" else 512
+    return tuple(8*sum(f(cols,s) for s in range(depth)) for f in (frame_size,length))
+
+
 def bodies(w):
     return tuple(s.body for s in encode(w))
 

@@ -10,6 +10,17 @@ from harpq.granite_rtn_anchor import encode
 
 
 class RtnWireTests(unittest.TestCase):
+    def test_bill_distinguishes_joint_policy_and_codec_at_both_depths(self):
+        from harpq.granite_selected import check_io
+        ids=list(range(8))
+        for quota,expected in ((2,(291,252)),(8,(354,306))):
+            high=ids[:quota]
+            rows=[[[e,4 if e in high else 3,*wire.projection_bill(part,4 if e in high else 3)] for e in ids]
+                  for part in ("input","output")]
+            self.assertEqual(tuple(24*check_io(ids,high,rows,quota,pricing=wire.projection_bill)),
+                             tuple(x<<20 for x in expected))
+            with self.assertRaises(ValueError):check_io(ids,high,rows,quota)
+
     def test_authenticated_prefix_read_and_suffix_gap_without_legacy_reinterpretation(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);w=np.arange(128*256,dtype="f4").reshape(128,256)

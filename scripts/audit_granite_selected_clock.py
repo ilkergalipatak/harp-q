@@ -11,9 +11,13 @@ from harpq.granite_selected import check_io,clock_cells,replay_choices
 DYNAMIC="9844c5344600f75f171a5fdbf6a0e8813a45821427fa9fa348352fa50f40105e"
 
 
-def audit(root,pins):
-    old=root.parent/"selected-residual-v1/dense-dynamic"
-    dense=read(old/"result.json",DYNAMIC);x=data(old/"greedy.npy",dense["greedy"])
+def audit(root,pins,group32=False):
+    if group32:
+        from audit_granite_rtn_mixed import MANIFEST
+        from harpq.granite_rtn_wire import projection_bill as pricing
+        old=root.parent/"rtn-mixed-v1/dynamic-G";pin="dc17d5c8729d51eb8256c402580a1997c6af0a9fcb92bf04de0699efccc9fb3c"
+    else:old=root.parent/"selected-residual-v1/dense-dynamic";pin=DYNAMIC
+    dense=read(old/"result.json",pin);x=data(old/"greedy.npy",dense["greedy"])
     dyn=np.array([sha256(row.tobytes()).hexdigest() for row in x]).reshape(2,7).tolist()
     ids=np.asarray(dense["inputs"]).reshape(2,7).tolist()
     require([len(r) for r in dense["generated"]]==[4,4] and
@@ -22,6 +26,8 @@ def audit(root,pins):
     times=[];bills={};seen={}
     for period,pin in zip(range(-1,4),pins,strict=True):
         r=read(root/f"p{period}"/"result.json",pin)
+        if group32:require((r.get("codec"),r.get("manifest"))==("HQRG3201",MANIFEST),"wrong timed codec")
+        else:require("codec" not in r,"unexpected clock format")
         policy="dynamic" if period in (0,3) else "w8"
         require((r["policy"],r["period"],r["gpu"],r["inputs"])==(policy,period,GPU,ids)
                 and len(r["witness"])==2,"wrong arm, device or history")
@@ -41,7 +47,8 @@ def audit(root,pins):
             for l,pair in enumerate(req["io"]):
                 require(len(pair)==2 and all(len(p)==7 for p in pair),"missing matrix trace")
                 for t in range(7):
-                    totals[t]+=check_io(routes[t,l],high[t,l],[p[t] for p in pair],quota=2 if policy=="dynamic" else 8)
+                    totals[t]+=check_io(routes[t,l],high[t,l],[p[t] for p in pair],quota=2 if policy=="dynamic" else 8,
+                                        **(dict(pricing=pricing) if group32 else {}))
             require(np.all(totals==totals[0]) and (policy not in bills or bills[policy]==totals[0].tolist()),
                     "inconsistent physical byte bill")
             bills[policy]=totals[0].tolist()
@@ -52,4 +59,5 @@ def audit(root,pins):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("root",type=Path);p.add_argument("pins",nargs=5)
-    a=p.parse_args();print(json.dumps(audit(a.root,a.pins),sort_keys=True,allow_nan=False))
+    p.add_argument("--group32",action="store_true")
+    a=p.parse_args();print(json.dumps(audit(a.root,a.pins,a.group32),sort_keys=True,allow_nan=False))

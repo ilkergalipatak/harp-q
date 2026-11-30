@@ -14,11 +14,6 @@ MANIFEST="6847d2df20667fbb332b18648aa7ca68e4deba4e94f2aca0457ca416af99e75f"
 PINFILE=Path(__file__).resolve().parents[1]/"docs/evidence/granite-rtn-mixed.sha256"
 
 
-def pricing(part,depth):
-    cols={"input":1024,"output":512}[part]
-    return tuple(8*sum(f(cols,s) for s in range(depth)) for f in (wire.frame_size,wire.length))
-
-
 def audit(root):
     pins={p:h for h,p in (line.split() for line in PINFILE.read_text().splitlines())}
     def receipt(k):
@@ -70,7 +65,7 @@ def audit(root):
             for part in ("input","output"):
                 for req in range(1,5):
                     d=min(req,2) if variant=="fallback" else req
-                    cells.append([name_for(l,e,part),req,d,*pricing(part,d)])
+                    cells.append([name_for(l,e,part),req,d,*wire.projection_bill(part,d)])
         require((r["gpu"],r["manifest"],r["source"],r["fallback"],r["cells"])==
                 (GPU,MANIFEST,BF16_INDEX,variant=="fallback",cells),"bad physical prefix witness")
     physical={}
@@ -94,7 +89,7 @@ def audit(root):
             total=np.zeros((14,2),dtype="i8");require(len(r["io"])==24,"layer inventory")
             for i,pair in enumerate(r["io"]):
                 require(len(pair)==2 and all(len(part)==14 for part in pair),"incomplete trace")
-                for t in range(14):total[t]+=check_io(ids[t,i],high[t,i],[p[t] for p in pair],pricing=pricing)
+                for t in range(14):total[t]+=check_io(ids[t,i],high[t,i],[p[t] for p in pair],pricing=wire.projection_bill)
             require(np.all(total==total[0]),"unequal token budget")
             physical[arm]=dict(file=int(total[0,0]),h2d=int(total[0,1]),logits=z.size,matrix_reads=14*24*8*2,
                                resident_params=r["resident_params"])
