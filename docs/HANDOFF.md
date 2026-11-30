@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [Mistral cold single-frame slice experiment](MISTRAL_K_SLAB.md).**
+**Latest: [cold staging versus verification on Mistral](MISTRAL_K_COPY_TRACE.md).**
+On physical RTX 4090 GPU 0, 16/16 fresh traced/plain requests completed.
+At 2/4 GiB, second host preparation took 0.421/0.649 s, only 5.52%/8.18%
+of TTFT; blocking GPU upload took 0.294/0.296 s. No copy-only backend.
+Initial authenticated body preparation took 2.532/2.558 s. The previously
+selected 16 tail frames accounted for 1.38%/1.75% of measured TTFT, not
+a measured shorter-prefix speedup. Exact scores, traffic, GPU KV and memory
+matched. Both audits reproduced on Mac; 828 WSL tests. No active job or
+download; Ubuntu SSH timed out. Next: isolate first-frame chunk attestation
+with fully verified enrollment, explicit trust binding, setup cost and CRC;
+do not change admission defaults or promote model families.
+
+**Previous: [Mistral cold single-frame slice experiment](MISTRAL_K_SLAB.md).**
 On RTX 4090 GPU 0, all 24 cold clients completed with exact scores and
 unchanged projection bytes. At 2/4 GiB, overlapping read/hash beat the
 same paced slices by 10.56%/10.51% but lost to whole-frame parallel SHA
