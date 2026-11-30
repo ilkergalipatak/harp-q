@@ -37,6 +37,21 @@ class StageReader:
         self.buf=memoryview(raw[off:off+cap]);self.root=root;self.index=index
         self.flags=os.O_RDONLY|os.O_NOFOLLOW|(os.O_DIRECT if direct else 0);self.checksum=checksum
 
+    def _header(self,name,m,i,body,parent):
+        return header(name,m['kind'],*m['shape'],i,body,parent,self.checksum)
+
+    @staticmethod
+    def _frame_sha(raw):
+        return sha256(raw).digest()
+
+    def verify(self,name,i,size,raw,parent):
+        m=self.index[name]
+        body=bytes(raw[4096:4096+size]);h=self._header(name,m,i,body,parent)
+        digest=self._frame_sha(raw)
+        if (raw[:4096]!=h.ljust(4096,b'\0') or any(raw[4096+size:]) or digest.hex()!=m['sha'][i]):
+            raise ValueError('invalid frame identity, checksum or dependency')
+        return body,digest
+
     def load(self,name,depth,*,observe=None):
         m=self.index[name];kind=m['kind'];r,c=m['shape'];parent=bytes(32);parts=[];bill=0
         if type(depth)!=int or not 1<=depth<=len(WIDTH[kind]):raise ValueError('invalid prefix')
@@ -52,10 +67,7 @@ class StageReader:
                 if not stat.S_ISREG(s.st_mode) or s.st_size!=total or f.readinto(raw)!=total:
                     raise ValueError('short read or wrong frame size')
             if observe is not None:t1=perf_counter_ns()
-            body=bytes(raw[4096:4096+size]);h=header(name,kind,r,c,i,body,parent,self.checksum)
-            digest=sha256(raw).digest()
-            if (raw[:4096]!=h.ljust(4096,b'\0') or any(raw[4096+size:]) or digest.hex()!=m['sha'][i]):
-                raise ValueError('invalid frame identity, checksum or dependency')
+            body,digest=self.verify(name,i,size,raw,parent)
             parts.append(body);bill+=total;parent=digest
             if observe is not None:observe(t1-t0,perf_counter_ns()-t1)
         return parts,bill
