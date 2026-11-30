@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+**In progress — Granite native pairing:** [admission contract](GRANITE_EXPERT_PAIR.md#native-admission-prospective).
+WSL `context32-v1/paired-native-v1`, no downloads. New immutable derived
+bundle only. Preserve failure evidence; no new clock before both memory
+envelopes reproduce the sealed autonomous decoder.
+
 **Latest — [Marian vs folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
 eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic
 was 1.953× slower per free sentence and 1.904× per matched teacher

@@ -69,3 +69,25 @@ working-set or throughput result. Fixture report SHA-256
 both raw JSON results are alongside the Marian clock in WSL
 `wmt-study/policy-clock-v1`. Next: measure a bounded native staging strategy
 and require parity and no OOM before comparing clocks.
+
+## Native admission (prospective)
+
+Use HQGP1 only in an opt-in worker; produce 768 immutable layout-only
+files from the existing pinned 6,144 stage files, reopen all outputs.
+After routing, run **both** projections of one selected expert before the
+next, in ascending expert ID; preserve the accumulation order. Use one
+aligned expert window, not an eight-expert host bank. Require real
+`O_DIRECT` full-prefix/suffix/fallback/corrupt-parent controls, then the
+same two prompt-only waves at 224/288 and 384/320 MiB in fresh no-swap
+scopes on GPU 0. Do not mount old scores, reference routes, original stage
+pack or unused weights into the worker. The shared bank and active KV
+remain device-resident. On a failure preserve the attempt, no relaxed cap.
+
+Compare all warm-ups and scored histories, complete output score bytes
+and ordered routers to the pinned, already oracle-qualified self-fed
+worker. Require every expert, depth, prior, file and H2D record after
+accounting for the changed traversal, and the real per-token open/read
+counts, bytes and offsets predicted by the paired geometry. Report host
+and tracked-GPU peaks and any OOM. Admit a budget only on both waves;
+if one fails, do not pool its partial output or time the new engine.
+This is qualification, not the independently counterbalanced speed test.
