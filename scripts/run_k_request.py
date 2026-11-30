@@ -21,6 +21,9 @@ class TransferMonitor(PathMonitor):
                 s["cold_jobs"],self.engine.cold_jobs=self.engine.cold_jobs,[]
             if getattr(self.engine,"expanded",None):
                 s["expanded"],self.engine.expanded=self.engine.expanded,[]
+                if getattr(self,"copy_clock",None) is not None:
+                    s["cold_copy"]=self.copy_clock.finish()
+                    self.copy_clock=None
         return s
 
 
@@ -45,12 +48,15 @@ if __name__ == "__main__":
     p.add_argument("--attention-layout",action="store_true",help="same host/GPU bytes, prioritize attention weights")
     p.add_argument("--cold",choices=("profile","sha","pipe","both"),help="only the initial compulsory projection reads")
     p.add_argument("--native-auth",choices=("serial","parallel","paced","overlap"),help="count first-read checks with native prefill fixed")
+    p.add_argument("--copy-trace",action="store_true",help="time serial cold read/verify and pageable host staging/upload calls")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
     p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    if a.copy_trace and (a.native_auth!="parallel" or a.stripe or a.curve48):
+        p.error("copy trace requires the unmodified short, parallel-auth client")
     if a.stripe and not (a.native_auth=="parallel" and a.gib==4 and a.attention_layout):
         p.error("FFN stripes require the frozen parallel-auth 4 GiB attention placement")
     if a.native_auth and (not a.expand_lib or not a.wire or a.cold or a.ffn or a.stage_budget
@@ -165,6 +171,9 @@ if __name__ == "__main__":
                 e.capacity=e.staging_capacity()
                 if a.stage_budget:e.configure_stage(a.stage_budget)
             mon.engine.reader.select(mon.engine.reader.index.keys() - mon.engine.slots.keys())
+            if a.copy_trace:
+                from harpq.k_copy_trace import ColdCopyTrace
+                mon.copy_clock=ColdCopyTrace(mon.engine)
         return mon.engine
 
     try:

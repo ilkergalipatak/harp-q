@@ -14,7 +14,7 @@ from harpq.anchor_wire import encode_request, score_events
 from harpq.k_requests import PANEL
 from harpq.k_slab import SLAB
 from k_wire_weights import packet_inventory
-from launch_k_host import SEAL, slab_design, validate_oom
+from launch_k_host import SEAL, copy_design, slab_design, validate_oom
 from launch_k_wire import AUTH_PRIMARY, auth_budgets
 
 
@@ -40,7 +40,21 @@ def check_command(cmd, previous, tag, mode):
     need(cmd == expected, "changed option other than first-frame reader")
 
 
-def audit(root, parent, fixture, manifest):
+def screening(plain, traced, limit):
+    need(len(plain) == len(traced) == 4, "not four paired requests")
+    complete = sum("failure" not in a and "failure" not in b for a, b in zip(plain, traced, strict=True))
+    if complete != 4:
+        return dict(valid=False, invest=False, complete=complete)
+    first = mean(c["first"] for c in traced)
+    ratio = first / mean(c["first"] for c in plain)
+    share = mean(c["phases"]["host"] for c in traced) / (first * 1e6)
+    within = all(c["peak"] <= limit for c in plain + traced)
+    valid = within and .95 <= ratio <= 1.05
+    return dict(valid=valid, invest=valid and share >= .1, complete=complete, within_host=within,
+                traced_plain=ratio, host_share=share)
+
+
+def audit(root, parent, fixture, manifest, copy_study=False):
     prior = bounded(parent / "audit.json", AUTH_PRIMARY)
     need(auth_budgets(prior, prior["expand_kernel"]) == {2, 4}, "unqualified first-read reference")
     index = bounded(manifest, MANIFEST)["index"]
@@ -48,8 +62,10 @@ def audit(root, parent, fixture, manifest):
     inventory = packet_inventory(manifest)
     ids = npfile(fixture / "panel/ids.npy", PANEL)
     cases, lines, groups = {}, [], set()
-    for tag, row, history, _, g, _ in slab_design():
-        mode = tag.rsplit("-", 1)[1]
+    design = copy_design if copy_study else slab_design
+    for tag, row, history, _, g, _ in design():
+        mode = "parallel" if copy_study else tag.rsplit("-", 1)[1]
+        traced = copy_study and tag.endswith("-trace")
         reference_tag = f"c{tag[1]}-g{g}-r{row}-{history}-parallel"
         prev = prior["cases"][reference_tag]
         old = parent / "out" / reference_tag
@@ -68,7 +84,9 @@ def audit(root, parent, fixture, manifest):
             continue
         raw = json.loads((stream / "raw.json").read_bytes())
         r = json.loads((packet / "run.json").read_bytes())
-        check_command(raw["command"], old_cmd, tag, mode)
+        cmd = raw["command"]
+        need(not traced or cmd[-1] == "--copy-trace", "missing copy trace flag")
+        check_command(cmd[:-1] if traced else cmd, old_cmd, tag, mode)
         for idle in (raw["idle"], r["idle"]):
             verify_admission(GPU, idle)
         events = dict(v.split() for v in raw["memory_events"].splitlines())
@@ -97,6 +115,7 @@ def audit(root, parent, fixture, manifest):
         need(len(cold) == 224 and sum(k for _, k, _, _ in cold) == 480, "missing projection or stage")
         for i, (step, frozen) in enumerate(zip(r["steps"], ref["steps"], strict=True)):
             s = step["scope"]
+            need(("cold_copy" in s) == (traced and i == 0), "missing or unplanned copy profiling")
             need(s.get("slab") == record and ("slab" in s) == (mode != "parallel")
                  and not s.get("cold_jobs") and "cold_profile" not in s
                  and s.get("expanded") == frozen["scope"].get("expanded")
@@ -106,10 +125,37 @@ def audit(root, parent, fixture, manifest):
                           scores=r["scores"], first=clock["ttft_ns"] / 1e6, forward=first["ns"] / 1e6,
                           gaps=[v / 1e6 for v in clock["decode_ns"]], peak=raw["peak"], slab=record,
                           reads=read_increments(raw["client_io"], 9, r["pid"]))
+        if traced:
+            from harpq.k_anchor import WIDTH, layout
+            from harpq.k_copy_trace import account
+            expected = []
+            for name, depth, file, uploaded in cold:
+                m = index[name]
+                stages = []
+                for i, width in enumerate(WIDTH[m["kind"]][:depth]):
+                    body, total = layout(name, m["kind"], *m["shape"], i)
+                    stages.append((total, body, width))
+                need((sum(s[0] for s in stages), sum(s[1] for s in stages)) == (file, uploaded),
+                     "cold frame/file or body/H2D bill mismatch")
+                expected.append((name, stages))
+            cases[tag]["phases"] = account(first["scope"]["cold_copy"], expected, first["ns"])
         lines.append("DONE " + tag)
     need((root / "runs.log").read_text().splitlines() == lines, "missing or reordered trial")
     summary = {}
     for g in (2, 4):
+        if copy_study:
+            arms = {m: [cases[f"p{rep}-g{g}-r{row}-{h}-{m}"] for rep in (0, 1)
+                        for row, h in ((1, "own"), (3, "common"))] for m in ("plain", "trace")}
+            gate = screening(arms["plain"], arms["trace"], g << 30)
+            r = summary[g] = dict(screen=gate)
+            if gate["complete"] == 4:
+                for mode, records in arms.items():
+                    gaps = [z for v in records for z in v["gaps"]]
+                    r[mode] = dict(first=mean(v["first"] for v in records), forward=mean(v["forward"] for v in records),
+                                   warm=mean(gaps), p95=float(np.quantile(gaps,.95)), peak=max(v["peak"] for v in records))
+                r["phases_ns"] = {k: mean(c["phases"][k] for c in arms["trace"])
+                                  for k in ("read", "auth", "host", "device", "other")}
+            continue
         arms = {m: [cases[f"l{rep}-g{g}-r{row}-{h}-{m}"] for rep in (0, 1)
                     for row, h in ((1, "own"), (3, "common"))] for m in ("parallel", "paced", "overlap")}
         result = summary[g] = {}
@@ -133,4 +179,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for n in ("root", "parent", "fixture", "manifest"):
         p.add_argument(n, type=Path)
+    p.add_argument("--copy-study", action="store_true")
     print(json.dumps(audit(**vars(p.parse_args())), sort_keys=True, allow_nan=False))

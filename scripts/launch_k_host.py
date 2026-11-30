@@ -82,13 +82,15 @@ def validate_oom(rec,tag,g):
     auth=(tag.startswith("c") and mode in ("serial","parallel")) or bool(
         re.fullmatch(rf"l[01]-g{g}-(r1-own|r3-common)-(parallel|paced|overlap)",tag) and g in (2,4))
     stripe=bool(re.fullmatch(r"z[01]-g4-(r1-own|r3-common)-(cpu|serial|overlap)",tag)) and g==4
+    copy=bool(re.fullmatch(rf"p[01]-g{g}-(r1-own|r3-common)-(plain|trace)",tag)) and g in (2,4)
     starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
     if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
             and f"/out/{tag}/stream " in starts[0] and f" --gib {g} " in starts[0]
-            and (f" --cold {mode}." in starts[0] if not (gate or auth or stripe) and mode not in ("base","expand") else " --cold " not in starts[0])
+            and (f" --cold {mode}." in starts[0] if not (gate or auth or stripe or copy) and mode not in ("base","expand") else " --cold " not in starts[0])
             and (not auth or f" --native-auth {mode}." in starts[0])
             and (not stripe or starts[0].endswith(" --native-auth parallel"+("" if mode=="cpu" else " --stripe "+mode)+"."))
-            and ((" --expand-lib " in starts[0])==(gate or auth or stripe or mode=="expand"))
+            and (not copy or starts[0].endswith(" --native-auth parallel"+(" --copy-trace" if mode=="trace" else "")+"."))
+            and ((" --expand-lib " in starts[0])==(gate or auth or stripe or copy or mode=="expand"))
             and f"{unit}: Failed with result 'oom-kill'." in journal):
         raise ValueError(f"uncertified process failure for {tag}")
 
@@ -156,13 +158,14 @@ def launch(a):
                 or a.sha!=CORRECTED_HOST or 4 not in auth_budgets(bounded(a.stripe_parent/"audit.json",PARENT),a.expand_sha)):
             raise ValueError("striped FFNs require the qualified 4 GiB parallel-auth client")
         trials=stripe_design()
+    if a.copy_study and not a.slab_parent:raise ValueError("missing native-auth parent for copy profiling")
     if a.slab_parent:
         from launch_k_wire import auth_budgets,AUTH_PRIMARY,CORRECTED_HOST
         from audit_k_tail import bounded
         if (not a.expand_lib or any((a.stripe_parent,a.auth_parent,a.pair_lib,a.stage_study,a.island_study))
                 or a.sha!=CORRECTED_HOST or auth_budgets(bounded(a.slab_parent/"audit.json",AUTH_PRIMARY),a.expand_sha)!={2,4}):
             raise ValueError("requires qualified full-frame first-read path at both budgets")
-        trials=slab_design()
+        trials=copy_design() if a.copy_study else slab_design()
     if a.pair_lib:
         if not a.expand_lib or sha256_file(a.pair_lib)!=a.pair_sha:raise ValueError("unsealed gate study")
         trials=gate_design()
@@ -215,7 +218,8 @@ def launch(a):
             cmd+=["--stage-budget","keep"]
             if not tag.endswith("-base"):cmd+=["--island",tag.rsplit("-",1)[1]]
             if tag.endswith("-rows"):cmd+=["--island-rows-lib",a.island_study]
-        if a.auth_parent or a.slab_parent:cmd+=["--native-auth",tag.rsplit("-",1)[1]]
+        if a.auth_parent or a.slab_parent:cmd+=["--native-auth","parallel" if a.copy_study else tag.rsplit("-",1)[1]]
+        if a.copy_study and tag.endswith("-trace"):cmd.append("--copy-trace")
         if a.stripe_parent:
             cmd+=["--native-auth","parallel"]
             if not tag.endswith("-cpu"):cmd+=["--stripe",tag.rsplit("-",1)[1]]
@@ -253,6 +257,12 @@ def slab_design():
                     yield f"l{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
 
 
+def copy_design():
+    for tag,row,h,arm,g,head in expand_design(auth=True):
+        mode="plain" if tag.endswith("-serial") else "trace"
+        yield "p"+tag[1:].rsplit("-",1)[0]+"-"+mode,row,h,arm,g,head
+
+
 def gate_design(staging=False,island=False):
     modes=("base","split","rows") if island else ("base","size","keep") if staging else ("base","share","pair")
     for rep in (0,1):
@@ -282,4 +292,5 @@ if __name__=="__main__":
     p.add_argument("--auth-parent",type=Path,metavar="QUALIFIED_EXPANSION_STUDY")
     p.add_argument("--stripe-parent",type=Path,metavar="QUALIFIED_AUTH_STUDY")
     p.add_argument("--slab-parent",type=Path,metavar="QUALIFIED_AUTH_STUDY")
+    p.add_argument("--copy-study",action="store_true",help="with --slab-parent: trace vs plain whole-frame reads")
     p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())
