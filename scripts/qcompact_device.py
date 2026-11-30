@@ -169,11 +169,13 @@ class Packed:
             if self.gate is None or self.gate[0]!=i:raise ValueError("wrong gate")
             _,g=self.gate;self.gate=None
             if getattr(self,"prompt_block",False):
-                if x.shape!=(1,16,4096) or g.shape!=(1,16,14336):raise ValueError("unexpected prompt shape")
+                count=self.prompt_block
+                if count not in (16,64) or x.shape!=(1,count,4096) or g.shape!=(1,count,14336):
+                    raise ValueError("unexpected block shape")
                 buf,d=self.base.acquire(n,x,self.baseplan)
                 if d!=2:raise ValueError("missing W4 parent in prefill")
                 ys=[];ranks=[];bills=[]
-                for j in range(16):
+                for j in range(count):
                     ranked,ids,slot=self.decision(i,g[:,j:j+1],j)
                     page,bill=self.pages(n,i,ids)
                     ys.append(self.op(buf,page,slot,x[:,j:j+1].contiguous(),14336))
@@ -203,12 +205,15 @@ class Packed:
 def run(a):
     wire=None
     teacher=getattr(a,"teacher64",False)
+    block=getattr(a,"causal_block64",False)
+    if block and (not teacher or getattr(a,'page_clamp',None) or getattr(a,'selector_panel',None)):
+        raise ValueError("64-position blocks require unaided teacher forcing")
     if teacher:
         import sys
         from harpq.micro_teacher import Teacher64,parse_inputs
         if (a.own_wire or not a.layer_prefill or a.host_gib not in (2,4) or
                 a.wiki.exists() or a.play.exists()):raise ValueError("invalid matched-history worker")
-        wire=Teacher64(parse_inputs(sys.stdin.read(2048)))
+        wire=Teacher64(parse_inputs(sys.stdin.read(2048)),block=block)
     if getattr(a,"own_wire",False):
         import sys
         from harpq.micro_wire import OwnStream
@@ -274,8 +279,9 @@ def run(a):
                 from itertools import islice
                 from micro_layer_forward import forward
                 if not wire:raise ValueError("layerwise prefill requires the prompt-only wire")
-                prefill,x,c=forward(wire,net,e,rows,state,order,cache)
-                logits.extend(x);choices.extend(c);sequence=islice(sequence,16,None)
+                count=64 if block else 16
+                prefill,x,c=forward(wire,net,e,rows,state,order,cache,count=count)
+                logits.extend(x);choices.extend(c);sequence=islice(sequence,count,None)
             for t,token in sequence:
                 if getattr(e,'witness',None) or getattr(e,'clamp',None):e.decode_pos=t
                 if host_down:host_down.begin()
@@ -321,7 +327,7 @@ def run(a):
                 if host_down:items[-1].update(host_dot_io=extra,repack_ns=host_down.repack_ns)
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
-            if teacher and (wire.pos!=64 or len(items)!=48):raise ValueError("short teacher run")
+            if teacher and (wire.pos!=64 or len(items)!=(0 if block else 48)):raise ValueError("short teacher run")
             if prefill is not None:rec[key]["prefill"]=prefill
             if getattr(a,"capture_down",False):
                 e.base.linear=linear
@@ -333,6 +339,7 @@ def run(a):
             budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
             shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
             peak_reserved=torch.cuda.max_memory_reserved())
+        if block:result['causal_block']=64
         if placement:
             result.update(placement=placement,index=INDEX if rows is not None else None,
                 gpu_allocator_cap=cap,gpu_allocated_peak=torch.cuda.max_memory_allocated(),
@@ -376,6 +383,7 @@ if __name__=="__main__":
     p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--teacher64",action="store_true")
+    p.add_argument("--causal-block64",action="store_true")
     p.add_argument("--selector-panel",choices=('wiki','play'))
     p.add_argument("--page-clamp",nargs=3,metavar=('PHASE','PANEL','PLAN'))
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")

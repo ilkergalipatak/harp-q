@@ -3,6 +3,20 @@ from harpq.micro_teacher import Teacher64,parse_inputs,row_loss,oracle_inputs
 
 
 class TeacherTests(unittest.TestCase):
+    def test_block_history_is_teacher_only_and_suffix_control_never_sees_the_label(self):
+        from harpq.micro_teacher import block_history,block_jobs
+        row=list(range(65))
+        self.assertEqual(block_history(row,False),row[:64])
+        altered=block_history(row,True)
+        self.assertEqual(altered,row[:16]+row[16:64][::-1])
+        wire=Teacher64(altered,block=True);wire.ready()
+        self.assertEqual(len(wire.inputs),64)
+        for i,token in enumerate(altered):wire.accept(i,token,31999)
+        self.assertEqual((wire.pos,wire.inputs),(64,altered))
+        self.assertEqual(len(set(block_jobs())),6)
+        with self.assertRaises(ValueError):block_history(row[:64],True)
+        with self.assertRaises(ValueError):Teacher64(altered,block=1)
+
     def test_oracle_prefix_removes_only_the_future_positions(self):
         text=' '.join(map(str,range(64)))
         self.assertEqual(oracle_inputs(text,True),list(range(16)))

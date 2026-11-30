@@ -52,11 +52,22 @@ def oracle_inputs(text,prefix_only):
     return ids[:16] if prefix_only else ids
 
 
+def block_jobs():
+    return [(2,'wiki',False),(4,'play',False),(4,'wiki',False),(2,'play',False),
+            (4,'wiki',True),(4,'play',True)]
+
+
+def block_history(row,reverse):
+    if len(row)!=65 or type(reverse)!=bool or any(type(x)!=int or not 0<=x<32000 for x in row):
+        raise ValueError('expected sealed 65-ID row and suffix policy')
+    return row[:16]+(row[16:64][::-1] if reverse else row[16:64])
+
+
 class Teacher64:
-    def __init__(self,ids):
-        if len(ids)!=64 or not all(type(x) is int and 0<=x<32000 for x in ids):
+    def __init__(self,ids,*,block=False):
+        if type(block)!=bool or len(ids)!=64 or not all(type(x) is int and 0<=x<32000 for x in ids):
             raise ValueError("invalid fixed history")
-        self.history=tuple(ids);self.inputs=ids[:16];self.pos=None
+        self.history=tuple(ids);self.inputs=ids[:] if block else ids[:16];self.pos=None
 
     def ready(self):
         if self.pos is not None:raise ValueError("duplicate ready")
