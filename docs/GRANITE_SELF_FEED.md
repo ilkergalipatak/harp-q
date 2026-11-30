@@ -51,3 +51,27 @@ binaries and four `period.json` files (relative to `STUDY`) in a single
 SHA-256 ledger. Run `granite_self_feed.py "$CTX" "$STUDY" --ledger LEDGER`
 outside the worker; replay the same evidence on Mac. Do not use these
 untimed runs to update ABBA or claim production throughput.
+
+## Result: the bounded native engine autonomously reproduced the continuations
+
+All four GPU 0 workers passed. At **each** cap, all 256 generated IDs,
+512 × 49,152 finite score values (512 complete rows) and 12,288 ordered
+layer routers matched the independent quantized oracle on the 16 measured
+prompts. Each new ID was the first argmax of the previous actual native
+row, including the first and last continuation inputs. The two unscored
+warm-ups were checked separately in each wave. Same prompts at both caps:
+these are **not** 512 different continuation positions.
+
+| Host / tracked GPU cap | Maximum host / tracked GPU bytes | Guest expert-file bytes, all 32 positions | Expert H2D bytes |
+| --- | --- | ---: | ---: |
+| 224 / 288 MiB | 234,881,024 / 290,611,312 | 128,289,472,512 | 125,516,414,976 |
+| 384 / 320 MiB | 320,528,384 / 321,282,160 | 109,423,951,872 | 117,906,210,816 |
+
+Both budgets reproduced their own earlier matched-history byte bills.
+Four distinct 0-swap cgroups, no OOM; no additional data, no expert
+preload or active-KV offload. These are systems/numerical results against
+the quantized reference, **not** original-BF16 equivalence or a speed
+test of the new mode. Mac and WSL independently produced identical report
+bytes. [Prompt, binary and worker seals](evidence/granite-self-feed.sha256).
+The release passed 1,036 Python tests on WSL; on Mac the same suite passed
+with 27 explicit platform skips and the CPU-native checks passed.

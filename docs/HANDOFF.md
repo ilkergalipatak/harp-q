@@ -19,10 +19,16 @@ vs uncached dynamic, unchanged 256 translations. Teacher reductions: file
 34.42% / 57.05%, H2D 20.88% / 34.42%; every target loss bit unchanged.
 All source/range/copy checks passed; [Mac and WSL seals](evidence/marian-cache.sha256).
 Static remains cheaper analytically; no timing or independent quality claim.
-Next GPU 0 gate: [Granite autonomous
-continuations](GRANITE_SELF_FEED.md) source d7e5cda; build new small/large
-extent workers, mount 16-ID prompts and no continuation, check all 256
-generated IDs at each cap. Neither gate is a new independent quality set.
+[Granite autonomous continuations](GRANITE_SELF_FEED.md), source d7e5cda:
+four fresh extent workers received 16-ID prompts and **no continuation**.
+At each cap all 256 generated IDs, 512 full score rows and 12,288 ordered
+routers matched the quantized oracle, with unchanged expert bytes. Mac
+and WSL replayed [the same final result](evidence/granite-self-feed.sha256).
+No worker remains running. Next paper question with existing assets:
+does Marian's lower physical traffic translate into lower per-token and
+per-sentence latency? Freeze matched-history and free-translation clocks
+before timing; do not call cached static a measured baseline yet. Neither
+study is a new independent language-quality set or an external-runtime win.
 
 **Previous (2026-11-30): [compact Granite attention](GRANITE_BMM_ADMISSION.md).**
 No new data. On GPU 0 the isolated cuBLAS path was exact but OOM at both

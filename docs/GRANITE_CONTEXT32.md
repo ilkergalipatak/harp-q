@@ -180,6 +180,10 @@ over one wide traversal). The improvement is associated with fewer calls
 at the same bytes, **not** lower precision, novel language quality or a
 comparison with an external runtime. This is a matched-history clock;
 see the separate [prompt-only generation gate](GRANITE_SELF_FEED.md).
+The publisher's two weight shards total about 2.67 GB and fit on an
+unrestricted 24 GB RTX 4090. It is the **enforced experimental budgets**
+that prevent full residence here. This demonstrates a working bounded
+path, not superiority to keeping the entire Granite model in available VRAM.
 
 Archive: `context32-v1/compact-v1`. The [ledger](evidence/granite-context32-clock.sha256)
 pins both executables, all 24 raw worker receipts and the final reports.
