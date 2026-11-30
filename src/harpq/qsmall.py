@@ -12,6 +12,16 @@ def attempt_status(rc,events):
     if rc!=0 and events["oom_kill"]>0:return "oom"
     return "finished" if rc==0 and events["oom"]==events["oom_kill"]==0 else "failed"
 
+def verify_scope(start,end,gib,previous,seen):
+    if (not start["scope"].startswith("run-") or start["scope"] in seen or
+            not 0<=previous<=start["begin"]<end["end"] or
+            any(start[k]!=end[k] for k in ("scope","begin","cap","swap")) or
+            end["cap"]!=gib<<30 or end["swap"]!=0 or end["peak"]<=0 or
+            start["events"]["oom"] or start["events"]["oom_kill"] or
+            end["status"]!=attempt_status(end["rc"],end["events"])):
+        raise ValueError("wrong, reused, overlapping or incomplete scope")
+    return end["status"]
+
 def jobs():
     arms=("scan-now","single-exact","eight-exact")
     return [(f"smallband-{rep}-{arm}","small","scan",rep,"row")
