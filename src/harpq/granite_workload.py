@@ -14,3 +14,27 @@ def choose(ids,excluded,specials,count=16):
                 starts.append(s);rows.append(list(row));used.add(row);break
         else:raise ValueError("empty eligible stratum")
     return starts,rows
+
+
+def traffic_panel(bills):
+    x=np.asarray(bills)
+    if x.shape!=(3,16,2) or x.dtype.kind not in "iu" or x.min()<=0:raise ValueError("incomplete bills")
+    totals=x.sum(axis=1);wins=int(((x[1]<x[0]) & (x[1]<x[2])).all(axis=1).sum())
+    return dict(prompt_wins=wins,totals=totals.tolist(),
+                **{"pass":bool(wins>=12 and np.all(totals[1]<np.minimum(totals[0],totals[2])))})
+
+
+def clock_panel(ns):
+    x=np.asarray(ns)
+    if x.shape!=(4,16,3) or x.dtype.kind not in "iu" or x.min()<=0:raise ValueError("incomplete panel clock")
+    a=x[[1,2]].astype("f8")/1e6;b=x[[0,3]].astype("f8")/1e6
+    am,bm=a.mean(axis=(0,2)),b.mean(axis=(0,2))
+    sampled=np.random.default_rng(620420).integers(0,16,(5000,16))
+    upper=float(np.quantile(am[sampled].mean(1)/bm[sampled].mean(1),.95))
+    wins=int((am<bm).sum());mean=float(a.mean()/b.mean())
+    p95=float(np.quantile(a,.95)/np.quantile(b,.95))
+    def stats(v):
+        return dict(mean_ms=float(v.mean()),p95_ms=float(np.quantile(v,.95)),period_means_ms=v.mean(axis=(1,2)).tolist())
+    return dict(zero=stats(b),frequency=stats(a),mean_ratio=mean,p95_ratio=p95,upper_ratio=upper,prompt_wins=wins,
+                prompt_mean_ratios=(am/bm).tolist(),
+                intervals_per_arm=96,prompts=16,**{"pass":mean<=.90 and p95<=.90 and wins>=12 and upper<1})

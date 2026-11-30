@@ -18,9 +18,9 @@ PRIOR=("4b289d0253b6aab4256748652a5cdb827822b1b08da1cf4c4976a5f8b8b066f9",
        "f74dc67e301ea4485afa56b0c4413287e1e15600aedba16d0a31c8cb98f2a9ab")
 
 
-def reference(w,order,tiers,enabled):
+def reference(w,order,tiers,enabled,*,archived=True):
     ids=np.asarray(w["ordered"]);raw,per,peak=expected_trace(ids,order,2 if enabled else 0)
-    require(raw==w["io"] and np.array_equal(peak,w["payload"]),"archived expert trace mismatch")
+    if archived:require(raw==w["io"] and np.array_equal(peak,w["payload"]),"archived expert trace mismatch")
     trace=np.empty((7,24,2,8,8),np.int64);sizes=np.zeros((7,2),np.int64);seen=set()
     for t in range(7):
         if t:sizes[t]=sizes[t-1]
@@ -39,16 +39,8 @@ def reference(w,order,tiers,enabled):
 def worker(d,cell,pairs,pin,exe,cr,ranks,base_peak):
     r=read(d/"period.json",pin);old=read(cr/cell/"result.json",PRIOR[ARMS.index(cell)])
     pri=ranks["seeded" if cell=="seeded2" else "frequency"];table=slot_map(pri,cell!="zero")
-    require(r["rc"]==r["swap"]==0 and not r["debug"] and r["host_cap"]==384<<20 and 0<r["peak"]<=r["host_cap"]
-            and (r["policy"],r["map_sha"],r["pairs"],r["exe"])==("prefix-cache",sha256(table).hexdigest(),pairs,exe)
-            and all(sha256_file(d/f)==r[k] for f,k in (("native.log","log"),("routes.bin","routes"),
-                        ("scores.bin","scores"),("io.txt","io"))),"worker seals or scope")
-    events=dict(v.split() for v in r["events"].splitlines());require(events["oom"]==events["oom_kill"]=="0","OOM")
-    log=(d/"native.log").read_text().splitlines()
+    log,engine,total=scope(d,r,table,pairs,exe)
     def lines(tag):return [list(map(int,v.split()[1:])) for v in log if v.startswith(tag+" ")]
-    require(lines("GXPROBE")==[[320<<20,200<<20,2]],"missing device guard")
-    (cap,engine,total,vmm,managed,denied),=lines("GXBUDGET")
-    require(cap==320<<20 and 0<engine<=cap and vmm==managed==denied==0,"GPU envelope")
     tids=[q for rep in range(pairs) for q in ((1,0) if rep%2 else (0,1))]
     require([[int(i) for i in v.split()] for v in r["inputs"]]==[old["inputs"][q] for q in tids],"wrong inputs/order")
     n=len(tids);scores=np.fromfile(d/"scores.bin","<f4").reshape(n,7,49152)
@@ -72,6 +64,20 @@ def worker(d,cell,pairs,pin,exe,cr,ranks,base_peak):
                 file_h2d_request=[v[1].sum(axis=0).tolist() for v in expected],
                 max_guest_extra=int(max((steps[i,:,2]-expected[q][1][:,0]).max() for i,q in enumerate(tids))),
                 full_score_rows=n*7,ordered_routes=n*7*24,projection_fetches=n*7*384),ns
+
+
+def scope(d,r,table,pairs,exe):
+    require(r["rc"]==r["swap"]==0 and not r["debug"] and r["host_cap"]==384<<20 and 0<r["peak"]<=r["host_cap"]
+            and (r["policy"],r["map_sha"],r["pairs"],r["exe"])==("prefix-cache",sha256(table).hexdigest(),pairs,exe)
+            and all(sha256_file(d/f)==r[k] for f,k in (("native.log","log"),("routes.bin","routes"),
+                        ("scores.bin","scores"),("io.txt","io"))),"worker seals or scope")
+    events=dict(v.split() for v in r["events"].splitlines());require(events["oom"]==events["oom_kill"]=="0","OOM")
+    log=(d/"native.log").read_text().splitlines()
+    def lines(tag):return [list(map(int,v.split()[1:])) for v in log if v.startswith(tag+" ")]
+    require(lines("GXPROBE")==[[320<<20,200<<20,2]],"missing device guard")
+    (cap,engine,total,vmm,managed,denied),=lines("GXBUDGET")
+    require(cap==320<<20 and 0<engine<=cap and vmm==managed==denied==0,"GPU envelope")
+    return log,engine,total
 
 
 def audit(root,pins,clock):
