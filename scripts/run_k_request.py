@@ -59,12 +59,20 @@ if __name__ == "__main__":
     p.add_argument("--attestation",nargs=2,metavar=("TABLE","PUBLISHER_PIN"))
     p.add_argument("--prompt-events",action="store_true",help="profile only the 16-token attested prefill")
     p.add_argument("--body-upload",action="store_true",help="upload verified immutable bodies during first demand")
+    p.add_argument("--capture-block2",action="store_true",help="untimed seven-step FFN oracle")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
     p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    capture = None
+    if a.capture_block2:
+        if not (a.attestation and a.gib==4 and a.attention_layout and not
+                (a.prompt_events or a.body_upload or a.curve48)):
+            p.error("block capture requires the short attested 4 GiB client")
+        from k_ffn_probe import BlockCapture
+        capture = BlockCapture()
     if (a.prompt_events or a.body_upload) and not (a.attestation and a.gib==4 and a.attention_layout
             and not a.curve48 and not (a.prompt_events and a.body_upload)):
         p.error("prompt clock requires the selected short 4 GiB attestation path")
@@ -199,11 +207,15 @@ if __name__ == "__main__":
             if a.body_upload:
                 from k_body_upload import BodyUpload
                 mon.body_upload=BodyUpload(mon.engine)
+            if capture is not None:
+                capture.attach(mon.engine)
         return mon.engine
 
     try:
         with wsl.gpu_lock(GPU):
             run(a, factory, mon)
+            if capture is not None:
+                capture.save(a.out / "block2.npz")
     finally:
         if mon.engine is not None and a.arm != "dense":
             if hasattr(mon.engine,"cold_worker"):mon.engine.cold_worker.close()

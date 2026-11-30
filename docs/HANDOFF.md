@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
-**Latest: [4 GiB control with nearest decoder payload](MISTRAL_K_LAYER_BUDGET.md).**
+**Latest: [same-activation FFN and demand admission](MISTRAL_K_FFN_GRAPH.md).**
+Both existing Mistral shards rehashed; no download. Two physical GPU 0 captures
+matched full model scores exactly. In 32 isolated host clients native ready /
+demand-retained / reread were 4.08 / 4.17 / 72.66 ms per warm block vs 2.49
+ms split. Retention cut seven full sets of frame reads to one; max output error
+8.29e-8. No full-client integration. Even deleting all 71.32 ms of measured host
+dots alone leaves 54.49 ms/token vs the primary 51.28 ms target, all else fixed.
+Next: a paired, overhead-controlled warm CPU/GPU timeline on the full client
+before selecting any cross-operator change. 850 WSL tests; no active GPU job.
+
+**Previous: [4 GiB control with nearest decoder payload](MISTRAL_K_LAYER_BUDGET.md).**
 28 fresh requests on physical RTX 4090 GPU 0 across three separate studies.
 [Cold prompt and upload](MISTRAL_K_PROMPT_CLOCK.md): expand/linear took
 120/47 ms (2.29% of TTFT); direct verified-body upload lost 3.45% TTFT.

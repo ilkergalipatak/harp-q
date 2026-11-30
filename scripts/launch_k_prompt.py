@@ -27,7 +27,8 @@ def command(previous,out,mode):
          "not the frozen attested client")
     cmd=previous.copy()
     cmd[8]=str(out)
-    return cmd+{"plain":[],"trace":["--prompt-events"],"body":["--body-upload"]}[mode]
+    return cmd+{"plain":[],"trace":["--prompt-events"],"body":["--body-upload"],
+                "capture":["--capture-block2"]}[mode]
 
 
 def qualify_body(path):
@@ -43,6 +44,9 @@ def launch(a):
          "ineligible prefill path")
     if a.body:qualify_body(a.body)
     trials=design(bool(a.body))
+    if getattr(a,"capture_block2",False):
+        trials=[(f"capture-r{row}-{h}",f"w0-g4-r{row}-{h}-packet",row,h,"capture")
+                for row,h in ((1,"own"),(3,"common"))]
     if a.layer_budget:
         from k_layer_budget import design as layer_design, plan
         from harpq.k_requests import WIRE
@@ -93,4 +97,5 @@ if __name__=="__main__":
     g=p.add_mutually_exclusive_group()
     g.add_argument("--body",type=Path,metavar="SEALED_PROFILE_STUDY")
     g.add_argument("--layer-budget",type=Path,metavar="SEALED_MANIFEST")
+    g.add_argument("--capture-block2",action="store_true")
     launch(p.parse_args())
