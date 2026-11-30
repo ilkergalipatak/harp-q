@@ -118,3 +118,73 @@ replay `scripts/audit_micro_teacher_prefix.py PREFIX PREFIX_PIN PRIMARY PRIMARY_
 Independent Mac reconstruction from the eight score/selection archives and
 scope receipts reproduced **both** WSL report hashes byte-for-byte. Linux:
 1,101 Python tests passed, no skips. No model weights or raw text in Git.
+
+### How to diagnose a changed page without changing the selector
+
+This is a retrospective mechanism check, not a fresh sample for estimating
+failure frequency. Use zero-based (position, layer): WikiText (8, 3), its
+first changed prefill set; WikiText (19, 8), its first changed decode set;
+and Shakespeare (8, 13), its first dense16/dense64 disagreement. These sites
+were frozen in worker `e510459` before collecting their gate values.
+Run the teacher64 launch command above in fresh studies: first
+`selector-prefix-v1` with `--selector-witness --oracle-prefix-only`,
+then `selector-full-v1` with `--selector-witness`. This yields four dense
+workers and two physical 2 GiB workers. The previous study already verified
+the two physical host budgets yield identical scores and ranked pages.
+
+At each site record the actual post-SiLU FP32 gate vector in original channel
+order, channel permutation, 448 FP64 band energies and 59 ranked band IDs
+**after** the production decision. No data is fed back into inference.
+Bind each rerun's entire score/choice archive to the uninstrumented worker
+by SHA-256; verify the captured bands map to that position's actual 472
+ranked pages. A different archive is an invalid diagnostic run, not a change
+to the reference. Ignore all instrumented timings.
+
+Use auditor `b41eea3`, with exact GPU UUID and the existing offline
+environment. The first command also verifies that the physical, dense16 and
+dense64 expressions choose the same or different bands **on each identical
+gate vector**; the other rows in a dense reduction are replicas because the
+reduction is strictly within 32 channels. The second command can independently
+reconstruct the CPU portion on a machine with the authenticated prior score
+files and new receipts/witnesses, without copying weights.
+
+```bash
+"$PYTHON" scripts/audit_micro_selector.py "$WIKI" "$PREFIX_PIN" "$FULL_PIN" --cross-on-gpu
+"$PYTHON" scripts/audit_micro_selector.py "$WIKI" "$PREFIX_PIN" "$FULL_PIN" --use-prior-scores
+```
+
+**Result (WSL2, RTX 4090 GPU 0):** all six scopes finished with zero swap
+and no OOM. Each full logit and ranked-page archive had exactly the same
+SHA-256 as its uninstrumented counterpart. The table shows the *last
+admitted band*, ranked 59 of 448; the runner-up was rank 60. Each band
+contains eight 4 KiB pages. The gap is the 59th minus 60th energy in the
+**dense64** forward; it is not the difference between two paths' outputs.
+
+| Frozen site (position, layer) | Dense16 | Dense64 | Physical | Dense64 energy gap | RMS gate difference, dense64 vs physical |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WikiText prefill (8, 3) | 324 | 232 | 324 | 1.20835e−7 | 8.86448e−8 |
+| WikiText decode (19, 8) | — | 15 | 13 | 3.43357e−7 | 2.73246e−6 |
+| Shakespeare prefill (8, 13) | 79 | 16 | 16 | 5.64927e−7 | 1.80861e−7 |
+
+Eight observed gate vectors × three GPU replays = **24/24**: all 448 FP64
+band energies were bit-identical to that vector's production values and
+all 59 band IDs matched **in order**. An independent NumPy FP64 reduction
+reproduced the ordered choices for all eight. None had an exact tie at the
+cutoff. Where paths disagreed, the *inputs to the selector* already differed
+enough to swap its last band; sorting backend, per-band reduction shape and
+tie-breaking did not cause those exchanges. The Shakespeare dense64 and
+physical inputs also differed, but stayed on the same side of the boundary.
+
+This locates the immediate mechanism, not the first upstream CUDA operation
+to introduce a difference. Decode position 19 follows earlier divergent
+decisions and different KV execution shapes. Three retrospectively chosen
+sites do not estimate a population rate or explain all 11 WikiText changes.
+The original strict parity failure stands. Next isolate the *consequence*:
+in a diagnostic-only branch, replay the same frozen page IDs in dense and
+physical execution, still reading only those pages; compare every logit to
+the original dense reference and to autonomous physical selection. Do not
+use this oracle-aided control for quality, latency, or deployment claims.
+
+[Ledger, crossed replay and portable report pins](evidence/mistral-teacher64.sha256).
+Mac replay using the already-pinned score files reproduced the portable WSL
+report byte-for-byte. Linux: 1,105 Python tests passed without skips.

@@ -4,3 +4,9 @@ b76f6869d1fd9db53c207b24b8310bfec6030b14c64c8c5ddb49d3dc5b519223  teacher64-v1/v
 d151f3b33fdaf1941a9e22eb86bb7f637d22bcca2f8e2feb4ac9e5113583f9ea  teacher64-prefix-v1/receipts.sha256
 f33b718bdd4bcf391503ecc04287d7b4eedfc2597a1dc1394f96d79002ecdc64  teacher64-prefix-v1/verified.json
 de2e4c9b3c8c02ac26e35df5b30207070c238120ccbd2a91f7b31a809231ec70  teacher64-prefix-v1/score-receipts.tar.gz
+# Retrospective selector observations; no scores or weights in the transferred receipts archive.
+e205ec43d3d07bfbed632064517e7d6868bdf6a3eff73db60eca2b419823abbc  selector-prefix-v1/receipts.sha256
+adadb474f3c3e3a8f4ff4d211fcda643b786c28913ff33b9290778d2da7e7613  selector-full-v1/receipts.sha256
+edef9354ee8ced86e8a64166185948ddcba621a0f7dc1576e686788b270e35ad  selector-audit-v1/crossed.json
+a99ecc984b9e1b6ce2f1dc0b212eba0a306538448c5cd4b2e35e2c6f9800bee4  selector-audit-v1/verified.json
+4aa12a6f9ade0b71d3b335dedbe8187295ba3741e4be25152fd1ad3d567945ff  selector-audit-v1/receipts.tar.gz

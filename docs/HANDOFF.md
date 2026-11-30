@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+**Latest WSL Mistral selector diagnosis:** [first prefill/decode boundary checks](MISTRAL_TEACHER64.md#how-to-diagnose-a-changed-page-without-changing-the-selector).
+Six GPU 0 model reruns reproduced their uninstrumented score/selection archive
+hashes. On eight captured gates, all three GPU scoring paths gave identical
+energies and ranks (24/24); small pre-selector activation differences exchanged
+bands at strict, non-tied cutoffs. This is local evidence, not a parity pass
+or a speed result. Source `e510459`, auditor `b41eea3`, 1,105 WSL tests
+passed; Mac reconstructed the portable report. Next: freeze dense page IDs
+only in an isolated causal control to measure how much logit error survives.
+
 **Latest WSL Mistral:** [64-position physical teacher histories](MISTRAL_TEACHER64.md#result-identical-across-ram-budgets-not-always-equivalent-to-dense-inference).
 Both host budgets produced the same scores and ranked pages, and both rows
 matched the original NLL threshold. The strict dense64 gate **failed** on
