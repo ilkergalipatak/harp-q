@@ -2,6 +2,13 @@
 import numpy as np
 
 
+def history_exclusions(raw):
+    rows=[list(map(int,line.split())) for line in raw.splitlines()]
+    if len(rows)!=10 or any(len(row)!=32 or min(row)<0 or max(row)>=49152 for row in rows):
+        raise ValueError('expected ten complete prior Granite histories')
+    return rows
+
+
 def choose(ids,excluded,specials,count=16,*,width=4,seed=620419):
     if count<=0 or width<4 or len(ids)<width*count:raise ValueError("insufficient strata")
     used={tuple(r[i:i+4]) for r in excluded for i in range(len(r)-3)}
