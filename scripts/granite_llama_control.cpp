@@ -23,11 +23,12 @@ extern "C" void gx_report();
 int main(int argc,char** argv) {
     if(argc!=4) return 2;
     const std::string mode=argv[3];
-    const bool quality=mode=="quality",timed=mode=="clock";
+    const bool history=mode=="quality-past8";
+    const bool quality=mode=="quality" || history,timed=mode=="clock";
     if(!quality && !timed && mode!="fixed") return 2;
     const std::string ngl=argv[2];
     if(ngl!="4" && ngl!="25") return 2;
-    const int rows=quality?64:2,cols=quality?65:7;
+    const int prefix=history?8:0,rows=quality?64:2,cols=quality?65+prefix:7;
     std::vector<llama_token> ids(rows*cols);
     for(auto &id:ids) if(!(std::cin>>id) || id<0 || id>=V) return 2;
     std::string extra;if(std::cin>>extra) return 2;
@@ -56,11 +57,19 @@ int main(int argc,char** argv) {
         for(int pos=0;pos<rows;pos++) {
             const int q=timed && rep%2!=0 ? 1-pos : pos;
             llama_memory_clear(llama_get_memory(ctx),true);
+            if(history) {
+                batch.n_tokens=prefix;
+                for(int i=0;i<prefix;i++){
+                    batch.token[i]=ids[q*cols+i];batch.pos[i]=i;
+                    batch.n_seq_id[i]=1;batch.seq_id[i][0]=0;batch.logits[i]=0;
+                }
+                if(llama_decode(ctx,batch))return 4;
+            }
             for(int s=0;s<(quality?1:7);s++) {
                 const int n=quality?64:1;
                 batch.n_tokens=n;
                 for(int i=0;i<n;i++) {
-                    batch.token[i]=ids[q*cols+s+i];batch.pos[i]=s+i;
+                    batch.token[i]=ids[q*cols+prefix+s+i];batch.pos[i]=prefix+s+i;
                     batch.n_seq_id[i]=1;batch.seq_id[i][0]=0;batch.logits[i]=1;
                 }
                 llama_synchronize(ctx);auto begin=Clock::now();
@@ -85,7 +94,7 @@ int main(int argc,char** argv) {
                         int32_t pred=static_cast<int32_t>(std::max_element(z,z+V)-z);
                         double peak=z[pred],sum=0;
                         for(int v=0;v<V;v++) sum+=std::exp(double(z[v])-peak);
-                        int32_t target=ids[q*cols+i+1];
+                        int32_t target=ids[q*cols+prefix+i+1];
                         double loss=std::log(sum)+peak-z[target];
                         if(std::fwrite(&target,sizeof(target),1,stdout)!=1 || std::fwrite(&pred,sizeof(pred),1,stdout)!=1 ||
                            std::fwrite(&loss,sizeof(loss),1,stdout)!=1) return 5;
