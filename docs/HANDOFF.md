@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite group32: exact demand, quality and clock](GRANITE_RTN_MIXED.md).**
+**Latest (2026-11-30): [Granite physical retention and cap](GRANITE_RTN_CACHE.md).**
+Five physical placements validated: every routed matrix, applied depth, file
+byte, H2D byte and logit matched. Six-period zero/small/large crossover:
+small mean −32.86%/−31.97%, large −41.81%/−43.33%; p95 passed for both.
+Both placements replayed exactly at a 640 MiB PyTorch CUDA allocator limit.
+Original resident BF16 failed to load there, but ran at ~35 ms vs ~480–494 ms
+for large HARP-Q when memory was unrestricted. No claim of external speed
+superiority or new held-out quality result. `progressive-1/rtn-cache-v1`;
+three reports byte-identical on Mac/WSL. Linux 971 tests pass; Mac 944 pass
+plus 27 explicit skips, native 13 pass plus 20 platform skips. The existing
+llama.cpp runtime matched all 8,385 tokenizer IDs; no weights converted yet.
+Next: a separate 49,152-output model parity gate, then real partial-offload
+latency under comparable memory (not just an all-GPU OOM).
+
+**Previous (2026-11-30): [Granite group32: exact demand, quality and clock](GRANITE_RTN_MIXED.md).**
 GPU 0: verified 1,536 expert matrices in the new manifest, actual O_DIRECT
 selected-only execution vs two dense oracles. No new data or shards. Reading
 W8 only for the top two of eight beat equal-byte static by 6.04% / 5.24%
