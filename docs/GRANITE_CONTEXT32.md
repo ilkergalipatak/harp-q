@@ -140,3 +140,8 @@ for it under both unchanged budgets. Only then test the repaired full
 decoder, first the archived failing wave, then all registered requests.
 Leave latency closed on any mismatch or memory failure. No change to the
 short default, quantization, caching policy or tolerances.
+
+**Follow-up:** the [isolated arithmetic and budget tests](GRANITE_BMM_ADMISSION.md)
+separate a numerically correct but host-OOM cuBLAS implementation from a
+compact CUDA implementation. The latter now passes the original failing
+full-model wave. Keep this archive and the repair's archive distinct.

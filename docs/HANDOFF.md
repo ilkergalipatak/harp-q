@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [corrected Granite clock](GRANITE_COALESCED.md#independent-clock-repeat-on-the-corrected-release)
+**Latest (2026-11-30): [compact Granite attention](GRANITE_BMM_ADMISSION.md).**
+No new data. On GPU 0 the isolated cuBLAS path was exact but OOM at both
+host caps; the compact path matched all 362,464 BF16 outputs twice per cap.
+Both tight stage-file full-model waves now pass: all 512 rows and 12,288
+ordered routers across 16 prompts (first wave formerly 158/256, now 256/256).
+Same peak device and host memory. [Seals](evidence/granite-bmm.sha256).
+Source 73c5b7a, clock gate 630f29a. The **original** failed archive remains
+unchanged; new worker outputs live in `context32-v1/compact-v1`. The evidence
+queue runs remaining tight extents, then wide stages/extents, stopping on the
+first failure. Inspect existing sealed receipts before restarting any wave.
+Long clocks are not a result of these qualifications; verify all eight scopes
+before ABBA timing. No change to Marian or Mistral conclusions.
+
+**Previous (2026-11-30): [corrected Granite clock](GRANITE_COALESCED.md#independent-clock-repeat-on-the-corrected-release)
 and [longer native qualification](GRANITE_CONTEXT32.md).** Fresh 24-scope
 short repeat: 610.84 → 487.51 and 540.91 → 436.47 ms/token at the two caps,
 16/16 wins each. Independent 32-position reference sealed. First native
