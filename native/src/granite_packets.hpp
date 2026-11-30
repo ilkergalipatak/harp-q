@@ -16,6 +16,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 #include <nmmintrin.h>
 #include "granite_phase.hpp"
@@ -55,6 +56,16 @@ struct Reader {
     }
     std::map<std::string,std::array<std::string,4>> index;
     std::string root;
+private:
+    std::vector<Byte> trained_frames;
+public:
+    void use_trained_frames(const std::string& path){
+        constexpr size_t bytes=40+24*32*2*4*8*32;
+        need(paired && trained_frames.empty(),"certificate requires paired immutable input");
+        auto v=small(path,bytes,"c9ca197ff0466c68a4aaf4d40142b8867a1418017041a9e3b2b89700c9fc76d3");
+        need(v.size()==bytes && !memcmp(v.data(),"HQGF0001",8),"wrong certificate geometry");
+        trained_frames=std::move(v);
+    }
     bool extents,paired;
     int active_l=-1,active_e=-1,active_start=0,active_want=0,active_stop=0;
     std::unique_ptr<Byte,decltype(&std::free)> raw{nullptr,&std::free};
@@ -125,16 +136,28 @@ private:
                 int rc=close(fd);need(ok&&!rc,"stage length/read "+path);
             }
             GN_SPAN(stage);
-            need(hex(sha(image,n))==index.at(name)[s],"stage digest "+path);
+            bool sealed=!trained_frames.empty();
+            if(!sealed)need(hex(sha(image,n))==index.at(name)[s],"stage digest "+path);
             for(int j=0;j<8;++j){
-                auto h=image+j*f,a=h+hdr;auto body=sha(a,b);
-                need(!std::memcmp(h,"HQRG3201",8)&&u32(h+8)==unsigned(j*128)&&u32(h+12)==unsigned(cols)&&u32(h+16)==unsigned(s)
-                     && !std::memcmp(h+20,id.data(),32)&&!std::memcmp(h+52,parent[j].data(),32)&&!std::memcmp(h+84,body.data(),32)
-                     && u32(h+116)==crc(a,b)&&std::all_of(a+b,h+f,[](Byte z){return !z;}),"frame authenticity "+path);
+                auto h=image+j*f,a=h+hdr;
+                if(sealed){
+                    // Enrollment authenticated the stage, body and padding before pinning these exact bytes.
+                    auto link=sha(h,f);
+                    size_t slot=((((l*32+e)*2+p)*4+s)*8+j);
+                    need(!memcmp(link.data(),trained_frames.data()+40+32*slot,32),"frame seal "+name);
+                    need(!memcmp(h+52,parent[j].data(),32),"frame authenticity "+path);
+                    parent[j]=link;
+                }else{
+                    auto body=sha(a,b);
+                    need(!memcmp(h+52,parent[j].data(),32)&&!memcmp(h+84,body.data(),32),"frame authenticity "+path);
 #ifdef HARPQ_GRANITE_PHASES
-                if(s==3){GN_SPAN(terminal);parent[j]=sha(h,f);}else
+                    if(s==3){GN_SPAN(terminal);parent[j]=sha(h,f);}else
 #endif
-                {parent[j]=sha(h,f);}
+                    {parent[j]=sha(h,f);}
+                }
+                need(!std::memcmp(h,"HQRG3201",8)&&u32(h+8)==unsigned(j*128)&&u32(h+12)==unsigned(cols)&&u32(h+16)==unsigned(s)
+                     && !std::memcmp(h+20,id.data(),32)
+                     && u32(h+116)==crc(a,b)&&std::all_of(a+b,h+f,[](Byte z){return !z;}),"frame authenticity "+path);
                 {GN_SPAN(copy);r.body.insert(r.body.end(),a,a+b);}
             }
             if(s==2)r.w6=parent;

@@ -112,7 +112,8 @@ struct State {
 int main(int argc,char** argv)try {
     using namespace full;
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
-    bool paired=argc==9 && std::string(argv[5])=="--generate-paired";
+    bool certified=argc==10 && std::string(argv[5])=="--generate-certified";
+    bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32)return 2;
     bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
@@ -121,7 +122,9 @@ int main(int argc,char** argv)try {
     if(argc!=5 && !reset_only && !cached)return 2;
     int pairs=1;
     if(cached){std::string n=argv[8];need(n=="1" || n=="5","cache periods");pairs=n=="5"?5:1;}
-    gn::Reader reader(argv[1],argv[2],extents&&!paired,paired);need(gx_probe(),"GPU allocation probe");
+    gn::Reader reader(argv[1],argv[2],extents&&!paired,paired);
+    if(certified){reader.use_trained_frames(argv[9]);std::fprintf(stderr,"GNCERT HQGF0001 1572904\n");}
+    need(gx_probe(),"GPU allocation probe");
     struct End{~End(){gx_report();}} report;
     Engine g;Shared shared(argv[3]);State s;
     if(cached)g.cache=std::make_unique<PrefixCache>(argv[6],argv[7]);

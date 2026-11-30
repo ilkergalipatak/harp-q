@@ -9,8 +9,12 @@ case "$budget" in
   wide) mib=384; slots="$gn/small-cache-v1/maps/frequency2.slots";;
   *) exit 2;;
 esac
-posargs=()
+posargs=(); extra_mount=()
 case "$phase" in
+  cert32) [[ $# == 9 && $7 == paired && ($8 == 0 || $8 == 1) &&
+             $9 == fc41d3d3dee04f12323908493e2d555ddc818fcec274fe6be1634c1847a86cbb ]] || exit 2
+    ww="$gn/context32-v1"; d="$ww/frame-cert-v1/$budget"; cert="$ww/frame-cert-v1/frames.hqgf1"
+    posargs=(--positions 32 --prompt-only --frame-cert "$cert"); extra_mount=(--ro-bind "$cert" "$cert");;
   phase32) [[ $# == 9 && $7 == paired && $8 == 0 &&
               $9 == fc41d3d3dee04f12323908493e2d555ddc818fcec274fe6be1634c1847a86cbb ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/phases-v1/$budget"; posargs=(--positions 32 --prompt-only);;
@@ -39,7 +43,7 @@ wave() {
   local layout=$1 tag=$2 k=$3 rev=$4 pack out ids idpin
   if [[ $layout == stages ]]; then pack="$gn/../rtn-wire-v1/pack"; else pack="$ce/bundle"; fi
   pack=$(realpath "$pack"); ids="$ww/oracle/ids-$k-$rev.txt"; out="$d/$tag-$k"
-  if [[ $phase == free32 || $phase == paired32 || $phase == phase32 ]]; then
+  if [[ $phase == free32 || $phase == paired32 || $phase == phase32 || $phase == cert32 ]]; then
     ids="$ww/self-feed-v1/prompts-$k.txt";out="$d/w$k"
     if [[ $phase != free32 ]]; then pack="$ww/paired-native-v1/bundle"; fi
     local pins=(360a1c823ce923457190011b9ef7d599e80519c1e8a99290c6e8244d346ef7e8 db923a556ba1823ac29a5eb93985d6ccfba978193e3781d5ca3e604a3125d3ec)
@@ -57,12 +61,12 @@ wave() {
     --ro-bind "$gn/capture/inventory.txt" "$gn/capture/inventory.txt" \
     --ro-bind "$gn/full-v1/shared" "$gn/full-v1/shared" --ro-bind "$pack" "$pack" \
     --ro-bind "$slots" "$slots" --ro-bind "$ids" "$ids" --bind "$out" "$out" --chdir "$out" \
-    --tmpfs /tmp --setenv TMPDIR /tmp --setenv PYTHONPATH "" /usr/bin/python3 "$script" \
+    "${extra_mount[@]}" --tmpfs /tmp --setenv TMPDIR /tmp --setenv PYTHONPATH "" /usr/bin/python3 "$script" \
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
     --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
 if [[ $phase == pair-clock32 ]]; then wave "$7" "p$9" "$8" "$(( $9%2 ))"; exit 0; fi
-if [[ $phase == free32 || $phase == paired32 || $phase == phase32 ]]; then wave "$7" free "$8" 0; exit 0; fi
+if [[ $phase == free32 || $phase == paired32 || $phase == phase32 || $phase == cert32 ]]; then wave "$7" free "$8" 0; exit 0; fi
 if [[ $phase == wave32 || $phase == compact32 ]]; then
   out="$d/q-$7-$8"; wave "$7" "q-$7" "$8" 0
   receipt=$(sha256sum "$out/period.json" | cut -c1-64)
