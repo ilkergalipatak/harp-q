@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite direct extent clocks](GRANITE_COALESCED.md)
+**Latest (2026-11-30): [corrected Granite clock](GRANITE_COALESCED.md#independent-clock-repeat-on-the-corrected-release)
+and [longer native qualification](GRANITE_CONTEXT32.md).** Fresh 24-scope
+short repeat: 610.84 → 487.51 and 540.91 → 436.47 ms/token at the two caps,
+16/16 wins each. Independent 32-position reference sealed. First native
+wave failed exactness (158/256 whole score rows, 253/256 top-1);
+packet accounting passed, no OOM. The two earliest measured failures first
+diverge in attention context; the 24-key value multiply has a repeatable
+counterexample to ordinary scalar summation orders. No long clock or
+threshold relaxation. Next: isolated reference BMM with charged workspace,
+then full requalification. [Short pins](evidence/granite-layout-release.sha256);
+[long pins](evidence/granite-context32.sha256).
+[Marian sensitivity](MARIAN_WMT24.md#secondary-influence-analysis-same-wmt-panel-not-a-replication):
+static advantage direction survives 170/170 document deletions, joint bounds
+162/170; not independent replications. No new datasets or shards.
+
+**Previous (2026-11-30): [Granite direct extent clocks](GRANITE_COALESCED.md)
 and [external Q8_0 quality control](GRANITE_Q8_CONTROL.md).** Same 16 short
 requests, one 4090, unchanged cache/precision, guest bytes, quantized logits
 and routes. Combining only the missing stages cut mean/p95 from 611.16/640.26

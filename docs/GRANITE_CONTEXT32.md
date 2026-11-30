@@ -73,3 +73,70 @@ Mac and WSL audits had identical bytes. The one-/two-GPU-slot policies
 forecast 128,289,472,512 / 109,423,951,872 expert file bytes for the
 complete measured requests including prompt processing. These are not
 native measurements or latency numbers. [Evidence ledger](evidence/granite-context32.sha256).
+
+## First native qualification: stopped, not timed
+
+The first stage-file worker completed normally in the 224 MiB host group,
+zero swap, zero OOM/kill. Peak host charge reached the cap; peak tracked
+engine memory was 290,611,312 B (under 288 MiB). Across eight measured
+requests (warm-ups excluded) 158/256 full score rows and 253/256 argmaxes
+matched the dense oracle. Of 6,144 layer decisions, 5,934 had identical
+ordered top-eight IDs, 171 differed only in order, and 39 changed the set
+of experts. An order change can also change which top-two experts get W8.
+The request IDs were teacher-replayed from the oracle's genuine greedy
+history; the 253/256 count is **not** agreement of two autonomous generations.
+For every actual native route the projected sources, depth, file calls/bytes
+and H2D replay were correct. The numerical failure already occurs with the
+**separate-stage reader**, before coalesced comparison. This does not
+implicate missing packets, and it does not establish longer-context speed.
+No second wave, wider-budget admission or long clock was promoted from this
+failure. Mac replay reproduced the complete failing report, including every
+position. The short-clock and long-admission findings must remain separate.
+
+**Localization.** We chose the two measured histories with the earliest
+nonexact score, breaking ties by ID; no prompt was replaced. Dense hook
+capture reproduced the original oracle, and a two-request native debug
+worker reproduced the failed scores, routes and packet trace exactly. The
+first differing captured component in history 6 was in the attention
+context (zero-based position 12, layer 2, channel 171, BF16 bits
+16084 → 16085); in history 4, position 15, layer 1, channel 67,
+48797 → 48798. One component in each. This is upstream of expert selection.
+
+An independent Q/K/V reconstruction from the authenticated shared bank and
+identical normalization inputs reproduced both dense contexts. In both
+cases native-style Q, K and V projection dots matched reference, as did
+the isolated softmax. At 13 keys there was no Q·K error; at 16 there was
+one. Using **the same reference probabilities** and the worker's two-chain
+attention-value sum reproduced both native contexts, one component off
+the dense result each time. A purely serial sum matches the 13-key case
+but still misses at 16: do not deploy that as a general fix.
+
+**Model-free counterexample.** On GPU 0, probe Q·K and attention-value
+matrix products in their actual strides/shapes for every key length
+1–32, without model tensors. FP32 lane/tree candidates fit to two
+cancellation seeds (620422/620423, including virtual zero-padding) had
+survivors for 63/64 shape/operation pairs. Those frozen choices also
+passed seed 620424 with nonunit BF16 operands. At 24 keys **no tested
+attention-value candidate passed the original cancellation panels**;
+passing the easier nonunit check alone does not fix that failure.
+
+At fixed output coordinates, put three values, +2²², −2²² and 0.03125,
+in the first three positions of V, zeros elsewhere, and multiply by ones.
+On lengths 13, 23 and 25, 2/6 permutations preserve 0.03125. At length
+24, all six yield zero, identically across all heads/channels. An ordinary
+fixed binary FP32 round-to-nearest addition tree would preserve the small
+term when the two large opposite terms meet first. This rules out simply
+reordering scalar additions as a general solution; it does **not** identify
+a specific cuBLAS algorithm or hardware instruction. No fit or tuning was
+applied to the native decoder. Reproduce with `granite_long_bmm_probe.py
+SEED --padded [--nonunit]` and `granite_value_probe.py --same-component`.
+
+**Next admission test, not a claimed fix:** isolate the two attention
+matrix products using the pinned reference library/dispatch, without
+loading a model or any expert. Require the same-coordinate cancellation
+control and BF16 output parity on every length and an independent seed.
+Measure handle/scratch memory under the actual guard; reserve and account
+for it under both unchanged budgets. Only then test the repaired full
+decoder, first the archived failing wave, then all registered requests.
+Leave latency closed on any mismatch or memory failure. No change to the
+short default, quantization, caching policy or tolerances.

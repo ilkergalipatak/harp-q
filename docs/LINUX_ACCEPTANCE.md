@@ -27,6 +27,9 @@ ortalaması ise ilk bütçedeki 541,17 yerine 607,53 ms/token.
 [Aynı frekans önbelleğini koruyarak okumaları birleştirmek](GRANITE_COALESCED.md),
 uzman dosya/H2D baytını ve sonuçları değiştirmeden aynı 16 kısa istemde
 ortalama/p95'i dar bütçede %20,35/%20,94, genişte %20,80/%21,17 düşürdü.
+Düzeltilmiş okuyucuyla baştan tekrarlanan ve yine iki bütçede de 16/16
+istemi hızlandıran ölçümde düşüşler sırasıyla %20,19/%20,40 ve
+%19,31/%19,88 oldu. Aynı istemlerin tekrarı, bağımsız yeni metin sayılmaz.
 [Q8_0 dış kalite kontrolü](GRANITE_Q8_CONTROL.md) dört koşulun üçünde geçti;
 ortak eşdeğerlik eşiği geçilmedi.
 Bunları dış sisteme karşı iki eş bütçeli kalite–gecikme sonucu olarak sayma.
