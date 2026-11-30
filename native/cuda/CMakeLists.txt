@@ -1,5 +1,16 @@
 find_package(CUDAToolkit REQUIRED)
 
+# Experimental x86-64 Linux evidence worker. No runtime dependency for the library.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND HARPQ_PACKET_CRYPTO)
+  add_executable(harpq_granite_moe EXCLUDE_FROM_ALL ../src/granite_moe.cu ../../scripts/granite_ggml_budget.cpp)
+  target_compile_features(harpq_granite_moe PRIVATE cxx_std_17 cuda_std_17)
+  target_compile_definitions(harpq_granite_moe PRIVATE HARPQ_GRANITE_CAP_MIB=320)
+  target_compile_options(harpq_granite_moe PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-msse4.2>)
+  target_link_options(harpq_granite_moe PRIVATE -Wl,--export-dynamic)
+  set_target_properties(harpq_granite_moe PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+  target_link_libraries(harpq_granite_moe PRIVATE CUDA::cudart CUDA::cublas CUDA::cuda_driver ${HARPQ_PACKET_CRYPTO} ${CMAKE_DL_LIBS})
+endif()
+
 add_library(harpq_anchor_fused SHARED ../src/anchor_fused.cu)
 target_compile_features(harpq_anchor_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_anchor_fused PRIVATE CUDA::cudart)

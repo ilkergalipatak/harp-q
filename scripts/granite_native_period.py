@@ -1,0 +1,35 @@
+"""Stdlib-only supervisor inside the tight group, without reference outputs."""
+import argparse,hashlib,json,os,resource,subprocess
+from pathlib import Path
+
+def digest(path):
+    with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+
+def run(a):
+    rel=next(s[3:] for s in Path("/proc/self/cgroup").read_text().splitlines() if s.startswith("0::"))
+    cg=Path("/sys/fs/cgroup")/rel.lstrip("/")
+    if (not cg.name.startswith("run-") or int((cg/"memory.max").read_text())!=a.host<<20 or
+            int((cg/"memory.swap.max").read_text())!=0 or digest(a.exe)!=a.pin or
+            os.environ["CUDA_VISIBLE_DEVICES"]!="GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8"):
+        raise ValueError("unqualified worker")
+    if (a.capture/"oracle.npz").exists() or (a.capture/"capture.json").exists():raise ValueError("oracle visible")
+    log=a.out/"native.log";scores=a.out/"scores.bin";io=a.out/"io.txt"
+    if scores.exists() or io.exists():raise ValueError("not a fresh directory")
+    with (a.out/"scope.json").open("x") as f:
+        json.dump(dict(group=cg.name,host_cap=a.host<<20,swap=0,exe=a.pin),f,sort_keys=True)
+    with log.open("xb") as f:
+        rc=subprocess.run([a.exe,a.capture/"inventory.txt",a.pack,a.capture/"inputs.u16",a.capture/"routers.u16",
+                           scores,io],stdout=f,stderr=f,timeout=420).returncode
+    result=dict(group=cg.name,host_cap=a.host<<20,swap=0,peak=int((cg/"memory.peak").read_text()),
+                events=(cg/"memory.events").read_text(),rc=rc,exe=a.pin,log=digest(log),
+                child_blocks=resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock,
+                scores=digest(scores) if scores.exists() else None,io=digest(io) if io.exists() else None)
+    path=a.out/"period.json"
+    with path.open("x") as f:json.dump(result,f,sort_keys=True)
+    print(digest(path),result["rc"],result["peak"],flush=True)
+    if rc:raise SystemExit(1)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ("exe","capture","pack","out"):p.add_argument(k,type=Path)
+    p.add_argument("pin");p.add_argument("--host",type=int,choices=(384,1536),default=384);run(p.parse_args())
