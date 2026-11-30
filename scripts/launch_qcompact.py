@@ -13,6 +13,7 @@ from harpq.qlang import depth
 from qcompact_oracle import MANIFEST
 
 def launch(a):
+    wire=a.mode=="prompt-wire"
     src=a.study/"src";group=a.swap/"grouped";maps=a.lang/"fit/maps.npz";fit=a.swap/"probe/result.json"
     panels=[a.swap/"panels"/(k+".npy") for k in ("wiki","play")]
     locks=Path.home()/".cache/harpq-gpu-locks";mats=json.loads(bound_bytes(a.packs/"manifest.json",MANIFEST,1<<20))["matrices"]
@@ -26,6 +27,10 @@ def launch(a):
     elif a.mode=="host-admission":
         from harpq.qsmall import admission_periods
         jobs=[(f"g{g}-r{j}-eight-exact","small","scan",j,"row") for g,j in admission_periods()]
+    elif wire:
+        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play")]
+        jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
+                 ((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
     elif a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan"):
         prefix,arms={"host-full":("full",("gpu","host")), "scan-clock":("scan",("original","probe")),
@@ -40,7 +45,8 @@ def launch(a):
         resume=a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan","small-band")
         if resume and (out/"result.json").exists():continue
         out.mkdir(mode=0o700,exist_ok=resume);tmp=out/"tmp";tmp.mkdir(mode=0o700,exist_ok=resume)
-        paths=[src,Path(sys.prefix),a.parent/"lib",a.crc,a.shared,maps,fit,*panels,a.packs/"manifest.json"]
+        paths=[src,Path(sys.prefix),a.parent/"lib",a.crc,a.shared,maps,fit,a.packs/"manifest.json"]
+        if not wire:paths.extend(panels)
         opts=[]
         if b is not None:
             paths.extend([a.kernel,group])
@@ -51,16 +57,16 @@ def launch(a):
                 dst=a.packs/(n+"."+str(s))
                 if up and b is not None:opts.extend(("--ro-bind",group/dst.name,dst))
                 else:paths.append(dst)
-        admission=a.mode=="host-admission"
-        host_gib=int(tag[1]) if admission else 4
+        admission=a.mode=="host-admission" or wire and b is not None
+        host_gib=int(tag[1]) if admission or wire else 4
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={host_gib}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
-        if admission:cmd.append("--unshare-net")
+        if admission or wire:cmd.append("--unshare-net")
         for p in paths:cmd.extend(("--ro-bind",p,p))
         cmd+=opts
         for p in (out,locks):cmd.extend(("--bind",p,p))
         base=[a.packs,a.shared,maps,fit,a.crc,*panels,out]
-        argv=([("scripts/qlayer_oracle.py" if a.mode=="band-oracle" else "scripts/qcompact_oracle.py"),*base] if b is None else
+        argv=([("scripts/qlayer_oracle.py" if a.mode=="band-oracle" or wire else "scripts/qcompact_oracle.py"),*base] if b is None else
               ["scripts/qcompact_device.py",*base,group,a.kernel,b,m,str(j)])
         if placement:
             argv+=["--placement",placement]
@@ -82,17 +88,27 @@ def launch(a):
             lib=a.study/"leaf-queue.so";cmd+=["--ro-bind",lib,lib]
             argv+=["--host-study","--leaf-queue",lib,"--micro","--host-gib",str(host_gib)]
         cmd+=["--chdir",src,"--"]
-        if admission:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
+        if admission or wire:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
+        stream={"stdin":subprocess.DEVNULL}
+        if wire:
+            from io import BytesIO
+            import numpy as np
+            from harpq.anchor_wire import encode_request
+            from harpq.qswap import PINS
+            key=tag.rsplit("-",1)[1];panel=a.swap/"panels"/(key+".npy")
+            data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
+            stream={"input":encode_request(data[0,:16].tolist(),4,"own").encode("ascii")}
+            cmd+=["--wire"];argv+=["--own-wire"]
         cmd+=[sys.executable,"-u",*argv]
         with (out/"log").open("a" if resume else "x") as f:
-            rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),stdin=subprocess.DEVNULL,stdout=f,
+            rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),**stream,stdout=f,
                               stderr=subprocess.STDOUT,timeout=2700).returncode
-        if rc and admission:
+        if rc and (admission or wire):
             print(tag,"failed",rc,"see original log and scope receipts",flush=True);continue
         if rc:raise RuntimeError((out/"log").read_text()[-2200:])
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())

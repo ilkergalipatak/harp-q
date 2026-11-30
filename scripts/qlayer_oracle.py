@@ -10,11 +10,37 @@ from qcompact_oracle import GPU,MANIFEST,MAP,PROBE,save,setup,tokens,write
 from qlayer_model import BandEngine
 
 
+def own_control(a,e,net,state,order,idle,idx):
+    """Independent causal forward from scratch at every emission (no shared physical KV)."""
+    import sys,time
+    from harpq.anchor_wire import decode_request
+    if a.wiki.exists() or a.play.exists():raise ValueError("panel visible to oracle")
+    horizon,ids,_=decode_request(sys.stdin.read(2048),"own");emitted=[]
+    print("READY",time.monotonic_ns(),flush=True)
+    for j in range(horizon):
+        state.names.clear();e.capture.clear();before=e.read
+        y=net(input_ids=torch.tensor([ids],device="cuda"),use_cache=False)
+        if (state.names!=order or len(order)!=224 or len(e.capture)!=32 or e.gate is not None
+                or e.read-before!=sum(sum(idx[n]["size"][:e.depths[n]]) for n in order)):
+            raise ValueError("incomplete independent dense forward")
+        pred=int(y.logits[0,-1].argmax());emitted.append(pred)
+        print("TOKEN",j,ids[-1],pred,time.monotonic_ns(),flush=True)
+        if pred==2 or j+1==horizon:break
+        ids.append(pred)
+    scores=y.logits[0].cpu().numpy()
+    if list(scores[15:].argmax(-1))!=emitted:raise ValueError("dense causal prefix changed its own continuation")
+    choices=np.stack([e.capture[i][0] for i in range(32)],axis=1)
+    pin=save(a.out,"own",scores,choices)
+    write(a.out/"result.json",dict(gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,probe=PROBE,
+                                   archive=pin,inputs=ids,emitted=emitted))
+
+
 @torch.inference_mode()
 def run(a):
     idle,_,idx,maps=setup(a);e=BandEngine(a.packs,idx,native_checksum(a.crc))
     e.capture={};e.maps=maps;e.depths={};e.sizes=[472]*32
     net,state,order,_,_=attach_shared(a.shared,idx,e);state.prefix="micro"
+    if getattr(a,"own_wire",False):return own_control(a,e,net,state,order,idle,idx)
     ids=np.stack([tokens(a,k) for k in ("wiki","play")])
     y=net(input_ids=torch.from_numpy(ids).cuda(),use_cache=False)
     if (state.names!=order or len(order)!=224 or len(e.capture)!=32 or e.gate is not None or
@@ -28,4 +54,5 @@ def run(a):
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__)
     for k in ("packs","shared","maps","fit","crc","wiki","play","out"):p.add_argument(k,type=Path)
+    p.add_argument("--own-wire",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

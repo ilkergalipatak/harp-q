@@ -180,6 +180,13 @@ class Packed:
 
 @torch.inference_mode()
 def run(a):
+    wire=None
+    if getattr(a,"own_wire",False):
+        import sys
+        from harpq.micro_wire import OwnStream
+        if a.host_gib not in (2,4) or a.wiki.exists() or a.play.exists():
+            raise ValueError("wire requires an admitted worker with both full panels hidden")
+        wire=OwnStream(sys.stdin.read(2048),lambda *fields:print(*fields,time.monotonic_ns(),flush=True))
     idle,layers,idx,maps=setup(a)
     placement=getattr(a,"placement",None);rows=None;cg=None
     admission=getattr(a,"host_gib",None)
@@ -204,7 +211,7 @@ def run(a):
             host_down=HostDown(e.base,a.host_down);e.base.linear=host_down.linear
         net,state,order,_,shared=attach_shared(a.shared,idx,e,stream_input=rows is not None);torch.cuda.synchronize()
         init=time.perf_counter_ns()-start;rec={}
-        for key in (("wiki","play") if a.rep==0 else ("play","wiki")):
+        for key in (("own",) if wire else ("wiki","play") if a.rep==0 else ("play","wiki")):
             cache=DynamicCache();e.reset();logits=[];choices=[];items=[]
             if getattr(a,"capture_down",False):
                 from harpq.qhost import DownWitness
@@ -215,7 +222,8 @@ def run(a):
                         witness.add(int(n.split(".")[2]),x.flatten().cpu().numpy(),y.flatten().cpu().numpy())
                     return y
                 e.base.linear=observe
-            for t,token in enumerate(tokens(a,key)):
+            if wire:wire.ready()
+            for t,token in enumerate(wire.inputs if wire else tokens(a,key)):
                 if host_down:host_down.begin()
                 e.begin();state.names.clear();state.prefix=e.baseplan
                 inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize()
@@ -230,6 +238,7 @@ def run(a):
                     rowbill=[rows.bytes-before,bf16.numel()*bf16.element_size()]
                     y=net(inputs_embeds=bf16.float().reshape(1,1,4096),past_key_values=cache,use_cache=True)
                 choice=int(y.logits[0,0].argmax());torch.cuda.synchronize();wall=time.perf_counter_ns()-begin
+                if wire:wire.accept(t,int(token),choice)
                 if state.names!=order or y.past_key_values is not cache or len(e.ranked)!=32 or len(e.bills)!=32:
                     raise ValueError("incomplete graph")
                 arrays=(*cache.key_cache,*cache.value_cache)
@@ -263,7 +272,7 @@ def run(a):
                 x,y=witness.finish(len(items));dest=a.out/(key+"-down.npz")
                 with dest.open("xb") as f:np.savez(f,x=x,y=y)
                 rec[key]["down"]=sha256_file(dest)
-            print(key,"done",flush=True)
+            if not wire:print(key,"done",flush=True)
         result=dict(gpu=GPU,idle=idle,manifest=MANIFEST,package=PACKAGE,probe=PROBE,map=MAP,mode=a.mode,
             budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
             shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
@@ -298,5 +307,6 @@ if __name__=="__main__":
     p.add_argument("--leaf-queue",type=Path)
     p.add_argument("--micro",action="store_true")
     p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
+    p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--serial-exact",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+[Eight-page Mistral prompt-only qualification](MISTRAL_MICRO_WIRE.md):
+isolated GPU 0 workers, two frozen development prompts, four greedy emissions
+or EOS, independent dense controls, same 2/4 GiB host slots. No reference
+continuations in the workers and no external speed claim.
+
 **Latest (2026-11-30): [Mistral physical host admission](MISTRAL_MICRO_HOST_ADMISSION.md#result-both-host-budgets-admitted-narrow-ram-costs-205-the-reads).**
 The quality-qualified eight-page candidate completed 2/4/4/2 GiB no-swap scopes;
 the Mac replay matched [the 12 receipts and report](evidence/mistral-micro-host-admission.sha256).
