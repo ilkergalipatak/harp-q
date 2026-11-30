@@ -1,9 +1,19 @@
 import unittest
 import numpy as np
-from harpq.qconfirm import freeze_starts, decision
+from harpq.qconfirm import freeze_starts, decision, source_intervals
 
 
 class ConfirmTests(unittest.TestCase):
+    def test_cross_source_blocklist_binds_actual_rows_not_just_offsets(self):
+        text=np.arange(300,dtype="<i8")
+        starts=[0,235];rows=np.stack([text[:65],text[-65:]])
+        self.assertEqual(source_intervals(text,starts,rows),[(0,65),(235,300)])
+        for wrong in ([-1,235],[0,236],[0,0],[1,235],[True,235],[0]):
+            with self.subTest(wrong=wrong),self.assertRaises(ValueError):
+                source_intervals(text,wrong,rows)
+        with self.assertRaises(ValueError): source_intervals(text,starts,rows[::-1])
+        with self.assertRaises(ValueError): source_intervals(text,starts,rows.astype("f8"))
+
     def test_guard_and_duplicate_text_and_quota(self):
         corpus=np.arange(16000,dtype="i8")
         corpus[9000:9500]=corpus[500:1000]

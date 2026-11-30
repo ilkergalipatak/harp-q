@@ -8,6 +8,18 @@ SEAL="5694b949aa29dbb87cec40d1bf3c0c44dec2dc84fe94d010170365a131780b47"
 PANEL="d8fc80620098c8f8fb61c23f529e2419d84bae80083b757586f215386a506964"
 
 
+def source_intervals(corpus,starts,rows):
+    """Prove that each recorded 65-ID history came from its claimed source position."""
+    a=np.asarray(corpus);x=np.asarray(rows)
+    if (a.ndim!=1 or x.shape!=(len(starts),65) or a.dtype.kind not in "iu"
+            or x.dtype.kind not in "iu" or not len(starts) or len(set(starts))!=len(starts)):
+        raise ValueError("invalid prior source geometry")
+    for offset,row in zip(starts,x,strict=True):
+        if type(offset) is not int or not 0<=offset<=len(a)-65 or not np.array_equal(a[offset:offset+65],row):
+            raise ValueError("prior rows do not match the verified corpus")
+    return [(s,s+65) for s in starts]
+
+
 def chunk_pin(seal,index):
     rec=json.loads(bound_bytes(seal,SEAL,65536))
     if type(index)!=int or not 0<=index<8 or rec["panel"]!=PANEL or len(set(rec["chunks"]))!=8:
