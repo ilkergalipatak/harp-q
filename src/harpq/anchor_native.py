@@ -56,13 +56,20 @@ class CompactReader:
         return ok and all(f.result() for f in jobs)
 
     def load(self,name,depth,out,*,before_write=None):
+        return self._read_range(name,0,depth,out,None,before_write)
+
+    def _read_range(self,name,start,depth,out,parents,before_write=None):
+        # Internal continuation only: caller owns an admitted payload and its
+        # per-stripe predecessor digests. Public load always starts at base.
         m=self.index[name];rows,c=m['shape'];stripes=rows//128
-        if (type(depth)!=int or depth not in range(1,5) or out.ndim!=1 or out.dtype!=np.uint8 or
+        if (type(depth)!=int or depth not in range(1,5) or start not in range(depth) or
+                (parents is None)!=(start==0) or (parents is not None and len(parents)!=stripes) or
+                out.ndim!=1 or out.dtype!=np.uint8 or
                 not out.flags.c_contiguous or not out.flags.writeable or
-                len(out)<sum(stripes*self.length(c,i) for i in range(depth))):
+                len(out)<sum(stripes*self.length(c,i) for i in range(start,depth))):
             raise ValueError('invalid output buffer or prefix')
-        total=offset=used=0;parents=None
-        for i in range(depth):
+        total=offset=0;used=start
+        for i in range(start,depth):
             flags=os.O_RDONLY|os.O_NOFOLLOW|(getattr(os,'O_DIRECT',0) if self.direct else 0)
             try:fd=os.open(self.root/f'{name}.{i}',flags)
             except FileNotFoundError:
@@ -92,7 +99,7 @@ class CompactReader:
             body=np.ndarray((stripes,B),dtype='u1',buffer=raw,offset=HDR.size,strides=(F,1))
             end=offset+stripes*B
             # All preceding work uses self.raw, never the DMA-owned destination.
-            if i==0 and before_write is not None:before_write()
+            if i==start and before_write is not None:before_write()
             out[offset:end].reshape(stripes,B)[:]=body
             offset=end;total+=size;used+=1
         return used,total,offset
