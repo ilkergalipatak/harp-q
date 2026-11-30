@@ -100,3 +100,28 @@ tokens. Put separate outputs under `STUDY/q4-{2,4}`, seal their raw JSON
 in `q4-receipts.sha256`, then add `--q4-seal PRIVATE_WEIGHT_SEAL_JSON`
 to the audit above. The candidate was not equivalently cold-qualified;
 do not compare these process times.
+
+### Result: actual candidate and actual Q4 client identified on WSL
+
+Four fresh, non-overlapping model processes on the same RTX 4090 GPU 0
+(WSL2/ext4, driver 610.88, batch one, eight threads). The kernel sender,
+live executable, cgroup and CUDA UUID were verified independently of Torch.
+Both host limits had zero swap and no OOM. No new weights, data or native
+MPS setup. The prompt was identical, but **each** engine fed back its own IDs.
+
+| Engine | Greedy IDs at both host budgets | Observed cgroup peak bytes, 2 / 4 GiB |
+| --- | --- | ---: |
+| HARP eight-page layerwise worker | 1067, 28725, 693, 4226 | 2,100,576,256 / 3,765,346,304 |
+| llama.cpp Q4_K_M, 14 layers offloaded | 1067, 28725, 24970, 11587 | 2,147,483,648 / 4,294,967,296 |
+
+The complete HARP score/selection archives matched their authenticated
+pre-witness SHA-256 at both caps. Four tokens are not a new language-quality
+test. All four client cap fields are null. The external Q4 file was privately
+cold-verified; the current HARP package did not have the corresponding
+cold-copy qualification. **No external latency or whole-client VRAM claim.**
+WSL and Mac audits of the [receipts](evidence/mistral-current-client.sha256)
+were byte identical, result `c987fe6387b999371fbef7080591c95e7db4dc976d095fd363d048687ebe52a5`.
+Source `013a215`, WSL `qconfirm.935ocF/micro-client-wiki-v1`; Linux 1,081
+Python tests passed, including the real Linux credential channel. Next:
+authenticate both cold weights and actual clients with the **same**
+preconfigured 2,560 MiB native cap before opening the external timing study.

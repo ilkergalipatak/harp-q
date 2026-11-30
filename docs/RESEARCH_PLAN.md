@@ -17,8 +17,10 @@ not the older private table. The [matched Marian clock](MARIAN_POLICY_CLOCK.md)
 closed the static-vs-dynamic question for this panel. Use static folded
 weights for the latency-oriented resident-base case. For the next
 on-demand experiment, [Granite's paired expert projections](GRANITE_EXPERT_PAIR.md)
-now pass both native memory envelopes and every full output. Test whether
-halving actual reads at identical bytes [reduces latency](GRANITE_PAIR_CLOCK.md).
+now pass both native memory envelopes and every full output. Halving actual
+reads at identical bytes [reduced mean decode latency by 7.03% / 6.84%](GRANITE_PAIR_CLOCK.md#result-consistent-gains-short-of-the-registered-10-threshold);
+the registered 10% mean and p95 gate failed at both budgets. This deployment
+comparison is closed; it is not evidence of external superiority.
 
 | Architecture | What the evidence supports | Next decision |
 | --- | --- | --- |

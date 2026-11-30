@@ -86,3 +86,12 @@ konumu için yeniden okumadan, ama ek sayfaları her konumda bağımsız seçere
 ilk çıktı için 5,902 GB dosya okundu. Bu değişiklik **sonraki tokenların**
 dosya faturasını düşürmez; çalışır bir ilk-token optimizasyonu iki bütçede
 dış rakip karşısında sıcak decode üstünlüğünün yerine geçmez.
+
+**Son doğrulama:** [Granite tam model GPU saati](GRANITE_PAIR_CLOCK.md#result-consistent-gains-short-of-the-registered-10-threshold)
+iki bütçede de 16/16 istemin hızlandığını gösterdi. SSD dosyası için yapılan
+okuma çağrıları yarıya indi, baytlar değişmedi; ortalama %7,03 / %6,84 ve
+p95 %6,87 / %6,36 azaldı. Ön kayıtlı %10 eşiği **iki bütçede de geçilmedi**.
+Bu bir dağıtım düzeni karşılaştırmasıdır, harici rakibi geçme sonucu değil.
+[Mistral'da gerçek HARP ve Q4 istemcileri](MISTRAL_NATIVE_PAYLOAD.md#result-actual-candidate-and-actual-q4-client-identified-on-wsl)
+iki RAM sınırında aynı istemle doğrulandı; bütün istemciyi kapsayan GPU kotası
+ve aynı koşullarda dış hız ölçümü halen açık.

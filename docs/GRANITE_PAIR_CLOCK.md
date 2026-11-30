@@ -48,3 +48,35 @@ I/O counters, receipts or any new model outputs. Then rerun
 `scripts/granite_pair_clock.py CONTEXT CLOCK --qualified-ledger-sha QUAL_SHA`
 and compare the output byte-for-byte to the GPU-host report. Record this
 as content-addressed replay, not independent execution of the model.
+
+### Result: consistent gains, short of the registered 10% threshold
+
+RTX 4090 GPU 0, WSL2/ext4, driver 610.88, CUDA 12.9.86, GCC 12/SM89;
+batch one. All 16 distinct scopes completed with no swap or OOM. Every
+measured request matched the qualified scores, routes and physical I/O
+trace for its layout. Each row below has 512 continuation intervals per
+layout but only **16** paired prompt clusters. No external runtime was timed.
+
+| Host / tracked GPU (MiB) | Mean ms: per projection → paired | p95 ms: per projection → paired | Mean / p95 reduction | Wins | Upper 95% mean ratio | Registered pass |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 224 / 288 | 487.76 → 453.49 | 509.47 → 474.48 | 7.03% / 6.87% | 16/16 | 0.9312 | No |
+| 384 / 320 | 431.92 → 402.36 | 463.77 → 434.29 | 6.84% / 6.36% | 16/16 | 0.9329 | No |
+
+The two ABBA period means (ms) were 487.90 and 487.62 for tight A,
+453.96 and 453.03 for tight B; 432.44 and 431.40 for wide A, 402.50 and
+402.22 for wide B. Per traversal of all 16 scored prompts, expert read
+calls fell 85,134 → 42,567 and 74,810 → 37,405. Guest file / expert
+H2D bytes did not change: 63,414,829,056 / 62,556,930,048 tight;
+53,362,753,536 / 58,532,659,200 wide. These are not NAND transactions.
+Pairing reduced latency on these prompts, but **neither budget passed**:
+both mean and p95 ratios had to be ≤0.90. Keep the gate closed; do not
+retune the threshold or rerun on these prompts to turn this into a pass.
+The intervention also changed compute traversal, so it does not isolate
+the cost of an individual SSD call.
+
+The [16 fresh period seals](evidence/granite-pair-clock.sha256) and source
+`34ea0be` identify the WSL archive `context32-v1/paired-clock-v1`.
+Actual logs and I/O traces transferred to Mac; 32 score/route blobs
+reconstructed and checked against their measured SHA-256. The independent
+analysis returned byte-identical JSON on both hosts:
+`56fd982de246832070c7953a950704d6485ca70605194f0aa83ae978f976ef30`.

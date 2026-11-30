@@ -7,18 +7,20 @@ reads were 85,134 → 42,567 (tight) and 74,810 → 37,405 (wide); file/H2D
 bytes unchanged. No extra download, no OOM. WSL `context32-v1/paired-native-v1`,
 source `80d772c`, audit `b3ddbe8`. [Independent deployment clock](GRANITE_PAIR_CLOCK.md)
 registered in `34ea0be`; do not quote admission runtimes.
-After byte-identical Mac replay, the new clock started on GPU 0 at
-20:22 UTC, 2026-11-30. WSL supervisor log
-`context32-v1/paired-native-v1/deployment-clock.log`, fresh workers
-under `context32-v1/paired-clock-v1/{tight,wide}/p<period>-<wave>`.
-First actual worker observed live. Inspect the existing process and final
-receipts; don't start a duplicate. No clock verdict at this checkpoint.
+The [16-scope clock](GRANITE_PAIR_CLOCK.md#result-consistent-gains-short-of-the-registered-10-threshold)
+finished; Mac replay was byte-identical. In tight / wide, mean latency fell
+7.03% / 6.84% and p95 6.87% / 6.36%, 16/16 prompt wins each. Real positive
+direction but **both preregistered 10% gates failed**. Do not rerun it.
+WSL `context32-v1/paired-clock-v1`; ledger and result hashes in that report.
 
-The actual eight-page Mistral candidate now has an opt-in
-[live model-client qualification](MISTRAL_NATIVE_PAYLOAD.md#live-client-of-the-eight-page-candidate),
-distinct from the earlier static worker. Run WSL identity only after the
-Granite clock closes; native full-client cap requires the private server
-on native Linux. Neither mode is an external performance measurement.
+The [matched Mistral client identity run](MISTRAL_NATIVE_PAYLOAD.md#result-actual-candidate-and-actual-q4-client-identified-on-wsl)
+also finished: four actual model clients, one prompt, 2/4 GiB no swap,
+four own-history tokens each. The current HARP eight-page worker and Q4_K_M
+passed, full HARP archives unchanged. No total-client GPU cap on WSL; no
+external clock. Source `013a215`, archive `qconfirm.935ocF/micro-client-wiki-v1`,
+identical Mac replay, Linux 1,081 Python tests passed. Next Mistral gate:
+native private client cap plus equivalent cold-file qualification for both
+engines; do not substitute the old static HARP package.
 
 **Marian vs [folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
 eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic
