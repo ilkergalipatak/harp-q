@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
-**Latest: [2 GiB cold-to-48 replication with parallel authentication](MISTRAL_K_AUTH_CURVE.md).**
+**Latest: [Mistral cold single-frame slice experiment](MISTRAL_K_SLAB.md).**
+On RTX 4090 GPU 0, all 24 cold clients completed with exact scores and
+unchanged projection bytes. At 2/4 GiB, overlapping read/hash beat the
+same paced slices by 10.56%/10.51% but lost to whole-frame parallel SHA
+by 1.05%/1.17% TTFT (only 1/4 wins per budget). No change to defaults,
+external comparison or family promotion. Two existing Mistral shard
+digests reverified; no download. Mac and WSL raw-data audits identical;
+823 WSL tests passed. Next: profile second host copy versus blocking H2D
+on the unchanged cold prefill before investing in a new transfer path.
+
+**Previous: [2 GiB cold-to-48 replication with parallel authentication](MISTRAL_K_AUTH_CURVE.md).**
 On RTX 4090 GPU 0, 16/16 fresh clients completed 48 selections on the
 other two development texts, both histories and reversed orders. HARP /
 unchanged llama.cpp: first 7.649 / 5.030 s; last 43.397 / 47.951 s;
