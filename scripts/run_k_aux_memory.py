@@ -8,6 +8,7 @@ from transformers.cache_utils import DynamicCache
 from run_k_fill import MANIFEST,CERT,Engine,GPU,LIB,ROLES,wsl,attach_k_model,native_checksum,bound_bytes,sha256_file,panel,write
 from k_aux_device import PackedAux
 from audit_anchor_wire import CAL
+from harpq.k_requests import PANEL, next_input
 
 
 @torch.inference_mode()
@@ -20,7 +21,9 @@ def run(a,engine_factory=Engine,monitor=None):
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
     mapping={f'model.layers.{i}.{v}':f'blk.{i}.{k}.weight' for i in range(32) for k,v in ROLES.items()}
     row_index=getattr(a,'row',0)
-    ids=panel(a.cal,CAL,16)[row_index].tolist();cache=DynamicCache()
+    history=getattr(a,'fresh_history',None)
+    digest,count=(PANEL,4) if history else (CAL,16)
+    ids=panel(a.cal,digest,count)[row_index].tolist();cache=DynamicCache()
     def mem():
         torch.cuda.synchronize()
         return [torch.cuda.memory_allocated(),torch.cuda.max_memory_allocated(),
@@ -35,7 +38,8 @@ def run(a,engine_factory=Engine,monitor=None):
     storage=[sum(v.nbytes for v in list(mod.parameters())+list(mod.buffers())) for mod in modules]
     sent=ids[:16];steps=[];rows=[]
     horizon=getattr(a,'horizon',4)
-    if horizon not in (4,32):raise ValueError('unsupported common history')
+    if horizon not in ((8,) if history else (4,32)):raise ValueError('unsupported request length')
+    stop='horizon'
     for i in range(horizon):
         e.reset();state.names.clear();state.prefix='full'
         if monitor is not None:
@@ -53,12 +57,19 @@ def run(a,engine_factory=Engine,monitor=None):
         if monitor is not None:
             if token!=steps[-1]['token']:raise ValueError('emission mismatch')
             steps[-1].update(ns=elapsed,io=[io0,io1],sources=e.sources.copy(),occupied=e.occupancy(),scope=monitor.scope())
-        rows.append(row);sent=[ids[16+i]]
+        rows.append(row)
+        if history:
+            chosen,reason=next_input(history,steps[-1]['token'],ids[16+i])
+            if reason and (history=='own' or i+1<horizon):
+                stop=reason;break
+            sent=[chosen]
+        else:sent=[ids[16+i]]
     stats=[[mod.expanded_rows,mod.peak_rows] for mod in modules] if a.mode=='packed' else []
     final=mem();p=a.out/'scores.npy'
     with p.open('xb') as f:np.save(f,np.stack(rows),allow_pickle=False)
-    write(a.out/'run.json',dict(mode=a.mode,seal=MANIFEST,cert=CERT,cal=CAL,gpu=GPU,idle=idle,
+    write(a.out/'run.json',dict(mode=a.mode,seal=MANIFEST,cert=CERT,cal=digest,gpu=GPU,idle=idle,
           start=start,ready=ready,final=final,aux=aux,storage=storage,steps=steps,rows=stats,scores=sha256_file(p),
+          **(dict(history=history,stop=stop,prompt=ids[:16]) if history else {}),
           **(dict(initial=initial,empty=empty,setup_ns=setup_ns,slots=e.slots,row=row_index,gib=a.gib,extra=a.extra,
                   pid=monitor.pid,scope=monitor.path.name) if monitor is not None else {})))
     print(a.mode,ready,final,flush=True)
