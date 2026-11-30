@@ -14,7 +14,7 @@ from harpq.anchor_wire import encode_request,score_events
 from harpq.integrity import sha256_file
 
 
-def capture(cmd,request,stderr):
+def capture(cmd,request,stderr,*,io=None):
     launch=time.monotonic_ns();events=[]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=stderr) as proc:
         try:proc.stdin.write(request.encode('ascii'));proc.stdin.close()
@@ -22,6 +22,9 @@ def capture(cmd,request,stderr):
         for line in proc.stdout:
             received=time.monotonic_ns()
             events.append((line.decode('ascii').rstrip('\n'),received))
+            if io is not None:
+                counters=dict(line.split(":") for line in Path(f"/proc/{proc.pid}/io").read_text().splitlines())
+                io.append([proc.pid,int(counters["read_bytes"])])
         rc=proc.wait()
     return launch,events,rc
 
@@ -44,13 +47,15 @@ def main(a):
             from k_wire_weights import cold_view
             root,seal=a.k_fixture
             cold=cold_view(Path(root),seal,"packet" if child_locks else "q4")
-        with (a.out/'stderr').open('xb') as err:launch,events,rc=capture(a.command,request,err)
+        io=[] if getattr(a,"client_io",False) else None
+        with (a.out/'stderr').open('xb') as err:launch,events,rc=capture(a.command,request,err,io=io)
     raw=dict(purpose='WSL protocol diagnostic; not a capped comparison',gpu=selected,idle=idle,
              mode=a.mode,request=request,row=a.row,panel=a.sha,command=a.command,launch=launch,events=events,
              rc=rc,stderr=sha256_file(a.out/'stderr'),cgroup=g.name,limit=int((g/'memory.max').read_text()),
              swap=int((g/'memory.swap.max').read_text()),peak=int((g/'memory.peak').read_text()),
              memory_events=(g/'memory.events').read_text(),client_vram_cap=None,filesystem_cold_verified=False)
     if cold is not None:raw.update(cold=cold,filesystem_cold_verified=True,swap_current=int((g/'memory.swap.current').read_text()))
+    if io is not None:raw["client_io"]=io
     with (a.out/'raw.json').open('x') as f:json.dump(raw,f,sort_keys=True)
     if rc:raise RuntimeError(f'child failed ({rc}); retained raw events and stderr')
     v=score_events(launch,events,request,a.mode)
@@ -61,6 +66,7 @@ def main(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--k-fixture",nargs=2,metavar=("ROOT","SHA256"))
+    p.add_argument("--client-io",action="store_true",help="sample the real child PID after timestamping each arrival")
     p.add_argument('panel',type=Path);p.add_argument('sha');p.add_argument('row',type=int)
     p.add_argument('horizon',type=int);p.add_argument('mode',choices=('own','common'))
     p.add_argument('gib',type=int,choices=(2,4));p.add_argument('out',type=Path)

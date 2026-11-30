@@ -9,23 +9,55 @@ from harpq.anchor_private import check_cold_pages
 from harpq.anchor_wire import encode_request,score_events
 from harpq.k_requests import PANEL,KERNEL,WIRE
 from k_wire_weights import packet_inventory,q4_inventory
-from launch_k_wire import design
+from launch_k_wire import design,head_pairs
 
 
-def audit(root,prior,manifest,primary,seal):
+def read_increments(samples,count,pid=None):
+    need(len(samples)==count and count>=2,"wrong number of process samples")
+    pid=samples[0][0] if pid is None else pid
+    prev=0;delta=[]
+    for i,(p,v) in enumerate(samples):
+        need(type(p) is int and p==pid and p>0 and type(v) is int and v>=prev,"invalid child I/O counter")
+        if i>=2:delta.append(v-prev)
+        prev=v
+    return delta
+
+
+def match_head(actual,ref,raw):
+    from audit_k_host import check_head
+    need(actual["scope"]==raw["cgroup"] and raw["client_io"][0][0]==actual["pid"] and
+         all(actual[k]==ref[k] for k in ("scores","prompt","slots","rows","storage","aux","cal","cert",
+                                         "gpu","gib","seal","history","row","empty","stop")),"wrong head client")
+    need("--fused-head" in raw["command"] and raw["command"][raw["command"].index("--arm")+1]=="host-q8x2",
+         "wrong serving arm")
+    for i,(s,b) in enumerate(zip(actual["steps"],ref["steps"],strict=True)):
+        check_head(s,True,i)
+        need(all(s[k]==b[k] for k in ("traffic","sources","kv","occupied","input","count","token","head")),
+             "changed request or packet accounting")
+        a,c=s["scope"],b["scope"]; ta,tc=a["transfer"],c["transfer"]
+        need(all(a[k]==c[k] for k in ("kernel","dense","fused","limit","swap")) and
+             all(ta[k]==tc[k] for k in ("host_mode","host_sha","uploads","slot_bytes")) and
+             [v[:3] for v in ta["host"]]==[v[:3] for v in tc["host"]],"wrong operator or activation")
+        need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
+
+
+def audit(root,prior,manifest,primary,seal,head_fixture=None):
     old=bounded(prior/"audit.json",PRIMARY)
     first=bounded(root/"audit.json",primary)
-    need(first["summary"]["4"]["passed"] and first["primary"]==PRIMARY,"ineligible transfer arm")
-    meta=bounded(root/"wire-weights/seal.json",seal)
+    heads=head_fixture is not None
+    eligible=(all(first["summary"][g]["head"]["parity"] and first["summary"][g]["combined"]["reference"]
+                  for g in ("2","4")) if heads else first["summary"]["4"]["passed"])
+    need(eligible and first["primary"]==PRIMARY,"ineligible transfer arm")
+    meta=bounded((head_fixture or root)/"wire-weights/seal.json",seal)
     ids=npfile(prior/"panel/ids.npy",PANEL)
     records={};lines=[];scopes=set()
-    for name,row,h,arm in design():
+    for name,row,h,arm,g in (head_pairs() if heads else ((*t,4) for t in design())):
         lines.extend(["START "+name,"DONE "+name])
         base=root/"wire"/name;d=base/"stream";r=json.loads((d/"raw.json").read_bytes())
         verify_admission(GPU,r["idle"]);expected=encode_request(ids[row].tolist(),8,h)
         need((r["gpu"],r["mode"],r["row"],r["panel"],r["request"],r["rc"],r["limit"],r["swap"],
               r["swap_current"],r["filesystem_cold_verified"],r["client_vram_cap"])==
-             (GPU,h,row,PANEL,expected,0,4<<30,0,0,True,None),"invalid trial envelope")
+             (GPU,h,row,PANEL,expected,0,g<<30,0,0,True,None),"invalid trial envelope")
         need(r["cgroup"].startswith("run-") and r["cgroup"] not in scopes and r["peak"]>0,"reused group")
         scopes.add(r["cgroup"])
         events={k:int(v) for k,v in (s.split() for s in r["memory_events"].splitlines())}
@@ -41,21 +73,42 @@ def audit(root,prior,manifest,primary,seal):
                  "offloaded 14/33 layers to GPU" in (d/"stderr").read_text(),"different offload")
         else:
             p=base/"packet";actual=json.loads((p/"run.json").read_bytes())
-            ref_name=f"r{row}-{h}-4-ahead"
-            ref=bounded(prior/"out"/ref_name/"run.json",old["cases"][ref_name]["raw"])
             verify_admission(GPU,actual["idle"])
-            need(actual["scope"]==r["cgroup"] and actual["scores"]==sha256_file(p/"scores.npy")==ref["scores"]
-                 and actual["prompt"]==ids[row,:16].tolist() and actual["slots"]==ref["slots"],"wrong packet client")
-            for i,(s,b) in enumerate(zip(actual["steps"],ref["steps"],strict=True)):
-                bill=validate_step(s,b,"fused",i==0,KERNEL)
-                names=[v[0] for v in b["traffic"] if v[3]] if i else []
-                need(s["scope"]["transfer"]["uploads"]==names and (i==0 or bill[2]==0),
-                     "wrong transfer or extra warm reads")
+            need(actual["scores"]==sha256_file(p/"scores.npy") and actual["prompt"]==ids[row,:16].tolist(),"wrong scores/prompt")
+            if heads:
+                tag=f"d{name[1]}-g{g}-r{row}-{h}-host-q8x2-head"
+                match_head(actual,bounded(root/"out"/tag/"packet/run.json",first["cases"][tag]["run"]),r)
+            else:
+                ref_name=f"r{row}-{h}-4-ahead"
+                ref=bounded(prior/"out"/ref_name/"run.json",old["cases"][ref_name]["raw"])
+                need(actual["scope"]==r["cgroup"] and actual["scores"]==ref["scores"]
+                     and actual["slots"]==ref["slots"],"wrong packet client")
+                for i,(s,b) in enumerate(zip(actual["steps"],ref["steps"],strict=True)):
+                    bill=validate_step(s,b,"fused",i==0,KERNEL)
+                    names=[v[0] for v in b["traffic"] if v[3]] if i else []
+                    need(s["scope"]["transfer"]["uploads"]==names and (i==0 or bill[2]==0),
+                         "wrong transfer or extra warm reads")
         records[name]=dict(raw=sha256_file(d/"raw.json"),peak=r["peak"],within_peak=r["peak"]<=r["limit"],
                            max_events=events["max"],ttft_ms=clock["ttft_ns"]/1e6,
                            gaps_ms=[v/1e6 for v in clock["decode_ns"]])
+        if heads:
+            records[name]["read_bytes"]=read_increments(r["client_io"],len(r["events"]))
+            records[name]["gib"]=g
     need((root/"wire.log").read_text().splitlines()==lines,"incomplete series")
     summary={}
+    if heads:
+        from harpq.k_transfer import gains
+        for g in (2,4):
+            by={arm:[records[k] for k,row,h,a,gg in head_pairs() if gg==g and a==arm] for arm in ("packet","q4")}
+            clock=gains([v["gaps_ms"] for v in by["q4"]],[v["gaps_ms"] for v in by["packet"]])
+            summary[g]=dict(clock=clock)
+            for arm,rows in by.items():
+                reads=[b for v in rows for b in v["read_bytes"]]
+                summary[g][arm]=dict(first_ms=float(np.mean([v["ttft_ms"] for v in rows])),
+                                     mean_read=float(np.mean(reads)),p50_read=float(np.median(reads)),sum_read=sum(reads),
+                                     peak=max(v["peak"] for v in rows),over_peak=sum(not v["within_peak"] for v in rows))
+        return dict(primary=primary,fixture=seal,control=WIRE,records=records,summary=summary,
+                    certified_total_vram=False,publication_verdict=False)
     for arm in ("packet","q4"):
         group=[r for k,r in records.items() if k.endswith("-"+arm)]
         t=[x for r in group for x in r["gaps_ms"]]
@@ -72,4 +125,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("root","prior","manifest"):p.add_argument(n,type=Path)
     p.add_argument("primary");p.add_argument("fixture")
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture),sort_keys=True,allow_nan=False))
+    p.add_argument("--head-fixture",type=Path)
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture),sort_keys=True,allow_nan=False))
