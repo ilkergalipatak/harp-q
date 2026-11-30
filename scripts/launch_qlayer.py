@@ -12,6 +12,8 @@ from harpq.qconfirm import chunk_pin
 def launch(a):
     chunk=getattr(a,"chunk",None)
     second=getattr(a,"second_seal",None)
+    hybrid=getattr(a,"hybrid_q4",False)
+    if hybrid and (a.job!="external" or chunk is None):raise ValueError("hybrid Q4 requires a locked chunk")
     if second is not None and chunk is None:raise ValueError("second-source worker needs a sealed chunk")
     if chunk is not None and a.job not in ("external","micro"):raise ValueError("no training on confirmation IDs")
     out=a.study/(a.job if chunk is None else f"{a.job}-{chunk}");out.mkdir(mode=0o700);tmp=out/"tmp";tmp.mkdir(mode=0o700)
@@ -29,7 +31,7 @@ def launch(a):
         panel=a.study/"panels/dev.npy";pin=a.panel_pin;fitpin=a.fit_pin;extra=[fit]
     cmd=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
          "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
-    if second is not None:cmd.append("--unshare-net")
+    if second is not None or hybrid:cmd.append("--unshare-net")
     paths=[src,Path(sys.prefix),a.parent/"lib",panel]
     if a.job=="external":
         exe=a.external/"score-control";gguf=a.external/"gguf-exact/mistral-q4_k_m.gguf"
@@ -43,6 +45,7 @@ def launch(a):
             ["scripts/qlayer_model.py",a.job,panel,a.model,a.packs,a.crc,maps,fit,pin,fitpin,out])
     if chunk is not None and a.job=="external":
         worker+=["--seal",seal,"--chunk",str(chunk)]
+        if hybrid:worker+=["--hybrid-q4"]
         if second is not None:worker+=["--second-seal",second]
     cmd+=["--chdir",src,"--",sys.executable,"-u",*worker]
     with (out/"log").open("x") as f:
@@ -58,4 +61,5 @@ if __name__=="__main__":
     p.add_argument("--fit-pin",default="");p.add_argument("--panel-pin",default="");p.add_argument("--external",type=Path)
     p.add_argument("--chunk",type=int,choices=range(8))
     p.add_argument("--second-seal",help="independent pre-score SHA-256 for the registered second source")
+    p.add_argument("--hybrid-q4",action="store_true",help="14/33 layer quality sensitivity in a separate study")
     launch(p.parse_args())

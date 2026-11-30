@@ -11,6 +11,13 @@ PANEL="d8fc80620098c8f8fb61c23f529e2419d84bae80083b757586f215386a506964"
 PLAY="86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed"
 
 
+def check_placement(record,layers,stderr=None):
+    if layers not in (14,33) or record.get("gpu_layers",33)!=layers:
+        raise ValueError("external placement mismatch")
+    if stderr is not None and re.findall(r"offloaded (\d+)/33 layers to GPU",stderr)!=[str(layers)]:
+        raise ValueError("external loader did not confirm the registered placement")
+
+
 def source_intervals(corpus,starts,rows):
     """Prove that each recorded 65-ID history came from its claimed source position."""
     a=np.asarray(corpus);x=np.asarray(rows)

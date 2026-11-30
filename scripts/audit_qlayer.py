@@ -113,21 +113,25 @@ def audit_external(root,pin,raw):
                 micro=paired_gate(m["windows"]["micro"],parts),original=paired_gate(m["windows"]["dynamic472"],parts))
 
 
-def check_external(d,ext,ids,h,raw):
+def check_external(d,ext,ids,h,raw,*,layers=33):
+    from harpq.qconfirm import check_placement
     from harpq.anchor_confirmation import EXECUTABLE
     from harpq.integrity import sha256_file
     from harpq.mistral_quality import token_losses
     from score_llama_control import GGUF
     verify_admission(GPU,ext["idle"])
+    check_placement(ext,layers)
     require((ext["panel"],ext["exe"],ext["gguf"],ext["gpu"])==(h,EXECUTABLE,GGUF,GPU))
     parts=[]
     for i,x in enumerate(np.split(ids,2)):
         a=d/str(i);r=read(a/"report.json",ext["parts"][i])
+        check_placement(r,layers)
         subset=np.load(BytesIO(bound_bytes(d/(str(i)+".npy"),r["ids"],32768)),allow_pickle=False)
         require(np.array_equal(subset,x) and (r["mode"],r["exe"],r["gguf"])==("q4_k_m",EXECUTABLE,GGUF))
         if raw:
             z=a/"logits.f32";require(z.stat().st_size==32*64*32000*4 and sha256_file(z)==r["logits"]
-                    and sha256_file(a/"stderr")==r["stderr"] and "offloaded 33/33 layers to GPU" in (a/"stderr").read_text())
+                    and sha256_file(a/"stderr")==r["stderr"])
+            check_placement(r,layers,(a/"stderr").read_text())
             loss=token_losses(np.memmap(z,mode="r",dtype="<f4",shape=(32,64,32000)),subset[:,1:])
             require(np.array_equal(loss.mean(1),r["windows"]))
         parts+=r["windows"]

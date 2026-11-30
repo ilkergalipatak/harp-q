@@ -1,0 +1,16 @@
+import unittest
+
+from harpq.qconfirm import check_placement
+
+
+class PlacementTests(unittest.TestCase):
+    def test_only_full_offload_may_omit_its_legacy_layer_field(self):
+        check_placement({},33)
+        check_placement({'gpu_layers':14},14)
+        for record,layers in (({},14),({'gpu_layers':14},33),({'gpu_layers':33},14),({},12)):
+            with self.assertRaises(ValueError):check_placement(record,layers)
+
+    def test_stderr_must_confirm_the_actual_requested_layer_count(self):
+        check_placement({'gpu_layers':14},14,'llama_model_load: offloaded 14/33 layers to GPU\n')
+        for log in ('', 'offloaded 33/33 layers to GPU', 'offloaded 114/33 layers to GPU'):
+            with self.assertRaises(ValueError):check_placement({'gpu_layers':14},14,log)
