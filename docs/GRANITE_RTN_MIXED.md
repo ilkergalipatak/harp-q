@@ -90,6 +90,32 @@ measured 24 decode latencies per arm per request. No clock-based rescue
 of a failed quality gate; no fresh held-out data. Runtime controls mount
 neither original experts nor oracle scores.
 
+**RTX 4090 result (new format only).** Driver 610.88, GPU 0, WSL2/ext4,
+PyTorch 2.7.1+cu126, batch 1, four prompt IDs plus three decode inputs.
+No persistent expert payload cache; KV stays on GPU. All 224 measured
+forwards and 56 warm-up forwards passed per-history logit-hash, route,
+depth and byte verification. File traffic fell from **354 to 291 MiB**
+(−17.80%); compact H2D from **306 to 252 MiB** (−17.65%) per step.
+Each timing cell below has 24 decode observations; no pooling.
+
+| Fixed request | All W8 mean / p95 ms | Dynamic mean / p95 ms | Mean / p95 decrease |
+| --- | ---: | ---: | ---: |
+| The library opens at | 1,160.82 / 1,181.71 | 955.91 / 963.26 | 17.65% / 18.49% |
+| Water freezes when | 1,156.92 / 1,172.68 | 952.80 / 961.39 | 17.64% / 18.02% |
+
+Both means and both p95s exceeded the registered 10% reduction.
+Dynamic period means (0/3) were 956.69/955.14 and 951.41/954.18 ms;
+all-W8 (1/2) were 1,160.14/1,161.50 and 1,156.69/1,157.15 ms.
+This is **one internal all-W8 comparator on two short fixed histories**,
+not a competitive-engine claim, memory-constrained service throughput,
+long-context tail estimate or independent quality confirmation. Use the
+unchanged ABBA protocol above with `granite_selected_clock.py --codec
+HQRG3201` and `audit_granite_selected_clock.py --group32 ROOT PIN...`.
+WSL archive `progressive-1/rtn-clock-v1`, ordered periods −1,0,1,2,3
+in its audit, SHA-256
+`3db41ac26ac79a944e2399c91cb85c94e3d7f157cf4c9147a9c022a296942d3c`.
+Mac audit was byte-identical. No model weights, raw model output or data in Git.
+
 ### Next systems screen: retained packets, unchanged precision
 
 Before cache replay: do not retune the failed quality policy. Keep the
@@ -106,3 +132,25 @@ tie by ID. Compare zero cache and a capacity-matched seeded ID permutation
 both controls, at both budgets on both panels, before proposing actual
 timed cache experiments. Count cold first touches. This is a teacher-forced
 trace estimate, not observed guest I/O, CUDA traffic, VRAM usage or latency.
+
+**Forecast result.** MiB per simulated token, including first touches;
+GPU/RAM capacities below cover only compact retained expert payloads.
+Zero retention is 291 file / 252 H2D throughout. Each window starts empty.
+
+| GPU / RAM cap (MiB) | Placement | A file / H2D | B file / H2D |
+| --- | --- | ---: | ---: |
+| 58.5 / 117 | Seeded IDs | 240.60 / 238.50 | 240.33 / 238.63 |
+| 58.5 / 117 | Frequency on other panel | 200.60 / 218.87 | 200.25 / 218.76 |
+| 117 / 234 | Seeded IDs | 193.33 / 224.41 | 193.18 / 224.43 |
+| 117 / 234 | Frequency on other panel | 141.89 / 194.28 | 141.91 / 194.02 |
+
+All four budget/panel comparisons passed against both controls.
+`scripts/replay_granite_rtn_placement.py PROGRESSIVE_1` reproduced the
+same integer counters on Mac and WSL, report SHA-256
+`9979d458cfd66c4738acfe98b75611c455ed7c69c7a996982c31a245f473a4cb`.
+Physical follow-up: use these fixed compact-payload caps, separate tagged
+RAM/GPU slots, and a real retained-parent-only W8 suffix read. On fixed
+histories check every miss, tier hit, compact transfer and full logits
+before timing. Include cold fills, shared weights, scratch and live KV
+separately in actual memory measurements. Do not report this simulation as
+a hardware Pareto point.

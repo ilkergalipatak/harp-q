@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite whole-expert selection](GRANITE_SELECTED_RESIDUAL.md),
+**Latest (2026-11-30): [Granite group32: exact demand, quality and clock](GRANITE_RTN_MIXED.md).**
+GPU 0: verified 1,536 expert matrices in the new manifest, actual O_DIRECT
+selected-only execution vs two dense oracles. No new data or shards. Reading
+W8 only for the top two of eight beat equal-byte static by 6.04% / 5.24%
+PPL on development A/B. BF16 upper +0.737% / +1.139%: no independent data
+release for this policy. Warm zero-retention decode vs same-format all-W8
+passed the 10% gate: mean −17.65%/−17.64%, p95 −18.49%/−18.02%.
+WSL archives under `progressive-1/{rtn-mixed-v1,rtn-wire-v1,rtn-clock-v1}`.
+967 Linux tests passed; Mac 940 passed / 27 explicit platform skips; native
+13 passed / 20 explicit platform skips. Next: validate real lazy W6 payload
+retention with W8 suffix-only reads at 58.5/117 and 117/234 MiB GPU/RAM.
+The paired trace forecast passed (file ~200/~142 MiB vs 291); it is not
+a measured cache speedup. No change to runtime defaults.
+
+**Previous (2026-11-30): [Granite whole-expert selection](GRANITE_SELECTED_RESIDUAL.md),
 [matched physical clock](GRANITE_SELECTED_CLOCK.md), [RTN8-exact reference](GRANITE_RTN_ANCHOR.md).**
 At 273 MiB file / 238.5 MiB expert H2D per token, routing two W8 upgrades
 to the strongest active experts reduced training PPL 1.60% vs calibrated
