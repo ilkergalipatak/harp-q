@@ -80,3 +80,28 @@ Actual logs and I/O traces transferred to Mac; 32 score/route blobs
 reconstructed and checked against their measured SHA-256. The independent
 analysis returned byte-identical JSON on both hosts:
 `56fd982de246832070c7953a950704d6485ca70605194f0aa83ae978f976ef30`.
+
+### Is the terminal packet digest a promising next optimization?
+
+The paired reader hashes the complete stage image, each frame body, and
+each full padded frame. The last of these is normally needed as the next
+stage's parent. At W8 there is no fifth stage, and the retained cache parent
+is the W6 digest. This makes **only the outgoing W8 frame digest** an
+unused result. The W8 image and body must still be authenticated, its incoming
+parent checked, and its CRC and padding verified. No check was removed.
+
+Replay `scripts/granite_digest_work.py PAIRED_NATIVE_ROOT` on the two sealed
+qualification waves per budget: 16 scored prompts × 16 continuation forwards
+per budget, no warm-ups. Reconstruct each actual file byte count before
+counting SHA inputs, including hits and suffix-only reads.
+
+| Budget | Actual file bytes | Input bytes to the three stage SHA operations | Of which terminal frame SHA |
+| --- | ---: | ---: | ---: |
+| Tight | 63,414,829,056 | 181,735,489,536 | 5,637,144,576 (3.10%) |
+| Wide | 53,362,753,536 | 152,919,539,712 | 5,637,144,576 (3.69%) |
+
+That is 196,608 terminal calls in each budget. These are reconstructed
+hash input bytes, **not** elapsed CPU time, extra disk reads or a bound
+on speedup. This screen does not justify a new GPU clock on its own.
+Profile validation versus I/O and projection compute before changing the
+reader. The previous two failed 10% latency gates remain failed.
