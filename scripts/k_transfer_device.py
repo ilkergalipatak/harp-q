@@ -61,12 +61,15 @@ class TransferResident(AheadResident):
     def __init__(self,*args,timeline=False,shared_stream=False,**kw):
         self.timeline=timeline;self.shared_stream=shared_stream;self.ring=None
         super().__init__(*args,**kw)
-        self.capacity=max(cost(n,self.index[n])[1] for n in self.reader.index if self.slots.get(n)!="gpu")
+        self.capacity=self.staging_capacity()
         if timeline:
             original=self.project
             def timed(*args):
                 start=stamp();y=original(*args);self.gemvs.append((start,stamp()));return y
             self.project=timed
+
+    def staging_capacity(self):
+        return max((cost(n,self.index[n])[1] for n in self.reader.index if self.slots.get(n)!="gpu"),default=0)
 
     def reset(self):
         super().reset()
@@ -83,7 +86,9 @@ class TransferResident(AheadResident):
         if name in self.host:
             parts,read,source=self.host[name][:depth],0,"ram"
         else:
-            if name in self.slots:raise RuntimeError("persistent slot not populated by prefill")
+            # Prefill may have executed a valid shorter prefix. Retry on demand and
+            # only admit a completed chain via the original placement mechanism.
+            if name in self.slots:return super().planes(name,depth)
             parts,read=self.disk_parts(name,depth);source="disk"
         if self.ring is None:
             self.ring=TransferPair(self.capacity,shared_stream=self.shared_stream)
