@@ -76,6 +76,15 @@ class WorkloadTests(unittest.TestCase):
         self.assertFalse(traffic_panel(bills)["pass"])
         with self.assertRaises(ValueError):clock_panel(ns[:,:8])
 
+    def test_long_clock_accepts_only_the_registered_continuation_denominator(self):
+        x=np.full((4,16,16),100_000_000,dtype="i8");x[1:3]=88_000_000
+        r=clock_panel(x,decode_steps=16)
+        self.assertTrue(r["pass"]);self.assertEqual(r["intervals_per_arm"],512)
+        self.assertEqual(r["prompt_wins"],16)
+        for steps in (3,15,17,32):
+            with self.assertRaises(ValueError):clock_panel(x,decode_steps=steps)
+        with self.assertRaises(ValueError):clock_panel(x)
+
     def test_context32_never_implicitly_extends_a_legacy_stream(self):
         with TemporaryDirectory() as d:
             p=Path(d)/"ids";raw=(" ".join(["49151"]*32)+"\n").encode()*10

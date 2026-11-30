@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolated trained-Granite evidence runner; use an already sealed pack and model.
 set -euo pipefail
-if [[ $# != 6 && $# != 9 ]]; then echo "ROOT SRC NATIVE_STUDY tight|wide qualify|audit-qualify|clock EXE_SHA (or wave32 EXE_SHA stages|extents 0|1 ORACLE_SHA)" >&2; exit 2; fi
+if [[ $# != 6 && $# != 9 ]]; then echo "ROOT SRC NATIVE_STUDY tight|wide qualify|audit-qualify|clock EXE_SHA (or wave32|compact32 EXE_SHA stages|extents 0|1 ORACLE_SHA)" >&2; exit 2; fi
 r=$1; src=$2; gn=$3; budget=$4; phase=$5; pin=$6
 ce="$gn/coalesced-v1"; d="$ce/$budget"; ww="$gn/workload16-v1"; py="$r/model-venv/bin/python"
 case "$budget" in
@@ -12,8 +12,11 @@ esac
 posargs=()
 case "$phase" in
   qualify|audit-qualify|clock) [[ $# == 6 ]] || exit 2;;
-  wave32) [[ $# == 9 && ($7 == stages || $7 == extents) && ($8 == 0 || $8 == 1) ]] || exit 2
-    ww="$gn/context32-v1"; d="$ww/$budget"; posargs=(--positions 32);;
+  compact-clock) [[ $# == 6 ]] || exit 2
+    ww="$gn/context32-v1"; d="$ww/compact-v1/$budget"; posargs=(--positions 32);;
+  wave32|compact32) [[ $# == 9 && ($7 == stages || $7 == extents) && ($8 == 0 || $8 == 1) ]] || exit 2
+    ww="$gn/context32-v1"; d="$ww/$budget"; posargs=(--positions 32)
+    if [[ $phase == compact32 ]]; then d="$ww/compact-v1/$budget"; fi;;
   *) exit 2;;
 esac
 exe="$d/build/native/cuda/harpq_granite_full"; script="$src/scripts/granite_native_period.py"
@@ -34,13 +37,28 @@ wave() {
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
     --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
-if [[ $phase == wave32 ]]; then
+if [[ $phase == wave32 || $phase == compact32 ]]; then
   out="$d/q-$7-$8"; wave "$7" "q-$7" "$8" 0
   receipt=$(sha256sum "$out/period.json" | cut -c1-64)
-  (set -C; "$py" "$src/scripts/audit_granite_workload.py" "$ww" "$budget/q-$7-$8" \
+  (set -C; "$py" "$src/scripts/audit_granite_workload.py" "$ww" "$out" \
     "$([[ $budget == tight ]] && echo frequency1 || echo frequency2)" "$8" 0 "$receipt" \
     --context32 "$9" --exe "$pin" >"$out/qualification.json")
   sha256sum "$out/qualification.json"; exit 0
+fi
+if [[ $phase == compact-clock ]]; then
+  study="$ww/compact-v1"; cd "$study"
+  sha256sum -c qualification.sha256
+  oracle=ef78ce309ea9776cfd54170c2ac09cdeb65d88cebdaa6033a46825f35b5fc336
+  report32() { "$py" "$src/scripts/granite_layout_report.py" "$study" "$1" "$2" --context32 "$oracle" "${@:3}"; }
+  report32 qualification.sha256 qualification-pair | cmp - qualification.json
+  for j in 0 1 2 3; do
+    if [[ $j == 0 || $j == 3 ]]; then layout=stages; else layout=extents; fi
+    if ((j%2)); then waves=(1 0); else waves=(0 1); fi
+    for k in "${waves[@]}"; do wave "$layout" "p$j" "$k" "$((j%2))"; done
+  done
+  (set -C; { cat qualification.sha256; sha256sum "$budget"/p{0,1,2,3}-{0,1}/period.json; } >"$budget/clock.sha256")
+  (set -C; report32 "$budget/clock.sha256" "$budget" --clock >"$budget/final.json")
+  sha256sum "$budget/final.json"; exit 0
 fi
 report() { "$py" "$src/scripts/granite_layout_report.py" "$ce" "$1" "$budget" "${@:2}"; }
 cd "$ce"

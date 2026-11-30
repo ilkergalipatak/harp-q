@@ -12,6 +12,9 @@ class GraniteExtentTests(unittest.TestCase):
     def test_no_cross_budget_overlap_or_worker_reuse(self):
         rows=[(str(i),10*i+1,10*i+10) for i in range(24)]
         self.assertEqual(verify_study_order(rows),24)
+        self.assertEqual(verify_study_order(rows[:8],qualify_only=True),8)
+        with self.assertRaises(ValueError):verify_study_order(rows[:7],qualify_only=True)
+        with self.assertRaises(ValueError):verify_study_order(rows,qualify_only=True)
         for changed in (rows[:-1],rows[:4]+[("4",39,50)]+rows[5:],
                         rows[:-1]+[("0",231,240)],rows[4:8]+rows[:4]+rows[8:]):
             with self.assertRaises(ValueError):verify_study_order(changed)

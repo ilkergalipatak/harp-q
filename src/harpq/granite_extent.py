@@ -37,12 +37,12 @@ def check_ranges(trace,layout,observed):
     if list(observed)!=[counts,counts,int(file.sum()),offsets]:raise ValueError("physical call ledger differs")
 
 
-def verify_study_order(rows):
+def verify_study_order(rows,*,qualify_only=False):
     end=0;seen=set()
     for group,a,b in rows:
         if group in seen or not 0<a<b or a<end:raise ValueError("overlap, wrong order or reused scope")
         seen.add(group);end=b
-    if len(seen)!=24:raise ValueError("incomplete two-budget study")
+    if len(seen)!=(8 if qualify_only else 24):raise ValueError("incomplete two-budget study")
     return len(seen)
 
 

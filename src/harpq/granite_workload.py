@@ -25,9 +25,9 @@ def traffic_panel(bills):
                 **{"pass":bool(wins>=12 and np.all(totals[1]<np.minimum(totals[0],totals[2])))})
 
 
-def clock_panel(ns):
+def clock_panel(ns,*,decode_steps=3):
     x=np.asarray(ns)
-    if x.shape!=(4,16,3) or x.dtype.kind not in "iu" or x.min()<=0:raise ValueError("incomplete panel clock")
+    if decode_steps not in (3,16) or x.shape!=(4,16,decode_steps) or x.dtype.kind not in "iu" or x.min()<=0:raise ValueError("incomplete panel clock")
     a=x[[1,2]].astype("f8")/1e6;b=x[[0,3]].astype("f8")/1e6
     am,bm=a.mean(axis=(0,2)),b.mean(axis=(0,2))
     sampled=np.random.default_rng(620420).integers(0,16,(5000,16))
@@ -38,4 +38,4 @@ def clock_panel(ns):
         return dict(mean_ms=float(v.mean()),p95_ms=float(np.quantile(v,.95)),period_means_ms=v.mean(axis=(1,2)).tolist())
     return dict(zero=stats(b),frequency=stats(a),mean_ratio=mean,p95_ratio=p95,upper_ratio=upper,prompt_wins=wins,
                 prompt_mean_ratios=(am/bm).tolist(),
-                intervals_per_arm=96,prompts=16,**{"pass":mean<=.90 and p95<=.90 and wins>=12 and upper<1})
+                intervals_per_arm=32*decode_steps,prompts=16,**{"pass":mean<=.90 and p95<=.90 and wins>=12 and upper<1})
