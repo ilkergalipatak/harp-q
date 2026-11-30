@@ -133,3 +133,27 @@ revalidates all 24 original scopes and their chronological separation. The
 independent Mac replay produced the same report hash as WSL. Only execution
 on the 4090 supplied latency. Next: repeat the registered clock with the
 corrected release, then test independent, longer requests before generalizing.
+
+## Independent clock repeat on the corrected release
+
+Fresh qualifications and ABBA clocks, same seven-position workload and
+settings; the corrected executable was used for **both** arms at each
+budget. The 24 fresh scopes were non-overlapping on GPU 0. No new text or
+quality comparison here: this is a run replication, not a workload replication.
+
+| Host / engine cap (MiB) | Mean, stages → extents (ms/token) | p95, stages → extents (ms/token) | Upper paired mean ratio | Faster prompts | Peak host / tracked engine (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 224 / 288 | 610.84 → 487.51 (−20.19%) | 637.96 → 507.81 (−20.40%) | 0.8011 | 16/16 | 185.25 / 275.98 |
+| 384 / 320 | 540.91 → 436.47 (−19.31%) | 581.80 → 466.15 (−19.88%) | 0.8100 | 16/16 | 245.27 / 305.23 |
+
+Both registered clocks passed again. In each corresponding worker the
+complete output score file, routes and per-projection trace were byte-identical
+to the first study; every logged range was independently replayed. Counts
+and bytes remain exactly as in the forecast table above. The original and
+repeat must not be pooled as 32 independent prompts. Archive
+`progressive-1/native-granite-release-v1/coalesced-v1`; run the same
+`granite_layout_report.py ... pair` command with the
+[release ledger](evidence/granite-layout-release.sha256). Mac reproduced
+WSL's report SHA-256 `57e5af0a767c2b9df24be3aa2d5fc62c44cfdee7836b80d36b491989de6f5ba4`.
+The [independent 32-position study](GRANITE_CONTEXT32.md) tests workload
+generalization separately.

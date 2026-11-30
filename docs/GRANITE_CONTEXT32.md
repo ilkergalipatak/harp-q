@@ -35,3 +35,41 @@ Do not open a held-out quality split, change the rank policy or download data.
    upper one-sided 95% paired prompt-bootstrap mean ratio <1 (5,000 draws,
    seed 620420). Report both budgets, file calls and bytes, not only wins.
    These are 32-position requests, not production-length contexts.
+
+## Frozen inputs and replay
+
+Registration `396bc8a`. WSL locally verified the original tokenizer files,
+train parquet, both past-8 panels and both earlier chronological ID files
+before sampling. `granite_workload_freeze.py TRAIN ASSETS PAST_INPUTS OUT
+--context32 SHORT_ORACLE_DIR` emitted `input/prompts.json` with SHA-256
+`76f45a67fdfb4cce83c68cd7785927107bb7f5039204933bcf7fb34b215eeac6`.
+The archive is `progressive-1/native-granite-v1/context32-v1`. Do not
+substitute fresh downloads or regenerated prompts with a different digest.
+
+Run `granite_workload_oracle.py ASSETS FIT PROMPTS ORACLE_DIR --context32`
+in a separate 6 GiB/no-swap GPU-0 scope; its weights and scores are never
+bound into the native process. `granite_context_oracle_audit.py ARCHIVE
+ORACLE_SHA` verifies the complete dense score rows, greedy feedback IDs,
+two projection masks, routes and all four serialized ID streams. Its I/O
+totals are **forecasts**, not physical reads.
+
+Build the two native executables from `96597d0` with explicit CUDA ON,
+SM89, G++ 12, Release and `HARPQ_GRANITE_CONTEXT32=ON`. Use
+`HARPQ_GRANITE_TIGHT_FULL=ON` only for the 224/288 budget. Default builds
+still support the original seven-position protocol. The 25 extra positions
+require exactly 1,228,800 additional KV bytes (24 layers × K/V ×
+512 BF16 values × 25). The audit charges these before any expert retention.
+For each new qualification wave, run `bash scripts/run_granite_layout.sh R
+SRC NATIVE_STUDY tight|wide wave32 EXE_SHA stages|extents WAVE ORACLE_SHA`
+in the offline WSL environment. It writes a sealed worker receipt; if any
+score or route differs, it preserves the report and returns nonzero.
+
+**Dense reference result.** The two unscored warm-ups plus all 16 new
+requests completed on GPU 0, 576 full vocabulary rows altogether. Excluding
+warm-ups: 256 generated IDs, 512 score rows, 12,288 ordered layer routers
+and 196,608 selected projection requests. All 16 greedy continuations
+per prompt and both projection masks were checked; independently replayed
+Mac and WSL audits had identical bytes. The one-/two-GPU-slot policies
+forecast 128,289,472,512 / 109,423,951,872 expert file bytes for the
+complete measured requests including prompt processing. These are not
+native measurements or latency numbers. [Evidence ledger](evidence/granite-context32.sha256).
