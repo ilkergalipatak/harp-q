@@ -12,6 +12,9 @@ esac
 posargs=()
 case "$phase" in
   qualify|audit-qualify|clock) [[ $# == 6 ]] || exit 2;;
+  pair-clock32) [[ $# == 9 && ($7 == paired || $7 == extents) && ($8 == 0 || $8 == 1) &&
+                    $9 =~ ^[0-3]$ ]] || exit 2
+    ww="$gn/context32-v1"; d="$ww/paired-native-v1/$budget"; posargs=(--positions 32 --prompt-only);;
   compact-clock) [[ $# == 6 ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/compact-v1/$budget"; posargs=(--positions 32);;
   paired32) [[ $# == 9 && $7 == paired && ($8 == 0 || $8 == 1) &&
@@ -38,6 +41,11 @@ wave() {
     if [[ $phase == paired32 ]]; then pack="$ww/paired-native-v1/bundle"; fi
     local pins=(360a1c823ce923457190011b9ef7d599e80519c1e8a99290c6e8244d346ef7e8 db923a556ba1823ac29a5eb93985d6ccfba978193e3781d5ca3e604a3125d3ec)
     idpin=${pins[$k]}; [[ $(sha256sum "$ids" | cut -c1-64) == "$idpin" ]]
+  elif [[ $phase == pair-clock32 ]]; then
+    local clock="$ww/paired-clock-v1"
+    ids="$clock/prompts-$k-$rev.txt";out="$clock/$budget/$tag-$k"
+    if [[ $layout == paired ]]; then pack="$ww/paired-native-v1/bundle"; fi
+    idpin=$(sha256sum "$ids" | cut -c1-64)
   else idpin=$(sha256sum "$ids" | cut -c1-64); fi
   mkdir "$out"
   systemd-run --user --quiet --scope -p MemoryMax="${mib}M" -p MemorySwapMax=0 -- \
@@ -50,6 +58,7 @@ wave() {
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
     --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
+if [[ $phase == pair-clock32 ]]; then wave "$7" "p$9" "$8" "$(( $9%2 ))"; exit 0; fi
 if [[ $phase == free32 || $phase == paired32 ]]; then wave "$7" free "$8" 0; exit 0; fi
 if [[ $phase == wave32 || $phase == compact32 ]]; then
   out="$d/q-$7-$8"; wave "$7" "q-$7" "$8" 0
