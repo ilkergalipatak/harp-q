@@ -12,9 +12,14 @@ __global__ void embed(const B* row,B* x){
 }
 __global__ void norm(const B* x,const B* scale,B* y){
     __shared__ float squares[256];int i=threadIdx.x;float s=0;
-    for(int k=i;k<H;k+=256){float v=val(x[k]);s=__fadd_rn(s,__fmul_rn(v,v));}
+    // Reference mean([1,1,1024]): one contiguous float4 per lane, halve to
+    // one warp, then combine adjacent subtrees in ascending shuffle distance.
+    for(int k=4*i;k<4*i+4;++k){float v=val(x[k]);s=__fadd_rn(s,__fmul_rn(v,v));}
     squares[i]=s;__syncthreads();
-    for(int d=128;d;d/=2){if(i<d)squares[i]+=squares[i+d];__syncthreads();}
+    for(int d=128;d>=32;d/=2){if(i<d)squares[i]+=squares[i+d];__syncthreads();}
+    if(i<32){s=squares[i];for(int d=1;d<32;d*=2)s+=__shfl_down_sync(0xffffffffu,s,d);
+        if(!i)squares[0]=s;}
+    __syncthreads();
     float inv=rsqrtf(squares[0]*(1.f/H)+1e-6f);
     for(int k=i;k<H;k+=256)y[k]=__float2bfloat16_rn(bf(val(x[k])*inv)*val(scale[k]));
 }
