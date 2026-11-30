@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
-**Latest: [actual cold-to-48 Mistral requests](MISTRAL_K_CURVE_48.md).**
+**Latest: [Mistral first-read authentication with native expansion fixed](MISTRAL_K_NATIVE_AUTH.md).**
+On GPU 0, parallel SHA reduced TTFT by 17.62% / 17.67% vs serial at 2/4 GiB
+(eight paired wins), without changing full scores, bytes or active GPU KV.
+Fresh unchanged llama.cpp comparison: 2 GiB warm 776.30 vs 911.91 ms,
+first 7.816 vs 5.278 s; one control exceeded measured RAM peak by 244 KiB.
+4 GiB warm 130.71 vs 55.74 ms; RAM FFN dot time alone averaged 68.04 ms.
+No external all-metrics win or equal-total-VRAM proof; native Ubuntu still
+unreachable. WSL 804 tests; both audits identical on Mac. No live jobs or
+new weights. Next: fixed one-quarter rows of real RAM FFNs to GPU on demand
+with the remaining rows on CPU; isolate serial split vs overlap and all-CPU
+on the same bytes. No family promotion or new long-request crossover claim.
+
+**Previous: [actual cold-to-48 Mistral requests](MISTRAL_K_CURVE_48.md).**
 WSL GPU 0, 2 GiB hard host / zero swap, same two texts, both free and common
 histories, counterbalanced. All 16 fresh requests produced 48 selections.
 HARP was slower at the first token (9.432 vs 5.021 s) and faster at the
