@@ -77,7 +77,7 @@ def cold_design(profile):
 
 def validate_oom(rec,tag,g):
     unit=rec["unit"];journal=rec["journal"];mode=tag.rsplit("-",1)[1]
-    gate=tag.startswith("g") and mode in ("base","share","pair")
+    gate=(tag.startswith("g") and mode in ("base","share","pair")) or (tag.startswith("t") and mode in ("base","size","keep"))
     starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
     if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
             and f"/out/{tag}/stream " in starts[0] and f" --gib {g} " in starts[0]
@@ -137,6 +137,9 @@ def launch(a):
     if a.pair_lib:
         if not a.expand_lib or sha256_file(a.pair_lib)!=a.pair_sha:raise ValueError("unsealed gate study")
         trials=gate_design()
+    if a.stage_study:
+        if not a.expand_lib or a.pair_lib:raise ValueError("invalid stage budget study")
+        trials=gate_design(staging=True)
     if a.resume_after or a.resume_unit:
         if not (a.cold=="timing" and a.resume_after and a.resume_unit):raise ValueError("invalid resume")
         trials=resume_cold(y,list(trials),a.resume_after,a.resume_unit)
@@ -145,7 +148,7 @@ def launch(a):
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
         allowed=[Path(sys.prefix),r/"lib",y/"src",a.kernel,a.lib,cert,panel,fixture/"seal.json",fixture/"packet"]
-        use_expand=a.expand_lib and (a.pair_lib or tag.endswith("-expand"))
+        use_expand=a.expand_lib and (a.pair_lib or a.stage_study or tag.endswith("-expand"))
         if use_expand:allowed.append(a.expand_lib)
         if a.pair_lib and tag.endswith("-pair"):allowed.append(a.pair_lib)
         if arm!="pair":allowed.extend([a.host,a.llama_lib])
@@ -173,6 +176,7 @@ def launch(a):
         if a.pair_lib and not tag.endswith("-base"):
             cmd+=["--ffn",tag.rsplit("-",1)[1]]
             if tag.endswith("-pair"):cmd+=["--pair-lib",a.pair_lib,"--pair-sha",a.pair_sha]
+        if a.stage_study and not tag.endswith("-base"):cmd+=["--stage-budget",tag.rsplit("-",1)[1]]
         print("START",tag,flush=True)
         track=a.cold=="timing" or a.expand_lib
         if track:
@@ -195,13 +199,13 @@ def expand_design():
                 for mode in order:yield f"c{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
 
 
-def gate_design():
-    modes=("base","share","pair")
+def gate_design(staging=False):
+    modes=("base","size","keep") if staging else ("base","share","pair")
     for rep in (0,1):
         for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
             order=modes[i:]+modes[:i]
             for m in (order if rep==0 else reversed(order)):
-                yield f"g{rep}-g4-r{row}-{h}-{m}",row,h,"host-q8x2",4,True
+                yield f"{'t' if staging else 'g'}{rep}-g4-r{row}-{h}-{m}",row,h,"host-q8x2",4,True
 
 
 if __name__=="__main__":
@@ -219,4 +223,5 @@ if __name__=="__main__":
     group.add_argument("--cold",choices=("profile","timing"))
     group.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
+    p.add_argument("--stage-study",action="store_true")
     p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())

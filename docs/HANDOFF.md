@@ -1,6 +1,15 @@
 # HARP-Q handoff
 
-**Latest: [Mistral first-token authentication and native projection expansion](MISTRAL_K_COLD.md).**
+**Latest: [demand-sized staging](MISTRAL_K_STAGE_BUDGET.md).** Real GPU 0,
+4 GiB hard host RAM/no swap. A smaller ring saved 87.375 MiB live GPU memory
+without increasing either allocator peak. Retaining three 2.25 MiB attention
+weights on first warm demand saved 17.12% mean latency (4/4 pairs), but raised
+peak reserved memory by 2 MiB. Same full scores; no claim of total-VRAM parity.
+[Shared gate/up](MISTRAL_K_FFN.md) and [zero spin](MISTRAL_K_WORKER_POLICY.md)
+failed their speed gates. All 784 Linux tests passed; no new weights.
+Next: compare the frozen demand-retention path against unchanged llama.cpp.
+
+**Previous: [Mistral first-token authentication and native projection expansion](MISTRAL_K_COLD.md).**
 Same two requests, real model, single WSL RTX 4090, 2/4 GiB hard RAM,
 zero swap, no new download. Cold decoder weights read 4,187,357,184 B
 in 480 frames. Body + frame SHA cost 3.21 s in the serial first forward.

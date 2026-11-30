@@ -43,7 +43,10 @@ if __name__ == "__main__":
     p.add_argument("--cold",choices=("profile","sha","pipe","both"),help="only the initial compulsory projection reads")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
+    p.add_argument("--stage-budget",choices=("size","keep"))
     a = p.parse_args()
+    if a.stage_budget and not (a.expand_lib and a.gib==4 and a.attention_layout and not a.ffn):
+        p.error("stage budget requires the unchanged selected 4 GiB FFN path")
     if a.ffn or a.pair_lib or a.pair_sha:
         if not (a.ffn and a.expand_lib and a.gib==4 and a.attention_layout and
                 ((a.ffn=="share" and not a.pair_lib and not a.pair_sha) or
@@ -87,6 +90,9 @@ if __name__ == "__main__":
                 if a.arm.startswith("host-"):
                     from k_host_device import HostResident
                     cls=HostResident
+                    if a.stage_budget:
+                        from k_stage_budget_device import StageBudgetResident
+                        cls=StageBudgetResident
                     if a.ffn:
                         from k_gate_device import GateResident
                         cls=GateResident;opts.update(gate_mode=a.ffn,pair_lib=a.pair_lib)
@@ -124,6 +130,7 @@ if __name__ == "__main__":
                 if e.host or e.device or e.ring:raise ValueError("placement must precede model demand")
                 e.slots=attention_layout({n:cost(n,m)[1] for n,m in e.reader.index.items()},e.slots)
                 e.capacity=e.staging_capacity()
+                if a.stage_budget:e.configure_stage(a.stage_budget)
             mon.engine.reader.select(mon.engine.reader.index.keys() - mon.engine.slots.keys())
         return mon.engine
 

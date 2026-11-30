@@ -39,12 +39,15 @@ def contrast(a,b):
                 and all(v["peak"]<=4<<30 for v in a+b))
 
 
-def audit(root,previous,fixture,manifest,pair_sha):
+def audit(root,previous,fixture,manifest,pair_sha=None,staging=False):
+    need(bool(pair_sha)!=staging,"select exactly one study")
+    if staging:
+        from audit_k_stage_budget import expected,stage_events,memory_gate
     prev=bounded(previous/"audit.json",PARENT);expand=prev["expand_kernel"]
     index=bounded(manifest,MANIFEST)["index"];inventory=packet_inventory(manifest)
     seal=bounded(fixture/"wire-weights/seal.json",SEAL);ids=npfile(fixture/"panel/ids.npy",PANEL)
     cases={};lines=[];scopes=set()
-    for tag,row,h,arm,g,_ in gate_design():
+    for tag,row,h,arm,g,_ in gate_design(staging):
         mode=tag.rsplit("-",1)[1];name=f"c{tag[1]}-g4-r{row}-{h}-expand"
         ref=bounded(previous/"out"/name/"packet/run.json",prev["cases"][name]["run"])
         d=root/"out"/tag;s=d/"stream";p=d/"packet";lines.append("START "+tag)
@@ -54,7 +57,8 @@ def audit(root,previous,fixture,manifest,pair_sha):
             scopes.add(rec["unit"]);cases[tag]=dict(failure="oom-kill",proof=sha256_file(d/"failure.json"))
             lines.append("OOM "+tag);continue
         raw=json.loads((s/"raw.json").read_bytes());r=json.loads((p/"run.json").read_bytes());cmd=raw["command"]
-        need((cmd[cmd.index("--ffn")+1] if "--ffn" in cmd else "base")==mode and
+        switch="--stage-budget" if staging else "--ffn"
+        need(("--ffn" if staging else "--stage-budget") not in cmd and (cmd[cmd.index(switch)+1] if switch in cmd else "base")==mode and
              ("--pair-lib" in cmd)==("--pair-sha" in cmd)==(mode=="pair") and
              (mode!="pair" or cmd[cmd.index("--pair-sha")+1]==pair_sha) and "--expand-lib" in cmd and
              cmd[cmd.index("--expand-sha")+1]==expand and "--attention-layout" in cmd and
@@ -69,11 +73,14 @@ def audit(root,previous,fixture,manifest,pair_sha):
         need(raw["request"]==encode_request(ids[row].tolist(),8,h) and sha256_file(p/"scores.npy")==r["scores"],"input or scores")
         bill=[]
         def check(t,b,i):
-            v=host_ledger(t,b["host"],index,mode)
-            need(len(b["host"])==(80 if i else 0) and len(t.get("gate_calls",[]))==(27 if i and mode!="base" else 0),
+            v=host_ledger(t,b["host"],index,"base" if staging else mode)
+            need(len(b["host"])==(80 if i else 0) and len(t.get("gate_calls",[]))==(27 if i and mode!="base" and not staging else 0),
                  "not the expected FFN coverage")
             bill.append(v)
-        match_head(r,ref,raw,host_check=check)
+        if staging:
+            stage_events(r,ref,mode)
+            match_head(r,expected(ref,index,mode),raw,host_check=check)
+        else:match_head(r,ref,raw,host_check=check)
         for i,(a,b) in enumerate(zip(r["steps"],ref["steps"],strict=True)):
             need(a["scope"].get("expanded",[])==b["scope"].get("expanded",[]) and
                  len(a["scope"].get("expanded",[]))==(0 if i else 224),"changed native prefill")
@@ -84,10 +91,14 @@ def audit(root,previous,fixture,manifest,pair_sha):
         cases[tag]=dict(run=sha256_file(p/"run.json"),wire=sha256_file(s/"raw.json"),scores=r["scores"],
                         first=clock["ttft_ns"]/1e6,gaps=[v/1e6 for v in clock["decode_ns"]],peak=raw["peak"],
                         reads=reads,host=bill[1:]);lines.append("DONE "+tag)
+        if staging:
+            cases[tag].update(mem=[s["memory"] for s in r["steps"]],weight_h2d=[sum(v[3] for v in s["traffic"]) for s in r["steps"][1:]])
     need(lines==(root/"runs.log").read_text().splitlines(),"missing or reordered requests")
-    def rows(m):return [cases[f"g{rep}-g4-r{row}-{h}-{m}"] for rep in (0,1) for row,h in ((1,"own"),(3,"common"))]
-    summary={a+":"+b:contrast(rows(a),rows(b)) for a,b in (("base","pair"),("base","share"),("share","pair"))}
-    for m in ("base","share","pair"):
+    def rows(m):return [cases[f"{'t' if staging else 'g'}{rep}-g4-r{row}-{h}-{m}"] for rep in (0,1) for row,h in ((1,"own"),(3,"common"))]
+    modes=("base","size","keep") if staging else ("base","share","pair")
+    decide=memory_gate if staging else contrast
+    summary={a+":"+b:decide(rows(a),rows(b)) for a,b in ((modes[0],modes[2]),(modes[0],modes[1]),(modes[1],modes[2]))}
+    for m in modes:
         v=rows(m)
         if any("failure" in c for c in v):continue
         host=[k for c in v for k in c["host"]];need(all(x[:3]==host[0][:3] for x in host),"varying byte accounting")
@@ -99,4 +110,5 @@ def audit(root,previous,fixture,manifest,pair_sha):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("root","previous","fixture","manifest"):p.add_argument(n,type=Path)
-    p.add_argument("pair_sha");print(json.dumps(audit(**vars(p.parse_args())),sort_keys=True,allow_nan=False))
+    p.add_argument("pair_sha",nargs="?");p.add_argument("--staging",action="store_true")
+    print(json.dumps(audit(**vars(p.parse_args())),sort_keys=True,allow_nan=False))
