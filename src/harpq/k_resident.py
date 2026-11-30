@@ -48,6 +48,10 @@ class StageReader:
         m=self.index[name]
         body=bytes(raw[4096:4096+size]);h=self._header(name,m,i,body,parent)
         digest=self._frame_sha(raw)
+        return self.accept(m,i,size,raw,body,h,digest)
+
+    @staticmethod
+    def accept(m,i,size,raw,body,h,digest):
         if (raw[:4096]!=h.ljust(4096,b'\0') or any(raw[4096+size:]) or digest.hex()!=m['sha'][i]):
             raise ValueError('invalid frame identity, checksum or dependency')
         return body,digest

@@ -11,6 +11,12 @@ from harpq.k_requests import PANEL,WIRE,KERNEL
 from harpq.lazy_experts import bound_bytes
 
 HEAD_PRIMARY="ed81a8c873c8348a0870690d5baf33225df3eb23103e9268f7e573a090dc7034"
+CORRECTED_HOST="d6d52f8c1e0cd06bd35d7a759730bfc7576b0dc23233edec98b5c160a76d2076"
+
+
+def expand_qualified(receipt,sha):
+    return (receipt.get("expand_kernel")==sha and len(receipt["cases"])==16 and
+            all(receipt["summary"][g]["contrasts"]["base:expand"]["passed"] is True for g in ("2","4")))
 
 
 def window_qualified(receipt):
@@ -39,7 +45,9 @@ def head_pairs():
 def launch(a):
     x,r=a.study,a.parent;src=x/"wire-src";prev=a.head_fixture or x;panel=prev/"panel/ids.npy"
     primary=json.loads(bound_bytes(x/"audit.json",a.sha,1<<20))
-    if a.layout:
+    if a.expand_lib:
+        eligible=a.head_fixture is not None and expand_qualified(primary,sha256_file(a.expand_lib))
+    elif a.layout:
         eligible=a.head_fixture is not None and layout_qualified(primary)
     elif a.window:
         eligible=a.head_fixture is not None and window_qualified(primary)
@@ -47,7 +55,9 @@ def launch(a):
         eligible=(primary["primary"]==PRIMARY and (all(primary["summary"][g]["combined"]["reference"] and
                   primary["summary"][g]["head"]["parity"] for g in ("2","4"))
                   if a.head_fixture else primary["summary"]["4"]["passed"]))
-    if a.head_fixture and (not a.host or sha256_file(a.host)!=primary["host_sha"]):raise ValueError("host binary changed")
+    if a.head_fixture:
+        host_sha=CORRECTED_HOST if a.expand_lib else primary["host_sha"]
+        if not a.host or sha256_file(a.host)!=host_sha:raise ValueError("host binary changed")
     if (not eligible or
             [sha256_file(f) for f in (a.kernel,a.gguf,a.wire,panel)]!=[KERNEL,GGUF,WIRE,PANEL]):
         raise ValueError("unqualified model, packet path or control")
@@ -66,7 +76,11 @@ def launch(a):
                  "--fresh-history",h,"--wire"]
             if a.head_fixture:
                 allowed.extend([a.host,a.llama_lib])
-                cmd+=["--host-lib",a.host,"--host-sha",primary["host_sha"],"--fused-head"]
+                cmd+=["--host-lib",a.host,"--host-sha",host_sha,"--fused-head"]
+                if a.expand_lib:
+                    allowed.append(a.expand_lib)
+                    cmd+=["--window" if g==2 else "--attention-layout","--expand-lib",a.expand_lib,
+                          "--expand-sha",primary["expand_kernel"]]
                 if a.window:cmd.append("--window")
                 if a.layout:cmd.append("--attention-layout")
         else:
@@ -91,4 +105,5 @@ if __name__=="__main__":
     p.add_argument("sha");p.add_argument("hidden",nargs=3,type=Path)
     group=p.add_mutually_exclusive_group();group.add_argument("--window",action="store_true")
     group.add_argument("--layout",action="store_true")
+    group.add_argument("--expand-lib",type=Path)
     p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path);launch(p.parse_args())

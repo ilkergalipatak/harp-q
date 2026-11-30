@@ -28,13 +28,16 @@ class WitnessReader(StageReader):
         pieces=(raw[i:i+CHUNK] for i in range(0,len(raw),CHUNK))
         return b"".join(self.pool.map(_hash,pieces))
 
+    def first(self,name,i,size,raw,parent):
+        return super().verify(name,i,size,raw,parent)
+
     def verify(self,name,i,size,raw,parent):
-        if name not in self.eligible:return super().verify(name,i,size,raw,parent)
+        if name not in self.eligible:return self.first(name,i,size,raw,parent)
         m=self.index[name];key=(name,i)
         binding=(parent,m['sha'][i],m['kind'],tuple(m['shape']),size,len(raw))
         prev=self.records.get(key)
         if prev is None:
-            body,digest=super().verify(name,i,size,raw,parent)
+            body,digest=self.first(name,i,size,raw,parent)
             fingerprints=self._chunks(raw)
             self.records[key]=(binding,digest,fingerprints)
             self.digest_bytes+=len(fingerprints)

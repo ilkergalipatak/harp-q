@@ -1,8 +1,12 @@
 """Private-cold 4 GiB wire comparison, no new downloads or warm uncharged model."""
 import argparse
+import json
 from pathlib import Path
+import re
 import subprocess
 import sys
+import time
+from uuid import uuid4
 from harpq.integrity import sha256_file
 from harpq.k_requests import KERNEL, PANEL
 
@@ -61,6 +65,59 @@ def rows_design(placement=False):
                 yield f"n{rep}-g4-r{row}-{h}-{mode}",row,h,"host-q8x2",4,True
 
 
+def cold_design(profile):
+    modes=("base","sha","pipe","both")
+    for rep in (range(1) if profile else range(2)):
+        for g in ((2,4) if not rep else (4,2)):
+            for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
+                offset=(i+g//2)%4;arms=modes[offset:]+modes[:offset]
+                for m in (("profile",) if profile else (arms if not rep else reversed(arms))):
+                    yield f"c{rep}-g{g}-r{row}-{h}-{m}",row,h,"host-q8x2",g,True
+
+
+def validate_oom(rec,tag,g):
+    unit=rec["unit"];journal=rec["journal"];mode=tag.rsplit("-",1)[1]
+    starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
+    if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
+            and f"/out/{tag}/stream " in starts[0] and f" --gib {g} " in starts[0]
+            and (f" --cold {mode}." in starts[0] if mode not in ("base","expand") else " --cold " not in starts[0])
+            and ((" --expand-lib " in starts[0])==(mode=="expand"))
+            and f"{unit}: Failed with result 'oom-kill'." in journal):
+        raise ValueError(f"uncertified process failure for {tag}")
+
+
+def record_oom(d,tag,g,unit,rc):
+    for attempt in range(6):
+        journal=subprocess.run(["journalctl","--user","-u",unit,"--no-pager","-o","cat"],
+                               check=True,capture_output=True,text=True).stdout.splitlines()
+        rec=dict(unit=unit,rc=rc,journal=journal)
+        try:validate_oom(rec,tag,g)
+        except ValueError:
+            if attempt==5:raise
+            time.sleep(.25)
+        else:break
+    with (d/"failure.json").open("x") as f:json.dump(rec,f,sort_keys=True)
+
+
+def resume_cold(y,trials,tag,unit):
+    tags=[t[0] for t in trials];i=tags.index(tag)
+    old=(y/"runs.log").read_text();prefix,sep,trace=old.partition("Traceback")
+    if (not sep or not trace.rstrip().endswith("died with <Signals.SIGTERM: 15>.") or
+        f"/out/{tag}/stream" not in trace or "'MemorySwapMax=0'" not in trace or
+        f"'MemoryMax={trials[i][4]}G'" not in trace or prefix.splitlines()!=
+        [f"{event} {t}" for t in tags[:i] for event in ("START","DONE")]+["START "+tag] or
+        not all((y/"out"/t/"stream/raw.json").is_file() for t in tags[:i])):
+        raise ValueError("resume does not match interrupted prefix")
+    d=y/"out"/tag
+    if (d/"failure.json").exists():
+        old_rec=json.loads((d/"failure.json").read_bytes())
+        if (old_rec["unit"],old_rec["rc"])!=(unit,-15):raise ValueError("different interrupted unit")
+        validate_oom(old_rec,tag,trials[i][4])
+    else:record_oom(d,tag,trials[i][4],unit,-15)
+    print("RESUME AFTER",tag,flush=True)
+    return trials[i+1:]
+
+
 def launch(a):
     r,y,x=a.parent,a.study,a.previous
     fixture=x/"wire-weights"; panel=x/"panel/ids.npy"; cert=a.original.parent/"out/certify/result.json"
@@ -72,16 +129,24 @@ def launch(a):
     if a.qkv:trials=qkv_design()
     if a.rows:trials=rows_design()
     if a.placement:trials=rows_design(True)
+    if a.cold:trials=cold_design(a.cold=="profile")
+    if a.expand_lib:
+        if sha256_file(a.expand_lib)!=a.expand_sha:raise ValueError("unsealed expansion library")
+        trials=expand_design()
+    if a.resume_after or a.resume_unit:
+        if not (a.cold=="timing" and a.resume_after and a.resume_unit):raise ValueError("invalid resume")
+        trials=resume_cold(y,list(trials),a.resume_after,a.resume_unit)
     for tag,row,h,arm,g,head in trials:
         d=y/"out"/tag; out=d/"packet"; out.mkdir(parents=True,mode=0o700)
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
         allowed=[Path(sys.prefix),r/"lib",y/"src",a.kernel,a.lib,cert,panel,fixture/"seal.json",fixture/"packet"]
+        if a.expand_lib and tag.endswith("-expand"):allowed.append(a.expand_lib)
         if arm!="pair":allowed.extend([a.host,a.llama_lib])
         for p in allowed:cmd+=["--ro-bind",p,p]
         for p in (d,y/"tmp",Path.home()/".cache/harpq-gpu-locks"):cmd+=["--bind",p,p]
         cmd+=["--chdir",y/"src","--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
-        if a.qkv or a.rows or a.placement:cmd.append("--client-io")
+        if a.qkv or a.rows or a.placement or a.cold or a.expand_lib:cmd.append("--client-io")
         cmd+=["--k-fixture",
               fixture,SEAL,panel,PANEL,str(row),"8",h,str(g),d/"stream",sys.executable,"-u","scripts/run_k_request.py",
               r,fixture/"packet",cert,panel,a.lib,out,a.kernel,*a.hidden,"--gib",str(g),"--arm",arm,
@@ -93,10 +158,32 @@ def launch(a):
         if a.qkv and not tag.endswith("-base"):cmd+=["--qkv",tag.rsplit("-",1)[1]]
         if a.rows and tag.endswith("-rows"):cmd.append("--native-rows")
         if a.placement and tag.endswith("-layout"):cmd.append("--attention-layout")
+        if a.cold:
+            cmd.append("--window" if g==2 else "--attention-layout")
+            if not tag.endswith("-base"):cmd+=["--cold",tag.rsplit("-",1)[1]]
+        if a.expand_lib:
+            cmd.append("--window" if g==2 else "--attention-layout")
+            if tag.endswith("-expand"):cmd+=["--expand-lib",a.expand_lib,"--expand-sha",a.expand_sha]
         print("START",tag,flush=True)
+        track=a.cold=="timing" or a.expand_lib
+        if track:
+            unit=f"run-r{uuid4().hex}.scope"  # same transient-scope convention as systemd-run
+            cmd.insert(2,"--unit="+unit)
         with (d/"log").open("x") as log:
-            subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
+            rc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,check=not track,timeout=300).returncode
+        if rc:
+            record_oom(d,tag,g,unit,rc)
+            print("OOM",tag,flush=True)
+            continue
         print("DONE",tag,flush=True)
+
+
+def expand_design():
+    for rep in (0,1):
+        for g in ((2,4) if rep==0 else (4,2)):
+            for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
+                order=("base","expand") if (i+rep+g//2)%2==0 else ("expand","base")
+                for mode in order:yield f"c{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
 
 
 if __name__=="__main__":
@@ -110,4 +197,7 @@ if __name__=="__main__":
     group.add_argument("--windows",action="store_true")
     group.add_argument("--qkv",action="store_true")
     group.add_argument("--rows",action="store_true")
-    group.add_argument("--placement",action="store_true");launch(p.parse_args())
+    group.add_argument("--placement",action="store_true")
+    group.add_argument("--cold",choices=("profile","timing"))
+    group.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
+    p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())

@@ -51,8 +51,11 @@ def layout(name,kind,rows,cols,i):
 
 
 def header(name,kind,rows,cols,i,body,parent,checksum):
-    return HDR.pack(b'HQKA0001',kind.encode(),rows,cols,i,len(body),sha256(name.encode()).digest(),
-                    parent,sha256(body).digest(),checksum(body))
+    return header_digests(name,kind,rows,cols,i,len(body),parent,sha256(body).digest(),checksum(body))
+
+
+def header_digests(name,kind,rows,cols,i,size,parent,body_sha,crc):
+    return HDR.pack(b'HQKA0001',kind.encode(),rows,cols,i,size,sha256(name.encode()).digest(),parent,body_sha,crc)
 
 
 def put(root,name,kind,rows,cols,parts,checksum=crc32c):

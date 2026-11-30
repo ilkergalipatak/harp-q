@@ -13,6 +13,12 @@ class TransferMonitor(PathMonitor):
         s=super().scope()
         if self.engine is not None and hasattr(self.engine,"ring"):
             s["transfer"]=self.engine.stats()
+            r=self.engine.reader
+            if getattr(r,"report",None) and r.report["reads"]:s["cold_profile"]=r.finish()
+            if getattr(self.engine,"cold_jobs",None):
+                s["cold_jobs"],self.engine.cold_jobs=self.engine.cold_jobs,[]
+            if getattr(self.engine,"expanded",None):
+                s["expanded"],self.engine.expanded=self.engine.expanded,[]
         return s
 
 
@@ -34,7 +40,15 @@ if __name__ == "__main__":
     p.add_argument("--qkv",choices=("separate","group"),help="single-token resident RAM attention triplets")
     p.add_argument("--native-rows",action="store_true",help="compact authenticated full RAM FFN planes on admission")
     p.add_argument("--attention-layout",action="store_true",help="same host/GPU bytes, prioritize attention weights")
+    p.add_argument("--cold",choices=("profile","sha","pipe","both"),help="only the initial compulsory projection reads")
+    p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     a = p.parse_args()
+    if a.expand_lib is not None or a.expand_sha is not None:
+        if not (a.expand_lib and a.expand_sha and not a.cold and a.arm=="host-q8x2" and a.fused_head
+                and (a.window if a.gib==2 else a.attention_layout) and sha256_file(a.expand_lib)==a.expand_sha):
+            p.error("unsealed native prefill or incompatible path")
+    if a.cold and (a.arm!="host-q8x2" or not a.fused_head or (not a.window if a.gib==2 else not a.attention_layout)):
+        p.error("cold study requires the selected warm path")
     if a.attention_layout and (a.gib!=4 or a.arm!="host-q8x2" or not a.fused_head or
                                a.window or a.stall_trace or a.qkv or a.native_rows):
         p.error("placement comparison requires the original corrected 4 GiB path")
@@ -82,7 +96,18 @@ if __name__ == "__main__":
                         from k_rows_device import RowResident
                         cls=RowResident
                     opts.update(host_lib=a.host_lib,host_sha=a.host_sha,host_mode=a.arm[5:])
-            mon.engine = cls(*args, **opts, library=a.kernel, reader_type=WitnessReader)
+            reader=WitnessReader
+            if a.cold:
+                from harpq.k_cold import ConcurrentReader,ProfileReader
+                if a.cold=="profile":reader=ProfileReader
+                if a.cold in ("sha","both"):reader=ConcurrentReader
+                if a.cold in ("pipe","both"):
+                    from k_prefill_device import PrefillThenWindow,PrefillThenHost
+                    cls=PrefillThenWindow if a.gib==2 else PrefillThenHost
+            mon.engine = cls(*args, **opts, library=a.kernel, reader_type=reader)
+            if a.expand_lib:
+                from k_expand_device import install
+                install(mon.engine,a.expand_lib)
             if a.attention_layout:
                 from harpq.k_place import attention_layout
                 from harpq.k_resident import cost
@@ -98,6 +123,7 @@ if __name__ == "__main__":
             run(a, factory, mon)
     finally:
         if mon.engine is not None and a.arm != "dense":
+            if hasattr(mon.engine,"cold_worker"):mon.engine.cold_worker.close()
             if getattr(mon.engine,"ring",None) is not None:mon.engine.ring.close()
             mon.engine.ahead.close()
             mon.engine.reader.close()

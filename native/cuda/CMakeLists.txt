@@ -8,6 +8,10 @@ add_library(harpq_k_fused SHARED ../src/k_fused.cu)
 target_compile_features(harpq_k_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_k_fused PRIVATE CUDA::cudart)
 
+add_library(harpq_k_expand SHARED ../src/k_expand.cu)
+target_compile_features(harpq_k_expand PRIVATE cuda_std_17)
+target_link_libraries(harpq_k_expand PRIVATE CUDA::cudart)
+
 if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 11.8)
   message(FATAL_ERROR "HARP-Q CUDA targets require CUDA toolkit 11.8 or newer")
 endif()

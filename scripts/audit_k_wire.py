@@ -9,7 +9,7 @@ from harpq.anchor_private import check_cold_pages
 from harpq.anchor_wire import encode_request,score_events
 from harpq.k_requests import PANEL,KERNEL,WIRE
 from k_wire_weights import packet_inventory,q4_inventory
-from launch_k_wire import design,head_pairs,window_qualified,layout_qualified
+from launch_k_wire import design,head_pairs,window_qualified,layout_qualified,expand_qualified
 
 
 def read_increments(samples,count,pid=None):
@@ -46,11 +46,13 @@ def match_head_state(actual,ref,raw):
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 
-def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False):
+def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False,expand_sha=None):
     old=bounded(prior/"audit.json",PRIMARY)
     first=bounded(root/"audit.json",primary)
     heads=head_fixture is not None
-    if layout:
+    if expand_sha:
+        need(heads and expand_qualified(first,expand_sha) and first["fixture"]==seal,"ineligible expansion")
+    elif layout:
         need(heads and layout_qualified(first) and first["fixture"]==seal,"ineligible placement")
     elif window:
         need(heads and window_qualified(first) and first["fixture"]==seal,"ineligible window")
@@ -89,11 +91,20 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout
             need(actual["scores"]==sha256_file(p/"scores.npy") and actual["prompt"]==ids[row,:16].tolist(),"wrong scores/prompt")
             if heads:
                 tag=f"d{name[1]}-g{g}-r{row}-{h}-host-q8x2-head"
-                need(("--window" in r["command"])==window and "--stall-trace" not in r["command"],"wrong window arm")
+                need(("--window" in r["command"])==(window or bool(expand_sha and g==2))
+                     and "--stall-trace" not in r["command"],"wrong window arm")
                 if window:tag=f"w{name[1]}-g{g}-r{row}-{h}-window"
-                need(("--attention-layout" in r["command"])==layout,"wrong layout")
+                need(("--attention-layout" in r["command"])==(layout or bool(expand_sha and g==4)),"wrong layout")
                 if layout:tag=f"n{name[1]}-g{g}-r{row}-{h}-layout"
-                match_head(actual,bounded(root/"out"/tag/"packet/run.json",first["cases"][tag]["run"]),r)
+                if expand_sha:
+                    tag=f"c{name[1]}-g{g}-r{row}-{h}-expand";cmd=r["command"]
+                    need(cmd[cmd.index("--expand-sha")+1]==expand_sha and "--expand-lib" in cmd and
+                         "--cold" not in cmd,"different first-read or expansion path")
+                ref=bounded(root/"out"/tag/"packet/run.json",first["cases"][tag]["run"])
+                match_head(actual,ref,r)
+                if expand_sha:
+                    need(all(s["scope"].get("expanded",[])==b["scope"].get("expanded",[]) for s,b in
+                             zip(actual["steps"],ref["steps"],strict=True)),"changed native expansion schedule")
             else:
                 ref_name=f"r{row}-{h}-4-ahead"
                 ref=bounded(prior/"out"/ref_name/"run.json",old["cases"][ref_name]["raw"])
@@ -144,4 +155,5 @@ if __name__=="__main__":
     p.add_argument("--head-fixture",type=Path)
     group=p.add_mutually_exclusive_group();group.add_argument("--window",action="store_true")
     group.add_argument("--layout",action="store_true")
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout),sort_keys=True,allow_nan=False))
+    group.add_argument("--expand-sha")
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout,a.expand_sha),sort_keys=True,allow_nan=False))

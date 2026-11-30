@@ -1,6 +1,24 @@
 # HARP-Q handoff
 
-**Latest: [Mistral equal-byte attention placement, QKV and RAM row ablations](MISTRAL_K_PLACEMENT.md).**
+**Latest: [Mistral first-token authentication and native projection expansion](MISTRAL_K_COLD.md).**
+Same two requests, real model, single WSL RTX 4090, 2/4 GiB hard RAM,
+zero swap, no new download. Cold decoder weights read 4,187,357,184 B
+in 480 frames. Body + frame SHA cost 3.21 s in the serial first forward.
+Parallel SHA alone reduced TTFT 17.0% / 15.8%. Concurrent SHA plus
+mandatory-only prefill lookahead: 4/4 OOM at 2 GiB; 29.5% faster at
+4 GiB. Never substitute the secondary arm for the failed primary.
+Separate CUDA expansion of one demanded projection at a time saved
+23.4% / 24.2% TTFT vs the same HARP path; all eight pairs, identical
+full scores, traffic and KV. No whole-model materialization. Raw roots
+`$r/kcold.Tj95k4`, `$r/kcoldtime.2uVCFv`, `$r/kexpand.8uVLIW`.
+Fresh head-to-head against llama.cpp Q4_K_M: warm 779.66 vs 896.54
+ms/token (2 GiB, four wins), 150.53 vs 56.55 (4 GiB, four losses).
+TTFT 9.49 vs 4.95 s / 9.96 vs 4.73 s. Four identical Mac/WSL audit
+digests; 775 Linux tests passed. No jobs remain. Next: isolate shared
+input and computation for resident RAM gate/up FFNs at 4 GiB; keep the
+validated cold GPU path fixed. No family promotion or total-VRAM claim.
+
+**Previous: [Mistral equal-byte attention placement, QKV and RAM row ablations](MISTRAL_K_PLACEMENT.md).**
 4 GiB/zero swap, GPU 0: grouping RAM attention inputs beat separate CPU
 calls but lost to the old GPU dispatch. Native GGML RAM rows preserved
 scores exactly and gained 5.40%, missing the 10% cutoff. Reassigning
