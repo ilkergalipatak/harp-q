@@ -62,7 +62,7 @@ def verify_admission(gpu, samples):
 def check_idle(gpu):
     def query(fields):
         return subprocess.check_output([WINDOWS_SMI, "-i", full_gpu(gpu), fields,
-            "--format=csv,noheader,nounits"], text=True, timeout=10)
+            "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL,text=True, timeout=10)
     def sample():
         return check_snapshot(gpu, query("--query-gpu=uuid,name,memory.used,utilization.gpu"),
                               query("--query-compute-apps=gpu_uuid,pid"))

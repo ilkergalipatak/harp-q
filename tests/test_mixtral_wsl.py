@@ -18,6 +18,11 @@ sys.path.insert(0, str(REPO/"scripts"))
 
 
 class WslTests(unittest.TestCase):
+    def test_interop_probes_cannot_consume_the_live_token_pipe(self):
+        with patch.object(wsl.subprocess,"check_output",side_effect=[IDLE,""]*2) as proc, patch.object(wsl.time,"sleep"):
+            wsl.verify_admission(GPU,wsl.check_idle(GPU))
+        self.assertEqual([c.kwargs.get("stdin") for c in proc.call_args_list],[subprocess.DEVNULL]*4)
+
     def test_utilization_tail_needs_two_new_consecutive_zero_samples(self):
         proc=f"{GPU}, 4"
         active=IDLE.replace(", 0", ", 1")
