@@ -224,3 +224,10 @@ Mac replay matched PPLs and all gates; maximum upper-ratio difference
 not another router-only or single-projection replacement. Keep an equal-byte
 control and deterministic reductions; screen on training before any new
 test window, packet release or physical speed claim.
+
+Follow-up: [equal-byte whole-expert selection](GRANITE_SELECTED_RESIDUAL.md)
+beat calibrated static on training but missed the BF16 margin; the
+[matched physical clock](GRANITE_SELECTED_CLOCK.md) reduced observed latency
+without clearing both 10% mean thresholds. A **different**, [RTN8-exact
+progressive reference](GRANITE_RTN_ANCHOR.md) cleared the development margin
+at its full endpoint; no deployed format, lower-prefix or speed claim yet.

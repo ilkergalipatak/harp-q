@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Marian free translation](MARIAN_WMT24.md) and
+**Latest (2026-11-30): [Granite whole-expert selection](GRANITE_SELECTED_RESIDUAL.md),
+[matched physical clock](GRANITE_SELECTED_CLOCK.md), [RTN8-exact reference](GRANITE_RTN_ANCHOR.md).**
+At 273 MiB file / 238.5 MiB expert H2D per token, routing two W8 upgrades
+to the strongest active experts reduced training PPL 1.60% vs calibrated
+static (upper −0.96%), but the upper BF16 gap was +4.12%. At zero cache
+the matched clock vs all W8 reduced the means by 9.82%/9.74% and p95 by
+18.77%/20.07%; the registered 10% gate failed. Separately the new g32
+four-stage reference matched RTN8 in all 1.208B expert weights and on 8,192
+training targets, upper PPL gaps +0.409%/+0.757%. Not a disk path for the
+new code. Next: measure its W4/W6 and joint selective W8 vs matched static,
+then physical qualification; no fresh test data or downloads this round.
+WSL 962 tests passed; Mac 935 passed + 27 explicit skips, native 13 + 20
+explicit platform skips. Model weights and raw results remain outside Git.
+
+**Previous (2026-11-30): [Marian free translation](MARIAN_WMT24.md) and
 [deterministic whole-Granite interventions](GRANITE_PROGRESSIVE.md).**
 GPU 0 only; no new weights, data or Mixtral shards. Marian: 256/256
 sequences and 104,784 band choices reproduced by direct reads. Dynamic
