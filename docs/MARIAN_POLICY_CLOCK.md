@@ -79,3 +79,21 @@ Replay: `PYTHONPATH=src:scripts python scripts/audit_marian_policy_clock.py
 WMT_STUDY POLICY_CLOCK POLICY_CLOCK/receipts.sha256`.
 See the [eight manifest pins and result SHA](evidence/marian-policy-clock.sha256).
 Independent Mac replay of the raw GPU records reproduced identical result bytes.
+
+### Secondary diagnostic: does a cost remain on GPU-only continuation calls?
+
+Specify before looking at subgroup timings. Use only the four already
+sealed teacher-clock workers, never free translations (histories can
+diverge). Match the same sentence and target position in both policies
+and both orders. Drop exactly the first call of every scored sentence;
+never include a warm-up. Classify by the six **observed wide-policy**
+projection sources: all GPU hits (no optional read or H2D), no file but
+at least one RAM→GPU copy, or at least one file read. Folded uses the
+same positions, not its own grouping. Publish all three cells, including
+empty ones; their call counts must sum to 17,959 per round. Report
+distinct calls and documents, both round ratios and pooled mean
+milliseconds. Compare a stratum descriptively only if it has ≥100
+distinct calls in ≥20 documents; do not change the primary result.
+These are not randomized interventions. A persistent gap on existing
+all-GPU hits can motivate profiling selection/unpacking/computation,
+but is not a bound on the effect of making *every* request a hit.
