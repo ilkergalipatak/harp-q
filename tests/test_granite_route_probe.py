@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.granite_route_probe import summarize
+from harpq.granite_route_probe import summarize, validate_counts
 
 
 class RouterFactorTests(unittest.TestCase):
@@ -12,3 +12,12 @@ class RouterFactorTests(unittest.TestCase):
         self.assertAlmostEqual(x["residual_nll"],.1)
         self.assertAlmostEqual(x["external_oracle_recovery_fraction"],.8)
         self.assertTrue(x["cells"]["both"]["vs_native"]["upper95_ratio"]<1)
+
+    def test_intervention_claim_requires_all_oracle_routes(self):
+        n=98304
+        calls=dict.fromkeys(("bf16","native","sets","gates","both"),n)
+        sets={**calls,"native":n-15,"gates":n-2}
+        validate_counts(calls,sets)
+        for modified in ({"both":n-1},{"sets":0},{"native":n+1}):
+            with self.assertRaises(ValueError):
+                validate_counts(calls,{**sets,**modified})

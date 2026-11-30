@@ -13,15 +13,11 @@ from granite_bf16_control import GPU
 from granite_interval_dev import DEV
 from granite_progressive_run import create
 from harpq.granite_progressive import dense_weight
-from harpq.granite_route_probe import summarize
+from harpq.granite_route_probe import PINS, summarize, validate_counts
 from harpq.integrity import sha256_file
 from harpq.marian_assets import verify_asset
 from harpq.publication_assets import GRANITE
 from prepare_marian_bands import save
-
-PINS={"bf16":"9b2444626f27f86ab1a317103ebf1d353ab53cfb0d8594487ed7ab5ca0c9f376",
-      "native":"cc8bf247cdeee71127e3e45b88661d8b2b9e01b694863eacc1cf7a7b487e1898"}
-
 
 def dispatch(keys, coefficients, dtype):
     ids=keys.topk(8,dim=1).indices
@@ -87,6 +83,7 @@ def run(a):
         require(count==64*64*24 and (arm not in ("sets","both") or matches==count),"incomplete intervention")
         calls[arm]=count;same_sets[arm]=matches if arm!="bf16" else count
         print(arm,count,float(losses[arm].mean()),flush=True)
+    validate_counts(calls,same_sets)
     path=a.out/"loss.npz"
     with path.open("xb") as f:np.savez(f,**losses)
     save(a.out/"result.json",dict(panel=DEV,controls=PINS,gpu=GPU,loss=sha256_file(path),
