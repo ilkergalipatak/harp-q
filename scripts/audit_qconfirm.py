@@ -9,7 +9,7 @@ from harpq.lazy_experts import bound_bytes
 from harpq.qconfirm import SEAL,locked_panel,decision
 
 
-def audit(root,lang,anchor,pins,raw,second_seal=None):
+def audited_windows(root,lang,anchor,pins,raw,second_seal=None):
     f=locked_panel(root/"panels/seal.json",second_seal)
     ids=np.load(BytesIO(bound_bytes(root/"panels/ids.npy",f["panel"],1<<20)),allow_pickle=False)
     require(len(pins)==16 and len(set(pins))==16 and ids.shape==(512,65) and ids.dtype==np.int64)
@@ -23,6 +23,11 @@ def audit(root,lang,anchor,pins,raw,second_seal=None):
         m=read(root/f"micro-{j}/result.json",pins[j*2+1]);nr,w,_=check_micro(m,chunk,pin,lang,anchor)
         for k,v in w.items():scores[k]+=v
         counts.append(nr["micro"])
+    return f,scores,counts
+
+
+def audit(root,lang,anchor,pins,raw,second_seal=None):
+    f,scores,counts=audited_windows(root,lang,anchor,pins,raw,second_seal)
     return dict(panel=f["panel"],seal=second_seal or SEAL,pins=pins,windows=512,targets=32768,
                 mean_ranges=float(np.mean(counts)),**decision(scores))
 

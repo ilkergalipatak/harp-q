@@ -101,3 +101,30 @@ def decision(scores):
     return dict(nll={k:float(v.mean()) for k,v in w.items()},ppl={k:round(math.exp(v.mean()),10) for k,v in w.items()},
                 primary=checks[2],coarse=checks[16],pass_primary=passes(checks[2]),
                 pass_all=passes(checks[2]) and passes(checks[16]))
+
+
+def _window_losses(scores):
+    v=np.asarray(scores,dtype=np.float64)
+    if v.shape!=(512,) or not np.isfinite(v).all() or np.any(v<0):
+        raise ValueError("expected 512 finite, nonnegative mean losses per arm")
+    return v
+
+
+def window_risk(candidate, comparator):
+    """Descriptive paired PPL changes for one complete equal-length confirmation panel."""
+    d=np.sort(_window_losses(candidate)-_window_losses(comparator))
+    def pct(value):return 100*math.expm1(value)
+    stats={name:pct(d[math.ceil(q*len(d))-1]) for name,q in
+           (('p05_pct',.05),('p50_pct',.5),('p95_pct',.95))}
+    return dict(**stats,min_pct=pct(d[0]),max_pct=pct(d[-1]),
+                panel_pct=pct(math.fsum(d)/len(d)),wins=int((d<0).sum()),ties=int((d==0).sum()),
+                worse_gt1pct=int((d>math.log1p(.01)).sum()),worse_gt5pct=int((d>math.log1p(.05)).sum()),
+                better_gt5pct=int((d<math.log1p(-.05)).sum()))
+
+
+def tail_overlap(band,alternative,external):
+    """Complete matched 2x2 table of >5% PPL losses versus the same Q4 control."""
+    ref=_window_losses(external)
+    b,a=(_window_losses(v)-ref>math.log1p(.05) for v in (band,alternative))
+    return dict(both=int((b&a).sum()),band_only=int((b&~a).sum()),
+                alternative_only=int((~b&a).sum()),neither=int((~b&~a).sum()))
