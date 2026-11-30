@@ -4,6 +4,14 @@ from harpq.micro_prefill import prefill_bill
 
 
 class PrefillBillTests(unittest.TestCase):
+    def test_each_ttft_pair_must_clear_threshold_no_pooling(self):
+        from harpq.micro_prefill import ttft_screen
+        cells={(g,k,r):(100,79) for g in (2,4) for k in ("wiki","play") for r in (0,1)}
+        self.assertTrue(ttft_screen(cells));cells[2,"play",1]=(100,80);self.assertTrue(ttft_screen(cells))
+        cells[2,"play",1]=(100,81);self.assertFalse(ttft_screen(cells))
+        del cells[4,"wiki",0]
+        with self.assertRaises(ValueError):ttft_screen(cells)
+
     def test_clock_crosses_both_orders_in_each_host_prompt_cell(self):
         from harpq.micro_prefill import clock_jobs
         jobs=clock_jobs();self.assertEqual(len(set(jobs)),16)

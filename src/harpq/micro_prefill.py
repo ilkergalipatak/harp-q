@@ -7,6 +7,12 @@ def clock_jobs():
            (("serial","layer") if j%2==0 else ("layer","serial"))]
     return first+[(1,g,a,key) for _,g,a,key in reversed(first)]
 
+def ttft_screen(pairs):
+    if set(pairs)!={(g,k,r) for r,g,_,k in clock_jobs()} or any(len(row)!=2 or
+            any(type(ns)!=int or ns<=0 for ns in row) for row in pairs.values()):
+        raise ValueError("missing, duplicate or invalid TTFT pair")
+    return all(5*layer<=4*serial for serial,layer in pairs.values())
+
 def verified_base(history,sources,expected):
     if not expected or history!=expected or sources!=["disk"]*len(expected):
         raise ValueError("wrong mandatory projection order, depth, tier or byte count")
