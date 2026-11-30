@@ -58,6 +58,19 @@ class Packed:
             self.dma_events=[(torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)) for _ in range(32)]
         self.scan_alloc=np.empty((14<<20)+4095,dtype="u1");o=(-self.scan_alloc.ctypes.data)%4096
         self.scan=self.scan_alloc[o:o+(14<<20)];self.scan.fill(0)
+        self.ahead=None
+        self.serial_exact=getattr(a,"serial_exact",False)
+        if self.serial_exact and (self.mode!="scan" or self.probe or getattr(a,"ahead",False) or getattr(a,"leaf_queue",None)):
+            raise ValueError("incompatible exact serial experiment")
+        self.queue=None
+        if getattr(a,"leaf_queue",None):
+            from harpq.leaf_queue import LeafQueue
+            if self.mode!="scan" or self.probe or getattr(a,"ahead",False):raise ValueError("incompatible queue arm")
+            self.queue=LeafQueue(a.leaf_queue,64)
+        if getattr(a,"ahead",False):
+            from harpq.qscan import OneAhead
+            if self.mode!="scan" or self.probe:raise ValueError("look-ahead needs ordinary scan")
+            self.ahead=OneAhead(self.scan,lambda fd,b:os.preadv(fd,[b],0))
         self.perm={};self.inv={};self.fixed={};self.staticmap={}
         self.offset=torch.arange(K,dtype=torch.int32,device="cuda")
         for i,(p,s) in maps.items():
@@ -76,6 +89,10 @@ class Packed:
     def begin(self):
         self.base.history.clear();self.base.sources.clear();self.ranked={};self.bills={}
         if self.probe:self.spans=[]
+        if self.ahead:
+            if self.ahead.pending is not None:raise ValueError("read crossed a token boundary")
+            self.look=[]
+        if self.queue:self.queue_bills=[]
 
     def pages(self,n,i,ids):
         if self.probe:t0=time.perf_counter_ns()
@@ -84,13 +101,30 @@ class Packed:
         if self.pending:self.event.synchronize();self.pending=False
         if self.probe:t1=time.perf_counter_ns()
         out=self.host.numpy().reshape(K,4096);fd=self.fds[n];idx=self.catalogs[n]
-        if self.mode=="scan":
+        if self.queue:
+            bill=self.queue.read(fd,out.reshape(-1),ids,idx.count)
+            calls,_,_,nr,_=bill;self.queue_bills.append([i,*bill])
+            for j,h in enumerate(ids):idx.verify(int(h),parents[h//32],out[j].tobytes(),self.crc)
+        elif self.mode=="scan" and not self.serial_exact:
             if self.probe:t2=time.perf_counter_ns()
-            nr=os.preadv(fd,[self.scan],0)
+            if self.ahead:
+                nr,cost=self.ahead.consume(n,fd)
+                if cost is not None:self.look.append([i,*cost])
+            else:nr=os.preadv(fd,[self.scan],0)
             if self.probe:t3=time.perf_counter_ns()
             if nr!=self.scan.size:raise OSError("short sequential residual")
             np.take(self.scan.reshape(-1,4096),ids,axis=0,out=out)
             if self.probe:t4=time.perf_counter_ns()
+            if self.ahead and i<31:
+                nxt=f"model.layers.{i+1}.mlp.up_proj"
+                if nxt in self.base.filled:
+                    from harpq.qleaf import HEAD
+                    catalog=self.catalogs[nxt];mat=self.mats[nxt]
+                    receipts=self.base.reader.receipts
+                    links=receipts.get((nxt,1,mat["sha"][1]),[])
+                    parents_ok=((nxt,0,mat["sha"][0]) in receipts and self.baseplan[nxt]==2 and
+                                b"".join(links)==catalog.data[HEAD.size:catalog.start])
+                    self.ahead.schedule(nxt,self.fds[nxt],resident=True,parents_ok=parents_ok)
             for j,h in enumerate(ids):idx.verify(int(h),parents[h//32],out[j].tobytes(),self.crc)
             if self.probe:t5=time.perf_counter_ns()
             calls=1
@@ -129,6 +163,8 @@ class Packed:
         return y
 
     def close(self):
+        if self.ahead:self.ahead.close()
+        if self.queue:self.queue.close()
         if self.pending:self.event.synchronize()
         self.base.close()
         for fd in self.fds.values():os.close(fd)
@@ -194,6 +230,10 @@ def run(a):
                 b=np.asarray(list(e.bills.values())).sum(0).tolist()
                 hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
                 items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
+                if e.ahead:
+                    if [v[0] for v in e.look]!=(list(range(1,32)) if t else []):raise ValueError("unpriced speculative read")
+                    items[-1]["look"]=e.look
+                if e.queue:items[-1]["leaf_queue"]=e.queue_bills
                 if e.probe:
                     from harpq.qscan import account
                     spans=[[*s,round(e.dma_events[s[0]][0].elapsed_time(e.dma_events[s[0]][1])*1e6)] for s in e.spans]
@@ -221,6 +261,8 @@ def run(a):
         if getattr(a,"host_study",False):
             result.update(host_study=True,threads=torch.get_num_threads(),host_kernel=sha256_file(a.host_down) if host_down else None)
             if result["threads"]!=8:raise ValueError("matched 8-thread study required")
+        if e.queue:result["leaf_queue_kernel"]=sha256_file(a.leaf_queue)
+        if e.serial_exact:result["serial_exact"]=True
         write(a.out/"result.json",result)
     finally:
         if rows is not None:rows.close()
@@ -234,4 +276,7 @@ if __name__=="__main__":
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
     p.add_argument("--page-probe",action="store_true")
+    p.add_argument("--ahead",action="store_true")
+    p.add_argument("--leaf-queue",type=Path)
+    p.add_argument("--serial-exact",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

@@ -21,14 +21,16 @@ def launch(a):
     if a.mode=="residency":
         jobs=[(f"{j}-{b}-{p}-{m}",b,m,j,p) for j,order in enumerate((ARMS,ARMS[::-1])) for b,p,m in order]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
-    elif a.mode in ("host-full","scan-clock"):
-        prefix,arms=("full",("gpu","host")) if a.mode=="host-full" else ("scan",("original","probe"))
+    elif a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial"):
+        prefix,arms={"host-full":("full",("gpu","host")), "scan-clock":("scan",("original","probe")),
+                     "scan-ahead":("look",("original","ahead")),"scan-queue":("queue",("ahead","exact")),
+                     "queue-serial":("same",("serial","exact"))}[a.mode]
         jobs=[(f"{prefix}-{j}-{path}","large","scan",j,"row") for j,order in
               enumerate((arms,arms[::-1])) for path in order]
     else:jobs=[(*v,None) for v in jobs]
     for tag,b,m,j,placement in jobs:
         out=a.study/tag
-        resume=a.mode in ("host-full","scan-clock")
+        resume=a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial")
         if resume and (out/"result.json").exists():continue
         out.mkdir(mode=0o700,exist_ok=resume);tmp=out/"tmp";tmp.mkdir(mode=0o700,exist_ok=resume)
         paths=[src,Path(sys.prefix),a.parent/"lib",a.crc,a.shared,maps,fit,*panels,a.packs/"manifest.json"]
@@ -56,11 +58,15 @@ def launch(a):
                 row_index=a.study/"rows.sha";cmd+=["--ro-bind",row_index,row_index]
                 argv+=["--row-index",row_index]
         if a.mode=="capture-down":argv+=["--capture-down"]
-        if a.mode in ("host-full","scan-clock"):
+        if resume:
             argv+=["--host-study"]
-            if a.mode=="scan-clock" or tag.endswith("-host"):
+            if a.mode!="host-full" or tag.endswith("-host"):
                 so=a.study/"host.so";cmd+=["--ro-bind",so,so];argv+=["--host-down",so]
             if tag.endswith("-probe"):argv+=["--page-probe"]
+            if tag.endswith("-ahead"):argv+=["--ahead"]
+            if tag.endswith("-serial"):argv+=["--serial-exact"]
+            if tag.endswith("-exact"):
+                lib=a.study/"leaf-queue.so";cmd+=["--ro-bind",lib,lib];argv+=["--leaf-queue",lib]
         cmd+=["--chdir",src,"--",sys.executable,"-u",*argv]
         with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),stdin=subprocess.DEVNULL,stdout=f,
@@ -69,6 +75,6 @@ def launch(a):
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())
