@@ -14,6 +14,13 @@ from harpq.k_requests import PANEL,WIRE
 from harpq.mistral_quality import token_losses
 from launch_k_wire import LONG_WIRE
 
+VERIFIED_LONG="65dc4dde86c887bf1fe4f57c08bc6258a48eefe1d6278d18ba28afbb27dfcdc8"
+
+
+def check_build(lines,digest,auth_curve):
+    need(lines==[WIRE+"  compat-short",LONG_WIRE+"  compat-long",digest+"  verify48"]
+         and (not auth_curve or digest==VERIFIED_LONG),"different incremental score verifier")
+
 
 def shared_loss(scores,row):
     """Next-token labels: first predicted target follows the 16-token prompt."""
@@ -29,12 +36,12 @@ def request(root,ids,row,h):
 def generate(a):
     ids=npfile(a.panel,PANEL);out=a.root/"q4-oracle"
     verified=(a.root/"verify-build.sha256").read_text().splitlines()
-    need(verified==[WIRE+"  compat-short",LONG_WIRE+"  compat-long",sha256_file(a.verifier)+"  verify48"]
-         and sha256_file(a.gguf)==GGUF,"not the verified control build or GGUF")
+    check_build(verified,sha256_file(a.verifier),a.auth_curve)
+    need(sha256_file(a.gguf)==GGUF,"different GGUF")
     out.mkdir(mode=0o700);files={}
     with wsl.gpu_lock(GPU):
         wsl.verify_cuda_mask(GPU);idle=wsl.check_idle(GPU)
-        for row in (0,2):
+        for row in ((1,3) if a.auth_curve else (0,2)):
             for h in ("common","own"):
                 tag=f"r{row}-{h}";raw,c,seq=request(a.root,ids[row],row,h)
                 n=len(c["tokens"]);err=out/(tag+".stderr");fp=out/(tag+".npy")
@@ -52,11 +59,10 @@ def generate(a):
 def audit(a):
     root=a.root;out=root/"q4-oracle";ids=npfile(a.panel,PANEL)
     p=json.loads((out/"proof.json").read_bytes());main=json.loads((root/"audit.json").read_bytes())
-    need((root/"verify-build.sha256").read_text().splitlines()==[
-        WIRE+"  compat-short",LONG_WIRE+"  compat-long",p["verifier"]+"  verify48"],"control build identity")
+    check_build((root/"verify-build.sha256").read_text().splitlines(),p["verifier"],a.auth_curve)
     verify_admission(GPU,p["idle"]);need([p[k] for k in ("gpu","gguf","panel")]==[GPU,GGUF,PANEL],"wrong replay")
     report={}
-    for row in (0,2):
+    for row in ((1,3) if a.auth_curve else (0,2)):
         for h in ("common","own"):
             tag=f"r{row}-{h}";f=p["files"][tag];raw,c,_=request(root,ids[row],row,h);err=out/(tag+".stderr")
             need(sha256_file(err)==f["stderr"] and "offloaded 14/33 layers to GPU" in err.read_text()
@@ -80,6 +86,7 @@ if __name__=="__main__":
     sub=p.add_subparsers(dest="action",required=True)
     for mode,extra in (("generate",("verifier","gguf")),("audit",())):
         q=sub.add_parser(mode)
+        q.add_argument("--auth-curve",action="store_true")
         for n in ("root","panel",*extra):q.add_argument(n,type=Path)
     a=p.parse_args()
     if a.action=="generate":generate(a)

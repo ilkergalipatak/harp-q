@@ -30,7 +30,7 @@ def replay(a):
     mapping={f"model.layers.{i}.{v}":f"blk.{i}.{k}.weight" for i in range(32) for k,v in ROLES.items()}
     e=Engine(a.packs,m["index"],mapping,native_checksum(a.lib));net,state,order=attach_k_model(a.packs,m,e)
     panel=npfile(a.panel,PANEL);files={}
-    for row in (0,2):
+    for row in ((1,3) if a.auth_curve else (0,2)):
         for h in ("common","own"):
             key=f"r{row}-{h}";p=a.wire/f"v0-g2-{key}-packet/stream/raw.json"
             r=json.loads(p.read_bytes());req=encode_request(panel[row].tolist(),48,h)
@@ -55,5 +55,6 @@ def replay(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("parent","packs","cert","panel","wire","lib","out"):p.add_argument(n,type=Path)
+    p.add_argument("--auth-curve",action="store_true")
     p.add_argument("hidden",nargs="+",type=Path);a=p.parse_args()
     with wsl.gpu_lock(GPU):replay(a)

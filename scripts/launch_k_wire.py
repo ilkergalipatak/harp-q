@@ -13,6 +13,14 @@ from launch_k_host import SEAL
 
 LONG_WIRE="013c77122d7cc605ffeed49b1956c4ef361f42fa9fb80a7284b478f4c0b41d2d"
 CURVE_PARENT="5a89627edc834e7883e29ec124fb416dce8a894ebe26d419f8f89f21a3a8ca45"
+from harpq.k_stripe import PARENT as AUTH_PRIMARY
+AUTH_SHORT="db62053a48750a35b8160214768d42ca77641befcad2e30ff19a777e3bcaac78"
+
+
+def auth_curve_qualified(proof):
+    clock=proof["summary"]["2"]["clock"]
+    return (proof["primary"]==AUTH_PRIMARY and proof["fixture"]==SEAL and clock["passed"] is True
+            and clock["gain"]>=.10 and len(clock["pairs"])==4 and min(clock["pairs"])>0)
 
 
 def curve_qualified(proof):
@@ -74,8 +82,9 @@ def spin_pairs():
                 yield f"w{rep}-g4-r{row}-{h}-{arm}-{policy}",row,h,arm,4
 
 
-def replicate_pairs():
-    cells=((0,"common"),(2,"own"),(2,"common"),(0,"own"))
+def replicate_pairs(auth_curve=False):
+    a,b=(1,3) if auth_curve else (0,2)
+    cells=((a,"common"),(b,"own"),(b,"common"),(a,"own"))
     for rep in (0,1):
         for row,h in (cells if rep==0 else reversed(cells)):
             i=cells.index((row,h))
@@ -85,13 +94,19 @@ def replicate_pairs():
 
 def launch(a):
     x,r=a.study,a.parent;src=x/"wire-src";prev=a.head_fixture or x;panel=prev/"panel/ids.npy"
-    primary=json.loads(bound_bytes((a.rep2 or a.spin_parent or x)/"audit.json",a.sha,1<<20))
+    primary=json.loads(bound_bytes((a.auth_curve or a.rep2 or a.spin_parent or x)/"audit.json",a.sha,1<<20))
+    long_run=bool(a.auth_curve or a.curve_from)
+    if a.auth_curve:
+        short=json.loads(bound_bytes(a.auth_curve/"wire-audit.json",AUTH_SHORT,1<<20))
+        if (not a.expand_lib or not a.head_fixture or a.sha!=AUTH_PRIMARY or a.curve_from or
+            not auth_curve_qualified(short) or 2 not in auth_budgets(primary,sha256_file(a.expand_lib))):
+            raise ValueError("requires sealed parallel first-read short comparison")
     if a.rep2 and (a.sha!=KEEP_PARENT or not a.head_fixture or not a.expand_lib):
         raise ValueError("replication needs the frozen 2 GiB path")
     if a.curve_from and (not a.rep2 or not curve_qualified(json.loads(bound_bytes(a.curve_from/"audit.json",CURVE_PARENT,1<<20)))):
         raise ValueError("48-token comparison needs the sealed short replication")
     if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
-    if a.native_auth:
+    if a.native_auth or a.auth_curve:
         budgets=auth_budgets(primary,sha256_file(a.expand_lib)) if a.expand_lib else set()
         eligible=a.head_fixture and budgets
     elif a.keep:
@@ -111,11 +126,12 @@ def launch(a):
         host_sha=CORRECTED_HOST if a.expand_lib else primary["host_sha"]
         if not a.host or sha256_file(a.host)!=host_sha:raise ValueError("host binary changed")
     if (not eligible or
-            [sha256_file(f) for f in (a.kernel,a.gguf,a.wire,panel)]!=[KERNEL,GGUF,LONG_WIRE if a.curve_from else WIRE,PANEL]):
+            [sha256_file(f) for f in (a.kernel,a.gguf,a.wire,panel)]!=[KERNEL,GGUF,LONG_WIRE if long_run else WIRE,PANEL]):
         raise ValueError("unqualified model, packet path or control")
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
-    for tag,row,h,arm,g in (replicate_pairs() if a.rep2 else spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
+    if a.auth_curve and seal!=SEAL:raise ValueError("wrong private fixture")
+    for tag,row,h,arm,g in (replicate_pairs(bool(a.auth_curve)) if a.rep2 or a.auth_curve else spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
         if a.native_auth and g not in budgets:continue
         if a.keep and g!=4:continue
         if a.window and g!=2:continue
@@ -128,7 +144,7 @@ def launch(a):
             cmd=[sys.executable,"-u","scripts/run_k_request.py",r,fixture/arm,cert,panel,a.lib,out,a.kernel,
                  *a.hidden,"--gib",str(g),"--row",str(row),"--arm","host-q8x2" if a.head_fixture else "pair",
                  "--fresh-history",h,"--wire"]
-            if a.curve_from:cmd+=["--curve48"]
+            if long_run:cmd+=["--curve48"]
             if a.head_fixture:
                 allowed.extend([a.host,a.llama_lib])
                 cmd+=["--host-lib",a.host,"--host-sha",host_sha,"--fused-head"]
@@ -137,7 +153,7 @@ def launch(a):
                     cmd+=["--window" if g==2 else "--attention-layout","--expand-lib",a.expand_lib,
                           "--expand-sha",primary["expand"] if a.keep else primary["expand_kernel"]]
                     if a.keep:cmd+=["--stage-budget","keep"]
-                    if a.native_auth:cmd+=["--native-auth","parallel"]
+                    if a.native_auth or a.auth_curve:cmd+=["--native-auth","parallel"]
                 if a.window:cmd.append("--window")
                 if a.layout:cmd.append("--attention-layout")
         else:
@@ -150,11 +166,14 @@ def launch(a):
         scope+=["--chdir",src,"--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
         if a.head_fixture:scope+=["--client-io"]
         if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
-        if a.keep or a.rep2 or a.native_auth:scope+=["--spin","default"]
-        scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"48" if a.curve_from else "8",h,str(g),d/"stream",*cmd]
+        if a.keep or a.rep2 or a.native_auth or a.auth_curve:scope+=["--spin","default"]
+        scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"48" if long_run else "8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
-            subprocess.run(scope,stdout=f,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,check=True,timeout=240)
+            proc=subprocess.run(scope,stdout=f,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,check=not a.auth_curve,timeout=240)
+        if proc.returncode:
+            print("FAILED",tag,proc.returncode,flush=True)
+            continue
         print("DONE",tag,flush=True)
 
 
@@ -169,5 +188,6 @@ if __name__=="__main__":
     sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path)
     sub.add_argument("--keep",action="store_true");sub.add_argument("--rep2",type=Path)
     sub.add_argument("--native-auth",action="store_true")
+    sub.add_argument("--auth-curve",type=Path,metavar="QUALIFIED_SHORT_AUTH_STUDY")
     p.add_argument("--curve-from",type=Path)
     launch(p.parse_args())
