@@ -16,20 +16,22 @@ PKG="e0aacf6ee07ea5d4420bba757fe930653e386ad7c5de2a92fdd48efc9f4cfce0"
 FIT="d431e6853e8b93caf55a77fa0145720bc3adcd6eaf3b6a981f049910b6c7d9f8"
 LIB="e96500ce029fc3181341680f3955010864aea2adf3d644c940eb79c02595840f"
 
-def archive(path,pin):
-    with np.load(BytesIO(bound_bytes(path,pin,2<<20)),allow_pickle=False) as z:
+def archive(path,pin,positions=12):
+    require(1<=positions<=63)
+    with np.load(BytesIO(bound_bytes(path,pin,positions*(176<<10))),allow_pickle=False) as z:
         x,c=z["logits"],z["choices"]
-    require(x.dtype==np.float32 and x.shape==(12,32000) and np.isfinite(x).all()
-            and c.dtype==np.uint16 and c.shape==(12,32,K))
+    require(x.dtype==np.float32 and x.shape==(positions,32000) and np.isfinite(x).all()
+            and c.dtype==np.uint16 and c.shape==(positions,32,K))
     return x,c
 
 
 def compare_outputs(x,c,reference):
     y,p=reference
+    require(x.shape==y.shape and c.shape==p.shape and c.shape[:2]==(len(x),32))
     e=x.astype("f8")-y
     mx=float(np.abs(e).max());rel=float((np.linalg.norm(e,axis=1)/np.linalg.norm(y,axis=1)).max())
     sets=ranks=pages=0;flips=[]
-    for t in range(12):
+    for t in range(len(x)):
         for i in range(32):
             same,order=page_equivalence(c[t,i],p[t,i])
             if not same:

@@ -1,10 +1,23 @@
 import unittest
+import sys
+from pathlib import Path
+import numpy as np
 
 from harpq.anchor_wire import encode_request, score_events
 from harpq.micro_wire import OwnStream
 
 
 class MicroWireTests(unittest.TestCase):
+    def test_page_set_difference_only_on_last_generated_position_is_not_missed(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+        try:from audit_qcompact import compare_outputs
+        finally:sys.path.pop(0)
+        x=np.ones((19,4),dtype="f4");c=np.zeros((19,32,1),dtype="u2")
+        other=c.copy();other[-1,7,0]=4
+        proof=compare_outputs(x,c,(x,other))
+        self.assertFalse(proof["passed"])
+        self.assertEqual(proof["flips"],[[18,7,1]])
+
     def exercise(self, answers, horizon):
         events=[]
         req=encode_request(list(range(16)), horizon, "own")
