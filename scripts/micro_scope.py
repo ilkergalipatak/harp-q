@@ -59,7 +59,7 @@ def observe_client(argv,request,gib,out,mode,library,seal,fixture=None,fixture_s
     return raw
 
 
-def supervise(gib,out,argv,*,wire=False,client=None):
+def supervise(gib,out,argv,*,wire=False,client=None,teacher=False):
     cg=cgroup(gib)
     def save(name,r):
         with (out/name).open("x") as f:json.dump(r,f,sort_keys=True)
@@ -75,7 +75,7 @@ def supervise(gib,out,argv,*,wire=False,client=None):
     elif wire:
         observation=observe(argv,sys.stdin.read(2048))
         save("stream.json",observation);rc=observation["rc"] or int("observation_error" in observation)
-    else:rc=subprocess.run(argv,stdin=subprocess.DEVNULL).returncode
+    else:rc=subprocess.run(argv,stdin=None if teacher else subprocess.DEVNULL).returncode
     delta={k:v-initial[k] for k,v in events().items()}
     save("scope-end.json",dict(**begin,end=time.monotonic_ns(),rc=rc,peak=int((cg/"memory.peak").read_text()),
                               events=delta,status=attempt_status(rc,delta)))
@@ -83,7 +83,8 @@ def supervise(gib,out,argv,*,wire=False,client=None):
 
 if __name__=="__main__":
     wire=sys.argv[3]=="--wire"
+    teacher=sys.argv[3]=="--teacher64"
     lengths={'--client':3,'--cold-client':5,'--native-cold-client':7}
     client=sys.argv[4:4+lengths[sys.argv[3]]] if sys.argv[3] in lengths else None
-    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4+len(client) if client else 4 if wire else 3:],
-                       wire=wire,client=client))
+    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4+len(client) if client else 4 if wire or teacher else 3:],
+                       wire=wire,client=client,teacher=teacher))

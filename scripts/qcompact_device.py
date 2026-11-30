@@ -196,6 +196,13 @@ class Packed:
 @torch.inference_mode()
 def run(a):
     wire=None
+    teacher=getattr(a,"teacher64",False)
+    if teacher:
+        import sys
+        from harpq.micro_teacher import Teacher64,parse_inputs
+        if (a.own_wire or not a.layer_prefill or a.host_gib not in (2,4) or
+                a.wiki.exists() or a.play.exists()):raise ValueError("invalid matched-history worker")
+        wire=Teacher64(parse_inputs(sys.stdin.read(2048)))
     if getattr(a,"own_wire",False):
         import sys
         from harpq.micro_wire import OwnStream
@@ -235,7 +242,7 @@ def run(a):
             host_down=HostDown(e.base,a.host_down);e.base.linear=host_down.linear
         net,state,order,_,shared=attach_shared(a.shared,idx,e,stream_input=rows is not None);torch.cuda.synchronize()
         init=time.perf_counter_ns()-start;rec={}
-        for key in (("own",) if wire else ("wiki","play") if a.rep==0 else ("play","wiki")):
+        for key in (("teacher",) if teacher else ("own",) if wire else ("wiki","play") if a.rep==0 else ("play","wiki")):
             cache=DynamicCache();e.reset();logits=[];choices=[];items=[]
             if getattr(a,"capture_down",False):
                 from harpq.qhost import DownWitness
@@ -299,6 +306,7 @@ def run(a):
                 if host_down:items[-1].update(host_dot_io=extra,repack_ns=host_down.repack_ns)
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
+            if teacher and (wire.pos!=64 or len(items)!=48):raise ValueError("short teacher run")
             if prefill is not None:rec[key]["prefill"]=prefill
             if getattr(a,"capture_down",False):
                 e.base.linear=linear
@@ -347,6 +355,7 @@ if __name__=="__main__":
     p.add_argument("--micro",action="store_true")
     p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
+    p.add_argument("--teacher64",action="store_true")
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
     p.add_argument("--serial-exact",action="store_true")
     p.add_argument("--client-mode",choices=("identity","cap"))

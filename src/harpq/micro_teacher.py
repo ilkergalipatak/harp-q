@@ -1,0 +1,36 @@
+"""Causal matched-history adapter; supervisor withholds the last scoring target."""
+import numpy as np
+from io import BytesIO
+from .lazy_experts import bound_bytes
+from .qconfirm import PANEL
+
+PANELS={'wiki':PANEL,'play':'5bbee6dc7787fae9c68822ebdb6b76f2986e7ad09011bb1d6dd1447e772c1a90'}
+
+
+def first_row(path,key):
+    a=np.load(BytesIO(bound_bytes(path,PANELS[key],1<<20)),allow_pickle=False)
+    if a.dtype!=np.int64 or a.shape!=(512,65):raise ValueError("wrong confirmation panel")
+    return a[0].tolist()
+
+
+def parse_inputs(text):
+    ids=list(map(int,text.split()))
+    if len(ids)!=64 or not all(0<=x<32000 for x in ids):raise ValueError("expected exactly 64 token IDs")
+    return ids
+
+
+class Teacher64:
+    def __init__(self,ids):
+        if len(ids)!=64 or not all(type(x) is int and 0<=x<32000 for x in ids):
+            raise ValueError("invalid fixed history")
+        self.history=tuple(ids);self.inputs=ids[:16];self.pos=None
+
+    def ready(self):
+        if self.pos is not None:raise ValueError("duplicate ready")
+        self.pos=0
+
+    def accept(self,pos,fed,predicted):
+        if (self.pos!=pos or not 0<=pos<len(self.inputs) or fed!=self.inputs[pos]
+                or type(predicted)!=int or not 0<=predicted<32000):raise ValueError("invalid teacher step")
+        self.pos+=1
+        if len(self.inputs)==self.pos<64:self.inputs.append(self.history[self.pos])

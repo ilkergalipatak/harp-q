@@ -13,6 +13,8 @@ from harpq.qlang import depth
 from qcompact_oracle import MANIFEST
 
 def launch(a):
+    teacher=a.mode=="teacher64"
+    if teacher!=bool(getattr(a,"quality_panels",None)):raise ValueError("teacher64 requires both sealed panels")
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
     paired_native=a.mode=='layer-client-cap' and fixture is not None
@@ -20,7 +22,7 @@ def launch(a):
         raise ValueError('native cold admission requires the registered profile and its SHA-256')
     if (fixture is None)!=(a.cold_seal is None) or fixture is not None and not client:
         raise ValueError("cold fixture and pinned seal are only valid together on a client run")
-    wire=client or a.mode in ("prompt-wire","layer-prefill","layer-clock")
+    wire=client or teacher or a.mode in ("prompt-wire","layer-prefill","layer-clock")
     if client:
         import re
         if a.client_library is None or not a.client_library.is_absolute() or not re.fullmatch('[0-9a-f]{64}',a.client_sha256 or ''):
@@ -49,7 +51,7 @@ def launch(a):
     elif client:
         jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
     elif wire:
-        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if a.mode=="prompt-wire"]
+        jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if teacher or a.mode=="prompt-wire"]
         jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
                  ((2,"wiki"),(4,"play"),(4,"wiki"),(2,"play"))]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
@@ -129,7 +131,14 @@ def launch(a):
         cmd+=["--chdir",src,"--"]
         if admission or wire:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
         stream={"stdin":subprocess.DEVNULL}
-        if wire:
+        if teacher:
+            from harpq.micro_teacher import first_row
+            key=tag.rsplit("-",1)[1]
+            ids=first_row(a.quality_panels[("wiki","play").index(key)],key)
+            stream={"input":" ".join(map(str,ids[:64])).encode("ascii")}
+            cmd+=["--teacher64"];argv+=["--teacher64"]
+            if b is not None:argv+=["--layer-prefill"]
+        elif wire:
             from io import BytesIO
             import numpy as np
             from harpq.anchor_wire import encode_request
@@ -151,14 +160,15 @@ def launch(a):
         with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),**stream,stdout=f,
                               stderr=subprocess.STDOUT,timeout=2700).returncode
-        if rc and client:raise RuntimeError(f"{tag} live client failed; retain original scope and client receipts")
+        if rc and (client or teacher):raise RuntimeError(f"{tag} failed; retain original scope and receipts")
         if rc and (admission or wire):
             print(tag,"failed",rc,"see original log and scope receipts",flush=True);continue
         if rc:raise RuntimeError((out/"log").read_text()[-2200:])
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64"))
+    p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
     p.add_argument("--cold-fixture",type=Path);p.add_argument("--cold-seal")
