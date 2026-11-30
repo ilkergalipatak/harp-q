@@ -3,12 +3,19 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from launch_k_wire import head_pairs, window_qualified, HEAD_PRIMARY
+from launch_k_wire import head_pairs, window_qualified, layout_qualified, HEAD_PRIMARY
 from measure_anchor_wire import capture
 from audit_k_wire import read_increments
 
 
 class WindowQualification(unittest.TestCase):
+    def test_layout_cannot_run_external_on_score_or_latency_failure(self):
+        r=dict(head=HEAD_PRIMARY,summary={"base-layout":{"passed":True}})
+        self.assertTrue(layout_qualified(r))
+        self.assertFalse(layout_qualified({**r,"head":"other"}))
+        r["summary"]["base-layout"]["passed"]=False
+        self.assertFalse(layout_qualified(r))
+
     def test_requires_sealed_matched_speed_and_memory_gate(self):
         rec=dict(primary=HEAD_PRIMARY,summary=dict(diagnostic_pass=True))
         self.assertTrue(window_qualified(rec))

@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [Mistral critical disk waits and two-job dense decode window](MISTRAL_K_STALL.md).**
+**Latest: [Mistral equal-byte attention placement, QKV and RAM row ablations](MISTRAL_K_PLACEMENT.md).**
+4 GiB/zero swap, GPU 0: grouping RAM attention inputs beat separate CPU
+calls but lost to the old GPU dispatch. Native GGML RAM rows preserved
+scores exactly and gained 5.40%, missing the 10% cutoff. Reassigning
+the same 2,831,155,200 host / 1,354,235,904 GPU projection bytes to keep
+attention on GPU cut weight H2D from 772,276,224 to 7,077,888 B/token;
+207.91 → 161.10 ms, passed every-score tolerance and all four pairs.
+Against hybrid b6000 Q4_K_M: 161.97 vs 57.95 ms/token; TTFT 13.04 vs
+4.86 s. No equal-total-VRAM or publication win. No new model download.
+36 fresh clients; four matching Mac/WSL audits; 768 passing Linux tests.
+Next: isolate cold authentication costs without dropping integrity; the
+4 GiB GPU/CPU path also still needs faster host FFN work. No jobs remain.
+
+**Previous: [Mistral critical disk waits and two-job dense decode window](MISTRAL_K_STALL.md).**
 At 2 GiB, the old consumer waited 429 ms/token for 58 authenticated disk
 bundles (147 ms read, 279 ms verify/materialize, 4 ms other; rounded).
 At 4 GiB warm reads and disk waits were zero. Two pending mandatory bundles

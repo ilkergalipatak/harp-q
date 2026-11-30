@@ -1,4 +1,4 @@
-"""Registered demand-filled RAM weights stay put; transient normalized input/output only."""
+"""Verified demand-filled RAM weights stay put; transient normalized input/output only."""
 from time import perf_counter_ns
 import numpy as np
 import torch

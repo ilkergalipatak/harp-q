@@ -9,7 +9,7 @@ from harpq.anchor_private import check_cold_pages
 from harpq.anchor_wire import encode_request,score_events
 from harpq.k_requests import PANEL,KERNEL,WIRE
 from k_wire_weights import packet_inventory,q4_inventory
-from launch_k_wire import design,head_pairs,window_qualified
+from launch_k_wire import design,head_pairs,window_qualified,layout_qualified
 
 
 def read_increments(samples,count,pid=None):
@@ -46,11 +46,13 @@ def match_head_state(actual,ref,raw):
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 
-def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False):
+def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False,layout=False):
     old=bounded(prior/"audit.json",PRIMARY)
     first=bounded(root/"audit.json",primary)
     heads=head_fixture is not None
-    if window:
+    if layout:
+        need(heads and layout_qualified(first) and first["fixture"]==seal,"ineligible placement")
+    elif window:
         need(heads and window_qualified(first) and first["fixture"]==seal,"ineligible window")
     else:
         eligible=(all(first["summary"][g]["head"]["parity"] and first["summary"][g]["combined"]["reference"]
@@ -61,6 +63,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False):
     records={};lines=[];scopes=set()
     for name,row,h,arm,g in (head_pairs() if heads else ((*t,4) for t in design())):
         if window and g!=2:continue
+        if layout and g!=4:continue
         lines.extend(["START "+name,"DONE "+name])
         base=root/"wire"/name;d=base/"stream";r=json.loads((d/"raw.json").read_bytes())
         verify_admission(GPU,r["idle"]);expected=encode_request(ids[row].tolist(),8,h)
@@ -88,6 +91,8 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False):
                 tag=f"d{name[1]}-g{g}-r{row}-{h}-host-q8x2-head"
                 need(("--window" in r["command"])==window and "--stall-trace" not in r["command"],"wrong window arm")
                 if window:tag=f"w{name[1]}-g{g}-r{row}-{h}-window"
+                need(("--attention-layout" in r["command"])==layout,"wrong layout")
+                if layout:tag=f"n{name[1]}-g{g}-r{row}-{h}-layout"
                 match_head(actual,bounded(root/"out"/tag/"packet/run.json",first["cases"][tag]["run"]),r)
             else:
                 ref_name=f"r{row}-{h}-4-ahead"
@@ -109,7 +114,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False):
     summary={}
     if heads:
         from harpq.k_transfer import gains
-        for g in ((2,) if window else (2,4)):
+        for g in ((4,) if layout else (2,) if window else (2,4)):
             by={arm:[records[k] for k,row,h,a,gg in head_pairs() if gg==g and a==arm] for arm in ("packet","q4")}
             clock=gains([v["gaps_ms"] for v in by["q4"]],[v["gaps_ms"] for v in by["packet"]])
             summary[g]=dict(clock=clock)
@@ -137,5 +142,6 @@ if __name__=="__main__":
     for n in ("root","prior","manifest"):p.add_argument(n,type=Path)
     p.add_argument("primary");p.add_argument("fixture")
     p.add_argument("--head-fixture",type=Path)
-    p.add_argument("--window",action="store_true")
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window),sort_keys=True,allow_nan=False))
+    group=p.add_mutually_exclusive_group();group.add_argument("--window",action="store_true")
+    group.add_argument("--layout",action="store_true")
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window,a.layout),sort_keys=True,allow_nan=False))
