@@ -14,7 +14,7 @@ from harpq.anchor_wire import encode_request, score_events
 from harpq.k_requests import PANEL
 from harpq.k_slab import SLAB
 from k_wire_weights import packet_inventory
-from launch_k_host import SEAL, copy_design, slab_design, validate_oom
+from launch_k_host import SEAL, attest_design, copy_design, slab_design, validate_oom
 from launch_k_wire import AUTH_PRIMARY, auth_budgets
 
 
@@ -40,6 +40,11 @@ def check_command(cmd, previous, tag, mode):
     need(cmd == expected, "changed option other than first-frame reader")
 
 
+def check_attest_pages(v):
+    from screen_k_attest import TABLE
+    need(v == dict(pin=TABLE,bytes=156232,page_size=4096,pages=39,after=0), "proof not cold or not the qualified file")
+
+
 def screening(plain, traced, limit):
     need(len(plain) == len(traced) == 4, "not four paired requests")
     complete = sum("failure" not in a and "failure" not in b for a, b in zip(plain, traced, strict=True))
@@ -54,7 +59,7 @@ def screening(plain, traced, limit):
                 traced_plain=ratio, host_share=share)
 
 
-def audit(root, parent, fixture, manifest, copy_study=False):
+def audit(root, parent, fixture, manifest, copy_study=False, attest_study=False):
     prior = bounded(parent / "audit.json", AUTH_PRIMARY)
     need(auth_budgets(prior, prior["expand_kernel"]) == {2, 4}, "unqualified first-read reference")
     index = bounded(manifest, MANIFEST)["index"]
@@ -62,8 +67,13 @@ def audit(root, parent, fixture, manifest, copy_study=False):
     inventory = packet_inventory(manifest)
     ids = npfile(fixture / "panel/ids.npy", PANEL)
     cases, lines, groups = {}, [], set()
-    design = copy_design if copy_study else slab_design
-    for tag, row, history, _, g, _ in design():
+    trials = copy_design() if copy_study else slab_design()
+    if attest_study:
+        from screen_k_attest import TABLE, SCREEN, budgets
+        limits = budgets(root)
+        need(not copy_study and limits, "ineligible attestation study")
+        trials = attest_design(limits)
+    for tag, row, history, _, g, _ in trials:
         mode = "parallel" if copy_study else tag.rsplit("-", 1)[1]
         traced = copy_study and tag.endswith("-trace")
         reference_tag = f"c{tag[1]}-g{g}-r{row}-{history}-parallel"
@@ -86,7 +96,15 @@ def audit(root, parent, fixture, manifest, copy_study=False):
         r = json.loads((packet / "run.json").read_bytes())
         cmd = raw["command"]
         need(not traced or cmd[-1] == "--copy-trace", "missing copy trace flag")
-        check_command(cmd[:-1] if traced else cmd, old_cmd, tag, mode)
+        enrolled = attest_study and mode == "attested"
+        if enrolled:
+            need(cmd[-3]=="--attestation" and Path(cmd[-2])==Path(cmd[8]).parents[2]/"fixture.hqat"
+                 and cmd[-1]==TABLE,"wrong sidecar client")
+            check_attest_pages(raw["cold_attestation"])
+            check_command(cmd[:-3],old_cmd,tag,"parallel")
+        else:
+            need("cold_attestation" not in raw,"control exposed attestation")
+            check_command(cmd[:-1] if traced else cmd, old_cmd, tag, mode)
         for idle in (raw["idle"], r["idle"]):
             verify_admission(GPU, idle)
         events = dict(v.split() for v in raw["memory_events"].splitlines())
@@ -111,12 +129,21 @@ def audit(root, parent, fixture, manifest, copy_study=False):
         first = r["steps"][0]
         cold = first["traffic"]
         record = first["scope"].get("slab")
-        slab_ledger(record, mode, index, cold)
+        slab_ledger(record, "parallel" if enrolled else mode, index, cold)
+        if enrolled:
+            witness=dict(table=TABLE,manifest=MANIFEST,bytes=156232,chunks=0)
+            need(r["initial"]["attestation"]==witness and r["initial"]["auth"]["frames"]==0,
+                 "decoder frame admitted before demand")
+            from harpq.k_witness import CHUNK
+            witness["chunks"]=sum((n+CHUNK-1)//CHUNK for name,k,_,_ in cold for n in index[name]["size"][:k])
+            need(witness["chunks"]==4400,"incomplete chunk inventory")
+        else:need("attestation" not in r["initial"],"unexpected sidecar")
         need(len(cold) == 224 and sum(k for _, k, _, _ in cold) == 480, "missing projection or stage")
         for i, (step, frozen) in enumerate(zip(r["steps"], ref["steps"], strict=True)):
             s = step["scope"]
             need(("cold_copy" in s) == (traced and i == 0), "missing or unplanned copy profiling")
-            need(s.get("slab") == record and ("slab" in s) == (mode != "parallel")
+            need((s.get("attestation")==witness if enrolled else "attestation" not in s)
+                 and s.get("slab") == record and ("slab" in s) == (mode in ("overlap","paced"))
                  and not s.get("cold_jobs") and "cold_profile" not in s
                  and s.get("expanded") == frozen["scope"].get("expanded")
                  and step["memory"] == frozen["memory"], "different warm path, GPU memory or native expansion")
@@ -156,8 +183,11 @@ def audit(root, parent, fixture, manifest, copy_study=False):
                 r["phases_ns"] = {k: mean(c["phases"][k] for c in arms["trace"])
                                   for k in ("read", "auth", "host", "device", "other")}
             continue
-        arms = {m: [cases[f"l{rep}-g{g}-r{row}-{h}-{m}"] for rep in (0, 1)
-                    for row, h in ((1, "own"), (3, "common"))] for m in ("parallel", "paced", "overlap")}
+        if attest_study and g not in limits:continue
+        prefix="a" if attest_study else "l"
+        modes=("parallel","attested") if attest_study else ("parallel","paced","overlap")
+        arms = {m: [cases[f"{prefix}{rep}-g{g}-r{row}-{h}-{m}"] for rep in (0, 1)
+                    for row, h in ((1, "own"), (3, "common"))] for m in modes}
         result = summary[g] = {}
         for m, records in arms.items():
             failed = sum("failure" in v for v in records)
@@ -167,12 +197,14 @@ def audit(root, parent, fixture, manifest, copy_study=False):
             gaps = [z for v in records for z in v["gaps"]]
             result[m] = dict(first=mean(v["first"] for v in records), forward=mean(v["forward"] for v in records),
                              warm=mean(gaps), p95=float(np.quantile(gaps, .95)), peak=max(v["peak"] for v in records))
-            if m != "parallel":
+            if m in ("overlap","paced"):
                 for key in ("read_ns", "overlap_ns", "slabs"):
                     result[m][key] = mean(v["slab"][key] for v in records)
-        result["contrasts"] = {f"{a}:{b}": paired(arms[a], arms[b], g << 30)
-                               for a, b in (("parallel", "overlap"), ("parallel", "paced"), ("paced", "overlap"))}
-    return dict(parent=AUTH_PRIMARY, seal=SEAL, cases=cases, summary=summary, formal_gate=False)
+        comparisons=(("parallel","attested"),) if attest_study else (("parallel","overlap"),("parallel","paced"),("paced","overlap"))
+        result["contrasts"] = {f"{a}:{b}": paired(arms[a], arms[b], g << 30) for a,b in comparisons}
+    result=dict(parent=AUTH_PRIMARY, seal=SEAL, cases=cases, summary=summary, formal_gate=False)
+    if attest_study:result.update(screen=SCREEN,table=TABLE,expand_kernel=prior["expand_kernel"])
+    return result
 
 
 if __name__ == "__main__":
@@ -180,4 +212,5 @@ if __name__ == "__main__":
     for n in ("root", "parent", "fixture", "manifest"):
         p.add_argument(n, type=Path)
     p.add_argument("--copy-study", action="store_true")
+    p.add_argument("--attest-study", action="store_true")
     print(json.dumps(audit(**vars(p.parse_args())), sort_keys=True, allow_nan=False))

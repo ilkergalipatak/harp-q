@@ -8,6 +8,43 @@ from harpq.integrity import crc32c
 
 
 class AttestTests(unittest.TestCase):
+    def test_screen_signature_follows_actual_demand_and_requires_every_frame_once(self):
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+        from screen_k_attest import demand_signature
+        table={("a",0):(b"",b"1"*32,b""),("a",1):(b"",b"2"*32,b""),("b",0):(b"",b"3"*32,b"")}
+        traffic=[("b",1,0,0),("a",2,0,0)]
+        self.assertEqual(demand_signature(table,traffic),sha256(b"3"*32+b"1"*32+b"2"*32).hexdigest())
+        for bad in (traffic[:1],traffic+traffic[:1]):
+            with self.assertRaises(ValueError):demand_signature(table,bad)
+
+    def test_external_trial_cannot_rescue_a_failed_internal_budget(self):
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+        from launch_k_wire import attest_budgets, AUTH_PRIMARY, SEAL
+        from screen_k_attest import SCREEN,TABLE
+        gate=lambda passed:dict(contrasts={"parallel:attested":dict(passed=passed)})
+        rec=dict(parent=AUTH_PRIMARY,seal=SEAL,screen=SCREEN,table=TABLE,expand_kernel="abc",
+                 summary={"2":gate(False),"4":gate(True)})
+        self.assertEqual(attest_budgets(rec,"abc"),{4})
+        for k in ("parent","seal","screen","table","expand_kernel"):
+            self.assertFalse(attest_budgets({**rec,k:"bad"},"abc"))
+
+    def test_gpu_gate_requires_frozen_screen_both_arms_and_cold_table(self):
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+        from launch_k_host import attest_design
+        from audit_k_slab import check_attest_pages
+        trials=list(attest_design({2}))
+        self.assertEqual(len(trials),8)
+        self.assertEqual(set(t[4] for t in trials),{2})
+        modes=lambda rep:[t[0].rsplit("-",1)[1] for t in trials if t[1]==1 and t[0][1]==str(rep)]
+        self.assertEqual(set(modes(0)),{"parallel","attested"});self.assertEqual(modes(1),modes(0)[::-1])
+        from screen_k_attest import TABLE
+        raw=dict(pin=TABLE,bytes=156232,page_size=4096,pages=39,after=0)
+        check_attest_pages(raw)
+        for k,v in (("after",1),("bytes",0),("pin","0"*64),("pages",38)):
+            with self.assertRaises(ValueError):check_attest_pages({**raw,k:v})
     def test_only_complete_consistent_savings_qualify_for_a_gpu_run(self):
         import sys
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))

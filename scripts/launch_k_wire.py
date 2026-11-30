@@ -15,6 +15,16 @@ LONG_WIRE="013c77122d7cc605ffeed49b1956c4ef361f42fa9fb80a7284b478f4c0b41d2d"
 CURVE_PARENT="5a89627edc834e7883e29ec124fb416dce8a894ebe26d419f8f89f21a3a8ca45"
 from harpq.k_stripe import PARENT as AUTH_PRIMARY
 AUTH_SHORT="db62053a48750a35b8160214768d42ca77641befcad2e30ff19a777e3bcaac78"
+ATTEST_PRIMARY="3c161d1fadb1686ffc3c38b6b3afd92938ee49aad39e543ba3395a1245b61420"
+
+
+def attest_budgets(receipt,sha):
+    from screen_k_attest import SCREEN,TABLE
+    if any(receipt.get(k)!=v for k,v in (("parent",AUTH_PRIMARY),("seal",SEAL),("screen",SCREEN),
+                                           ("table",TABLE),("expand_kernel",sha))):
+        return set()
+    return {int(g) for g,v in receipt["summary"].items() if g in ("2","4")
+            and v["contrasts"]["parallel:attested"]["passed"] is True}
 
 
 def auth_curve_qualified(proof):
@@ -106,7 +116,12 @@ def launch(a):
     if a.curve_from and (not a.rep2 or not curve_qualified(json.loads(bound_bytes(a.curve_from/"audit.json",CURVE_PARENT,1<<20)))):
         raise ValueError("48-token comparison needs the sealed short replication")
     if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
-    if a.native_auth or a.auth_curve:
+    if a.attest:
+        from screen_k_attest import TABLE
+        budgets=attest_budgets(primary,sha256_file(a.expand_lib)) if a.expand_lib else set()
+        eligible=(a.sha==ATTEST_PRIMARY and a.head_fixture and budgets and not long_run
+                  and sha256_file(x/"fixture.hqat")==TABLE)
+    elif a.native_auth or a.auth_curve:
         budgets=auth_budgets(primary,sha256_file(a.expand_lib)) if a.expand_lib else set()
         eligible=a.head_fixture and budgets
     elif a.keep:
@@ -130,9 +145,9 @@ def launch(a):
         raise ValueError("unqualified model, packet path or control")
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
-    if a.auth_curve and seal!=SEAL:raise ValueError("wrong private fixture")
+    if (a.auth_curve or a.attest) and seal!=SEAL:raise ValueError("wrong private fixture")
     for tag,row,h,arm,g in (replicate_pairs(bool(a.auth_curve)) if a.rep2 or a.auth_curve else spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
-        if a.native_auth and g not in budgets:continue
+        if (a.native_auth or a.attest) and g not in budgets:continue
         if a.keep and g!=4:continue
         if a.window and g!=2:continue
         if a.layout and g!=4:continue
@@ -153,7 +168,10 @@ def launch(a):
                     cmd+=["--window" if g==2 else "--attention-layout","--expand-lib",a.expand_lib,
                           "--expand-sha",primary["expand"] if a.keep else primary["expand_kernel"]]
                     if a.keep:cmd+=["--stage-budget","keep"]
-                    if a.native_auth or a.auth_curve:cmd+=["--native-auth","parallel"]
+                    if a.native_auth or a.auth_curve or a.attest:cmd+=["--native-auth","parallel"]
+                    if a.attest:
+                        allowed.append(x/"fixture.hqat")
+                        cmd+=["--attestation",x/"fixture.hqat",TABLE]
                 if a.window:cmd.append("--window")
                 if a.layout:cmd.append("--attention-layout")
         else:
@@ -166,7 +184,7 @@ def launch(a):
         scope+=["--chdir",src,"--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
         if a.head_fixture:scope+=["--client-io"]
         if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
-        if a.keep or a.rep2 or a.native_auth or a.auth_curve:scope+=["--spin","default"]
+        if a.keep or a.rep2 or a.native_auth or a.auth_curve or a.attest:scope+=["--spin","default"]
         scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"48" if long_run else "8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
@@ -188,6 +206,7 @@ if __name__=="__main__":
     sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path)
     sub.add_argument("--keep",action="store_true");sub.add_argument("--rep2",type=Path)
     sub.add_argument("--native-auth",action="store_true")
+    sub.add_argument("--attest",action="store_true",help="only internally qualified HQAT budgets")
     sub.add_argument("--auth-curve",type=Path,metavar="QUALIFIED_SHORT_AUTH_STUDY")
     p.add_argument("--curve-from",type=Path)
     launch(p.parse_args())

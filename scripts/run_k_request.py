@@ -15,6 +15,7 @@ class TransferMonitor(PathMonitor):
             s["transfer"]=self.engine.stats()
             r=self.engine.reader
             if hasattr(r,"auth_receipt"):s["auth"]=r.auth_receipt()
+            if hasattr(r,"attest_receipt"):s["attestation"]=r.attest_receipt()
             if hasattr(r,"slab_receipt"):s["slab"]=r.slab_receipt()
             if getattr(r,"report",None) and r.report["reads"]:s["cold_profile"]=r.finish()
             if getattr(self.engine,"cold_jobs",None):
@@ -49,12 +50,15 @@ if __name__ == "__main__":
     p.add_argument("--cold",choices=("profile","sha","pipe","both"),help="only the initial compulsory projection reads")
     p.add_argument("--native-auth",choices=("serial","parallel","paced","overlap"),help="count first-read checks with native prefill fixed")
     p.add_argument("--copy-trace",action="store_true",help="time serial cold read/verify and pageable host staging/upload calls")
+    p.add_argument("--attestation",nargs=2,metavar=("TABLE","PUBLISHER_PIN"))
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
     p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
+    if a.attestation and (a.native_auth!="parallel" or a.copy_trace or a.stripe):
+        p.error("enrollment study requires the qualified parallel-auth configuration")
     if a.copy_trace and (a.native_auth!="parallel" or a.stripe or a.curve48):
         p.error("copy trace requires the unmodified short, parallel-auth client")
     if a.stripe and not (a.native_auth=="parallel" and a.gib==4 and a.attention_layout):
@@ -144,7 +148,11 @@ if __name__ == "__main__":
                         cls=RowResident
                     opts.update(host_lib=a.host_lib,host_sha=a.host_sha,host_mode=a.arm[5:])
             reader=WitnessReader
-            if a.native_auth:
+            if a.attestation:
+                from harpq.k_attest import attested_reader
+                from run_k_aux_memory import MANIFEST
+                reader=attested_reader(Path(a.attestation[0]),a.attestation[1],MANIFEST)
+            elif a.native_auth:
                 if a.native_auth in ("paced","overlap"):
                     from harpq.k_slab import slab_reader
                     reader=slab_reader(a.native_auth)

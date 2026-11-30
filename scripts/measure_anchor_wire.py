@@ -58,6 +58,17 @@ def main(a):
             from k_wire_weights import cold_view
             root,seal=a.k_fixture
             cold=cold_view(Path(root),seal,"packet" if child_locks else "q4")
+        table_cold=None
+        if child_locks and "--attestation" in a.command:
+            import mmap,stat
+            from anchor_private_weights import resident
+            from budget_scope import cold_private
+            path,pin=a.command[a.command.index("--attestation")+1:][:2];p=Path(path)
+            if p.name!="fixture.hqat" or not os.statvfs(p).f_flag & os.ST_RDONLY or stat.S_IMODE(p.stat().st_mode)!=0o400:
+                raise ValueError("expected read-only private attestation")
+            pages=cold_private(p.parent,[p]);n,after=resident(p)
+            if n!=pages or after:raise ValueError("attestation not cold")
+            table_cold=dict(pin=pin,bytes=p.stat().st_size,page_size=mmap.PAGESIZE,pages=pages,after=after)
         io=[] if getattr(a,"client_io",False) else None
         spin=dict(policy=a.spin) if getattr(a,"spin",None) else None
         with (a.out/'stderr').open('xb') as err:launch,events,rc=capture(a.command,request,err,io=io,spin=spin)
@@ -68,6 +79,7 @@ def main(a):
              memory_events=(g/'memory.events').read_text(),client_vram_cap=None,filesystem_cold_verified=False)
     if cold is not None:raw.update(cold=cold,filesystem_cold_verified=True,swap_current=int((g/'memory.swap.current').read_text()))
     if io is not None:raw["client_io"]=io
+    if table_cold is not None:raw["cold_attestation"]=table_cold
     if spin is not None:raw["spin"]=spin
     with (a.out/'raw.json').open('x') as f:json.dump(raw,f,sort_keys=True)
     if rc:raise RuntimeError(f'child failed ({rc}); retained raw events and stderr')
