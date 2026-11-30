@@ -24,6 +24,11 @@ skor ve rota eşleşti. Aynı motorun sıfır-önbellek kontrolüne göre ortala
 decode gecikmesi %24,56, p95 %20,76 azaldı. [İkinci fiziksel bütçede](GRANITE_SECOND_BUDGET.md)
 (224/288 MiB) aynı kısa istemlerde düşüş %14,86 ve %12,38; mutlak frekans
 ortalaması ise ilk bütçedeki 541,17 yerine 607,53 ms/token.
+[Aynı frekans önbelleğini koruyarak okumaları birleştirmek](GRANITE_COALESCED.md),
+uzman dosya/H2D baytını ve sonuçları değiştirmeden aynı 16 kısa istemde
+ortalama/p95'i dar bütçede %20,35/%20,94, genişte %20,80/%21,17 düşürdü.
+[Q8_0 dış kalite kontrolü](GRANITE_Q8_CONTROL.md) dört koşulun üçünde geçti;
+ortak eşdeğerlik eşiği geçilmedi.
 Bunları dış sisteme karşı iki eş bütçeli kalite–gecikme sonucu olarak sayma.
 
 ### Kısa istek: dosyanın hangi kısmını gerçekten okuduk?

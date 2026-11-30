@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite second physical budget](GRANITE_SECOND_BUDGET.md).**
+**Latest (2026-11-30): [Granite direct extent clocks](GRANITE_COALESCED.md)
+and [external Q8_0 quality control](GRANITE_Q8_CONTROL.md).** Same 16 short
+requests, one 4090, unchanged cache/precision, guest bytes, quantized logits
+and routes. Combining only the missing stages cut mean/p95 from 611.16/640.26
+to 486.77/506.21 ms/token at 224/288 MiB; 553.45/591.89 to 438.32/466.56
+at 384/320 MiB. A later missing-backing-file fix passed both-budget GPU
+requalification but is not the timed build. Q8_0 matched the ±1% reciprocal
+quality gate on 3/4 cells; warm A upper HARP/Q8 = 1.010968. No externally
+matched speed claim. [Clock pins](evidence/granite-layout.sha256),
+[quality pins](evidence/granite-q8.sha256); both reports replayed on Mac.
+Next: repeat the clock on the corrected release, then freeze a longer
+independent workload. Do not reopen conventional recipe search or held-out
+quality on these development results.
+
+**Previous (2026-11-30): [Granite second physical budget](GRANITE_SECOND_BUDGET.md).**
 At 224 MiB host, zero swap, 288 MiB engine, the 1-GPU/2-RAM frequency
 map reduced mean/p95 713.55/722.06 → 607.53/632.66 ms/token, with 16/16
 paired wins and exact reference scores/routes. Expert file/H2D savings

@@ -1,6 +1,6 @@
 # Granite: coalesce selected expert stages without reading unselected bytes
 
-Prospective engineering ablation, not a result. The [storage-only
+The following protocol was frozen before measurement; the results follow below. The [storage-only
 diagnosis](GRANITE_GGUF.md#storage-only-diagnosis) found hundreds of file
 opens per token on two old requests. The native Granite worker still opens
 and reads each selected stage separately. Test the actual full model: can
@@ -60,6 +60,76 @@ original was changed. All 1,536 projection extents were reopened and hashed;
 requires all four original images when exporting the full research pack
 and refuses to replace an existing output.
 
-There is **no coalesced native decoder timing yet**. Next: implement the
-opt-in direct reader and actual call counters, qualify fallback and corruption,
-then run the frozen full-model protocol above.
+## Physical qualification
+
+The measured native worker at commit `55e8346` supports both readers in the
+same executable per memory envelope. Separate-stage mode opens the original
+files; extent mode uses one aligned `O_DIRECT` pread for the missing byte
+range in the selected projection. Both read the sealed inventory; neither
+scans the whole pack, needs the derived bundle manifest, or fetches
+unselected experts during inference. Both check the pinned per-stage digest,
+stripe identities, parent chain, payload SHA/CRC and zero padding.
+The normal inference flags retain the original layout.
+
+The standalone Linux reader control checked W2/W4/W6/W8 for input and output
+projections against the original authenticated files. It verified the W8
+suffix's nonzero offset, accepted complete truncated prefixes, and rejected
+a missing disk base, a partial last stage, corrupted requested data, an
+incorrect retained parent and a different expert's valid file. A corrupt
+unrequested W8 suffix did not change W6. The separate disappearing-file
+case is distinguished from these controls below.
+
+All **four** qualification arms physically reproduced the forecast table,
+including opens, successful preads, bytes and sum of byte offsets for every
+token. W6 on-device hits incurred no expert file read. For each arm the
+112 measured model score rows, 2,688 ordered layer routes and 43,008
+projection fetches matched the quantized reference/replay. Warm-ups were
+also checked, but not included in the table.
+
+## Complete-file clock
+
+RTX 4090 GPU 0, driver 610.88, WSL2/ext4, CUDA 12.9, G++ 12, SM89,
+batch one. Same four input IDs plus three greedy continuation IDs per
+request as in the [workload freeze](GRANITE_WORKLOAD16.md). Each process
+warms on the two older requests, then measures eight. Request-local expert
+cache and GPU KV reset per request. Report the last three forwards only;
+include synchronous score copy and normal projection trace work, exclude
+startup. Four ABBA periods, 96 intervals per arm/limit but 16 paired
+prompts. These are not long-context or external serving timings.
+
+| Host / engine cap (MiB) | Mean, stages → extents (ms/token) | p95, stages → extents (ms/token) | Upper 95% paired mean ratio | Faster prompt means | Peak timed host / tracked engine (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 224 / 288 | 611.16 → 486.77 (−20.35%) | 640.26 → 506.21 (−20.94%) | 0.7991 | 16/16 | 184.82 / 275.98 |
+| 384 / 320 | 553.45 → 438.32 (−20.80%) | 591.89 → 466.56 (−21.17%) | 0.8054 | 16/16 | 245.32 / 305.23 |
+
+Both registered gates passed. Chronological period means (ms/token):
+609.65, 484.99, 488.55, 612.66 at the tight cap; 563.00, 439.20,
+437.44, 543.89 at the wide cap. This compares **two layouts of the same
+frequency-cache engine**. It is not a second comparison to zero cache;
+do not add these percentages to the earlier cache gains. The measured
+benefit is fewer file operations at unchanged guest-requested expert bytes,
+not lower physical NAND traffic or less expert H2D. The engine cap is
+tracked device memory, not the full driver footprint.
+
+**Reader failure control after timing.** If an entire projection file
+disappeared after W6 was authenticated and retained, the original reader
+failed even though it could still execute W6. The new regression first
+failed on the measured version; the fix accepts only ENOENT when a verified
+prefix is already held. No read occurs then. Without a base it still fails;
+a symlink or damaged frame is not treated as a missing residual. Both real
+projection fixture controls passed. The corrected binaries were separately
+requalified on GPU 0 in four workers covering both budgets and all 16
+requests; dense scores, ordered routes, per-fetch trace and range counters
+matched the original extent qualifications. The clock table belongs to
+the **original complete-file binaries**, not this post-fix rerun.
+
+**Reproduction.** Archive: `progressive-1/native-granite-v1/coalesced-v1`.
+The [ledger](evidence/granite-layout.sha256) pins both measured binaries,
+24 worker receipts, both corrected binaries, four new qualification receipts
+and the failure controls. From the archive, `sha256sum -c` the ledger.
+With the sibling frozen workload and reference inputs present,
+`PYTHONPATH=src:scripts python scripts/granite_layout_report.py ARCHIVE LEDGER pair`
+revalidates all 24 original scopes and their chronological separation. The
+independent Mac replay produced the same report hash as WSL. Only execution
+on the 4090 supplied latency. Next: repeat the registered clock with the
+corrected release, then test independent, longer requests before generalizing.
