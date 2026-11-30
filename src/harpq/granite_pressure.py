@@ -43,13 +43,19 @@ def position_excess(candidate,harp):
 
 
 def compare_panel(native, harp, candidate, label="q4"):
-    if label not in ("q4","q6"):raise ValueError("unregistered comparator")
+    if label not in ("q4","q6","q8"):raise ValueError("unregistered comparator")
     forward = quality_delta(candidate, harp, 64)
     reverse = quality_delta(harp, candidate, 64)
     return {"ppl":{k:float(np.exp(np.mean(a, dtype=np.float64))) for k,a in
                    (("native",native),("harp",harp),(label,candidate))},
             label+"_vs_native":quality_delta(candidate,native,64),label+"_vs_harp":forward,
             "harp_vs_"+label:reverse,"equivalent":forward["pass_1pct"] and reverse["pass_1pct"]}
+
+
+def q8_gate(panels):
+    if set(panels)!={"A0","A8","B0","B8"}:raise ValueError("incomplete external comparison")
+    cells={k:compare_panel(*v,"q8") for k,v in panels.items()}
+    return dict(cells=cells,equivalent=all(v["equivalent"] for v in cells.values()),distinct_targets=8192)
 
 
 def inspect_log(log, mib):

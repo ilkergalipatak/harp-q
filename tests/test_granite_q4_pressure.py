@@ -4,6 +4,16 @@ from harpq.granite_pressure import compare_panel, envelope, inspect_log, admissi
 
 
 class Q6ComparisonTests(unittest.TestCase):
+    def test_q8_requires_reciprocal_equivalence_in_every_context(self):
+        from harpq.granite_pressure import q8_gate
+        a=np.ones((64,64));panels={k:(a,a,a) for k in ("A0","A8","B0","B8")}
+        self.assertTrue(q8_gate(panels)["equivalent"])
+        panels["B8"]=(a,a,a-.0101)
+        r=q8_gate(panels);self.assertFalse(r["equivalent"])
+        self.assertGreater(r["cells"]["B8"]["harp_vs_q8"]["upper95_ratio"],1.01)
+        del panels["A0"]
+        with self.assertRaises(ValueError):q8_gate(panels)
+
     def test_suffix_uses_63_targets_per_window_for_the_registered_bootstrap(self):
         from harpq.granite_progressive import quality_delta
         a=np.ones((64,64));b=a.copy();b[:,0]+=2
