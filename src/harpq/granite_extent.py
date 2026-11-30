@@ -37,6 +37,15 @@ def check_ranges(trace,layout,observed):
     if list(observed)!=[counts,counts,int(file.sum()),offsets]:raise ValueError("physical call ledger differs")
 
 
+def verify_study_order(rows):
+    end=0;seen=set()
+    for group,a,b in rows:
+        if group in seen or not 0<a<b or a<end:raise ValueError("overlap, wrong order or reused scope")
+        seen.add(group);end=b
+    if len(seen)!=24:raise ValueError("incomplete two-budget study")
+    return len(seen)
+
+
 def bundle(source,dest,layer,expert,part,pins):
     """Emit an immutable derived extent only after all four original images verify."""
     if len(pins)!=4:raise ValueError("expected four stage digests")

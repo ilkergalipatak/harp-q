@@ -4,11 +4,18 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
 
-from harpq.granite_extent import bundle,span,check_ranges
+from harpq.granite_extent import bundle,span,check_ranges,verify_study_order
 from harpq.granite_rtn_wire import projection_bill
 
 
 class GraniteExtentTests(unittest.TestCase):
+    def test_no_cross_budget_overlap_or_worker_reuse(self):
+        rows=[(str(i),10*i+1,10*i+10) for i in range(24)]
+        self.assertEqual(verify_study_order(rows),24)
+        for changed in (rows[:-1],rows[:4]+[("4",39,50)]+rows[5:],
+                        rows[:-1]+[("0",231,240)],rows[4:8]+rows[:4]+rows[8:]):
+            with self.assertRaises(ValueError):verify_study_order(changed)
+
     def test_physical_calls_and_offsets_not_just_payload_bytes(self):
         a,h=projection_bill("input",3);b,j=projection_bill("output",3);c,k=projection_bill("output",4)
         trace=np.array([[0,5,0,3,3,a,h,0],[0,5,1,4,4,c-b,k,2],[0,9,1,3,3,0,0,1]])

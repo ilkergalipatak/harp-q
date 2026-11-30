@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from audit_granite_control import read,require
 from audit_granite_workload import wave
-from harpq.granite_extent import check_ranges
+from harpq.granite_extent import check_ranges,verify_study_order
 from harpq.granite_workload import clock_panel
 
 FORECAST={"tight":(48822,16054,11922997248,11727667200),"wide":(42126,14368,10277388288,10987732992)}
@@ -59,7 +59,24 @@ def run(root,ledger,budget,clock):
     return out
 
 
+def pair(root,ledger):
+    """Require the two qualifications and clocks to be disjoint, in the registered order."""
+    reports={b:run(root,ledger,b,True) for b in ("tight","wide")}
+    intervals=[]
+    for phase in ("qualification","periods"):
+        for budget,r in reports.items():
+            seq=list(r[phase].items()) if phase=="qualification" else list(enumerate(r[phase]))
+            for tag,v in seq:
+                clock=phase=="periods";order=(1,0) if clock and tag%2 else (0,1)
+                prefix=f"p{tag}" if clock else "q-"+tag
+                for k,h in zip(order,v["workers"],strict=True):
+                    d=root/budget/f"{prefix}-{k}";w=read(d/"period.json",h);a,b=w["interval_ns"]
+                    intervals.append((w["group"],a,b))
+    return dict(budgets=reports,distinct_scopes=verify_study_order(intervals))
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("root",type=Path);p.add_argument("ledger",type=Path)
-    p.add_argument("budget",choices=("tight","wide"));p.add_argument("--clock",action="store_true");a=p.parse_args()
-    print(json.dumps(run(a.root,a.ledger,a.budget,a.clock),sort_keys=True,allow_nan=False))
+    p.add_argument("budget",choices=("tight","wide","pair"));p.add_argument("--clock",action="store_true");a=p.parse_args()
+    result=pair(a.root,a.ledger) if a.budget=="pair" else run(a.root,a.ledger,a.budget,a.clock)
+    print(json.dumps(result,sort_keys=True,allow_nan=False))
