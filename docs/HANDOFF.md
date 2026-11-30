@@ -22,6 +22,11 @@ identical Mac replay, Linux 1,081 Python tests passed. Next Mistral gate:
 native private client cap plus equivalent cold-file qualification for both
 engines; do not substitute the old static HARP package.
 
+The matched [private cold-file procedure](MISTRAL_NATIVE_PAYLOAD.md#private-cold-file-qualification-not-a-clock)
+is now registered for the same HARP and Q4 clients. New WSL archive:
+`qconfirm.935ocF/micro-cold-client-v1`. Preserve failures, check the two
+complete page censuses and output parity; no speed claim from this run.
+
 **Marian vs [folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
 eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic
 was 1.953× slower per free sentence and 1.904× per matched teacher

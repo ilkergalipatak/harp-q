@@ -23,7 +23,7 @@ def observe(argv,request):
         except ValueError as e:raw["observation_error"]=str(e)
     return raw
 
-def observe_client(argv,request,gib,out,mode,library,seal):
+def observe_client(argv,request,gib,out,mode,library,seal,fixture=None,fixture_seal=None):
     import os
     import platform
     from anchor_live_client import capture,snapshot
@@ -38,6 +38,10 @@ def observe_client(argv,request,gib,out,mode,library,seal):
         raw['client_library_sha256']=seal
         raw['executable_sha256']=sha256_file(Path(argv[0]))
         raw['pre']=snapshot(gpu) if mode=='cap' else None
+        if fixture is not None:
+            from micro_cold_scope import qualify
+            raw['cold']=qualify(fixture,fixture_seal,argv)
+            raw['cold_observed_ns']=time.monotonic_ns()
         capture(argv,request,gpu,mode,raw['pre'],out,raw,lambda *_:None)
         if raw['rc']:raise ValueError('model process did not finish')
         raw['candidate']=candidate_receipt(raw,json.loads((out/'result.json').read_text()),gib,seal)
@@ -70,6 +74,6 @@ def supervise(gib,out,argv,*,wire=False,client=None):
 
 if __name__=="__main__":
     wire=sys.argv[3]=="--wire"
-    client=sys.argv[4:7] if sys.argv[3]=="--client" else None
-    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[7 if client else 4 if wire else 3:],
+    client=sys.argv[4:7] if sys.argv[3]=="--client" else sys.argv[4:9] if sys.argv[3]=="--cold-client" else None
+    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4+len(client) if client else 4 if wire else 3:],
                        wire=wire,client=client))

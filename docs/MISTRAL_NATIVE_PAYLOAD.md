@@ -125,3 +125,29 @@ Source `013a215`, WSL `qconfirm.935ocF/micro-client-wiki-v1`; Linux 1,081
 Python tests passed, including the real Linux credential channel. Next:
 authenticate both cold weights and actual clients with the **same**
 preconfigured 2,560 MiB native cap before opening the external timing study.
+
+### Private cold-file qualification (not a clock)
+
+Freeze the model, four-token WikiText request, physical GPU 0, two host
+budgets, previous Q4 executable and order as in the identity run. Change
+one condition on HARP: clone the 877 files of the actual eight-page
+candidate to fresh private inodes. Never evict a shared original or drop
+system-wide caches. Reuse Q4's sealed private GGUF; recheck it in fresh
+processes. No downloads, tuning, replacement of failed scopes, or speed
+inference. This tests the guest filesystem page cache, **not** Windows,
+controller or NAND cache state.
+
+- Run the inventory command above with `--private-harp NEW_ABSOLUTE_DIR`
+  instead of `--verify`; pin its printed inode-seal SHA before launching.
+  It copies 5,912,998,326 B plus metadata; the Q4 file is not recopied.
+- Add `--cold-fixture DIR --cold-seal SHA` to the two-budget HARP client
+  launcher. Only the private model and its worker aliases are mounted.
+  The supervisor verifies each visible input is read-only and has the
+  sealed inode. After hashing every copy, evict only that copy's pages.
+  A second, separate `mincore` census must find zero resident pages in
+  **every** file immediately before launching the actual client.
+- Run the two Q4 identity scopes and audit exactly as above, passing the
+  same two cold-fixture options to the audit. Require unchanged complete
+  HARP score/selection archives, independent own-token parity within
+  each engine, no OOM/swap and zero final guest residency in both arms
+  at both caps. Keep each scope receipt. No HARP/Q4 timing decision on WSL.

@@ -93,15 +93,38 @@ def comparators(study,ref,seal):
     return dict(**candidates,q4_own=cases)
 
 
+def cold_cases(study,fixture,seal):
+    from harpq.anchor_private import check_cold_pages
+    from harpq.micro_cold import PAYLOAD,candidate_files,load_sealed,visible_files
+    expected=candidate_files(fixture);meta=load_sealed(fixture/'seal.json',seal)
+    pins=ledger(study/'receipts.sha256');cases={}
+    for g in (2,4):
+        tag=f'g{g}-client-wiki'
+        def receipt(name):
+            key=f'{tag}/{name}.json';return read(study/key,pins[key])
+        w=receipt('client');start=receipt('scope-start');c=w['command']
+        v=visible_files(expected,*map(Path,c[3:7]),Path(c[11]),Path(c[c.index('--row-index')+1]))
+        data=w['cold'];check_cold_pages(expected,meta,data)
+        require((data['arm'],data['seal'],data['payload'],data['aliases'])==
+                ('eight-page',seal,PAYLOAD,sum(map(len,v.values()))) and
+                start['begin']<=w['cold_observed_ns']<=w['launch'])
+        cases[str(g)]={k:data[k] for k in ('files','bytes','pages','before','aliases','page_size')}
+        cases[str(g)]['resident_after']=sum(n for _,n in data['after'].values())
+    return cases
+
+
 if __name__=='__main__':
     p=ArgumentParser(description=__doc__)
     p.add_argument('study',type=Path);p.add_argument('reference',type=Path)
     p.add_argument('mode',choices=('identity','cap'));p.add_argument('lib_sha')
     p.add_argument('--q4-seal',type=Path)
+    p.add_argument('--cold-fixture',type=Path);p.add_argument('--cold-seal')
     a=p.parse_args()
     if a.q4_seal:
         from audit_anchor_admission import LIB
         require((a.mode,a.lib_sha)==('identity',LIB))
         report=comparators(a.study,a.reference,a.q4_seal)
     else:report=audit(a.study,a.reference,a.mode,a.lib_sha)
+    if (a.cold_fixture is None)!=(a.cold_seal is None):raise ValueError('incomplete private fixture identity')
+    if a.cold_fixture is not None:report['harp_cold']=cold_cases(a.study,a.cold_fixture,a.cold_seal)
     print(json.dumps(report,sort_keys=True))

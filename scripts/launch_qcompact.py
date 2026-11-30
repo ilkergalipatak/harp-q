@@ -14,6 +14,9 @@ from qcompact_oracle import MANIFEST
 
 def launch(a):
     client=a.mode in ("layer-client-identity","layer-client-cap")
+    fixture=a.cold_fixture
+    if (fixture is None)!=(a.cold_seal is None) or fixture is not None and not client:
+        raise ValueError("cold fixture and pinned seal are only valid together on a client run")
     wire=client or a.mode in ("prompt-wire","layer-prefill","layer-clock")
     if client:
         import re
@@ -77,8 +80,20 @@ def launch(a):
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={host_gib}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
         if admission or wire:cmd.append("--unshare-net")
-        for p in paths:cmd.extend(("--ro-bind",p,p))
-        cmd+=opts
+        if fixture is None:
+            for p in paths:cmd.extend(("--ro-bind",p,p))
+            cmd+=opts
+        else:
+            from harpq.micro_cold import candidate_files,visible_files
+            if fixture!=fixture.resolve() or sha256_file(fixture/'seal.json')!=a.cold_seal:
+                raise ValueError('unregistered private fixture')
+            for p in (src,Path(sys.prefix),a.parent/'lib',a.crc,a.kernel,fixture):
+                cmd+=['--ro-bind',p,p]
+            # Original weight trees remain behind tmpfs. Also overlay grouped
+            # base stages at their packs/ aliases consumed by the linear worker.
+            views=visible_files(candidate_files(fixture),a.packs,a.shared,maps,fit,group,a.study/'rows.sha')
+            for name,targets in views.items():
+                for target in targets:cmd+=['--ro-bind',fixture/'model'/name,target]
         for p in (out,locks):cmd.extend(("--bind",p,p))
         base=[a.packs,a.shared,maps,fit,a.crc,*panels,out]
         argv=([("scripts/qlayer_oracle.py" if a.mode=="band-oracle" or wire else "scripts/qcompact_oracle.py"),*base] if b is None else
@@ -86,7 +101,8 @@ def launch(a):
         if placement:
             argv+=["--placement",placement]
             if placement=="row":
-                row_index=a.study/"rows.sha";cmd+=["--ro-bind",row_index,row_index]
+                row_index=a.study/"rows.sha"
+                if fixture is None:cmd+=["--ro-bind",row_index,row_index]
                 argv+=["--row-index",row_index]
         if a.mode=="capture-down":argv+=["--capture-down"]
         if resume:
@@ -116,7 +132,8 @@ def launch(a):
             stream={"input":encode_request(data[0,:16].tolist(),4,"own").encode("ascii")}
             if client:
                 client_mode=a.mode.rsplit("-",1)[1]
-                cmd+=["--client",client_mode,a.client_library,a.client_sha256]
+                if fixture is None:cmd+=["--client",client_mode,a.client_library,a.client_sha256]
+                else:cmd+=["--cold-client",client_mode,a.client_library,a.client_sha256,fixture,a.cold_seal]
                 argv+=["--client-mode",client_mode,"--client-library",a.client_library]
             else:cmd+=["--wire"]
             argv+=["--own-wire"]
@@ -135,4 +152,5 @@ if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
+    p.add_argument("--cold-fixture",type=Path);p.add_argument("--cold-seal")
     launch(p.parse_args())

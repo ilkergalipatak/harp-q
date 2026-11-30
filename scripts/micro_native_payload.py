@@ -1,4 +1,4 @@
-"""Read-only inventory of portable candidate + Q4_K_M data. No copying or network."""
+"""Portable inventory; optionally create a new private HARP fixture. No network."""
 from argparse import ArgumentParser
 from hashlib import sha256
 import json
@@ -60,7 +60,23 @@ def inventory(packs,grouped,shared,fit,maps,rows,gguf):
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__)
     for k in ("packs","grouped","shared","fit","maps","rows","gguf"):p.add_argument(k,type=Path)
-    p.add_argument("--verify",action="store_true",help="read every byte; do not run during clocks")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--verify",action="store_true",help="read every byte; do not run during clocks")
+    mode.add_argument("--private-harp",type=Path,help="new canonical directory, copy just the current HARP candidate")
     a=p.parse_args();files=inventory(a.packs,a.grouped,a.shared,a.fit,a.maps,a.rows,a.gguf)
     if a.verify:verify_files(files)
-    print(json.dumps({n:[length,digest] for n,(length,digest,_) in files.items()},sort_keys=True))
+    report=json.dumps({n:[length,digest] for n,(length,digest,_) in files.items()},sort_keys=True)
+    if a.private_harp is None:print(report)
+    else:
+        from harpq.anchor_private import create_copies
+        from harpq.micro_cold import PAYLOAD, candidate_files
+        from harpq.integrity import sha256_file
+        root=a.private_harp
+        if root!=root.resolve() or sha256((report+'\n').encode()).hexdigest()!=PAYLOAD:
+            raise ValueError('noncanonical destination or different candidate')
+        root.mkdir(mode=0o700)
+        with (root/'files.json').open('x') as f:print(report,file=f)
+        expected=candidate_files(root)
+        meta=create_copies(root/'model',expected,{n:files[n][2] for n in expected})
+        with (root/'seal.json').open('x') as f:json.dump(meta,f,sort_keys=True)
+        print(sha256_file(root/'seal.json'),flush=True)
