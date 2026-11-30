@@ -14,6 +14,13 @@ def registered_prompt(path,key):
     return prompt128(np.load(BytesIO(bound_bytes(path,PANELS[key],1<<20)),allow_pickle=False))
 
 
+def verify_rolling(calls,emissions,weight_bytes):
+    if (not 1<=emissions<=16 or weight_bytes<=0 or
+            calls!=[[16 if i==0 else 1,16+i,weight_bytes] for i in range(emissions)]):
+        raise ValueError("wrong dense prefill, incremental KV context, or pack traffic")
+    return emissions*weight_bytes
+
+
 def aligned(dense,physical,y,x):
     for tokens,scores in ((dense,y),(physical,x)):
         if (not 1<=len(tokens)<=16 or 2 in tokens[:-1] or (len(tokens)<16 and tokens[-1]!=2)

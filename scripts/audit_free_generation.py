@@ -1,0 +1,103 @@
+"""Replay sealed prompt-only rolling-dense and streamed Mistral receipts, including failures."""
+from argparse import ArgumentParser
+import json
+from pathlib import Path
+import numpy as np
+
+from audit_micro_teacher import (archive,check_policy,check_queue,compare_outputs,ledger,position_queue,
+                                read,require,verified_base,verify_scope,warm_traffic)
+from audit_micro_wire import FIT,GPU,MANIFEST,MAP,PERIODS,verify_admission
+from audit_page_clamp import PRIOR
+from harpq.anchor_wire import encode_request,score_events
+from harpq.micro_generation import aligned,registered_prompt,verify_rolling
+from harpq.mistral_spec import names
+from harpq.qlang import depth
+from harpq.qlayer import micro_pages
+
+
+def dense_bytes(manifest):
+    matrices=read(manifest,MANIFEST)['matrices']
+    require(set(matrices)==names(True)[0])
+    def stages(name):
+        if name.endswith('.up_proj'):return 3
+        if name.endswith('.down_proj') and int(name.split('.')[2]) in (1,24,29,30):return 4
+        return depth(name,'full')
+    return sum(sum(v['size'][:stages(n)]) for n,v in matrices.items())
+
+
+def physical(r,prior,end,g,ids,x,c):
+    check_policy(r)
+    require(all(r[k]==prior[k] for k in ('kernel','index','package','pool','static_gpu','shared_gpu',
+        'host_cap','swap_cap','host_study','host_kernel','leaf_queue_kernel','gpu_allocator_cap'))
+        and r['host_admission']==dict(gib=g,scope=end['scope'],total_gpu_cap_verified=False)
+        and r['host_cap']==g<<30 and r['swap_cap']==r['memory_events']['oom']==r['memory_events']['oom_kill']==0
+        and 0<r['host_peak']<=end['peak'] and 0<r['gpu_allocated_peak']<=r['peak_reserved']<=r['gpu_allocator_cap']
+        and set(r['panels'])=={'own'})
+    p=r['panels']['own'];f=p['prefill'];ref=prior['panels']['teacher'];pred=x.argmax(1).tolist()
+    require(f['inputs']==ids[:16] and f['predictions']==pred[:16] and f['embedding']==[16*8192]*2
+            and len(f['pages'])==16 and len(p['steps'])==len(ids)-16)
+    base=verified_base(f['base_history'],f['sources'],ref['prefill']['base_history'])
+    for j,v in enumerate(f['pages']):
+        require(check_queue(c[j],position_queue(f['leaf_queue'],32,16,j))==v)
+    pre=[base[i]+f['embedding'][i]+sum(v[i] for v in f['pages']) for i in (0,1)]
+    require(pre==[5902041088,5788270592])
+    post=[0,0]
+    for j,step in enumerate(p['steps'],16):
+        require(step['input']==ids[j] and step['next']==pred[j] and
+                all(step[k]==ref['steps'][0][k] for k in ('base','embedding','sources'))
+                and check_queue(c[j],step['leaf_queue'])==step['pages'])
+        bill=warm_traffic(step)
+        require(bill==({2:3475251200,4:1697128448}[g],3803717632))
+        for i in (0,1):post[i]+=bill[i]
+    return dict(prefill_file_h2d=pre,decode_file_h2d=post,torch_reserved=r['peak_reserved'])
+
+
+def audit(root,pin,parent,manifest):
+    pins=ledger(root/'receipts.sha256',pin);old=parent/'teacher64-v1'
+    prior=ledger(old/'receipts.sha256',PRIOR);bill=dense_bytes(manifest)
+    keys=('scope-start','scope-end','result','stream')
+    require(set(pins)=={f'{tag}/{k}.json' for tag in PERIODS for k in keys})
+    dense={};seen=set();previous=0;periods={};first={};cross={}
+    for tag in PERIODS:
+        h,role,key=tag.split('-');g=int(h[1:]);path=root/tag
+        a,b,r,wire=[read(path/(k+'.json'),pins[f'{tag}/{k}.json']) for k in keys]
+        require(verify_scope(a,b,g,previous,seen)=='finished' and b['peak']<=g<<30)
+        previous=b['end'];seen.add(b['scope']);verify_admission(GPU,r['idle'])
+        require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT))
+        panel=parent if key=='wiki' else parent/'second-source-score-v1'
+        prompt=registered_prompt(panel/'panels/ids.npy',key);req=encode_request(prompt,16,'own')
+        require(wire['rc']==0 and wire['request']==req and
+                a['begin']<=wire['launch']<wire['events'][-1][1]<=b['end'])
+        ev=score_events(wire['launch'],wire['events'],req,'own');require(ev==wire['scores'])
+        tokens=ev['tokens'];ids=prompt+tokens[:-1];n=len(ids)
+        arc=r['archive'] if role=='oracle' else r['panels']['own']['archive']
+        x,c=archive(path/'own.npz',arc,n)
+        require(x[15:].argmax(1).tolist()==tokens and np.array_equal(c,micro_pages(c[...,::8]//8)))
+        s=periods[tag]=dict(tokens=tokens,stop=ev['stop'],positions=n,peak_host=b['peak'])
+        if role=='oracle':
+            require(r['inputs']==ids and r['emitted']==tokens)
+            s['dense_weight_file_bytes']=verify_rolling(r['rolling_calls'],len(tokens),bill)
+            dense[key]=(tokens,x,c)
+            continue
+        ref=read(old/tag/'result.json',prior[f'{tag}/result.json'])
+        s.update(physical(r,ref,b,g,ids,x,c))
+        ref_tokens,y,p=dense[key]
+        match=aligned(ref_tokens,tokens,y,x);k=match['compared_positions']
+        proof=compare_outputs(x[:k],c[:k],(y[:k],p[:k]))
+        s.update(match=match,strict_common=proof,
+                 full_pass=bool(match['equal'] and match['same_stop'] and proof['passed']))
+        if key not in first:first[key]=(tokens,x,c)
+        else:
+            before,z,choices=first[key]
+            cross[key]=bool(tokens==before and np.array_equal(x.view('u4'),z.view('u4')) and np.array_equal(c,choices))
+    return dict(ledger=pin,periods=periods,physical_exact=cross,dense_bytes_per_forward=bill,
+                passed=set(cross)=={'wiki','play'} and all(cross.values())
+                and all(s['full_pass'] for tag,s in periods.items() if '-physical-' in tag))
+
+
+if __name__=='__main__':
+    p=ArgumentParser(description=__doc__)
+    p.add_argument('study',type=Path);p.add_argument('pin')
+    p.add_argument('confirmation',type=Path);p.add_argument('manifest',type=Path)
+    a=p.parse_args()
+    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest),sort_keys=True,allow_nan=False))

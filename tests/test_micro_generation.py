@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.micro_generation import aligned, prompt128
+from harpq.micro_generation import aligned, prompt128, verify_rolling
 
 
 class GenerationTests(unittest.TestCase):
@@ -30,3 +30,10 @@ class GenerationTests(unittest.TestCase):
         ids=np.zeros((512,65),np.int64);ids[128]=np.arange(65)+20
         self.assertEqual(prompt128(ids),list(range(20,36)))
         with self.assertRaises(ValueError):prompt128(ids[:1])
+
+    def test_rolling_requires_one_new_position_and_a_full_weight_read_per_emission(self):
+        self.assertEqual(verify_rolling([[16,16,100]],1,100),100)
+        self.assertEqual(verify_rolling([[16,16,100],[1,17,100]],2,100),200)
+        for calls in ([[16,16,100]], [[16,16,100],[17,17,100]],
+                      [[16,16,100],[1,1,100]], [[16,16,100],[1,17,0]]):
+            with self.assertRaises(ValueError):verify_rolling(calls,2,100)
