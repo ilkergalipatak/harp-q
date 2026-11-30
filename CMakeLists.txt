@@ -18,6 +18,7 @@ option(HARPQ_ENABLE_CACHE_DIAGNOSTICS "Private bounded host-clock cache diagnost
 option(HARPQ_GRANITE_TIGHT_FULL "Use 288 MiB and 1 GPU/2 RAM prefix slots in the experimental full Granite worker" OFF)
 option(HARPQ_GRANITE_CONTEXT32 "Compile the experimental full Granite worker for 32-position requests" OFF)
 option(HARPQ_GRANITE_ATTENTION32 "Use the independently witnessed long-context Granite attention path" OFF)
+option(HARPQ_GRANITE_PHASES "Instrument the experimental paired Granite full worker (not a deployment clock)" OFF)
 if(HARPQ_GRANITE_ATTENTION32 AND NOT HARPQ_GRANITE_CONTEXT32)
   message(FATAL_ERROR "Granite long attention requires HARPQ_GRANITE_CONTEXT32")
 endif()

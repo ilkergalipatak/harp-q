@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <vector>
 #include <nmmintrin.h>
+#include "granite_phase.hpp"
 
 namespace gn {
 using Byte=unsigned char;
@@ -82,10 +83,12 @@ struct Reader {
     }
 private:
     bool read_image(int fd,int n,int offset){
+        GN_SPAN(read);
         if(pread(fd,raw.get(),n,offset)!=n)return false;
         ++calls.reads;calls.bytes+=n;calls.offsets+=offset;return true;
     }
     int read_extent(const std::string& path,int cols,int start,int depth){
+        GN_SPAN(file);
         int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
         // Only a held, already-authenticated prefix can survive a missing backing file.
         if(fd<0 && errno==ENOENT && start>0)return start;
@@ -121,13 +124,18 @@ private:
                 bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_size==n&&read_image(fd,n,0);
                 int rc=close(fd);need(ok&&!rc,"stage length/read "+path);
             }
+            GN_SPAN(stage);
             need(hex(sha(image,n))==index.at(name)[s],"stage digest "+path);
             for(int j=0;j<8;++j){
                 auto h=image+j*f,a=h+hdr;auto body=sha(a,b);
                 need(!std::memcmp(h,"HQRG3201",8)&&u32(h+8)==unsigned(j*128)&&u32(h+12)==unsigned(cols)&&u32(h+16)==unsigned(s)
                      && !std::memcmp(h+20,id.data(),32)&&!std::memcmp(h+52,parent[j].data(),32)&&!std::memcmp(h+84,body.data(),32)
                      && u32(h+116)==crc(a,b)&&std::all_of(a+b,h+f,[](Byte z){return !z;}),"frame authenticity "+path);
-                parent[j]=sha(h,f);r.body.insert(r.body.end(),a,a+b);
+#ifdef HARPQ_GRANITE_PHASES
+                if(s==3){GN_SPAN(terminal);parent[j]=sha(h,f);}else
+#endif
+                {parent[j]=sha(h,f);}
+                {GN_SPAN(copy);r.body.insert(r.body.end(),a,a+b);}
             }
             if(s==2)r.w6=parent;
             ++r.depth;r.file+=n;

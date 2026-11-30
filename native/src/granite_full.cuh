@@ -135,6 +135,10 @@ int main(int argc,char** argv)try {
         else need(bool(std::cin>>token)&&token>=0&&token<V,"token");
         auto step_before=(reset_only||cached)?read_bytes():0;
         auto prior=reader.calls;
+#ifdef HARPQ_GRANITE_PHASES
+        need(paired&&cached&&generate,"phase diagnostics require a paired prompt-only worker");
+        gnphase::counters={};
+#endif
         std::chrono::steady_clock::time_point started;
         if(cached){started=std::chrono::steady_clock::now();if(pos==0)g.cache->clear();}
         if(pos==0){cudaok(cudaMemset(s.keys,0,L*C*512*sizeof(B)));cudaok(cudaMemset(s.values,0,L*C*512*sizeof(B)));}
@@ -174,6 +178,13 @@ int main(int argc,char** argv)try {
         }else dump(scores,s.scores,V);
         if(cached){
             auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
+#ifdef HARPQ_GRANITE_PHASES
+            // The synchronous score D2H above already completed every recorded event.
+            const auto& h=gnphase::counters;
+            auto count=g.events.used;auto device_ns=g.events.elapsed();
+            std::fprintf(stderr,"GNPHASE %d %d %lld %lld %lld %lld %lld %lld %d %lld\n",request,pos,
+                         h.file,h.read,h.stage,h.copy,h.terminal,h.h2d,count,device_ns);
+#endif
             std::fprintf(stderr,"GNCACHE %d %d %lld %zu %zu %lld\n",request,pos,read_bytes()-step_before,
                          g.cache->owned[0],g.cache->owned[1],static_cast<long long>(ns));
             if(observe)std::fprintf(stderr,"GNRANGE %d %d %d %zu %zu %zu %zu\n",request,pos,paired?2:int(extents),

@@ -7,7 +7,7 @@ using gn::need;using B=__nv_bfloat16;using U=unsigned char;
 extern "C" bool gx_probe();extern "C" void gx_report();
 static void cudaok(cudaError_t rc){need(rc==cudaSuccess,cudaGetErrorString(rc));}
 template<class T> T* alloc(size_t n){T* p;cudaok(cudaMalloc(&p,n*sizeof(T)));return p;}
-template<class T> void send(T* p,const void* src,size_t n){cudaok(cudaMemcpy(p,src,n*sizeof(T),cudaMemcpyHostToDevice));}
+template<class T> void send(T* p,const void* src,size_t n){GN_SPAN(h2d);cudaok(cudaMemcpy(p,src,n*sizeof(T),cudaMemcpyHostToDevice));}
 template<class T> void dump(std::ofstream& f,const T* p,size_t n){
     std::vector<U> v(n*sizeof(T));cudaok(cudaMemcpy(v.data(),p,v.size(),cudaMemcpyDeviceToHost));
     need(bool(f.write(reinterpret_cast<const char*>(v.data()),v.size())),"diagnostic write");
@@ -64,6 +64,23 @@ __global__ void gemv(const B* w,const B* in,B* out,int cols){
 }
 #include "granite_prefix_cache.cuh"
 struct Engine {
+#ifdef HARPQ_GRANITE_PHASES
+    struct ProjectionEvents {
+        static constexpr int count=24*8*2;
+        std::array<cudaEvent_t,count> first{},last{};
+        int used=0;
+        ProjectionEvents(){for(int i=0;i<count;++i){cudaok(cudaEventCreate(&first[i]));cudaok(cudaEventCreate(&last[i]));}}
+        ~ProjectionEvents(){for(int i=0;i<count;++i){cudaEventDestroy(first[i]);cudaEventDestroy(last[i]);}}
+        void begin(){need(used<count,"too many timed projections");cudaok(cudaEventRecord(first[used]));}
+        void end(){cudaok(cudaEventRecord(last[used++]));}
+        long long elapsed(){
+            need(used==count,"missing projection interval");
+            double ms=0;
+            for(int i=0;i<used;++i){float v=0;cudaok(cudaEventElapsedTime(&v,first[i],last[i]));ms+=v;}
+            used=0;return static_cast<long long>(ms*1e6+.5);
+        }
+    } events;
+#endif
     std::unique_ptr<PrefixCache> cache;
     U* data=alloc<U>(8*136*1024);B* weight=alloc<B>(1024*1024);
     B *router=alloc<B>(24*32*1024),*x=alloc<B>(1024),*z=alloc<B>(32),*gates=alloc<B>(8);
@@ -80,7 +97,13 @@ struct Engine {
             f={data,v.depth,0,v.file,v.body.size()};
         }
         int c=p?512:1024;
+#ifdef HARPQ_GRANITE_PHASES
+        events.begin();
+#endif
         dequant<<<1024*c/256,256>>>(f.body,weight,c,f.actual);cudaok(cudaGetLastError());dot(weight,in,out,1024,c);
+#ifdef HARPQ_GRANITE_PHASES
+        events.end();
+#endif
         io<<l<<" "<<e<<" "<<p<<" "<<d<<" "<<f.actual<<" "<<f.file<<" "<<f.h2d;
         if(cache)io<<" "<<f.prior;
         io<<"\n";
