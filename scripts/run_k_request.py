@@ -21,7 +21,9 @@ if __name__ == "__main__":
     for n in ("parent","packs","cert","cal","lib","out","kernel"):
         p.add_argument(n, type=Path)
     p.add_argument("hidden", nargs=3, type=Path)
-    p.add_argument("--arm", choices=("dense","ahead","pair","timeline","same","same-time"), required=True)
+    p.add_argument("--arm", choices=("dense","ahead","pair","timeline","same","same-time","host-fp32","host-q8","host-q8x2"), required=True)
+    p.add_argument("--host-lib", type=Path)
+    p.add_argument("--host-sha")
     p.add_argument("--gib", type=int, choices=(2,4), required=True)
     p.add_argument("--row", type=int, choices=range(4), required=True)
     p.add_argument("--fresh-history", choices=("own","common"), required=True)
@@ -45,6 +47,10 @@ if __name__ == "__main__":
                 cls=TransferResident
                 opts["timeline"]=a.arm in ("timeline","same-time")
                 opts["shared_stream"]=a.arm in ("same","same-time")
+                if a.arm.startswith("host-"):
+                    from k_host_device import HostResident
+                    cls=HostResident
+                    opts.update(host_lib=a.host_lib,host_sha=a.host_sha,host_mode=a.arm[5:])
             mon.engine = cls(*args, **opts, library=a.kernel, reader_type=WitnessReader)
             mon.engine.reader.select(mon.engine.reader.index.keys() - mon.engine.slots.keys())
         return mon.engine

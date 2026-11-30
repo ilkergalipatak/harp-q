@@ -31,7 +31,10 @@ class AheadResident(FusedResident):
                               if n not in self.host and n not in self.device])
             self.in_block=iter(block)
         if self.in_block is None or next(self.in_block,None)!=key:raise ValueError("different block order")
-        result=super().linear(name,x,arm)
+        result=self.scheduled_linear(name,x,arm)
         if role==ROLES[-1]:
             self.ahead.end();self.in_block=None
         return result
+
+    def scheduled_linear(self,name,x,arm):
+        return super().linear(name,x,arm)
