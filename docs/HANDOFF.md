@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest: [demand-sized staging](MISTRAL_K_STAGE_BUDGET.md).** Real GPU 0,
+**Latest: [2 GiB replication on two other texts](MISTRAL_K_REPLICATION_2G.md).**
+GPU 0, hard host/swap, unchanged HARP and llama.cpp: HARP won warm time in
+8/8 pairs, 764.77 vs 891.55 ms/token (14.22%); TTFT 9.46 vs 5.01 s,
+last of eight tokens 14.81 vs 11.25 s. No end-to-end or equal-VRAM claim.
+[4 GiB FFN islands](MISTRAL_K_ISLAND.md) cut activation crossings 80→28
+with matching choices but missed 10% warm speed; the 16-worker CPU-only
+component also missed its gate. No promoted changes, new shards or live
+jobs. WSL 792 tests passed. Next: actually measure arrival curves up to 48
+tokens at 2 GiB (free and common histories, preserve early EOS); do not
+infer a long-request win from eight tokens or advance to another family.
+
+**Previous: [demand-sized staging](MISTRAL_K_STAGE_BUDGET.md).** Real GPU 0,
 4 GiB hard host RAM/no swap. A smaller ring saved 87.375 MiB live GPU memory
 without increasing either allocator peak. Retaining three 2.25 MiB attention
 weights on first warm demand saved 17.12% mean latency (4/4 pairs), but raised

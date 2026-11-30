@@ -58,9 +58,20 @@ def spin_pairs():
                 yield f"w{rep}-g4-r{row}-{h}-{arm}-{policy}",row,h,arm,4
 
 
+def replicate_pairs():
+    cells=((0,"common"),(2,"own"),(2,"common"),(0,"own"))
+    for rep in (0,1):
+        for row,h in (cells if rep==0 else reversed(cells)):
+            i=cells.index((row,h))
+            for arm in (("packet","q4") if (rep+i)%2==0 else ("q4","packet")):
+                yield f"v{rep}-g2-r{row}-{h}-{arm}",row,h,arm,2
+
+
 def launch(a):
     x,r=a.study,a.parent;src=x/"wire-src";prev=a.head_fixture or x;panel=prev/"panel/ids.npy"
-    primary=json.loads(bound_bytes((a.spin_parent or x)/"audit.json",a.sha,1<<20))
+    primary=json.loads(bound_bytes((a.rep2 or a.spin_parent or x)/"audit.json",a.sha,1<<20))
+    if a.rep2 and (a.sha!=KEEP_PARENT or not a.head_fixture or not a.expand_lib):
+        raise ValueError("replication needs the frozen 2 GiB path")
     if a.spin_parent and not a.expand_lib:raise ValueError("worker policy needs the verified ungrouped expansion")
     if a.keep:
         eligible=(not a.spin_parent and a.head_fixture and a.expand_lib and a.sha==KEEP_RECEIPT and
@@ -83,7 +94,7 @@ def launch(a):
         raise ValueError("unqualified model, packet path or control")
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
-    for tag,row,h,arm,g in (spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
+    for tag,row,h,arm,g in (replicate_pairs() if a.rep2 else spin_pairs() if a.spin_parent else head_pairs() if a.head_fixture else ((*t,4) for t in design())):
         if a.keep and g!=4:continue
         if a.window and g!=2:continue
         if a.layout and g!=4:continue
@@ -115,7 +126,7 @@ def launch(a):
         scope+=["--chdir",src,"--",sys.executable,"-u","scripts/measure_anchor_wire.py"]
         if a.head_fixture:scope+=["--client-io"]
         if a.spin_parent:scope+=["--spin",tag.rsplit("-",1)[1]]
-        if a.keep:scope+=["--spin","default"]
+        if a.keep or a.rep2:scope+=["--spin","default"]
         scope+=["--k-fixture",fixture,seal,panel,PANEL,str(row),"8",h,str(g),d/"stream",*cmd]
         print("START",tag,flush=True)
         with (d/"log").open("x") as f:
@@ -132,4 +143,5 @@ if __name__=="__main__":
     group.add_argument("--expand-lib",type=Path)
     p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path)
     sub=p.add_mutually_exclusive_group();sub.add_argument("--spin-parent",type=Path)
-    sub.add_argument("--keep",action="store_true");launch(p.parse_args())
+    sub.add_argument("--keep",action="store_true");sub.add_argument("--rep2",type=Path)
+    launch(p.parse_args())
