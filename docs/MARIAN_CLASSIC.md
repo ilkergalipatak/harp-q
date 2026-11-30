@@ -53,3 +53,6 @@ whole-decoder dynamic vs static equal-byte vs base vs full refinement on
 fixed local sentences; separate teacher-forced logits, bytes and output
 agreement. A held-out parallel translation set and a quality metric are a
 separate step; a two-sentence smoke is not a substitute.
+
+Follow-up: [six-layer demand pilot and negative equal-byte result](MARIAN_BAND_PILOT.md);
+[frozen external WMT protocol](MARIAN_WMT24.md).
