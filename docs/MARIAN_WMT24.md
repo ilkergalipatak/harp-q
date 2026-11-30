@@ -102,3 +102,51 @@ CPU replay without model weights, reference strings or generated text.
 Teacher parity compares the incremental physical worker to the previously
 frozen dense full-sequence teacher control. Free parity instead compares
 two independent incremental trajectories, including their selected bands.
+
+## Confirmatory result: equal per-step budget passed, FP32 margin did not
+
+RTX 4090 GPU 0, WSL2/ext4, driver 610.88, torch 2.7.1+cu126. All
+256 segments and 170 documents included, including cap hits. No new weights,
+no calibration on these translations and no latency claim.
+
+| Decoder fc2 policy | Corpus chrF2 ↑ | Generated steps | Capped segments |
+| --- | ---: | ---: | ---: |
+| FP32 | 55.492 | 17,552 | 5 |
+| W4 | 54.742 | 17,142 | 3 |
+| All W6 | 55.591 | 17,500 | 4 |
+| Static one-band | 54.917 | 17,169 | 3 |
+| Dynamic one-band, dense | 55.258 | 17,464 | 4 |
+| Dynamic one-band, physical | 55.258 | 17,464 | 4 |
+
+The physical policy beat equal-per-step static by **+0.341 chrF2**,
+one-sided 95% lower bound **+0.024**. The token-weighted teacher NLL
+difference was −0.001721, upper bound −0.000859. Both halves of the
+preregistered superiority gate passed; this is a small advantage and its
+lower chrF bound is close to zero. 129/256 free token sequences were
+identical to static. Versus FP32 the chrF difference was −0.234 (lower
+−0.615, within the one-point margin), but the PPL ratio was 1.01382
+(upper 1.01537). The **joint FP32 noninferiority gate failed**.
+
+Against the matched dynamic dense oracle: all 256 free token sequences and
+104,784/104,784 layer/band choices identical. At the same 18,215 teacher
+targets, all top-1 predictions agreed; max/mean absolute target NLL errors
+0.0001182/0.00000130 (not a claim of bit-identical WMT logits).
+
+| Physical dynamic mode | Steps | Optional file bytes | Logical residual code bytes = code H2D |
+| --- | ---: | ---: | ---: |
+| Free generation | 17,464 | 4,291,952,640 | 3,433,562,112 |
+| Teacher forcing | 18,215 | 4,476,518,400 | 3,581,214,720 |
+
+Six 40 KiB framed direct reads and 192 KiB of compact codes per step,
+after W4 admission. This is not total model H2D or physical NAND traffic.
+Equal budget **per step** is not equal bytes per translation: the dynamic
+arm generated 295 more tokens (1.72%); static WMT quality was run as
+a dense control, not a second physical traffic measurement.
+
+WSL archive `wmt-study/free-v1/score-v1`: witness SHA-256
+`79e3bcb1f65c943cb790b9b2e5e87781787edf33bcb8330796a27ef4cfe2e3ae`;
+report `f7520ff4e520bcee79cff10cbe438255d360258939e77b6ab450de0dc25c513a`.
+`scripts/replay_marian_wmt_generate.py WITNESS PIN TEACHER_AUDIT` on Mac
+reproduced every numerical field and decision. This establishes a benefit
+of dynamic allocation in these **six projections** on this language pair,
+not compression of the entire model or general translation superiority.

@@ -1,11 +1,20 @@
 # HARP-Q research plan
 
-Last updated: 2026-11-26
+Last updated: 2026-11-30
 
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
-**Latest result:** [expanded trained block-0 panel](MIXTRAL_BLOCK0_PANEL.md).
+**Current cross-architecture decision.** Keep the SSD → RAM → GPU,
+on-demand packet mechanism. Do not infer a universal quality or latency win.
+
+| Architecture | What the evidence supports | Next decision |
+| --- | --- | --- |
+| [Dense Mistral](MISTRAL_512_CONFIRM.md) | On 32,768 independent targets the upper PPL gap to llama.cpp Q4_K_M was +0.271%; this passes the 1% quality margin. [Smaller-budget traffic](MISTRAL_SMALL_BANDS.md) fell 19.38% vs scan, but two-panel latency did not pass. | Treat quality and end-to-end latency as separate gates. |
+| [Classic Marian EN→DE](MARIAN_WMT24.md) | On 256 WMT24++ segments, actual one-band demand matched the quantized oracle. Equal **per-step** refinement beat static on both teacher NLL and free chrF2; the separate joint FP32 margin failed. | Before generalizing, replicate on another untouched panel/language pair or projection scope; not evidence for compressing the entire model. |
+| [Whole Granite MoE](GRANITE_PROGRESSIVE.md) | W4/W6 physically load only selected experts; W6 did not retain BF16 quality. On deterministic training controls neither perfect routing nor restoring one projection type recovered the gap. | Screen allocating the next residual stage jointly to both matrices of selected experts; compare at identical file/H2D cost. No new test data while selecting. |
+
+**Earlier result:** [expanded trained block-0 panel](MIXTRAL_BLOCK0_PANEL.md).
 Across 16 preselected contexts at four prefixes, all quantized-reference routes,
 hidden and KV passed, and all packet reads were explained by the selected experts
 and shared attention. Original versus quantized routing differs even at W8;

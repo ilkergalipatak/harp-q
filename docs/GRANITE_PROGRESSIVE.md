@@ -198,3 +198,29 @@ both controls, and designed incremental bytes per type and per recovered
 NLL (the type sizes differ). If either restoration clears the 1% upper
 bound vs BF16 on training, it remains a **development-only intervention**,
 not a signal to tune on held-out data or claim SSD performance.
+
+**Projection result, 4,096 training targets.** Both native controls
+reproduced the sealed deterministic losses, argmaxes and top-eight sets.
+Lower PPL is better. MiB are **designed selected-expert costs/token**,
+not new measurements of mixed physical streams.
+
+| Expert input / output | PPL | Upper PPL ratio vs BF16 | File / H2D MiB |
+| --- | ---: | ---: | ---: |
+| BF16 / BF16 | 20.7721 | 1 | 576 / 576 |
+| W6 / W6 | 21.6310 | 1.05703 | 252 / 220.5 |
+| BF16 / W6 | 21.5737 | 1.04974 | 474 / 457.5 |
+| W6 / BF16 | 21.6201 | 1.05900 | 354 / 339 |
+
+Restoring only input bought 0.002653 mean NLL for 222 additional file MiB;
+restoring only output bought 0.000505 for 102 MiB. Neither gave a reliable
+improvement vs W6 (upper PPL ratios 1.01025 / 1.00658), nor passed the
+1% BF16 margin. Restoring both bought 0.040516; the non-additive term
+accounts for 92.2% of that observed improvement. This is a **whole-model
+interaction**, not a causal percentage for any single expert. No precision
+default changed. WSL `progressive-1/projection-dev-v1/audit.json`
+SHA-256 `8adfa06754029a5e815d55fbb0777c48b48baf1e4b0709d1af5b8c29c5019a2a`.
+Mac replay matched PPLs and all gates; maximum upper-ratio difference
+2.22e−16. Next test **whole selected experts** (input and output together),
+not another router-only or single-projection replacement. Keep an equal-byte
+control and deterministic reductions; screen on training before any new
+test window, packet release or physical speed claim.

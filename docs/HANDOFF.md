@@ -1,6 +1,22 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite progressive experts, physical and language controls](GRANITE_PROGRESSIVE.md).**
+**Latest (2026-11-30): [Marian free translation](MARIAN_WMT24.md) and
+[deterministic whole-Granite interventions](GRANITE_PROGRESSIVE.md).**
+GPU 0 only; no new weights, data or Mixtral shards. Marian: 256/256
+sequences and 104,784 band choices reproduced by direct reads. Dynamic
+beats same-per-step static (+0.341 chrF2, lower +0.024; teacher NLL
+upper −0.000859), not the joint FP32 margin. Linux and Mac report equal.
+Granite: historical multi-token BF16 scores were not bit-replayable due
+to expert mixture CUDA index_add. Deterministic native controls now
+match exactly. On training, W6 PPL 21.631 vs BF16 20.772; oracle routing
+21.646, BF16 input only 21.574, BF16 output only 21.620. Do not promote
+a router or precision change. Next: same-cost whole-expert residual
+allocation (both projections) on training; no more held-out scores until
+a development gate passes. WSL 954 tests passed; Mac 927 passed + 27
+explicit platform skips; native Mac 13 passed + 20 explicit platform skips.
+No hardware timing claim from this round. See [research plan](RESEARCH_PLAN.md).
+
+**Previous (2026-11-30): [Granite progressive experts, physical and language controls](GRANITE_PROGRESSIVE.md).**
 At 168/252 MiB per token, physical W4/W6 repeated the respective dense
 oracles exactly. On 8,192 identical teacher-forced targets, PPL was
 20.50 BF16, 24.77 W4, 21.58 W6: both failed the 1% margin. Two separate
