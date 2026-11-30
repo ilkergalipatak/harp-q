@@ -6,6 +6,11 @@ PINS={"bf16":"9b2444626f27f86ab1a317103ebf1d353ab53cfb0d8594487ed7ab5ca0c9f376",
       "native":"cc8bf247cdeee71127e3e45b88661d8b2b9e01b694863eacc1cf7a7b487e1898"}
 
 
+def same_control(a,b):
+    if len(a)!=3 or len(b)!=3 or not all(np.array_equal(x,y) for x,y in zip(a,b,strict=True)):
+        raise ValueError("live control loss, predictions or ordered router identities changed")
+
+
 def validate_counts(calls,sets):
     n=64*64*24
     if (set(calls)!={"bf16","native","sets","gates","both"} or set(calls)!=set(sets)

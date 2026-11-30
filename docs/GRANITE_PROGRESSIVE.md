@@ -153,3 +153,22 @@ no presumption that either intervention helps. A residual gap includes
 expert-value error propagated through later layers; it is not a pure
 per-layer weight-error estimate. No new test data, no packet/threshold
 change, no deployable policy or latency claim from oracle interventions.
+
+**Control failure and separate deterministic protocol, before any intervention
+scores.** The strict historical BF16 replay above failed; that attempt is
+ineligible. Even identical unhooked native calls changed predictions. On the
+first eight training windows, enabling deterministic algorithms only for the
+192 CUDA `index_add` mixture reductions reproduced the all-deterministic losses
+exactly, twice. Neither router metadata nor the observer hook explained the
+drift. Treat old multi-token quality figures as realized runs, not bitwise
+baselines; close-to-threshold screens require deterministic confirmation.
+The single-token physical parity claim has a different denominator.
+
+New diagnostic: keep panel, model, W6 codec, factors, bootstrap and all
+arms unchanged. Set deterministic algorithms **on for all**. At BF16 and
+W6 first run the ordinary model with no hooks; demand exact per-target loss
+and argmax plus all ordered top-eight IDs in a separate observer/reconstructed
+pass, on 4,096 targets. A failure stops the study, not a tolerance increase.
+Report differences to both historical controls separately. The four-cell
+oracle is a new within-run controlled diagnostic, not a successful replay of
+the older control, an independent test result or an amendment to its gate.

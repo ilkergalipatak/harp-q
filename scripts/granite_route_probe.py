@@ -13,7 +13,7 @@ from granite_bf16_control import GPU
 from granite_interval_dev import DEV
 from granite_progressive_run import create
 from harpq.granite_progressive import dense_weight
-from harpq.granite_route_probe import PINS, summarize, validate_counts
+from harpq.granite_route_probe import PINS, summarize, validate_counts, same_control
 from harpq.integrity import sha256_file
 from harpq.marian_assets import verify_asset
 from harpq.publication_assets import GRANITE
@@ -28,7 +28,7 @@ def dispatch(keys, coefficients, dtype):
 
 @torch.inference_mode()
 def run(a):
-    cgroup(6);torch.set_num_threads(2)
+    cgroup(6);torch.set_num_threads(2);torch.use_deterministic_algorithms(True)
     require(os.environ.get("CUDA_VISIBLE_DEVICES")==GPU and torch.cuda.device_count()==1
             and torch.cuda.get_device_name(0)=="NVIDIA GeForce RTX 4090","physical GPU 0")
     for name,spec in GRANITE[2].items():
@@ -36,7 +36,7 @@ def run(a):
     ids=np.asarray(read(a.panel,DEV)["rows"],dtype="i8")
     require(ids.shape==(64,65),"wrong training panel")
     model=create(SimpleNamespace(backend="dense",assets=a.assets),0)
-    losses={}; calls={};same_sets={}
+    losses={}; calls={};same_sets={}; live_pins={}; historical={}
     ref=np.empty((64,24,64,32),dtype="f4")
     paths={"bf16":a.bf16,"native":a.w6}
     for arm in ("bf16","native","sets","gates","both"):
@@ -46,6 +46,17 @@ def run(a):
                     w=getattr(layer.block_sparse_moe,part).weight
                     for e in range(32):
                         w[e].copy_(torch.from_numpy(dense_weight(w[e].float().cpu().numpy(),3)))
+        if arm in paths:
+            plain=[[],[],[]]
+            for row in ids:
+                t=torch.from_numpy(row).cuda()
+                y=model(input_ids=t[:-1][None],use_cache=False,output_router_logits=True)
+                x=y.logits[0].double()
+                plain[0].append(F.cross_entropy(x,t[1:],reduction="none").cpu().numpy())
+                plain[1].append(x.argmax(1).int().cpu().numpy())
+                plain[2].append(torch.stack([z.topk(8,1).indices for z in y.router_logits]).byte().cpu().numpy())
+            plain=[np.stack(v) for v in plain]
+        observed=np.empty((64,24,64,8),dtype="u1") if arm in paths else None
         loss=[];pred=[];hooks=[];count=matches=0
         for i,layer in enumerate(model.model.layers):
             def hook(m,args,out,i=i):
@@ -53,6 +64,8 @@ def run(a):
                 now=out[4]
                 require(now.shape==(64,32) and torch.isfinite(now).all(),"router dimensions or amplitude")
                 count+=len(now)
+                if observed is not None:
+                    observed[j,i]=now.topk(8,1).indices.byte().cpu().numpy()
                 if arm=="bf16":
                     ref[j,i]=now.cpu().numpy()
                     return
@@ -76,10 +89,17 @@ def run(a):
         for h in hooks:h.remove()
         losses[arm]=np.stack(loss)
         if arm in paths:
+            repeat=(losses[arm],np.asarray(pred,dtype="i4"),observed)
+            same_control(plain,repeat)
+            path=a.out/(arm+"-repeat.npz")
+            with path.open("xb") as f:
+                np.savez(f,**{f"{key}{i}":v for key,triple in (("plain",plain),("repeat",repeat))
+                              for i,v in enumerate(triple)})
+            live_pins[arm]=sha256_file(path)
             require(sha256_file(paths[arm])==PINS[arm],"wrong development controls")
             with np.load(paths[arm],allow_pickle=False) as old:
-                require(np.array_equal(pred,old["pred"]) and np.array_equal(losses[arm],old["loss"]),
-                        "baseline does not reproduce measured development scores")
+                historical[arm]=dict(changed_predictions=int((repeat[1]!=old["pred"]).sum()),
+                                     old_ppl=float(np.exp(old["loss"].mean())))
         require(count==64*64*24 and (arm not in ("sets","both") or matches==count),"incomplete intervention")
         calls[arm]=count;same_sets[arm]=matches if arm!="bf16" else count
         print(arm,count,float(losses[arm].mean()),flush=True)
@@ -87,7 +107,8 @@ def run(a):
     path=a.out/"loss.npz"
     with path.open("xb") as f:np.savez(f,**losses)
     save(a.out/"result.json",dict(panel=DEV,controls=PINS,gpu=GPU,loss=sha256_file(path),
-                                  positions=calls,same_sets=same_sets,report=summarize(losses)))
+                                  positions=calls,same_sets=same_sets,report=summarize(losses),
+                                  live_pins=live_pins,historical=historical,deterministic=True))
 
 
 if __name__=="__main__":

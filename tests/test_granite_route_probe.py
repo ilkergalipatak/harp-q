@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.granite_route_probe import summarize, validate_counts
+from harpq.granite_route_probe import summarize, validate_counts, same_control
 
 
 class RouterFactorTests(unittest.TestCase):
@@ -21,3 +21,10 @@ class RouterFactorTests(unittest.TestCase):
         for modified in ({"both":n-1},{"sets":0},{"native":n+1}):
             with self.assertRaises(ValueError):
                 validate_counts(calls,{**sets,**modified})
+
+    def test_live_control_rejects_one_different_gate_order_or_target_loss(self):
+        x=(np.zeros((2,2)),np.ones((2,2)),np.arange(8))
+        same_control(x,x)
+        for i in (0,1,2):
+            y=list(x);y[i]=y[i]+1
+            with self.assertRaises(ValueError):same_control(x,y)
