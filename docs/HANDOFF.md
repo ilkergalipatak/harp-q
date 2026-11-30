@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [Mistral K repeat verification and one-bundle lookahead](MISTRAL_K_VERIFY.md).**
+**Latest: [fresh Mistral requests, shared vs self-generated histories](MISTRAL_K_REQUESTS.md).**
+GPU 0, two new WikiText-train and two Shakespeare windows; 16 prompt IDs,
+eight selections, 24 masked packet clients. Exact scores across 2/4 GiB,
+all 64 internal argmaxes equal. Conventional llama.cpp Q4_K_M: 31/32
+common-history matches, four of four full eight-token free continuations
+identical. On the single common disagreement original weights preferred
+llama.cpp's choice; neither picked the text target. No new download.
+56 warm steps/budget: 58 direct misses (1,916,223,488 B) per step at 2 GiB,
+none at 4 GiB, but >2.83 GB H2D at either. WSL `$r/krequests.qsSTeu`,
+Mac `build/krequests-qsSTeu`. No model-family promotion or cross-engine
+speed verdict. Next: isolate warm RAM→GPU transfer on the actual projection
+sizes; native total-client admission is still required for a system win.
+
+**Previous: [Mistral K repeat verification and one-bundle lookahead](MISTRAL_K_VERIFY.md).**
 GPU 0, 2 GiB host. The two SHA paths consumed 48% of the synchronized
 warm clock. Same bytes and logits: parallel repeat witnesses cut normal
 warm mean 3.062 → 1.553 s/token (first forward +4.5%); a separate matched
