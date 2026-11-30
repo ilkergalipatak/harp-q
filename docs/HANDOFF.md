@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [Mistral on-demand quarter-row FFN split](MISTRAL_K_STRIPE.md).**
+**Latest: [2 GiB cold-to-48 replication with parallel authentication](MISTRAL_K_AUTH_CURVE.md).**
+On RTX 4090 GPU 0, 16/16 fresh clients completed 48 selections on the
+other two development texts, both histories and reversed orders. HARP /
+unchanged llama.cpp: first 7.649 / 5.030 s; last 43.397 / 47.951 s;
+eight paired wins, first and sustained crossing at tokens 17–21. Warm
+760.60 / 913.21 ms (−16.71%). Every observed host peak within 2 GiB,
+no swap. Full HARP causal replay passed and control verified 192/192.
+Two new greedy texts rejected the history-draft screen (1 and 3 saved
+out of 47 possible warm passes). No equal-total-VRAM or original W4
+claim; no family promotion. WSL 815 tests, no new weights or live jobs.
+Next: cold TTFT, bounded chunk overlap inside only the current demanded
+frame; keep exact body/frame authentication and fail-closed admission.
+
+**Previous: [Mistral on-demand quarter-row FFN split](MISTRAL_K_STRIPE.md).**
 12 cold clients on WSL GPU 0, 4 GiB host/no swap, no new shards.
 Warm CPU control / serial split / overlapped split: 125.00 / 198.46 /
 172.14 ms. Overlap helped all four serial comparisons but lost all four
