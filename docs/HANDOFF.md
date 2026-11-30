@@ -1,22 +1,22 @@
 # HARP-Q handoff
 
-**Checkpoint (2026-11-30 18:20 UTC): [Marian clock](MARIAN_CACHE_CLOCK.md).**
-Source `b3a292c`, WSL `classic-marian.wPmFHU/wmt-study/clock-v1`.
-All nine free periods passed exact translation, band and traffic replay;
-the nine teacher periods are next in the same serial job. Until the
-18-manifest ledger and joint result exist, there is no clock decision.
-Do not restart the shell or run anything else on GPU 0 during this study.
-Check `run.log` and the ledger before interpreting this checkpoint.
-After the clock, [six fixed-band qualification workers](MARIAN_STATIC_PHYSICAL.md)
-use isolated output `wmt-study/static-physical-v1`, source `ec42868`.
-These workers measure parity and physical traffic, **not** elapsed speed.
+**Latest (2026-11-30): [completed Marian clock](MARIAN_CACHE_CLOCK.md#result-the-continuation-became-faster-not-the-first-token).**
+Source `b3a292c`, WSL `classic-marian.wPmFHU/wmt-study/clock-v1`; all
+18 GPU 0 periods passed physical parity, all four paired latency gates
+passed, and Mac reproduced [the report bytes](evidence/marian-cache-clock.sha256).
+Free sentence mean: 551.41 ms zero → 514.83 narrow / 469.76 wide; subsequent
+calls: 8.031 → 7.486 / 6.816 ms. First-ID mean did not improve.
+Teacher sentence mean: 595.98 → 563.44 / 511.45 ms. Do not claim an
+external or static latency win. The [six fixed-band qualification workers](MARIAN_STATIC_PHYSICAL.md)
+started only after this clock ended, in `wmt-study/static-physical-v1`,
+source `ec42868`; check their final ledger before claiming parity.
 [Second-source Mistral protocol](MISTRAL_SECOND_SOURCE.md) uses existing
 Tiny Shakespeare and the unchanged WikiText candidate. Select the 512
 windows offline, independently pin the seal before scoring, and don't
 substitute the short Shakespeare clocks for blind quality evidence.
 No additional downloads or production defaults changed.
 
-**Latest (2026-11-30): [32-position Granite clock](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader) and [Marian cache](MARIAN_BAND_CACHE.md).**
+**Previous (2026-11-30): [32-position Granite clock](GRANITE_CONTEXT32.md#independent-clock-on-the-corrected-reader) and [Marian cache](MARIAN_BAND_CACHE.md).**
 GPU 0, 24 disjoint scopes, stage vs contiguous extent: at 224/288 MiB,
 mean 610.87 → 488.61 ms/continuation forward, p95 640.00 → 509.86;
 at 384/320 MiB, mean 535.50 → 439.63, p95 581.07 → 479.14. 16/16
