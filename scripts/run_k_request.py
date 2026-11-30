@@ -29,7 +29,11 @@ if __name__ == "__main__":
     p.add_argument("--fresh-history", choices=("own","common"), required=True)
     p.add_argument("--wire",action="store_true",help="consume and emit the existing live-token wire protocol")
     p.add_argument("--fused-head",action="store_true",help="use the sealed K kernel for the single-vector vocabulary head")
+    p.add_argument("--stall-trace",action="store_true",help="record frame-service and future-wait intervals")
+    p.add_argument("--window",action="store_true",help="two pending disk bundles from this declared dense token")
     a = p.parse_args()
+    if ((a.stall_trace or a.window) and not (a.fused_head and a.arm=="host-q8x2")) or (a.stall_trace and a.window):
+        p.error("use one diagnostic with the corrected host and fused head")
     if a.fused_head and a.arm not in ("pair","host-q8x2"):
         raise ValueError("head trial requires the certified pair or corrected host path")
     if sha256_file(a.kernel) != KERNEL:
@@ -53,6 +57,13 @@ if __name__ == "__main__":
                 if a.arm.startswith("host-"):
                     from k_host_device import HostResident
                     cls=HostResident
+                    if a.stall_trace:
+                        from k_stall_device import StallResident
+                        cls=StallResident
+                        opts["timeline"]=True
+                    if a.window:
+                        from k_window_device import WindowResident
+                        cls=WindowResident
                     opts.update(host_lib=a.host_lib,host_sha=a.host_sha,host_mode=a.arm[5:])
             mon.engine = cls(*args, **opts, library=a.kernel, reader_type=WitnessReader)
             mon.engine.reader.select(mon.engine.reader.index.keys() - mon.engine.slots.keys())

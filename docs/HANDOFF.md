@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [full Mistral packed vocabulary head and two-budget external clock](MISTRAL_K_HEAD.md).**
+**Latest: [Mistral critical disk waits and two-job dense decode window](MISTRAL_K_STALL.md).**
+At 2 GiB, the old consumer waited 429 ms/token for 58 authenticated disk
+bundles (147 ms read, 279 ms verify/materialize, 4 ms other; rounded).
+At 4 GiB warm reads and disk waits were zero. Two pending mandatory bundles
+of this token, one disk worker: 876 → 774 ms/token against the same HARP
+path, 4/4 wins and identical scores/bytes. Separate 2 GiB external comparison:
+770 vs 890 ms/token against b6000 Q4_K_M, p95 821 vs 978, 4/4 wins;
+1.916 vs 2.443 GB read/token. First token lost 12.35 vs 4.96 s. No
+formal two-budget or total-client-VRAM win, no new family. WSL
+`$r/kstall.PESyAx` and `$r/kwindow.Ofpsxu`, same Mac audit digests.
+Next: group actual RAM attention inputs at 4 GiB and check every score;
+investigate cold-frame authentication separately. No new downloads.
+
+**Previous: [full Mistral packed vocabulary head and two-budget external clock](MISTRAL_K_HEAD.md).**
 At unchanged host FFN placement the single-token head cut warm means by
 10.12% (2 GiB) and 23.45% (4 GiB); both four-pair gates and full-score
 parity passed. On two requests not used to select the host FFNs, the fixed

@@ -9,7 +9,7 @@ from harpq.anchor_private import check_cold_pages
 from harpq.anchor_wire import encode_request,score_events
 from harpq.k_requests import PANEL,KERNEL,WIRE
 from k_wire_weights import packet_inventory,q4_inventory
-from launch_k_wire import design,head_pairs
+from launch_k_wire import design,head_pairs,window_qualified
 
 
 def read_increments(samples,count,pid=None):
@@ -24,8 +24,13 @@ def read_increments(samples,count,pid=None):
 
 
 def match_head(actual,ref,raw):
+    need(raw["client_io"][0][0]==actual["pid"],"incorrect sampled child")
+    match_head_state(actual,ref,raw)
+
+
+def match_head_state(actual,ref,raw):
     from audit_k_host import check_head
-    need(actual["scope"]==raw["cgroup"] and raw["client_io"][0][0]==actual["pid"] and
+    need(actual["scope"]==raw["cgroup"] and
          all(actual[k]==ref[k] for k in ("scores","prompt","slots","rows","storage","aux","cal","cert",
                                          "gpu","gib","seal","history","row","empty","stop")),"wrong head client")
     need("--fused-head" in raw["command"] and raw["command"][raw["command"].index("--arm")+1]=="host-q8x2",
@@ -41,17 +46,21 @@ def match_head(actual,ref,raw):
         need(s["io"][1]-s["io"][0]>=sum(v[2] for v in s["traffic"]),"underreported guest I/O")
 
 
-def audit(root,prior,manifest,primary,seal,head_fixture=None):
+def audit(root,prior,manifest,primary,seal,head_fixture=None,window=False):
     old=bounded(prior/"audit.json",PRIMARY)
     first=bounded(root/"audit.json",primary)
     heads=head_fixture is not None
-    eligible=(all(first["summary"][g]["head"]["parity"] and first["summary"][g]["combined"]["reference"]
-                  for g in ("2","4")) if heads else first["summary"]["4"]["passed"])
-    need(eligible and first["primary"]==PRIMARY,"ineligible transfer arm")
+    if window:
+        need(heads and window_qualified(first) and first["fixture"]==seal,"ineligible window")
+    else:
+        eligible=(all(first["summary"][g]["head"]["parity"] and first["summary"][g]["combined"]["reference"]
+                      for g in ("2","4")) if heads else first["summary"]["4"]["passed"])
+        need(eligible and first["primary"]==PRIMARY,"ineligible transfer arm")
     meta=bounded((head_fixture or root)/"wire-weights/seal.json",seal)
     ids=npfile(prior/"panel/ids.npy",PANEL)
     records={};lines=[];scopes=set()
     for name,row,h,arm,g in (head_pairs() if heads else ((*t,4) for t in design())):
+        if window and g!=2:continue
         lines.extend(["START "+name,"DONE "+name])
         base=root/"wire"/name;d=base/"stream";r=json.loads((d/"raw.json").read_bytes())
         verify_admission(GPU,r["idle"]);expected=encode_request(ids[row].tolist(),8,h)
@@ -77,6 +86,8 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None):
             need(actual["scores"]==sha256_file(p/"scores.npy") and actual["prompt"]==ids[row,:16].tolist(),"wrong scores/prompt")
             if heads:
                 tag=f"d{name[1]}-g{g}-r{row}-{h}-host-q8x2-head"
+                need(("--window" in r["command"])==window and "--stall-trace" not in r["command"],"wrong window arm")
+                if window:tag=f"w{name[1]}-g{g}-r{row}-{h}-window"
                 match_head(actual,bounded(root/"out"/tag/"packet/run.json",first["cases"][tag]["run"]),r)
             else:
                 ref_name=f"r{row}-{h}-4-ahead"
@@ -98,7 +109,7 @@ def audit(root,prior,manifest,primary,seal,head_fixture=None):
     summary={}
     if heads:
         from harpq.k_transfer import gains
-        for g in (2,4):
+        for g in ((2,) if window else (2,4)):
             by={arm:[records[k] for k,row,h,a,gg in head_pairs() if gg==g and a==arm] for arm in ("packet","q4")}
             clock=gains([v["gaps_ms"] for v in by["q4"]],[v["gaps_ms"] for v in by["packet"]])
             summary[g]=dict(clock=clock)
@@ -126,4 +137,5 @@ if __name__=="__main__":
     for n in ("root","prior","manifest"):p.add_argument(n,type=Path)
     p.add_argument("primary");p.add_argument("fixture")
     p.add_argument("--head-fixture",type=Path)
-    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture),sort_keys=True,allow_nan=False))
+    p.add_argument("--window",action="store_true")
+    a=p.parse_args();print(json.dumps(audit(a.root,a.prior,a.manifest,a.primary,a.fixture,a.head_fixture,a.window),sort_keys=True,allow_nan=False))

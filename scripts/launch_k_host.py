@@ -30,12 +30,28 @@ def head_design():
                     yield f"d{rep}-g{g}-r{row}-{h}-{arm}"+("-head" if head else ""),row,h,arm,g,head
 
 
+def stall_design():
+    for rep in (0,1):
+        for g in ((2,4) if not rep else (4,2)):
+            for row,h in (((1,"own"),(3,"common")) if not rep else ((3,"common"),(1,"own"))):
+                yield f"s{rep}-g{g}-r{row}-{h}",row,h,"host-q8x2",g,True
+
+
+def window_design():
+    for rep in (0,1):
+        for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
+            for window in ((False,True) if i==rep else (True,False)):
+                yield f"w{rep}-g2-r{row}-{h}-"+("window" if window else "base"),row,h,"host-q8x2",2,True
+
+
 def launch(a):
     r,y,x=a.parent,a.study,a.previous
     fixture=x/"wire-weights"; panel=x/"panel/ids.npy"; cert=a.original.parent/"out/certify/result.json"
     if [sha256_file(p) for p in (a.host,a.kernel,panel,fixture/"seal.json")]!=[a.sha,KERNEL,PANEL,SEAL]:
         raise ValueError("unsealed input")
     trials=head_design() if a.heads else ((*trial,4,False) for trial in design(a.correction))
+    if a.stalls:trials=stall_design()
+    if a.windows:trials=window_design()
     for tag,row,h,arm,g,head in trials:
         d=y/"out"/tag; out=d/"packet"; out.mkdir(parents=True,mode=0o700)
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
@@ -50,6 +66,8 @@ def launch(a):
               "--row",str(row),"--fresh-history",h,"--wire"]
         if arm!="pair":cmd+=["--host-lib",a.host,"--host-sha",a.sha]
         if head:cmd.append("--fused-head")
+        if a.stalls:cmd.append("--stall-trace")
+        if a.windows and tag.endswith("-window"):cmd.append("--window")
         print("START",tag,flush=True)
         with (d/"log").open("x") as log:
             subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
@@ -62,4 +80,6 @@ if __name__=="__main__":
     p.add_argument("sha");p.add_argument("hidden",nargs=3,type=Path)
     group=p.add_mutually_exclusive_group()
     group.add_argument("--correction",action="store_true")
-    group.add_argument("--heads",action="store_true");launch(p.parse_args())
+    group.add_argument("--heads",action="store_true")
+    group.add_argument("--stalls",action="store_true")
+    group.add_argument("--windows",action="store_true");launch(p.parse_args())

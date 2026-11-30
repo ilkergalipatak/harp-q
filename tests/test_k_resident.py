@@ -25,7 +25,10 @@ class ResidentKTests(unittest.TestCase):
             blob=split('Q6_K',np.random.default_rng(64).integers(0,256,(128,210),dtype='u1'))
             m=put(root,n,'Q6_K',128,256,blob);reader=StageReader(root,{n:m},direct=False)
             last=root/(n+'.2');saved=last.read_bytes();last.unlink()
-            self.assertEqual(reader.load(n,3),(blob[:2],sum(m['size'][:2])))
+            spans=[]
+            self.assertEqual(reader.load(n,3,span=lambda *v:spans.append(v)),(blob[:2],sum(m['size'][:2])))
+            self.assertEqual([v[:3] for v in spans],[(n,i,m['size'][i]) for i in range(2)])
+            self.assertTrue(all(0 < a <= b <= c for _,_,_,a,b,c in spans))
             last.write_bytes(saved);self.assertEqual(reader.load(n,3),(blob,sum(m['size'])))
             last.write_bytes(saved[:4096]+bytes([saved[4096]^1])+saved[4097:])
             with self.assertRaises(ValueError):reader.load(n,3)

@@ -10,6 +10,12 @@ from harpq.integrity import sha256_file
 from harpq.k_requests import PANEL,WIRE,KERNEL
 from harpq.lazy_experts import bound_bytes
 
+HEAD_PRIMARY="ed81a8c873c8348a0870690d5baf33225df3eb23103e9268f7e573a090dc7034"
+
+
+def window_qualified(receipt):
+    return receipt["primary"]==HEAD_PRIMARY and receipt["summary"]["diagnostic_pass"] is True
+
 
 def design():
     for rep in (0,1):
@@ -29,15 +35,20 @@ def head_pairs():
 def launch(a):
     x,r=a.study,a.parent;src=x/"wire-src";prev=a.head_fixture or x;panel=prev/"panel/ids.npy"
     primary=json.loads(bound_bytes(x/"audit.json",a.sha,1<<20))
-    eligible=(all(primary["summary"][g]["combined"]["reference"] and primary["summary"][g]["head"]["parity"]
-                  for g in ("2","4")) if a.head_fixture else primary["summary"]["4"]["passed"])
+    if a.window:
+        eligible=a.head_fixture is not None and window_qualified(primary)
+    else:
+        eligible=(primary["primary"]==PRIMARY and (all(primary["summary"][g]["combined"]["reference"] and
+                  primary["summary"][g]["head"]["parity"] for g in ("2","4"))
+                  if a.head_fixture else primary["summary"]["4"]["passed"]))
     if a.head_fixture and (not a.host or sha256_file(a.host)!=primary["host_sha"]):raise ValueError("host binary changed")
-    if (primary["primary"]!=PRIMARY or not eligible or
+    if (not eligible or
             [sha256_file(f) for f in (a.kernel,a.gguf,a.wire,panel)]!=[KERNEL,GGUF,WIRE,PANEL]):
         raise ValueError("unqualified model, packet path or control")
     cert=a.packs.parent/"out/certify/result.json"
     fixture=prev/"wire-weights";seal=sha256_file(fixture/"seal.json")
     for tag,row,h,arm,g in (head_pairs() if a.head_fixture else ((*t,4) for t in design())):
+        if a.window and g!=2:continue
         d=x/"wire"/tag;d.mkdir(parents=True,mode=0o700)
         allowed=[Path(sys.prefix),r/"lib",src,panel,fixture/"seal.json",fixture/arm]
         if arm=="packet":
@@ -49,6 +60,7 @@ def launch(a):
             if a.head_fixture:
                 allowed.extend([a.host,a.llama_lib])
                 cmd+=["--host-lib",a.host,"--host-sha",primary["host_sha"],"--fused-head"]
+                if a.window:cmd.append("--window")
         else:
             allowed += [a.wire,a.llama_lib]
             cmd=[a.wire,fixture/arm/"model.gguf","14","16","0","--wire-"+h]
@@ -69,4 +81,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("parent","study","packs","lib","kernel","gguf","wire","llama_lib"):p.add_argument(n,type=Path)
     p.add_argument("sha");p.add_argument("hidden",nargs=3,type=Path)
+    p.add_argument("--window",action="store_true")
     p.add_argument("--head-fixture",type=Path);p.add_argument("--host",type=Path);launch(p.parse_args())

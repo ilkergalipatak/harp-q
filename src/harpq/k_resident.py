@@ -52,12 +52,13 @@ class StageReader:
             raise ValueError('invalid frame identity, checksum or dependency')
         return body,digest
 
-    def load(self,name,depth,*,observe=None):
+    def load(self,name,depth,*,observe=None,span=None):
         m=self.index[name];kind=m['kind'];r,c=m['shape'];parent=bytes(32);parts=[];bill=0
+        timed = observe is not None or span is not None
         if type(depth)!=int or not 1<=depth<=len(WIDTH[kind]):raise ValueError('invalid prefix')
         for i in range(depth):
             size,total=layout(name,kind,r,c,i);raw=self.buf[:total]
-            if observe is not None:t0=perf_counter_ns()
+            if timed:t0=perf_counter_ns()
             try:fd=os.open(self.root/f'{name}.{i}',self.flags)
             except FileNotFoundError:
                 if not i:raise
@@ -66,8 +67,11 @@ class StageReader:
                 s=os.fstat(fd)
                 if not stat.S_ISREG(s.st_mode) or s.st_size!=total or f.readinto(raw)!=total:
                     raise ValueError('short read or wrong frame size')
-            if observe is not None:t1=perf_counter_ns()
+            if timed:t1=perf_counter_ns()
             body,digest=self.verify(name,i,size,raw,parent)
             parts.append(body);bill+=total;parent=digest
-            if observe is not None:observe(t1-t0,perf_counter_ns()-t1)
+            if timed:
+                t2=perf_counter_ns()
+                if observe is not None:observe(t1-t0,t2-t1)
+                if span is not None:span(name,i,total,t0,t1,t2)
         return parts,bill

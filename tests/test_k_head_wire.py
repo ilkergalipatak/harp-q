@@ -3,9 +3,17 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from launch_k_wire import head_pairs
+from launch_k_wire import head_pairs, window_qualified, HEAD_PRIMARY
 from measure_anchor_wire import capture
 from audit_k_wire import read_increments
+
+
+class WindowQualification(unittest.TestCase):
+    def test_requires_sealed_matched_speed_and_memory_gate(self):
+        rec=dict(primary=HEAD_PRIMARY,summary=dict(diagnostic_pass=True))
+        self.assertTrue(window_qualified(rec))
+        self.assertFalse(window_qualified({**rec,"primary":"wrong"}))
+        self.assertFalse(window_qualified({**rec,"summary":{"diagnostic_pass":False}}))
 
 
 class HeadWireTest(unittest.TestCase):

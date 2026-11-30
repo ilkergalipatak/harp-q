@@ -6,7 +6,7 @@ from time import perf_counter_ns
 class OneAhead:
     def __init__(self,load):
         self.load=load;self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="hqka-next")
-        self.active=False;self.future=None;self.reset()
+        self.active=False;self.future=None;self.observe=None;self.reset()
 
     def reset(self):
         if self.active:raise ValueError("cannot reset an incomplete block")
@@ -30,7 +30,9 @@ class OneAhead:
             raise ValueError("unexpected projected K prefix")
         await_start=perf_counter_ns()
         parts,bill,start,end=self.future.result()
-        self.wait+=perf_counter_ns()-await_start
+        resume=perf_counter_ns()
+        self.wait+=resume-await_start
+        if self.observe is not None:self.observe(name,start,end,await_start,resume)
         self.work+=end-start;self.hidden+=max(0,min(await_start,end)-start)
         self.keys.append(name);self.peak=max(self.peak,sum(map(len,parts)))
         self._next()
