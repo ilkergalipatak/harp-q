@@ -9,7 +9,7 @@ from harpq.anchor_residency import choose_slots,expected_step
 from harpq.lazy_experts import bound_bytes
 from harpq.mixtral_wsl import verify_admission
 from harpq.qlang import depth
-from harpq.qcompact import CELLS,K,limits,clock_summary,page_equivalence,prior_step_hits
+from harpq.qcompact import CELLS,K,limits,clock_summary,page_equivalence,prior_step_hits,extent_floor
 from harpq.qswap import MAP,PINS
 
 PKG="e0aacf6ee07ea5d4420bba757fe930653e386ad7c5de2a92fdd48efc9f4cfce0"
@@ -89,6 +89,9 @@ def audit(root,swap,anchor,pins):
     for k,arms in summaries.items():
         hits=prior_step_hits(exact["dynamic-"+k][1])
         reuse[k]=dict(warm_repeats=hits[4:],pages_per_step=32*K,budgets={})
+        extent=np.array([[extent_floor(layer) for layer in step]
+                         for step in exact["dynamic-"+k][1][4:]]).sum(1)
+        reuse[k]["mean_exact_extents_min_extents_and_pages_at_1p2"]=extent.mean(0).tolist()
         for b in ("small","large"):
             a=arms[b+"-sparse"]
             # Counterfactual only. Use exactly the base slots afforded to the

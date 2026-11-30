@@ -21,3 +21,9 @@ class PackedControls(unittest.TestCase):
         a=np.array([[[0,1],[5,6]],[[5,6],[1,0]],[[6,3],[0,7]]])
         self.assertEqual(prior_step_hits(a),[0,0,2])
         with self.assertRaises(ValueError):prior_step_hits(np.array([[[0,0]]]))
+    def test_gap_bound_buys_shortest_unselected_gaps_not_longest(self):
+        from harpq.qcompact import extent_floor
+        # 5 requested pages, 4 natural runs, spare 1 page under the 1.2x cap.
+        self.assertEqual(extent_floor([3,0,1,6,8]),(4,3,6))
+        self.assertEqual(extent_floor([3,2,1,0,4]),(1,1,5))
+        with self.assertRaises(ValueError):extent_floor([0,0])

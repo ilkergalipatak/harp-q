@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
-**Latest: [full Mistral equal-byte down/up trade and physical decode](MISTRAL_EQUAL_RESIDUAL_SWAP.md).**
+**Latest: [full Mistral packed-page clock](MISTRAL_PACKED_PAGE_CLOCK.md).**
+WSL GPU 0, 336 measured forwards, two fixed 12-ID texts and two process
+orders. W4+selected W6 CUDA GEMV never expands a dense weight. All 1,536
+policy/panel/layer decisions matched the independent dense page sets;
+no greedy discrepancy, max logit error 5.73e-5. Demand-cache met the 10%
+warm mean/p95 reduction vs zero at both budgets. At 2,048/768 MiB it
+cost 3.10/3.20 s versus 1.34/1.33 s with identical decisions using
+contiguous residual reads; static took 0.97/0.98 s. Divergent result:
+389 MiB less file traffic than scan, but still ~11k small reads/token.
+Supplemental warm-mmap Q4_K_M cost 32–63 ms under different host residency;
+do not present this as an equal-RAM comparison. Both audits match WSL/Mac.
+Next: price a base-residency policy under equal measured total host/GPU
+budgets; no more weights or new families until the independent quality
+and matched performance gates pass. WSL Python 896/896, Mac 871+25 skips.
+
+**Previous: [full Mistral equal-byte down/up trade and physical decode](MISTRAL_EQUAL_RESIDUAL_SWAP.md).**
 Train-only probes chose down layers 1,24,29,30. At 115.5 MiB optional,
 perplexity on fresh WikiText/Shakespeare was 17.585/21.743 vs old dynamic
 18.163/22.956 and Q4_K_M 17.457/21.978. Shakespeare passed; WikiText did

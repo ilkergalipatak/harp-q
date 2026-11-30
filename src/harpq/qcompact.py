@@ -39,3 +39,15 @@ def prior_step_hits(choices):
             count+=len(now & prev[layer]);prev[layer]=now
         hits.append(count)
     return hits
+
+def extent_floor(ids):
+    """Fewest disjoint contiguous reads that can cover all pages at <=1.2x.
+
+    Each bridged gap buys exactly one fewer extent, so spend the per-layer
+    spare-page budget on the shortest gaps first. No device latency model.
+    """
+    page_equivalence(ids,ids)
+    gaps=np.diff(np.sort(np.asarray(ids,dtype=np.int64)))-1
+    costs=np.sort(gaps[gaps>0]).cumsum()
+    joins=int(np.searchsorted(costs,len(ids)//5,side="right"))
+    return 1+len(costs),1+len(costs)-joins,len(ids)+(int(costs[joins-1]) if joins else 0)

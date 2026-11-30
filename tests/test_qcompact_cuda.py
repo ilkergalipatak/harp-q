@@ -6,6 +6,12 @@ from harpq.anchor_packets import encode_stripe,decode_stripe
 
 @unittest.skipUnless(os.environ.get("HARPQ_PAGE_CUDA_LIB"),"requires explicitly built SM89 mixed-page CUDA library")
 class PageDevice(unittest.TestCase):
+    def setUp(self):
+        from harpq import mixtral_wsl as wsl
+        gpu=os.environ["CUDA_VISIBLE_DEVICES"]
+        lock=wsl.gpu_lock(gpu);lock.__enter__();self.addCleanup(lock.__exit__,None,None,None)
+        wsl.verify_cuda_mask(gpu)
+
     def test_native_selected_and_absent_pages_match_independent_numpy_at_group_edges(self):
         import torch
         from harpq.qcompact_kernel import Mixed
