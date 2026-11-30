@@ -1,12 +1,22 @@
 # HARP-Q research plan
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
+
+Current WSL queue, one RTX 4090 only: (1) finish the independently
+[qualified Granite clock](GRANITE_CERT_CLOCK.md); (2) run the registered
+[Marian phase diagnostic](MARIAN_PHASES.md) for the previously measured
+dynamic-vs-folded cost; (3) test the [64-position physical Mistral
+teacher scorer](MISTRAL_BLOCK64.md), checking both dense fidelity and
+agreement with actual online execution. These three experiments answer
+different questions. Do not turn a phase time into a latency claim or a
+teacher-scoring pass into a generation pass. The [Mistral offset screen](MISTRAL_PHYSICAL_SENTINELS.md#design-diagnostic-before-allocating-a-larger-physical-run)
+does not justify launching 33 TB of small-panel replication by default.
 
 The [layerwise Mistral prompt](MISTRAL_LAYER_PREFILL.md) now executes the
 quality-selected model with one mandatory read per projection and separate

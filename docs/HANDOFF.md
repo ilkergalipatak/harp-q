@@ -17,6 +17,17 @@ folded static. Only 57 all-GPU calls, too few for the registered comparison.
 Portable archive tool `10a2939`; weights remain on WSL. No new shard
 and no external speed decision in this study.
 
+**Queued behind that clock, not parallel GPU workloads:** after the
+Granite regression passes, worker/auditor `e5c7f9d` executes four Marian
+teacher scopes in `classic-marian.wPmFHU/wmt-study/phase-cost-v1`. After
+Marian's report and Linux tests, worker/auditor `7cdb207` executes six
+Mistral scopes in `qconfirm.935ocF/causal-block64-v1`. Each writes its
+own ledger, report and portable evidence. Mac replays are also queued.
+If a scope fails, inspect the retained diagnostics before deciding what
+to do; don't start duplicate workers. The dense archived 64-window
+design exceeded the Q4 uncertainty margin in 4/8 WikiText and 5/8
+Shakespeare offsets. No larger physical cohort has been launched.
+
 **WSL2 Granite — bottleneck measured, candidate qualified, new panel frozen.**
 The [two-envelope phase profile](GRANITE_PHASES.md) identified packet
 validation (65.54% / 61.94% of host step time). [Frame certification](GRANITE_FRAME_CERT.md)
