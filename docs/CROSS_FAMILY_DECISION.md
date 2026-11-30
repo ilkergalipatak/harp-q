@@ -48,6 +48,13 @@ gerekir. Tek blok veya bütün uzmanları önceden GPU'ya koymak yeterli değil.
 Model revizyonu, lisans, veri ve disk bütçesi geçişten önce sabitlenir.
 Bu belge yeni model indirmez.
 
+Yayın deneylerinin [dosya kimlikleri](evidence/publication-assets.sha256):
+WSL alım kayıtları, İngilizce→Almanca WMT24++ için tek dosyayı (844.048
+bayt), IBM Granite için iki ağırlık shard'ı ve yedi yardımcı dosyayı
+(toplam 2.671.380.438 bayt) kapsıyor. Liste sabit yayıncı revizyonlarını,
+gerçek içerik SHA-256'larını ve alım kaydının özetini verir; veri veya
+ağırlık içermez. Yeni Mixtral shard'ı bu alımın parçası değildir.
+
 **30 Kasım 2026 — kapıların durumu (eşikler değişmedi).** Aynı sekiz-sayfa
 Mistral politikası [WikiText](MISTRAL_512_CONFIRM.md) ve
 [Shakespeare](MISTRAL_SECOND_SOURCE.md) üzerinde Q4_K_M karşısında %1 PPL
