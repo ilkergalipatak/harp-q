@@ -2,6 +2,20 @@
 import numpy as np
 
 
+def budget_record(log,admitted):
+    def single(prefix):
+        rows=[line.split()[1:] for line in log.splitlines() if line.startswith(prefix+" ")]
+        if len(rows)!=1:raise ValueError("missing/duplicate "+prefix)
+        return list(map(int,rows[0]))
+    cap=640<<20
+    if single("GXPROBE")!=[cap,400<<20,2]:raise ValueError("failed runtime/VMM probes")
+    limit,peak,runtime,vmm,managed,denied=single("GXBUDGET")
+    if (limit!=cap or not 0<=peak<=cap or managed!=0 or (admitted and
+        (denied!=0 or min(peak,runtime+vmm)<408*(1<<20))) or (not admitted and denied<1)):
+        raise ValueError("invalid model allocation accounting")
+    return dict(cap=cap,peak=peak,runtime=runtime,vmm=vmm,managed=managed,denied=denied)
+
+
 def inverse_rope(rows,heads):
     r=np.asarray(rows)
     if r.ndim!=2 or heads<1 or r.shape[0]%(2*heads):raise ValueError("invalid RoPE layout")

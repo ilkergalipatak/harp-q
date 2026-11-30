@@ -4,6 +4,16 @@ from harpq.granite_gguf import inverse_rope,bf16_bits,compare_scores
 
 
 class GgufTests(unittest.TestCase):
+    def test_memory_proof_requires_real_model_debit_and_negative_control(self):
+        from harpq.granite_gguf import budget_record
+        probe="GXPROBE 671088640 419430400 2\n"
+        good=probe+"GXBUDGET 671088640 542933056 542933056 0 0 0\n"
+        self.assertEqual(budget_record(good,True)["peak"],542933056)
+        with self.assertRaises(ValueError):budget_record(good,False)
+        with self.assertRaises(ValueError):budget_record(good.replace("542933056","4096"),True)
+        with self.assertRaises(ValueError):budget_record(good.replace(" 0 0 0"," 0 1 0"),True)
+        with self.assertRaises(ValueError):budget_record(good.replace(" 2\n"," 0\n"),True)
+
     def test_inverse_layout_uses_correct_head_and_full_payload(self):
         a=np.arange(24).reshape(8,3)
         interleaved=a[[0,2,1,3,4,6,5,7]]

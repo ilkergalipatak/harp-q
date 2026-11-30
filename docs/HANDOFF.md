@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite physical retention and cap](GRANITE_RTN_CACHE.md).**
+**Latest (2026-11-30): [Granite BF16 partial offload and storage diagnosis](GRANITE_GGUF.md).**
+All 1.335B source weight values, 14 fixed positions and both development
+PPL panels qualified the external engine. With both engines running under
+640 MiB engine allocation and 6 GiB host limits, four-block BF16 llama.cpp
+took 20.62–21.16 ms/token vs 484.92–487.38 for HARP-Q. This is a negative
+speed result, not a memory-admission-only comparison. An exact no-compute
+replay of the same stage reads (280 token receipts) took 79–82 ms even
+with eight readers. Mac/WSL agree on both clock audits. 976 Linux tests
+passed; Mac 949 passed + 27 explicit skips, native 13 passed + 20 platform
+skips. Next: a conventional quantized offload comparator and provable
+pressure on the host working set; do not promote the Granite quality policy.
+Raw WSL evidence under `progressive-1/external-granite-v1/bf16-offload-v1`.
+
+**Previous (2026-11-30): [Granite physical retention and cap](GRANITE_RTN_CACHE.md).**
 Five physical placements validated: every routed matrix, applied depth, file
 byte, H2D byte and logit matched. Six-period zero/small/large crossover:
 small mean −32.86%/−31.97%, large −41.81%/−43.33%; p95 passed for both.
