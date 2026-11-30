@@ -30,3 +30,45 @@ Use the [sealed teacher64 launcher](MISTRAL_TEACHER64.md#reproduction)
 with `--sentinel-rows` instead of clamp/capture flags, in a fresh study.
 Keep the two model processes in distinct scopes, the original teacher64
 row-zero results unchanged, and all logits and packet plans out of Git.
+
+## How much can the choice of four windows change the apparent quality?
+
+Secondary planning check using **only the previously scored dense panels**;
+not part of the physical acceptance rule. For an N-window systematic
+sample, place one window in each contiguous group of 512/N and vary the
+common within-group offset over all possible offsets. Every offset gets
+equal weight and every window appears once, so the mean of the offset
+mean NLL differences must reproduce the original panel mean. These are
+sensitivity ranges for this finite panel, **not** confidence intervals
+or independent random replications.
+
+| Corpus | Windows / offset | Offsets | Min to max relative PPL, dense HARP vs Q4 | Offsets above +1% |
+| --- | ---: | ---: | ---: | ---: |
+| WikiText | 4 | 128 | −5.162% to +6.707% | 45/128 |
+| Shakespeare | 4 | 128 | −9.269% to +7.321% | 50/128 |
+| WikiText | 64 | 8 | −1.084% to +0.797% | 0/8 |
+| Shakespeare | 64 | 8 | −1.824% to +0.928% | 0/8 |
+
+Reproduction: authenticate the original panel and all 16 per-source result
+digests with `scripts/audit_qconfirm.py:audited_windows` and the per-source
+`QUALITY_PINS` in `scripts/audit_mistral_window_risk.py`. With its returned
+windows dictionary `w` in original source order:
+
+```python
+delta = np.subtract(w["micro"], w["external"])  # one mean loss per 64-target window
+for n in (4, 64):
+    by_offset = delta.reshape(n, 512 // n).mean(axis=0)
+    assert abs(by_offset.mean() - delta.mean()) < 1e-12
+    pct = 100 * np.expm1(by_offset)
+    print(n, pct.min(), pct.max(), (pct > 1).sum())
+```
+
+**Resource planning, not a launched benchmark.** Under the unchanged
+teacher64 worker, prefill plus 48 decode steps requested 87,364,206,592
+file bytes per physical row at 4 GiB and 172,714,098,688 at 2 GiB.
+At 64 rows × two sources this projects to 11.183 TB and 22.107 TB,
+respectively, or 33.290 TB combined. H2D is 24.111 TB per budget.
+These count logical payload/file traffic, not disk writes, NAND reads,
+or space required to store results. Original bills and scopes are in
+[the 64-position study](MISTRAL_TEACHER64.md). A four-row outcome does
+not by itself justify either a positive *or* negative full-panel claim.
