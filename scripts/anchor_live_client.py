@@ -9,6 +9,17 @@ import struct
 import subprocess
 import time
 from harpq.anchor_mps import check_exchange,client_limit,native_only,server_limit
+from harpq.integrity import sha256_file
+
+
+def witness_mapping(lines,path):
+    info=path.stat()
+    for line in lines:
+        fields=line.split(None,5)
+        if len(fields)!=6 or 'x' not in fields[1] or fields[5].endswith(' (deleted)'):continue
+        dev=tuple(int(v,16) for v in fields[3].split(':'))
+        if dev==(os.major(info.st_dev),os.minor(info.st_dev)) and int(fields[4])==info.st_ino:return
+    raise ValueError('registered witness has no executable mapping in actual model process')
 
 
 def snapshot(gpu,pid=None):
@@ -36,7 +47,8 @@ def snapshot(gpu,pid=None):
     processes=smi('--query-compute-apps=pid').split()
     if any(v not in {servers,str(pid)} for v in processes):raise ValueError('other GPU workload present')
     return dict(server=server,start=start,limit=limit,clients=clients,gpu=gpu,free_mib=int(free),
-                pipe=str(pipe),pipe_inode=pipe.stat().st_ino,processes=processes)
+                pipe=str(pipe),pipe_inode=pipe.stat().st_ino,processes=processes,
+                boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip())
 
 
 def packet(sock,pid):
@@ -88,8 +100,14 @@ def capture(cmd,request,gpu,mode,pre,out,raw,phase):
                                 if raw['live_scope']!=Path('/proc/self/cgroup').read_text().strip():
                                     raise ValueError('child outside measured cgroup')
                                 if mode=='cap':
+                                    flag=next((f for f in ('--client-library','--client-witness') if f in cmd),None)
+                                    lib=Path(cmd[cmd.index(flag)+1]) if flag else Path(cmd[0]).parent/'libclient.so'
+                                    witness_mapping(Path(f'/proc/{proc.pid}/maps').read_text().splitlines(),lib)
+                                    raw['mapped_witness']=sha256_file(lib)
+                                    if raw['mapped_witness']!=raw.get('client_lib',raw.get('client_library_sha256')):
+                                        raise ValueError('live CUDA witness differs from prelaunch library')
                                     post=snapshot(gpu,proc.pid)
-                                    if any(pre[k]!=post[k] for k in ('server','start','pipe','pipe_inode','limit','gpu')):
+                                    if any(pre[k]!=post[k] for k in ('boot','server','start','pipe','pipe_inode','limit','gpu')):
                                         raise ValueError('MPS configuration changed')
                                     raw['post']=post
                                 parent.sendall(b'C' if mode=='cap' else b'I')

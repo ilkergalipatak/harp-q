@@ -14,7 +14,7 @@ def q4_request(text):
     return request
 
 
-def candidate_receipt(raw, model, gib, library_sha):
+def client_cap(raw):
     gpu, mode = raw['gpu'], raw['mode']
     cap = check_exchange(mode, raw['hello'], raw['reply'], raw['pid'], raw['peer'], gpu)
     if raw['rc'] != 0 or raw['client_cap_mib'] != cap:
@@ -27,6 +27,11 @@ def candidate_receipt(raw, model, gib, library_sha):
             raise ValueError('private MPS server or exclusive client drift')
         server_limit(str(pre['server']), pre['limit'])
         client_limit(str(post['server']), post['clients'], post['limit'], raw['pid'])
+    return cap
+
+
+def candidate_receipt(raw, model, gib, library_sha):
+    gpu=raw['gpu'];cap=client_cap(raw)
     policy = dict(gpu=gpu, budget='small', placement='row', mode='scan', threads=8,
                   up_band_pages=8, client_witness=library_sha)
     if (gib not in (2,4) or model['host_admission']['gib'] != gib or

@@ -191,3 +191,68 @@ All 1,084 Linux unit tests passed without skips. Recreate private copies
 and register fresh inode seals on native Linux; WSL seal identities are
 not transferable. Recheck the cold state and actual-client 2,560 MiB
 limit **on the same native run** before timing.
+
+### Native matched admission: four clients on one registered server
+
+This is a **runbook, not a measured native result**. Use a profiled native
+Linux RTX 4090, the verified payload above, compatible SM89 dependencies
+and the authenticated development reference (`REF=micro-layer-v1`).
+Keep the pinned CRC helper and numerical admission checks; do not replace
+expected outputs to accommodate a different build. Select the native device
+by its full UUID. A private owner-only MPS endpoint must already be serving
+that GPU with a 2,560 MiB limit, no other clients and adequate free memory.
+Do not use a WSL seal, default MPS pipe, or start/reconfigure a server here.
+
+Use absolute paths. Prepare a fresh `STUDY` under the masked experiment
+root with `src/`, `rows.sha` and `leaf-queue.so`, plus the existing supervisor
+panel/layout described in [layerwise prefill](MISTRAL_LAYER_PREFILL.md#reproduction-without-downloads).
+Use that checkout, its model Python (`PYTHON`), the eight-thread offline
+environment, and export `PYTHONPATH=src:scripts`. `BIN` contains the tested
+`wire-control` and the **same** linked `libclient.so` used by both arms.
+`HFIX` and `QFIX` below are new private directories, not Hugging Face caches.
+On the target, outside timing:
+
+```bash
+set -euo pipefail
+HSEAL=$("$PYTHON" scripts/micro_native_payload.py "$ANCHOR/packs" "$SWAP/grouped" \
+  "$SHARED" "$SWAP/probe/result.json" "$LANG_STUDY/fit/maps.npz" \
+  "$STUDY/rows.sha" "$GGUF" --private-harp "$HFIX")
+QSEAL=$("$PYTHON" scripts/micro_native_register.py private-q4 "$GGUF" "$QFIX")
+PROFILE="$STUDY/native-profile.json"
+PIN=$("$PYTHON" scripts/micro_native_register.py register "$HFIX" "$QFIX" "$BIN" "$PROFILE")
+WITNESS=$(sha256sum "$BIN/libclient.so" | cut -d' ' -f1)
+"$PYTHON" scripts/launch_qcompact.py layer-client-cap "$ROOT" "$STUDY" "$SWAP" \
+  "$LANG_STUDY" "$ANCHOR/packs" "$SHARED" "$CRC_LIB" "$FUSED_LIB" \
+  --client-library "$BIN/libclient.so" --client-sha256 "$WITNESS" \
+  --cold-fixture "$HFIX" --cold-seal "$HSEAL" --native-profile "$PROFILE" "$PIN"
+```
+
+For Q4, set the Bash array `HIDDEN` to **five distinct original source
+directories** to mask (model/oracle, development data and pack sources).
+Keep the private copy, binaries, output and MPS endpoint outside them.
+Use a private existing `TMPDIR`. The supervisor sends *only* the HARP
+prompt, not HARP's next tokens; Q4 validates its SHA before decode:
+
+```bash
+for g in 2 4; do
+  "$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["request"],end="")' \
+    "$STUDY/g${g}-client-wiki/client.json" |
+    bash scripts/anchor_client_scope.sh cap-q4-own q4 "$g" 4 "$QFIX" "$BIN" \
+      /dev/null "$CRC_LIB" "$FUSED_LIB" "$STUDY/q4-$g" "$QSEAL" \
+      "${HIDDEN[@]}" "$PROFILE" "$PIN"
+done
+(cd "$STUDY" && set -C && sha256sum g{2,4}-client-wiki/{client,result,scope-start,scope-end}.json > receipts.sha256 &&
+  sha256sum q4-{2,4}/raw.json > q4-receipts.sha256)
+"$PYTHON" scripts/audit_micro_client.py "$STUDY" "$REF" cap "$WITNESS" \
+  --q4-seal "$QFIX/seal.json" --cold-fixture "$HFIX" --cold-seal "$HSEAL" \
+  --native-profile "$PROFILE" "$PIN"
+```
+
+Registration binds the Linux boot, kernel, physical GPU, private pipe
+and server lifetime, both inode seals and the witness/Q4 executable hashes.
+All four actual clients must match that registration, with the witness
+mapped executable in the live model PID, the same MPS limit, cold guest
+weight pages and unchanged per-engine results. A reboot/server restart
+invalidates the registration. Preserve failed outputs; never complete an
+old series with replacement scopes. A pass only opens the separate external
+timing study; neither admission durations nor synthetic tests are speed results.

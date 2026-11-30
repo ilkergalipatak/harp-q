@@ -54,26 +54,35 @@ def audit(study,ref,mode,lib):
     return dict(mode=mode,cases=cases,comparison_eligible=False)
 
 
-def comparators(study,ref,seal):
+def comparators(study,ref,seal,native=None,profile_sha=None):
     from anchor_private_weights import q4_inventory
     from audit_anchor_admission import LIB,Q4_BIN,SEAL
     from harpq.anchor_mps import check_exchange
     from harpq.anchor_private import check_cold_pages
     from harpq.anchor_wire import score_events
     from harpq.micro_client import WIKI_REQUEST_SHA,q4_request
-    meta=read(seal,SEAL)['q4']
-    candidates=audit(study,ref,'identity',LIB)
+    from harpq.micro_native_pair import bind_client
+    mode,lib,exe,qpin,gpu=(('identity',LIB,Q4_BIN,SEAL,GPU) if native is None else
+                           ('cap',native['witness'],native['q4_exe'],native['q4_seal'],native['server']['gpu']))
+    meta=read(seal,qpin)['q4']
+    candidates=audit(study,ref,mode,lib)
     pins=ledger(study/'q4-receipts.sha256')
     require(set(pins)=={f'q4-{g}/raw.json' for g in (2,4)})
     old=ledger(study/'receipts.sha256')
+    if native:
+        for gib in (2,4):
+            tag=f'g{gib}-client-wiki/'
+            h=read(study/(tag+'client.json'),old[tag+'client.json'])
+            begin=read(study/(tag+'scope-start.json'),old[tag+'scope-start.json'])['begin']
+            require(h['native_profile_sha256']==profile_sha and native['registered_ns']<begin)
+            bind_client(native,h,'harp')
     prev=read(study/'g4-client-wiki/scope-end.json',old['g4-client-wiki/scope-end.json'])['end']
     groups={v['scope'] for v in candidates['cases'].values()};cases={};tokens=None
     for g in (2,4):
         key=f'q4-{g}/raw.json';r=read(study/key,pins[key]);p=r['phases']
         require((r['arm'],r['mode'],r['gib'],r['horizon'],r['panel'],r['gpu'],r['rc'])==
-                ('q4','identity',g,4,WIKI_REQUEST_SHA,GPU,0) and 'error' not in r
-                and r['client_cap_mib'] is None and r['comparison_eligible'] is False
-                and r['client_lib']==LIB and r['executable']==Q4_BIN
+                ('q4',mode,g,4,WIKI_REQUEST_SHA,gpu,0) and 'error' not in r
+                and r['comparison_eligible'] is False and r['client_lib']==lib and r['executable']==exe
                 and r['command'][2:]==['14','16','0','--wire-own']
                 and r['live_exe']==r['command'][0] and r['live_scope'].startswith('0::/')
                 and Path(r['live_scope'][3:]).name==r['cgroup'] and r['cgroup'] not in groups
@@ -81,15 +90,20 @@ def comparators(study,ref,seal):
                 and p[0]['label']=='before-cold' and p[-1]['label']=='exit'
                 and prev<=p[0]['at']<=r['launch']<=r['events'][-1][1]<=p[-1]['at'])
         events=dict(line.split() for line in r['memory_events'].splitlines())
-        require(events['oom']==events['oom_kill']=='0' and r['cold']['seal']==SEAL and
+        require(events['oom']==events['oom_kill']=='0' and r['cold']['seal']==qpin and
                 sha256_file(study/f'q4-{g}/stderr')==r['stderr'])
-        verify_admission(GPU,r['pre'])
-        check_exchange('identity',r['hello'],r['reply'],r['pid'],r['peer'],GPU)
+        if native:
+            require(r['native_profile_sha256']==profile_sha);bind_client(native,r,'q4')
+        else:
+            require(r['client_cap_mib'] is None)
+            verify_admission(gpu,r['pre'])
+            check_exchange('identity',r['hello'],r['reply'],r['pid'],r['peer'],gpu)
         check_cold_pages(q4_inventory(),meta,r['cold'])
         scores=score_events(r['launch'],r['events'],q4_request(r['request']),'own')
         require(scores==r['scores'] and (tokens is None or scores['tokens']==tokens))
+        if native:require(scores['tokens']==[1067,28725,24970,11587])  # sealed cold Q4 control
         tokens=scores['tokens'];prev=p[-1]['at'];groups.add(r['cgroup'])
-        cases[str(g)]=dict(pid=r['pid'],host_peak=r['peak'],tokens=tokens,client_cap_mib=None)
+        cases[str(g)]=dict(pid=r['pid'],host_peak=r['peak'],tokens=tokens,client_cap_mib=r['client_cap_mib'])
     return dict(**candidates,q4_own=cases)
 
 
@@ -119,8 +133,16 @@ if __name__=='__main__':
     p.add_argument('mode',choices=('identity','cap'));p.add_argument('lib_sha')
     p.add_argument('--q4-seal',type=Path)
     p.add_argument('--cold-fixture',type=Path);p.add_argument('--cold-seal')
+    p.add_argument('--native-profile',nargs=2,metavar=('JSON','SHA256'))
     a=p.parse_args()
-    if a.q4_seal:
+    if a.native_profile:
+        from harpq.micro_native_pair import load_profile
+        pin=a.native_profile[1];spec=load_profile(Path(a.native_profile[0]),pin)
+        require(a.mode=='cap' and a.lib_sha==spec['witness'] and a.q4_seal is not None
+                and a.cold_fixture is not None and a.cold_seal==spec['harp_seal'])
+        report=comparators(a.study,a.reference,a.q4_seal,spec,pin)
+        report['native_profile_sha256']=pin
+    elif a.q4_seal:
         from audit_anchor_admission import LIB
         require((a.mode,a.lib_sha)==('identity',LIB))
         report=comparators(a.study,a.reference,a.q4_seal)

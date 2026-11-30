@@ -23,7 +23,8 @@ def observe(argv,request):
         except ValueError as e:raw["observation_error"]=str(e)
     return raw
 
-def observe_client(argv,request,gib,out,mode,library,seal,fixture=None,fixture_seal=None):
+def observe_client(argv,request,gib,out,mode,library,seal,fixture=None,fixture_seal=None,
+                   profile_path=None,profile_sha=None):
     import os
     import platform
     from anchor_live_client import capture,snapshot
@@ -38,12 +39,20 @@ def observe_client(argv,request,gib,out,mode,library,seal,fixture=None,fixture_s
         raw['client_library_sha256']=seal
         raw['executable_sha256']=sha256_file(Path(argv[0]))
         raw['pre']=snapshot(gpu) if mode=='cap' else None
+        if profile_path is not None:
+            from harpq.micro_native_pair import bind_client,check_server,load_profile
+            spec=load_profile(Path(profile_path),profile_sha)
+            if mode!='cap' or (seal,fixture_seal)!=(spec['witness'],spec['harp_seal']):
+                raise ValueError('wrong native HARP fixture or witness')
+            check_server(spec,raw['pre'],raw['kernel'])
+            raw['native_profile_sha256']=profile_sha
         if fixture is not None:
             from micro_cold_scope import qualify
             raw['cold']=qualify(fixture,fixture_seal,argv)
             raw['cold_observed_ns']=time.monotonic_ns()
         capture(argv,request,gpu,mode,raw['pre'],out,raw,lambda *_:None)
         if raw['rc']:raise ValueError('model process did not finish')
+        if profile_path is not None:bind_client(spec,raw,'harp')
         raw['candidate']=candidate_receipt(raw,json.loads((out/'result.json').read_text()),gib,seal)
     except Exception as error:
         raw['error']=str(error)
@@ -74,6 +83,7 @@ def supervise(gib,out,argv,*,wire=False,client=None):
 
 if __name__=="__main__":
     wire=sys.argv[3]=="--wire"
-    client=sys.argv[4:7] if sys.argv[3]=="--client" else sys.argv[4:9] if sys.argv[3]=="--cold-client" else None
+    lengths={'--client':3,'--cold-client':5,'--native-cold-client':7}
+    client=sys.argv[4:4+lengths[sys.argv[3]]] if sys.argv[3] in lengths else None
     sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4+len(client) if client else 4 if wire else 3:],
                        wire=wire,client=client))

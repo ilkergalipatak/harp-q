@@ -15,6 +15,9 @@ from qcompact_oracle import MANIFEST
 def launch(a):
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
+    paired_native=a.mode=='layer-client-cap' and fixture is not None
+    if bool(a.native_profile)!=paired_native:
+        raise ValueError('native cold admission requires the registered profile and its SHA-256')
     if (fixture is None)!=(a.cold_seal is None) or fixture is not None and not client:
         raise ValueError("cold fixture and pinned seal are only valid together on a client run")
     wire=client or a.mode in ("prompt-wire","layer-prefill","layer-clock")
@@ -119,6 +122,10 @@ def launch(a):
             lib=a.study/"leaf-queue.so";cmd+=["--ro-bind",lib,lib]
             argv+=["--host-study","--leaf-queue",lib,"--micro","--host-gib",str(host_gib)]
         if client:cmd+=["--ro-bind",a.client_library,a.client_library]
+        if paired_native:
+            profile_path=Path(a.native_profile[0])
+            if not profile_path.is_absolute():raise ValueError('absolute native profile path required')
+            cmd+=['--ro-bind',profile_path,profile_path]
         cmd+=["--chdir",src,"--"]
         if admission or wire:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
         stream={"stdin":subprocess.DEVNULL}
@@ -132,7 +139,9 @@ def launch(a):
             stream={"input":encode_request(data[0,:16].tolist(),4,"own").encode("ascii")}
             if client:
                 client_mode=a.mode.rsplit("-",1)[1]
-                if fixture is None:cmd+=["--client",client_mode,a.client_library,a.client_sha256]
+                if paired_native:cmd+=["--native-cold-client",client_mode,a.client_library,a.client_sha256,
+                                       fixture,a.cold_seal,*a.native_profile]
+                elif fixture is None:cmd+=["--client",client_mode,a.client_library,a.client_sha256]
                 else:cmd+=["--cold-client",client_mode,a.client_library,a.client_sha256,fixture,a.cold_seal]
                 argv+=["--client-mode",client_mode,"--client-library",a.client_library]
             else:cmd+=["--wire"]
@@ -153,4 +162,5 @@ if __name__=="__main__":
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
     p.add_argument("--cold-fixture",type=Path);p.add_argument("--cold-seal")
+    p.add_argument("--native-profile",nargs=2,metavar=('JSON','SHA256'))
     launch(p.parse_args())
