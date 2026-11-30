@@ -1,0 +1,146 @@
+"""Sealed, offline, batch-one Marian WMT greedy controls and physical refinement."""
+import argparse
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+from torch import nn
+import torch.nn.functional as F
+from transformers import MarianConfig, MarianMTModel
+
+from audit_marian_bands import SEAL, read
+from audit_marian_wmt_teacher import CAL, PANEL
+from budget_scope import cgroup
+from harpq.integrity import sha256_file
+from harpq.marian_audit import audit_reads
+from harpq.marian_generate import cap, free_decode
+from harpq.mistral_packing import native_checksum
+from prepare_marian_bands import save
+from run_marian_bands import GPU, Projection, checked
+
+VIEWS = {"teacher-stream":"f4a0cd771b10a72b3a0ff51b447238c7d01622fcb10031ad41da4f32b999f8b1",
+         "free":"f7cd7ed508850d7ea032d4f46142778ff8733bcdb0fcb55d591b8e9097dfa606"}
+LIB = "5d918c6f7dbe6fb10d82e1fd1de70ff8cf00abf8c6697e18f64757239513e51c"
+
+
+class Oracle(nn.Module):
+    """GPU-resident independent dense controls only. No access to pack files."""
+    def __init__(self, arm, layer, bias, weights, seal, fixed):
+        super().__init__()
+        def load(tag):
+            name = f"{tag}-{layer}.npy"
+            return torch.from_numpy(np.load(checked(weights/name,seal["oracle"][name]),allow_pickle=False))
+        self.bias, self.arm, self.bands = bias, arm, []
+        base = load("original" if arm=="fp32" else "w6" if arm=="full" else "w4")
+        if arm in ("static","dynamic"):
+            high = load("w6")
+            bank = []
+            for b in range(8) if arm=="dynamic" else (fixed,):
+                w=base.clone(); sl=slice(256*b,256*(b+1)); w[:,sl]=high[:,sl]
+                bank.append(w)
+            base = torch.stack(bank) if arm=="dynamic" else bank[0]
+        self.register_buffer("w",base)
+
+    def forward(self,x):
+        if x.shape != (1,1,2048):
+            raise ValueError("not batch-one decode")
+        if self.arm == "dynamic":
+            b = int(x.reshape(8,256).double().square().sum(1).argmax())
+            self.bands.append(b)
+            return F.linear(x, self.w[b], self.bias)
+        return F.linear(x, self.w, self.bias)
+
+
+@torch.inference_mode()
+def run(a):
+    cgroup(4)
+    if (os.environ.get("CUDA_VISIBLE_DEVICES")!=GPU or torch.cuda.device_count()!=1
+            or torch.cuda.get_device_name(0)!="NVIDIA GeForce RTX 4090"):
+        raise RuntimeError("isolated GPU 0 required")
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
+    torch.set_num_threads(2)
+    teacher = a.arm == "teacher-stream"
+    physical = teacher or a.arm == "stream"
+    view_pin = VIEWS["teacher-stream" if teacher else "free"]
+    view = read(a.view, view_pin)
+    rows = view["rows"]
+    keys = {"src","id","tgt"} if teacher else {"src","id"}
+    if view["panel"] != PANEL or len(rows)!=256 or any(set(r)!=keys for r in rows):
+        raise ValueError("wrong view")
+    seal = read(a.core/"seal.json", SEAL)
+    fixed = read(a.cal,CAL)["fixed"]
+    cfg = MarianConfig.from_json_file(checked(a.core/"config.json",seal["config"]))
+    model = MarianMTModel(cfg).eval()
+    state = torch.load(checked(a.core/"shared.pt",seal["shared"]),weights_only=True,map_location="cpu")
+    missing, extra = model.load_state_dict(state,strict=False)
+    if extra or set(missing)!={f"model.decoder.layers.{i}.fc2.weight" for i in range(6)}:
+        raise ValueError("shared core contains incorrect weights")
+    del state
+    checksum = native_checksum(checked(a.lib, LIB)) if physical else None
+    projs = []
+    for i,layer in enumerate(model.model.decoder.layers):
+        if physical:
+            p = Projection(SimpleNamespace(weights=a.weights,arm="dynamic"), i, layer.fc2.bias, seal, fixed[i])
+            p.reader.checksum = checksum
+        else:
+            p = Oracle(a.arm,i,layer.fc2.bias,a.weights,seal,fixed[i])
+        layer.fc2 = p
+        projs.append(p)
+    model.cuda()
+    parts, batch = [], []
+    for index, row in enumerate(rows,1):
+        enc = model.model.encoder(input_ids=torch.tensor([row["src"]],device="cuda"))
+        kv, loss = None, []
+        def step(token):
+            nonlocal kv
+            o=model(encoder_outputs=enc,decoder_input_ids=torch.tensor([[token]],device="cuda"),
+                    past_key_values=kv,use_cache=True)
+            kv=o.past_key_values
+            v=o.logits[0,0]
+            if kv is None or not torch.isfinite(v).all():
+                raise ValueError("invalid decoder state")
+            if teacher:
+                loss.append(float(v.double().logsumexp(0)-v[row["tgt"][len(loss)]].double()))
+            return int(v.argmax())
+        if teacher:
+            ids=[step(t) for t in [cfg.decoder_start_token_id,*row["tgt"][:-1]]]
+            capped=False
+        else:
+            ids,capped=free_decode(step,cfg.decoder_start_token_id,cfg.eos_token_id,cap(len(row["src"])))
+        entry=dict(id=row["id"],ids=ids,capped=capped)
+        if teacher:
+            entry["loss"]=loss
+        if physical:
+            traces=[p.rows for p in projs]
+            entry["file_h2d"]=audit_reads("dynamic",traces,len(ids),fixed)
+            bands=[[t[1] for t in layer] for layer in traces]
+            for p in projs:
+                p.rows.clear()
+        elif a.arm=="dynamic":
+            bands=[p.bands.copy() for p in projs]
+            for p in projs:
+                p.bands.clear()
+        if physical or a.arm=="dynamic":
+            entry["bands"]=np.asarray(bands,dtype="u1").T.tobytes().hex()
+        batch.append(entry)
+        if index%16==0:
+            path=a.out/f"part-{index:03}.json"
+            save(path,batch)
+            parts.append(sha256_file(path))
+            print(a.arm,index,"/ 256",flush=True)
+            batch=[]
+    save(a.out/"manifest.json",dict(arm=a.arm,parts=parts,panel=PANEL,view=view_pin,core=SEAL,
+                                    cal=CAL,gpu=GPU,torch=torch.__version__,streamed=physical,teacher=teacher))
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("arm",choices=("fp32","w4","full","static","dynamic","stream","teacher-stream"))
+    for name in ("view","core","weights","cal","out"):
+        p.add_argument(name,type=Path)
+    p.add_argument("--lib",type=Path)
+    run(p.parse_args())
