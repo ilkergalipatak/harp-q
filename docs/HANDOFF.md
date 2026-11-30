@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [Mistral packed transfers vs the real external token clock](MISTRAL_K_TRANSFER.md).**
+**Latest: [Mistral activation-only transfers for RAM-resident FFNs](MISTRAL_K_HOST.md).**
+GPU 0, 4 GiB host, no swap, 55 of 224 warm projections computed on CPU.
+FP32 preserved logits but lost speed; Q8 gained speed but failed full-score
+parity. Two-term Q8 activation correction passed both on the same two
+development requests: 356.65 → 287.02 ms/token, four of four wins and
+zero out-of-tolerance logits. Weight H2D 2,831,155,200 → 772,276,224 B;
+2,129,920 B activation H2D and 1,925,120 B D2H. Not a win against llama.cpp
+or a new family gate. Separate real-weight/synthetic-input vocabulary-head
+probe: 82.072 → 0.423 ms, **not** a model clock. Next: integrate that head
+for single-token decode, keep prefill unchanged, then matched fresh requests
+at 2/4 GiB. WSL `$r/khost.WOxUpQ` and `$r/khost-residual.k8RFej`;
+matching offline audits. No jobs remaining.
+
+**Previous: [Mistral packed transfers vs the real external token clock](MISTRAL_K_TRANSFER.md).**
 Two staging slots preserved every score/byte and cut paired warm means
 1090 → 933 ms (2 GiB) and 441 → 367 ms (4 GiB). A separate stream alone
 did not beat same-stream staging. Private guest-cache-cold, same host
