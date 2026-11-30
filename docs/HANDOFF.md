@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest: [same-activation FFN and demand admission](MISTRAL_K_FFN_GRAPH.md).**
+**Latest: [warm device timeline](MISTRAL_WARM_SPAN.md) and [gate-driven stripes](MISTRAL_GATE_STRIPES.md).**
+20 fresh full clients on GPU 0. During the 112.66 ms sampled forward, the
+device did no visible work in 68.11 ms of host dots; observer +5.71% wire.
+Even free whole-base recipients under the fixed FFN GPU payload leave 91.31
+ms/token vs a 53.01 ms primary target in the new 4 GiB controls. On 14 real
+block inputs, HQRA's gate-triggered 28/112 refinements recovered 32.84/34.57%
+of the hidden error, vs a hindsight ceiling of 37.52/38.95%. No speed or NLL
+claim. Next: fit a channel ordering offline on disjoint calibration, undo it
+before down, test fresh histories against static equal-byte placement. Keep
+Mistral, cross-family gate and budget definitions unchanged; no new download.
+
+**Previous: [same-activation FFN and demand admission](MISTRAL_K_FFN_GRAPH.md).**
 Both existing Mistral shards rehashed; no download. Two physical GPU 0 captures
 matched full model scores exactly. In 32 isolated host clients native ready /
 demand-retained / reread were 4.08 / 4.17 / 72.66 ms per warm block vs 2.49
