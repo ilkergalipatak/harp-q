@@ -52,6 +52,10 @@ class Packed:
         self.tmp=torch.empty_like(self.host,device="cuda")
         self.pool=torch.empty((32,K*4096),device="cuda",dtype=torch.uint8) if a.mode=="static" else None
         self.event=torch.cuda.Event();self.pending=False
+        self.probe=getattr(a,"page_probe",False)
+        if self.probe:
+            if self.mode!="scan":raise ValueError("probe requires contiguous scan")
+            self.dma_events=[(torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)) for _ in range(32)]
         self.scan_alloc=np.empty((14<<20)+4095,dtype="u1");o=(-self.scan_alloc.ctypes.data)%4096
         self.scan=self.scan_alloc[o:o+(14<<20)];self.scan.fill(0)
         self.perm={};self.inv={};self.fixed={};self.staticmap={}
@@ -71,22 +75,33 @@ class Packed:
 
     def begin(self):
         self.base.history.clear();self.base.sources.clear();self.ranked={};self.bills={}
+        if self.probe:self.spans=[]
 
     def pages(self,n,i,ids):
+        if self.probe:t0=time.perf_counter_ns()
         parents=self.base.reader.receipts[(n,1,self.mats[n]["sha"][1])]
         if self.mode=="static" and i in self.pgfilled:return self.pool[i],(0,0,0)
         if self.pending:self.event.synchronize();self.pending=False
+        if self.probe:t1=time.perf_counter_ns()
         out=self.host.numpy().reshape(K,4096);fd=self.fds[n];idx=self.catalogs[n]
         if self.mode=="scan":
+            if self.probe:t2=time.perf_counter_ns()
             nr=os.preadv(fd,[self.scan],0)
+            if self.probe:t3=time.perf_counter_ns()
             if nr!=self.scan.size:raise OSError("short sequential residual")
             np.take(self.scan.reshape(-1,4096),ids,axis=0,out=out)
+            if self.probe:t4=time.perf_counter_ns()
             for j,h in enumerate(ids):idx.verify(int(h),parents[h//32],out[j].tobytes(),self.crc)
+            if self.probe:t5=time.perf_counter_ns()
             calls=1
         else:
             calls=read_selected(fd,memoryview(out.reshape(-1)),ids,idx,parents,self.crc);nr=out.size
         dev=self.pool[i] if self.mode=="static" else self.tmp
-        dev.copy_(self.host,non_blocking=True);self.event.record();self.pending=True
+        if self.probe:self.dma_events[i][0].record()
+        dev.copy_(self.host,non_blocking=True)
+        if self.probe:self.dma_events[i][1].record()
+        self.event.record();self.pending=True
+        if self.probe:self.spans.append([i,t1-t0,t2-t1,t3-t2,t4-t3,t5-t4,time.perf_counter_ns()-t5])
         if self.mode=="static":self.pgfilled.add(i)
         return dev,(nr,out.size,calls)
 
@@ -179,6 +194,10 @@ def run(a):
                 b=np.asarray(list(e.bills.values())).sum(0).tolist()
                 hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
                 items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
+                if e.probe:
+                    from harpq.qscan import account
+                    spans=[[*s,round(e.dma_events[s[0]][0].elapsed_time(e.dma_events[s[0]][1])*1e6)] for s in e.spans]
+                    account(spans,wall);items[-1]["scan_spans"]=spans
                 if placement:items[-1]["embedding"]=rowbill if rows is not None else [0,0]
                 if host_down:items[-1].update(host_dot_io=extra,repack_ns=host_down.repack_ns)
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
@@ -214,4 +233,5 @@ if __name__=="__main__":
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
+    p.add_argument("--page-probe",action="store_true")
     with wsl.gpu_lock(GPU):run(p.parse_args())

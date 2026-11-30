@@ -21,14 +21,16 @@ def launch(a):
     if a.mode=="residency":
         jobs=[(f"{j}-{b}-{p}-{m}",b,m,j,p) for j,order in enumerate((ARMS,ARMS[::-1])) for b,p,m in order]
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
-    elif a.mode=="host-full":
-        jobs=[(f"full-{j}-{path}","large","scan",j,"row") for j,order in
-              enumerate((("gpu","host"),("host","gpu"))) for path in order]
+    elif a.mode in ("host-full","scan-clock"):
+        prefix,arms=("full",("gpu","host")) if a.mode=="host-full" else ("scan",("original","probe"))
+        jobs=[(f"{prefix}-{j}-{path}","large","scan",j,"row") for j,order in
+              enumerate((arms,arms[::-1])) for path in order]
     else:jobs=[(*v,None) for v in jobs]
     for tag,b,m,j,placement in jobs:
         out=a.study/tag
-        if a.mode=="host-full" and (out/"result.json").exists():continue
-        out.mkdir(mode=0o700,exist_ok=a.mode=="host-full");tmp=out/"tmp";tmp.mkdir(mode=0o700,exist_ok=a.mode=="host-full")
+        resume=a.mode in ("host-full","scan-clock")
+        if resume and (out/"result.json").exists():continue
+        out.mkdir(mode=0o700,exist_ok=resume);tmp=out/"tmp";tmp.mkdir(mode=0o700,exist_ok=resume)
         paths=[src,Path(sys.prefix),a.parent/"lib",a.crc,a.shared,maps,fit,*panels,a.packs/"manifest.json"]
         opts=[]
         if b is not None:
@@ -54,18 +56,19 @@ def launch(a):
                 row_index=a.study/"rows.sha";cmd+=["--ro-bind",row_index,row_index]
                 argv+=["--row-index",row_index]
         if a.mode=="capture-down":argv+=["--capture-down"]
-        if a.mode=="host-full":
+        if a.mode in ("host-full","scan-clock"):
             argv+=["--host-study"]
-            if tag.endswith("-host"):
+            if a.mode=="scan-clock" or tag.endswith("-host"):
                 so=a.study/"host.so";cmd+=["--ro-bind",so,so];argv+=["--host-down",so]
+            if tag.endswith("-probe"):argv+=["--page-probe"]
         cmd+=["--chdir",src,"--",sys.executable,"-u",*argv]
-        with (out/"log").open("a" if a.mode=="host-full" else "x") as f:
+        with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),stdin=subprocess.DEVNULL,stdout=f,
                               stderr=subprocess.STDOUT,timeout=2700).returncode
         if rc:raise RuntimeError((out/"log").read_text()[-2200:])
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())
