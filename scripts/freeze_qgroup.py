@@ -15,6 +15,7 @@ from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.qpredict import add_prior,PANEL_SEAL as PREDICT,PINS as PREDICT_IDS
 from harpq.qgroup import SEAL as QGROUP
+from harpq.qleaf import SEAL as LEAF,PINS as LEAF_IDS
 
 
 def freeze(a):
@@ -48,6 +49,10 @@ def freeze(a):
     if predictor is not None:
         if previous is None:raise ValueError("missing original layout exclusion")
         add_prior(predictor,spans,seen,pin=PREDICT,pins=PREDICT_IDS)
+    leaf=getattr(a,"after_leaf",None)
+    if leaf is not None:
+        if predictor is None:raise ValueError("missing page study exclusion")
+        add_prior(leaf,spans,seen,pin=LEAF,pins=LEAF_IDS)
     a.out.mkdir(mode=0o700)
     meta = {}
     for key,path,pin,count,seed in (("fit",a.train,TRAIN_SHA,32,620351),("wiki",a.test,TEST_SHA,64,620352),
@@ -59,6 +64,7 @@ def freeze(a):
         ids = np.asarray(tok.encode(text,add_special_tokens=False,truncation=False),dtype="<i8")
         if previous is not None:seed+=10
         if predictor is not None:seed+=10
+        if leaf is not None:seed+=10
         starts, rows = stratified(ids,count,spans[key],seen,seed)
         seen.append(rows)
         out = a.out/(key+".npy")
@@ -68,6 +74,7 @@ def freeze(a):
         seal=dict(panels=meta, prior=priors, requests=k_requests.SEAL)
         if previous is not None:seal["excluded_qgroup"]=QGROUP
         if predictor is not None:seal["excluded_predictor"]=PREDICT
+        if leaf is not None:seal["excluded_leaf"]=LEAF
         json.dump(seal,f,sort_keys=True)
     print(sha256_file(a.out/"seal.json"), flush=True)
 
@@ -79,4 +86,5 @@ if __name__=="__main__":
     p.add_argument("prior",nargs=6,type=Path)
     p.add_argument("--after-qgroup",type=Path,help="select disjoint predictor study with fixed seeds 620361–3")
     p.add_argument("--after-predictor",type=Path,help="select disjoint detached-page study, seeds 620371–3")
+    p.add_argument("--after-leaf",type=Path,help="disjoint full-model language screen, seeds 620381–3")
     freeze(p.parse_args())

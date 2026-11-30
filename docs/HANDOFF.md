@@ -1,6 +1,25 @@
 # HARP-Q handoff
 
-**Latest: [four-row detached residuals](MISTRAL_DETACHED_PAGES.md) and
+**Latest: [all-layer Mistral language test](MISTRAL_FULL_LEAF_NLL.md) and
+[equal-RAM physical region reads](MISTRAL_REGION_CACHE.md).** On GPU 0
+the 924/3,584-page selector retained 88.33% / 87.30% of full up-refinement's
+NLL improvement over a W4 up, but missed the external Q4_K_M gate on both
+new sources. Dynamic beat equal-byte static convincingly only on WikiText.
+Do not promote model families. The full-model quality witness read entire
+projection prefixes; it is not an end-to-end sparse-I/O benchmark.
+Separately, 9,216 physical block endpoints matched the dense FFN oracle;
+at 10 MiB retained RAM, sequential suffix/prefix reads cost 5.84 / 5.76 ms
+vs 6.39 / 6.35 ms for demand reads in the warm window. Retain the sequential
+equal-RAM control; no new model, production default, or performance claim.
+Post-hoc factorial: with full W6 up and W8 attention, increasing only down
+to W8 fell inside the Q4_K_M 1% quality margin on both reused panels; only
+increasing gate did not. Down read **452 MiB more** per forward. Next:
+on fresh IDs, buy four train-chosen down W8 layers by lowering up refinement
+from 924 to 472 pages/layer, exactly the same 115.5 MiB logical budget.
+Both primary and diagnostic receipts replay identically on Mac and WSL.
+WSL Python 883/883, Mac 859 pass + 24 skips, native 13 pass + 20 skips.
+
+**Previous: [four-row detached residuals](MISTRAL_DETACHED_PAGES.md) and
 [priced residual predictor](MISTRAL_RESIDUAL_PREDICTOR.md).** The rank-32
 predictor failed on two new corpora. On two further fresh panels the simple
 gate with four rows/4 KiB passed layer-2 quality: 56.74%/57.42% hidden energy

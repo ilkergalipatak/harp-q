@@ -1,0 +1,42 @@
+"""Serial, offline, single-GPU scopes. Fit may see only the calibration IDs."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+from harpq.integrity import sha256_file
+
+
+def launch(a):
+    src=a.study/"src";pan=a.study/"panels";locks=Path.home()/".cache/harpq-gpu-locks"
+    job=a.job;out=a.study/job;out.mkdir(mode=0o700);tmp=out/"tmp";tmp.mkdir(mode=0o700)
+    paths=[src,Path(sys.prefix),a.parent/"lib"]
+    old=a.parent/"input-recovery.Jcxe4w"/"ids.npy"
+    if job=="external":
+        args=[a.external/"score-control",a.external/"gguf-exact/mistral-q4_k_m.gguf",
+              a.external/"external/replay.json",old,pan/"wiki.npy",pan/"play.npy"]
+        paths+=[*args,a.external/"llama-build/bin"];script="qlang_external"
+    else:
+        panel=old if job=="replay" else pan/(job.removeprefix("diag-")+".npy")
+        ref=a.anchor/"run1/4.json";fit=a.study/"fit"
+        paths+=[a.model,a.anchor/"packs",a.crc,panel]
+        if job=="replay":paths.append(ref)
+        if job in ("wiki","play"):paths.extend((fit/"maps.npz",fit/"result.json"))
+        script="qlang_model";args=[job,panel,a.model,a.anchor/"packs",a.crc,ref,fit]
+    cmd=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
+         "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
+    for path in paths:cmd.extend(("--ro-bind",path,path))
+    for path in (out,locks):cmd.extend(("--bind",path,path))
+    cmd+=["--chdir",src,"--",sys.executable,"-u","scripts/"+script+".py",*args,out]
+    with (out/"log").open("x") as f:
+        ret=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
+                           env=dict(os.environ,TMPDIR=str(tmp)),timeout=3600)
+    if ret.returncode:raise RuntimeError((out/"log").read_text()[-2300:])
+    print(job,sha256_file(out/"result.json"),flush=True)
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("job",choices=("external","replay","fit","wiki","play","diag-wiki","diag-play"))
+    for k in ("parent","study","external","anchor","model","crc"):p.add_argument(k,type=Path)
+    launch(p.parse_args())
