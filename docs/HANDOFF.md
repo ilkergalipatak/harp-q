@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
-**Latest: [2 GiB replication on two other texts](MISTRAL_K_REPLICATION_2G.md).**
+**Latest: [actual cold-to-48 Mistral requests](MISTRAL_K_CURVE_48.md).**
+WSL GPU 0, 2 GiB hard host / zero swap, same two texts, both free and common
+histories, counterbalanced. All 16 fresh requests produced 48 selections.
+HARP was slower at the first token (9.432 vs 5.021 s) and faster at the
+last (45.138 vs 47.878 s in aggregate, 8/8 pairs). First and sustained
+crossings coincided at token 30–32. Warm 759.68 vs 911.85 ms (−16.69%).
+Full HARP no-KV score replay passed; control replay matched 192/192
+choices. Not an original-quantizer, equal-total-VRAM, 4 GiB or publication
+win. WSL 800/800; both audits reproduced on Mac. No new downloads or
+live jobs. Next: hold native per-projection expansion fixed, test concurrent
+first-read authentication alone vs serial, without cold lookahead. The 4 GiB
+warm CPU bottleneck remains separate. Do not advance model families yet.
+
+**Previous: [2 GiB replication on two other texts](MISTRAL_K_REPLICATION_2G.md).**
 GPU 0, hard host/swap, unchanged HARP and llama.cpp: HARP won warm time in
 8/8 pairs, 764.77 vs 891.55 ms/token (14.22%); TTFT 9.46 vs 5.01 s,
 last of eight tokens 14.81 vs 11.25 s. No end-to-end or equal-VRAM claim.

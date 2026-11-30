@@ -7,6 +7,13 @@ from harpq.k_wire import validate_input
 
 
 class LongWireTest(unittest.TestCase):
+    def test_lookup_counts_consume_16_prefill_rows_then_one_per_observed_decode(self):
+        from audit_k_curve import vocab_rows
+        self.assertEqual(vocab_rows(8),[[23,16],[32000,128]])
+        self.assertEqual(vocab_rows(48),[[63,16],[32000,128]])
+        self.assertEqual(vocab_rows(1),[[16,16],[32000,128]])
+        with self.assertRaises(ValueError):vocab_rows(49)
+
     def test_paired_summary_never_fills_eos_or_uses_unmatched_intervals(self):
         from audit_k_curve import paired
         rows={}
@@ -20,6 +27,8 @@ class LongWireTest(unittest.TestCase):
         s=paired(rows)
         self.assertEqual(s["warm"]["packet"]["intervals"],s["warm"]["q4"]["intervals"])
         self.assertEqual(s["milestones"][48]["wins"],7);self.assertFalse(s["wins_at_48"])
+        self.assertEqual([s["histories"][m]["end_48"]["n"] for m in ("own","common")],[3,4])
+        self.assertEqual(s["histories"]["own"]["end_48"]["wins"],3)
         self.assertEqual(s["pairs"]["v0-g2-r0-own"]["through_last"],7)
         self.assertTrue(s["warm_pass"]);self.assertFalse(s["short_gate"])
 

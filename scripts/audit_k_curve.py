@@ -20,6 +20,12 @@ from launch_k_wire import CURVE_PARENT, LONG_WIRE, SEAL, curve_qualified, replic
 def load(p):return json.loads(p.read_bytes())
 
 
+def vocab_rows(n):
+    if type(n)!=int or not 1<=n<=48:raise ValueError("invalid number of actual selections")
+    # Lookup: one row per consumed ID, peak 16. Head: prefill once in 128-row chunks, then fused.
+    return [[16+n-1,16],[32000,128]]
+
+
 def packet_check(d,prev,short,cmd,oldcmd,r,c,ids,oracle,key,root):
     p=d/"packet";v=load(p/"run.json");base=bounded(prev/"packet/run.json",short["run"])
     # The only permitted command changes are the output destination and the opt-in horizon.
@@ -37,7 +43,8 @@ def packet_check(d,prev,short,cmd,oldcmd,r,c,ids,oracle,key,root):
         frozen=base["steps"][min(i,7)]
         steps.append(frozen|dict(input=c["last_inputs"][i],token=c["tokens"][i],kv=(16+i)*262144,head=[i,32000,0]))
         need(step["scope"].get("expanded",[])==frozen["scope"].get("expanded",[]),"different prefill policy")
-    match_head(v,base|dict(scores=v["scores"],stop=v["stop"],steps=steps),r)
+    need(base["rows"]==vocab_rows(len(orig)),"short auxiliary row ledger")
+    match_head(v,base|dict(scores=v["scores"],stop=v["stop"],steps=steps,rows=vocab_rows(len(s))),r)
     rec=oracle["files"][key];truth=read_score_rows(root/"oracle"/(key+".npy"),rec["file"],48)
     seq=v["prompt"]+c["last_inputs"][1:]
     need(rec["seq"]==seq and rec["bill"]==[4187357184,4185391104] and truth.shape==s.shape,"replay history or graph")
@@ -50,7 +57,7 @@ def packet_check(d,prev,short,cmd,oldcmd,r,c,ids,oracle,key,root):
 
 def paired(records):
     pairs={};gaps={"packet":[],"q4":[]};reads={"packet":[],"q4":[]}
-    milestones={}
+    milestones={};ends={"own":[],"common":[]}
     for j in (0,1):
         for row in (0,2):
             for h in ("common","own"):
@@ -65,16 +72,19 @@ def paired(records):
                                 first_prediction_difference=pred,warm_gain=gain)
                 for i in (1,8,16,32,48):
                     if i<=n:milestones.setdefault(i,[]).append([x[i-1]/1e9,y[i-1]/1e9])
-    table={}
-    for i,a in milestones.items():
-        t=np.array(a);table[i]=dict(n=len(t),wins=int((t[:,0]<t[:,1]).sum()),mean_s=t.mean(0).tolist())
+                if n==48:ends[h].append([x[-1]/1e9,y[-1]/1e9])
+    def arrival_stat(a):
+        if not a:return dict(n=0,wins=0,mean_s=None)
+        t=np.array(a);return dict(n=len(t),wins=int((t[:,0]<t[:,1]).sum()),mean_s=t.mean(0).tolist())
+    table={i:arrival_stat(a) for i,a in milestones.items()}
+    histories={h:dict(end_48=arrival_stat(a)) for h,a in ends.items()}
     stats={k:dict(intervals=len(t),mean_ms=float(np.mean(t)),p50_ms=float(np.median(t)),p95_ms=float(np.quantile(t,.95)),
                   guest_bytes=float(np.mean(reads[k]))) for k,t in gaps.items()}
     g=1-stats["packet"]["mean_ms"]/stats["q4"]["mean_ms"]
     valid=all(v.get("delta",{}).get("outside",0)==0 and v.get("delta",{}).get("argmax_diff",0)==0
               for v in records.values())
     warm=bool(valid and g>=.10 and all(v["warm_gain"] is not None and v["warm_gain"]>0 for v in pairs.values()))
-    return dict(pairs=pairs,milestones=table,warm=stats,warm_gain=g,score_pass=valid,warm_pass=warm,
+    return dict(pairs=pairs,milestones=table,histories=histories,warm=stats,warm_gain=g,score_pass=valid,warm_pass=warm,
                 wins_at_48=bool(valid and table.get(48,{}).get("wins")==8),
                 short_gate=bool(warm and table[1]["mean_s"][0]<=1.05*table[1]["mean_s"][1]
                                 and stats["packet"]["p95_ms"]<=1.05*stats["q4"]["p95_ms"]))
