@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest: [direct K-plane single-token Mistral decode](MISTRAL_K_FUSED.md).**
+**Latest: [Mistral K repeat verification and one-bundle lookahead](MISTRAL_K_VERIFY.md).**
+GPU 0, 2 GiB host. The two SHA paths consumed 48% of the synchronized
+warm clock. Same bytes and logits: parallel repeat witnesses cut normal
+warm mean 3.062 → 1.553 s/token (first forward +4.5%); a separate matched
+experiment overlapping just one required bundle cut 1.549 → 1.166.
+Both passed their frozen gates. At 32 common-history positions, all logits
+bit-identical; 31 warm steps averaged 1.064 / 0.394 s at 2 / 4 GiB.
+Four Mac/WSL audits identical, 725 WSL tests passed. WSL
+`$r/kverify.bt7zva`, Mac `build/kverify-bt7zva`. No new weights,
+defaults, equal-total-client timing or external quality claims. Next:
+freeze these research settings and test on independent requests with
+own-history and common-history separated before any publication claim;
+the native external-engine gate remains required (Ubuntu SSH unreachable).
+
+**Previous: [direct K-plane single-token Mistral decode](MISTRAL_K_FUSED.md).**
 Physical GPU 0 only, same authenticated codes, same file/H2D traffic.
 New CUDA kernel vs matched FP32 expansion: mean 6.221 → 3.775 s/token
 (2 GiB) and 3.597 → 1.010 (4 GiB). All eight pairs improved. All
