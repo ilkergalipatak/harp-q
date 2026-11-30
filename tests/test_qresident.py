@@ -31,3 +31,25 @@ class ResidentTest(unittest.TestCase):
         for wrong in (dict(host_cap=8<<30),dict(peak_reserved=cap+1),dict(host_peak=0),
                       dict(memory_events={}),dict(memory_events={"oom":1,"oom_kill":0})):
             with self.assertRaises(ValueError):check_memory(dict(rec,**wrong),"small","row")
+
+    def test_cold_comparator_needs_zero_resident_pages_and_real_scope(self):
+        from harpq.qresident import cold_scope
+        import json
+        info=dict(host_cap=4<<30,swap_cap=0,host_peak=3<<30,oom_kill=0,oom=0,
+                  child_input_blocks=100,start_to_exit_ns=12)
+        log="llama\nHARPQ_SCOPE "+json.dumps(info)+"\n"
+        self.assertEqual(cold_scope(log,[1066514,0]),info)
+        for text,pages in ((log,[1066514,1]),(log+log,[1066514,0]),("",[1066514,0]),
+                           (log.replace('"oom": 0','"oom": 1'),[1066514,0])):
+            with self.assertRaises(ValueError):cold_scope(text,pages)
+
+    def test_dma_geometry_skips_gpu_prefix_not_its_requested_residual(self):
+        from harpq.qresident import dma_plan
+        from harpq.anchor_packets import frame_size
+        meta=dict(shape=[128,4096],size=[frame_size(4096,s) for s in range(4)])
+        keys=("layer.gate_proj","layer.up_proj")
+        ix={k:meta for k in keys};plan={k:2 for k in keys}
+        slots={keys[1]:("gpu",0,270336)}
+        self.assertEqual(dma_plan(ix,plan,slots,keys,False),[270336])
+        self.assertEqual(dma_plan(ix,plan,slots,keys,True),[8192,270336,472*4096])
+        with self.assertRaises(ValueError):dma_plan(ix,plan,slots,keys[::-1][:1],True)

@@ -29,6 +29,10 @@ def audit(root,swap,pin):
             require(total==(4368439488+4095)//4096 and 0<=resident<=total)
             text=bound_bytes(root/(tag+".events"),record["stdout"],4096).decode("ascii")
             stderr=bound_bytes(root/(tag+".stderr"),record["stderr"],1<<20).decode()
+            if "private_copy" in r:
+                from harpq.qresident import cold_scope
+                require(r["private_copy"]["model.gguf"]["sha"]==GGUF and
+                        cold_scope(stderr,[total,resident])==record["scope"])
             require(f"offloaded {count}/33 layers to GPU" in stderr)
             for dev,field in [("CUDA0","cuda_weight_mib"),("CPU_Mapped","mapped_weight_mib")]:
                 found=re.findall(rf"{dev} model buffer size =\s*([0-9.]+) MiB",stderr)

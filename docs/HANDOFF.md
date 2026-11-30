@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
-**Latest: [full Mistral packed-page clock](MISTRAL_PACKED_PAGE_CLOCK.md).**
+**Latest: [Mistral input-row/base placement and cold external control](MISTRAL_ROW_RESIDENCY.md).**
+288 full GPU 0 forwards matched the prior packed logits bit-for-bit and all page
+rankings. Replacing the 500 MiB GPU input table with one verified 8 KiB
+O_DIRECT row made room for 496 MiB more prefixes at identical placement/cgroup
+limits. At 2 GiB host cache and the larger GPU limit, warm mandatory file
+reads fell from 544,210,944 B to zero. The large sparse path improved mean
+and p95 >10% vs the full-table sparse path on both texts, but the small one
+did not. All lost to same-output contiguous access. New guest-cold Q4_K_M
+control ~31–59 ms. Even ready-pinned mandatory H2D costs 79.7/139.8 ms
+(large/small), absent IO and compute. Next: microbenchmark compact HQRA
+W6/W8 down dots in RAM vs moving the weights; 32 large-budget down
+projections alone cost 1,497,366,528 H2D B/step. Preserve GPU activations/KV
+and exact quality gates; do not generalize an isolated win to small-budget
+or full-model decode. No new families. WSL 901/901 Python; Mac 876+25 skips.
+
+**Previous: [full Mistral packed-page clock](MISTRAL_PACKED_PAGE_CLOCK.md).**
 WSL GPU 0, 336 measured forwards, two fixed 12-ID texts and two process
 orders. W4+selected W6 CUDA GEMV never expands a dense weight. All 1,536
 policy/panel/layer decisions matched the independent dense page sets;

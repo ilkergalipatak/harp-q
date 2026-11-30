@@ -3,6 +3,7 @@ from hashlib import sha256
 import mmap
 import os
 import stat
+import json
 
 NAME="model.embed_tokens.weight"
 PARENT="0a542d704d6b576b9c0c4be5301b2f25fc710d583f2889918b2cf5cf7ed7d952"
@@ -42,6 +43,26 @@ def check_memory(rec,budget,placement):
             rec["pool"]["ram"]<=rec["host_peak"]<=rec["host_cap"]==4<<30 and
             rec["swap_cap"]==0 and events.get("oom")==events.get("oom_kill")==0):
         raise ValueError("missing or violated memory envelope")
+
+def cold_scope(log,pages):
+    lines=[s.removeprefix("HARPQ_SCOPE ") for s in log.splitlines() if s.startswith("HARPQ_SCOPE ")]
+    if len(lines)!=1 or list(pages)!=[1066514,0]:raise ValueError("unattested cold start")
+    rec=json.loads(lines[0])
+    if not (rec["host_cap"]==4<<30 and rec["host_peak"]>0 and rec["swap_cap"]==0
+            and rec["oom"]==rec["oom_kill"]==0 and rec["start_to_exit_ns"]>0 and rec["child_input_blocks"]>0):
+        raise ValueError("wrong external scope")
+    return rec
+
+def dma_plan(index,plan,slots,order,extras):
+    from .anchor_residency import sizes
+    from .qcompact import K
+    if len(order)!=len(index) or set(order)!=set(index) or set(plan)!=set(index):
+        raise ValueError("incomplete forward order")
+    out=[WIDTH] if extras else []
+    for name in order:
+        if slots.get(name,("disk",))[0]!="gpu":out.append(sizes(index[name],plan[name])[1])
+        if extras and name.endswith(".up_proj"):out.append(K*4096)
+    return out
 
 class DirectRow:
     def __init__(self,path,table):
