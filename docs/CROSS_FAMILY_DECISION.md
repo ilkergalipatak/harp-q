@@ -123,3 +123,10 @@ kümesi ve skor eşliği WikiText satırında geçmedi (11 konum–katmanda
 değişim); Shakespeare satırı geçti. Bu, geniş panel kalite sonucunu
 geçersiz kılmaz, ama gerçek dağıtımın o sonucu her metinde aynen yeniden
 ürettiğine kanıt sayılamaz. Dış rakiple bellek eşlemeli hız iddiası yok.
+
+[Sayfaları sabitleyen nedensel kontrol](MISTRAL_PAGE_CLAMP.md#result-prefill-choices-explain-most-of-this-wikitext-rows-error):
+WikiText örneğinde yalnız ilk 16 konumun sayfalarını yoğun referansla
+eşlemek, kalan 48 konum otonomken en büyük logit hatasını %99,45 düşürdü.
+Yalnız devamı eşlemek başlangıçtan taşınan hatayı silmedi. Bu, dağıtım
+modunda elde edilmiş bir iyileşme değil. Gerçek otonom yolun başka
+pencerelerdeki karşılaştırması [ayrıca kayda alındı](MISTRAL_PHYSICAL_SENTINELS.md).

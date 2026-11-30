@@ -32,3 +32,44 @@ run `scripts/prepare_page_clamp.py "$WIKI/teacher64-v1" "$STUDY"`, then
 append `--page-clamp` to the teacher64 launch command. The two raw tables are
 recovered from previously verified dense scores, checked against their own
 SHA-256s and bound to the worker's exact 64 input IDs.
+
+## Result: prefill choices explain most of this WikiText row's error
+
+All four scopes finished on WSL2 GPU 0, zero swap/OOM. Worker `2b71a6c`;
+independent auditor `5286ba8`. Errors below are the **maximum absolute
+logit difference from dense64** across 32,000 logits at every position in
+the indicated phase. Counts are changed page **sets**, not rank changes.
+
+| WikiText execution | Prefill error | Decode error | Differing sets, prefill / decode | Strict full-row check |
+| --- | ---: | ---: | ---: | --- |
+| Autonomous (previously sealed) | 0.0303683 | 0.0202856 | 7 / 4 | Fail |
+| Same dense bands throughout | 0.00016594 | 0.00010765 | 0 / 0 | Pass, aided |
+| Same dense bands in prefill only | 0.00016594 | 0.00010765 | 0 / 0 | Pass, aided |
+| Same dense bands in decode only | 0.0303683 | 0.00755990 | 7 / 0 | Fail |
+
+The full clamp reduced the row's worst logit error by **99.45%**; its
+maximum relative row-norm error was 9.47e−6 (gate 1e−4). Prefill-only
+produced bit-identical **logits** to the full clamp throughout, although
+three autonomous decode rankings differed in order within unchanged sets.
+On the fully intervened WikiText trajectory the natural proposals differed
+from dense64 in set at only (position 8, layer 3), whereas the autonomous
+trajectory had 11 differing sets. This is not a separately run single-site
+intervention. Conversely, even with all suffix sets forced equal, a divergent
+prefill left a **decode** error above 0.003; suffix mask corrections did not
+rewind the earlier state. This does not distinguish which KV tensors carry it.
+
+The Shakespeare negative control had exactly the same logit bits as
+autonomous execution: prefill/decode maxima 0.00007534 / 0.00001812.
+All four interventions retained all dense top-1 IDs. The 8,192 layer-position
+decisions across the four workers (2,048 each) were audited against
+their own phase, original proposals and queue receipts. Each 48-step
+continuation requested 166,812,057,600 file bytes and 182,578,446,336 H2D
+bytes; prefill requested 5,902,041,088 and 5,788,270,592 respectively.
+Logical file bytes, not NAND counters. No timing use or deployment fix.
+
+Replay from `qconfirm.935ocF/page-clamp-v1`, the archived primary scores
+and sealed panels: `scripts/audit_page_clamp.py STUDY LEDGER_SHA CONFIRMATION`.
+Mac reproduced [the complete portable report](evidence/mistral-page-clamp.sha256)
+byte-for-byte. WSL full suite: 1,112 Python tests passed without skips.
+The next [autonomous sentinel replication](MISTRAL_PHYSICAL_SENTINELS.md)
+uses neither these rows nor any dense page plan.

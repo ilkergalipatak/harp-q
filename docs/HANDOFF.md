@@ -1,5 +1,17 @@
 # HARP-Q handoff
 
+**WSL page clamp complete; autonomous sentinels started.**
+[Four causal interventions](MISTRAL_PAGE_CLAMP.md#result-prefill-choices-explain-most-of-this-wikitext-rows-error):
+WikiText prefill-only matched the all-clamp logits bit-for-bit and reduced
+the worst row error by 99.45%; decode-only still failed. Shakespeare logits
+did not change. The original autonomous failure stands. Mac replay matched
+WSL, 1,112 Linux Python tests passed. [Next eight physical histories](MISTRAL_PHYSICAL_SENTINELS.md)
+are in `qconfirm.935ocF/physical-sentinels-v1` on WSL GPU 0, worker
+`7f21177`, auditor `81c66b5`. Launch already issued: check the existing
+launcher process and `launch.log`/scope receipts before doing anything;
+do not start a second run. After 16 scopes, verify the ledger and full
+report, copy only score/receipt evidence, and independently replay on Mac.
+
 **Latest WSL Mistral selector diagnosis:** [first prefill/decode boundary checks](MISTRAL_TEACHER64.md#how-to-diagnose-a-changed-page-without-changing-the-selector).
 Six GPU 0 model reruns reproduced their uninstrumented score/selection archive
 hashes. On eight captured gates, all three GPU scoring paths gave identical
