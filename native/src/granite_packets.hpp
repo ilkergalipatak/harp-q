@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,7 +41,8 @@ inline uint32_t u32(const Byte* p){uint32_t x;std::memcpy(&x,p,4);return x;}
 inline uint32_t crc(const Byte* p,int n){
     uint64_t v=0xffffffffu;for(int j=0;j<n;j+=8){uint64_t x;std::memcpy(&x,p+j,8);v=_mm_crc32_u64(v,x);}return uint32_t(v)^0xffffffffu;
 }
-struct Projection {int depth=0;size_t file=0;std::vector<Byte> body;};
+using Parents=std::array<Hash,8>;
+struct Projection {int depth=0;size_t file=0;std::vector<Byte> body;Parents w6{};};
 struct Reader {
     static constexpr int hdr=120;
     std::map<std::string,std::array<std::string,4>> index;
@@ -55,9 +57,16 @@ struct Reader {
         void* ptr=nullptr;need(!posix_memalign(&ptr,4096,8*45056),"stage buffer");raw.reset(static_cast<Byte*>(ptr));
     }
     Projection load(int l,int e,int p,int depth){
+        return range(l,e,p,0,depth,{});
+    }
+    Projection extend_w6(int l,int e,int p,const Parents& w6){
+        return range(l,e,p,3,4,w6);
+    }
+private:
+    Projection range(int l,int e,int p,int start,int depth,Parents parent){
         const auto name=matrix(l,e,p);const auto id=sha(name.data(),name.size());const int cols=p?512:1024;
-        need(depth>=1&&depth<=4,"precision");std::array<Hash,8> parent{};Projection r;
-        for(int s=0;s<depth;++s){
+        need(depth>=1&&depth<=4,"precision");Projection r;r.depth=start;
+        for(int s=start;s<depth;++s){
             auto path=root+"/"+name+"."+std::to_string(s);
             int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
             if(fd<0 && errno==ENOENT && s>0)break;
@@ -73,6 +82,7 @@ struct Reader {
                      && u32(h+116)==crc(a,b)&&std::all_of(a+b,h+f,[](Byte z){return !z;}),"frame authenticity "+path);
                 parent[j]=sha(h,f);r.body.insert(r.body.end(),a,a+b);
             }
+            if(s==2)r.w6=parent;
             ++r.depth;r.file+=n;
         }
         return r;

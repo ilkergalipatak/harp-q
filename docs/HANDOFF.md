@@ -1,6 +1,15 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite KV-reset-only experiment](GRANITE_RESET.md).**
+**Latest (2026-11-30): [Granite native demand-filled prefix cache](GRANITE_NATIVE_CACHE.md).**
+GPU 0, 384 MiB host/no swap, 320 MiB engine guard. Same precision and
+exact scores/routes. Frequency vs zero: 4,074 → 3,166.97 MiB expert file
+reads and 3,528 → 3,153.84 MiB H2D for both seven-ID requests. Decode
+means 718.93 → 540.84 and 718.41 → 550.89 ms; p95 dropped on both.
+Seeded placement lost the equal-slot traffic comparison. Only two histories;
+next: a prospectively frozen distinct workload. Archive
+`progressive-1/native-granite-v1/small-cache-v1`; [pins](evidence/granite-native-cache.sha256).
+
+**Previous (2026-11-30): [Granite KV-reset-only experiment](GRANITE_RESET.md).**
 GPU 0: paying for the two W8 refinements only at a true empty KV reduces
 zero-cache expert reads from 291 to 270 MiB per continuation. Two fresh
 384/320 MiB native workers matched every dense quantized score and ordered

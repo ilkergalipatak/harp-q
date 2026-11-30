@@ -19,6 +19,8 @@ def run(a):
         json.dump(dict(group=cg.name,host_cap=a.host<<20,swap=0,exe=a.pin),f,sort_keys=True)
     cmd=[a.exe,a.capture/"inventory.txt",a.pack]
     if a.reset_only and not a.shared:raise ValueError("reset policy needs full-model KV")
+    if a.slots and (a.reset_only or not a.shared):raise ValueError("cache experiment needs native always-refine")
+    if a.pairs!=1 and not a.slots:raise ValueError("clock needs cache-capable worker")
     data=None
     if a.shared:
         if any((a.capture/k).exists() for k in ("inputs.u16","routers.u16")):
@@ -26,6 +28,10 @@ def run(a):
         cmd.extend((a.shared,a.out))
         if a.reset_only:cmd.append("--reset-only")
         data=b"1318 4253 28089 821 225 35 34\n16016 3741 20573 1412 322 13587 438\n"
+        if a.slots:
+            slot_pin=digest(a.slots);cmd.extend(("--prefix-cache",a.slots,slot_pin,str(a.pairs)))
+            rows=data.splitlines(keepends=True)
+            data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
     else:cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16",scores,io))
     with log.open("xb") as f:
         rc=subprocess.run(cmd,input=data,stdout=f,stderr=f,timeout=420).returncode
@@ -38,6 +44,7 @@ def run(a):
         result["routes"]=digest(a.out/"routes.bin") if (a.out/"routes.bin").is_file() else None
         result["debug"]="HARPQ_FULL_DEBUG" in os.environ
         if a.reset_only:result["policy"]="reset"
+        if a.slots:result.update(policy="prefix-cache",map_sha=slot_pin,pairs=a.pairs)
     path=a.out/"period.json"
     with path.open("x") as f:json.dump(result,f,sort_keys=True)
     print(digest(path),result["rc"],result["peak"],flush=True)
@@ -47,4 +54,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("exe","capture","pack","out"):p.add_argument(k,type=Path)
     p.add_argument("pin");p.add_argument("--shared",type=Path);p.add_argument("--reset-only",action="store_true")
+    p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--host",type=int,choices=(384,1536),default=384);run(p.parse_args())

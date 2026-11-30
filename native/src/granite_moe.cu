@@ -62,7 +62,9 @@ __global__ void gemv(const B* w,const B* in,B* out,int cols){
     for(int d=16;d;d/=2)sum+=__shfl_down_sync(0xffffffffu,sum,d);
     if(!lane)out[row]=__float2bfloat16_rn(sum);
 }
+#include "granite_prefix_cache.cuh"
 struct Engine {
+    std::unique_ptr<PrefixCache> cache;
     U* data=alloc<U>(8*136*1024);B* weight=alloc<B>(1024*1024);
     B *router=alloc<B>(24*32*1024),*x=alloc<B>(1024),*z=alloc<B>(32),*gates=alloc<B>(8);
     B *up=alloc<B>(8192),*act=alloc<B>(4096),*down=alloc<B>(8192),*mix=alloc<B>(1024);int* order=alloc<int>(8);
@@ -71,9 +73,17 @@ struct Engine {
         gemv<<<rows/4,128>>>(w,in,out,cols);cudaok(cudaGetLastError());
     }
     void project(gn::Reader& reader,int l,int e,int p,int d,B* in,B* out,std::ofstream& io){
-        auto v=reader.load(l,e,p,d);send(data,v.body.data(),v.body.size());int c=p?512:1024;
-        dequant<<<1024*c/256,256>>>(data,weight,c,v.depth);cudaok(cudaGetLastError());dot(weight,in,out,1024,c);
-        io<<l<<" "<<e<<" "<<p<<" "<<d<<" "<<v.depth<<" "<<v.file<<" "<<v.body.size()<<"\n";
+        PrefixCache::Fetch f;
+        if(cache)f=cache->fetch(reader,l,e,p,d,data);
+        else{
+            auto v=reader.load(l,e,p,d);send(data,v.body.data(),v.body.size());
+            f={data,v.depth,0,v.file,v.body.size()};
+        }
+        int c=p?512:1024;
+        dequant<<<1024*c/256,256>>>(f.body,weight,c,f.actual);cudaok(cudaGetLastError());dot(weight,in,out,1024,c);
+        io<<l<<" "<<e<<" "<<p<<" "<<d<<" "<<f.actual<<" "<<f.file<<" "<<f.h2d;
+        if(cache)io<<" "<<f.prior;
+        io<<"\n";
     }
 };
 static long long read_bytes(){
