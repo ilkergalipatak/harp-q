@@ -68,8 +68,15 @@ def audit_micro(root,lang,anchor,outpin):
     first=read(root/"panels/seal.json",SEAL)
     require(seal["panel"]==h and seal["after_first"]==SEAL and seal["excluded"]==first["excluded"]+64)
     require(all(abs(s-t)>=129 for s in seal["starts"] for t in first["starts"]))
-    r=read(root/"micro/result.json",outpin);verify_admission(GPU,r["idle"])
+    r=read(root/"micro/result.json",outpin)
     ids=np.load(BytesIO(bound_bytes(root/"micro-panels/dev.npy",h,65536)),allow_pickle=False)
+    counts,w,out=check_micro(r,ids,h,lang,anchor)
+    return dict(pin=outpin,panel=h,outcome=out,mean_ranges=counts,
+                nll={k:float(np.mean(v)) for k,v in w.items()},ppl={k:round(float(np.exp(np.mean(v))),10) for k,v in w.items()})
+
+
+def check_micro(r,ids,h,lang,anchor):
+    verify_admission(GPU,r["idle"])
     require(ids.shape==(64,65) and (r["panel"],r["gpu"],r["map"],r["manifest"],r["job"])==(h,GPU,MAP,MANIFEST,"micro"))
     mats=read(anchor/"packs/manifest.json",MANIFEST)["matrices"]
     need=sum(sum(m["size"][:(4 if n.endswith(".down_proj") and int(n.split(".")[2]) in
@@ -92,21 +99,27 @@ def audit_micro(root,lang,anchor,outpin):
         if arm!="dynamic472":counts[arm]=nr/4096
     w=r["windows"];require(set(w)==set(arms))
     out=verdict(w["micro"],w["staticmicro"],w["dynamic472"]);require(out==r["verdict"])
-    return dict(pin=outpin,panel=h,outcome=out,mean_ranges=counts,
-                nll={k:float(np.mean(v)) for k,v in w.items()},ppl={k:round(float(np.exp(np.mean(v))),10) for k,v in w.items()})
+    return counts,w,out
 
 
 def audit_external(root,pin,raw):
-    from harpq.anchor_confirmation import EXECUTABLE
     from harpq.anchor_packets import paired_gate
+    h="b106bd7447817bd8b756529e4f4aed2b935ff57202f360cfc8d2707d7525bff0"
+    m=read(root/"micro/result.json","13bf4ddd370cef0319795264567aac6cd140a38c1f23ca049801c3d72c6f1430")
+    d=root/"external";ext=read(d/"result.json",pin)
+    ids=np.load(BytesIO(bound_bytes(root/"micro-panels/dev.npy",h,65536)),allow_pickle=False)
+    parts=check_external(d,ext,ids,h,raw);require(m["panel"]==h)
+    return dict(pin=pin,panel=h,external_nll=float(np.mean(parts)),external_ppl=round(float(np.exp(np.mean(parts))),10),
+                micro=paired_gate(m["windows"]["micro"],parts),original=paired_gate(m["windows"]["dynamic472"],parts))
+
+
+def check_external(d,ext,ids,h,raw):
+    from harpq.anchor_confirmation import EXECUTABLE
     from harpq.integrity import sha256_file
     from harpq.mistral_quality import token_losses
     from score_llama_control import GGUF
-    h="b106bd7447817bd8b756529e4f4aed2b935ff57202f360cfc8d2707d7525bff0"
-    m=read(root/"micro/result.json","13bf4ddd370cef0319795264567aac6cd140a38c1f23ca049801c3d72c6f1430")
-    d=root/"external";ext=read(d/"result.json",pin);verify_admission(GPU,ext["idle"])
+    verify_admission(GPU,ext["idle"])
     require((ext["panel"],ext["exe"],ext["gguf"],ext["gpu"])==(h,EXECUTABLE,GGUF,GPU))
-    ids=np.load(BytesIO(bound_bytes(root/"micro-panels/dev.npy",h,65536)),allow_pickle=False)
     parts=[]
     for i,x in enumerate(np.split(ids,2)):
         a=d/str(i);r=read(a/"report.json",ext["parts"][i])
@@ -118,9 +131,8 @@ def audit_external(root,pin,raw):
             loss=token_losses(np.memmap(z,mode="r",dtype="<f4",shape=(32,64,32000)),subset[:,1:])
             require(np.array_equal(loss.mean(1),r["windows"]))
         parts+=r["windows"]
-    require(parts==ext["windows"] and m["panel"]==h)
-    return dict(pin=pin,panel=h,external_nll=float(np.mean(parts)),external_ppl=round(float(np.exp(np.mean(parts))),10),
-                micro=paired_gate(m["windows"]["micro"],parts),original=paired_gate(m["windows"]["dynamic472"],parts))
+    require(parts==ext["windows"])
+    return parts
 
 
 if __name__=="__main__":
