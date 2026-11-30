@@ -898,6 +898,14 @@ drive or host cache. Past timing receipts remain historical and unchanged.
 
 ## Open decisions for Linux evidence
 
+HQLF0001 is an experimental detached stage-2 catalog only for the
+[four-row Mistral quality and direct-read study](MISTRAL_DETACHED_PAGES.md).
+It is not a replacement for HQRA0001 or a change to HARP pack v2. A verified
+W4 parent and separately pinned catalog are required before consuming any
+optional leaf. Visible corruption is fatal; an absent optional extension
+leaves W4 executable. Its measured sparse I/O lost the whole-residual
+sequential control, so it is not a runtime default.
+
 - final tile aggregation and coalescing metadata;
 - base placement split between VRAM and pinned/ordinary RAM;
 - exact multi-prefix Hessian objective and compensation order;

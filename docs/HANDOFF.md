@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
-**Latest: [Mistral learned channel layout and page-priced refinement](MISTRAL_CHANNEL_GROUPS.md).**
+**Latest: [four-row detached residuals](MISTRAL_DETACHED_PAGES.md) and
+[priced residual predictor](MISTRAL_RESIDUAL_PREDICTOR.md).** The rank-32
+predictor failed on two new corpora. On two further fresh panels the simple
+gate with four rows/4 KiB passed layer-2 quality: 56.74%/57.42% hidden energy
+recovered vs 39.01%/38.22% static. At 16 positions, actual O_DIRECT → pinned
+RAM → GPU 0 selected only 3,784,704 refinement bytes per token, dense FFN
+max abs error 4.66e-8. In 288 host trials 16 workers reduced 87–89 ms to
+27–28 ms, but a contiguous read of the whole 14 MiB up residual cost only
+5.6–5.7 ms. Not a speed or language-quality win. Next: price a bounded,
+demand-filled RAM cache of contiguous SSD regions with narrow page H2D on
+real consecutive inputs. Retain equal-budget sequential controls. No new
+download, job, change of default, or cross-family promotion. Final WSL
+875/875 tests; Mac 851 pass + 24 platform skips, native 13 pass + 20 skips.
+
+**Previous: [Mistral learned channel layout and page-priced refinement](MISTRAL_CHANNEL_GROUPS.md).**
 Six isolated offline GPU 0 clients, existing HQRA and original Mistral shards.
 Fit: 2,048 positions; held out: 4,096 each WikiText and Shakespeare. At
 28/112 packets, learned causal recovered 41.04%/40.81% hidden energy,
