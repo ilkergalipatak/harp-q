@@ -112,3 +112,27 @@ These count logical payload/file traffic, not disk writes, NAND reads,
 or space required to store results. Original bills and scopes are in
 [the 64-position study](MISTRAL_TEACHER64.md). A four-row outcome does
 not by itself justify either a positive *or* negative full-panel claim.
+
+### Design diagnostic before allocating a larger physical run
+
+The offset table above reports **point estimates**, not the one-sided
+decision bound. Before computing subset bounds, fix the following
+archive-only question: if physical execution reproduced the dense NLL of
+every window exactly, would the proposed 64-window external comparison
+be insensitive to the common sampling offset? Examine 64, 128, 256 and
+512 windows **per source**, every possible offset in each case. No
+physical execution, data acquisition or selection of a favorable offset.
+Preserve source order and all 32 original strata. For each subset use
+the two original paired NLL block-bootstrap rules: adjacent retained
+pairs within strata, and whole original strata (now N/32 observations
+each), seed 620300, 10,000 draws, one-sided 95th percentile. Each
+window contributes 64 targets. Compare the larger upper PPL change with
++1% against pinned Q4_K_M, for each source separately. Report all
+denominators, failing-offset counts and ranges; verify the 512-window
+endpoints against the original quality audit. This concerns only the
+external margin, not the internal comparators or an independent corpus.
+If any offset fails at 64, don't spend 33 TB on the assumption that a
+64-row physical run is sure to establish the margin. If every offset
+passes, that is a finite-panel observation under exact fidelity, not a
+power guarantee or an observed deployment result. Do not choose physical
+row IDs from this analysis.
