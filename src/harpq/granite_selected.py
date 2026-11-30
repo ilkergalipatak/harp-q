@@ -48,10 +48,11 @@ def replay_choices(routes,applied,policy,counts):
     return chosen
 
 
-def check_io(route,high,rows):
+def check_io(route,high,rows,quota=2):
     ids=sorted(map(int,_routes(np.asarray(route)[None])[0]))
     chosen=set(map(int,high))
-    if len(high)!=2 or len(chosen)!=2 or not chosen.issubset(ids):raise ValueError("bad high set")
+    if quota not in (2,8) or len(high)!=quota or len(chosen)!=quota or not chosen.issubset(ids):
+        raise ValueError("bad high set")
     totals=np.zeros(2,dtype="i8")
     for part,actual in zip(("input","output"),rows,strict=True):
         expected=[]
@@ -61,3 +62,19 @@ def check_io(route,high,rows):
             expected.append([e,d,*bill])
         if actual!=expected:raise ValueError("unexpected expert, depth, or transfer")
     return totals
+
+
+def clock_cells(milliseconds):
+    x=np.asarray(milliseconds,dtype="f8")
+    if x.shape!=(4,4,2,7) or not np.isfinite(x).all() or x.min()<=0:
+        raise ValueError("incomplete ABBA wall clock")
+    cells=[];passed=True
+    for request in (0,1):
+        c={}
+        for k,indices in (("dynamic",[0,3]),("w8",[1,2])):
+            v=x[indices,:,request,4:]
+            c[k]=dict(mean_ms=float(v.mean()),p95_ms=float(np.quantile(v,.95)),n=v.size,
+                      period_means=v.mean(axis=(1,2)).tolist())
+        c["pass"]=all(c["dynamic"][s]<=.9*c["w8"][s] for s in ("mean_ms","p95_ms"))
+        passed &= c["pass"];cells.append(c)
+    return cells,passed

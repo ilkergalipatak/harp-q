@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.granite_selected import counts_from_routes, refine, check_io, budget, replay_choices
+from harpq.granite_selected import counts_from_routes, refine, check_io, budget, replay_choices, clock_cells
 
 
 class SelectedExpertTests(unittest.TestCase):
@@ -29,3 +29,13 @@ class SelectedExpertTests(unittest.TestCase):
         self.assertEqual(replay_choices(r,mask,"dynamic",c).tolist(),[[[7,5]]])
         for bad in (np.array([[[3]],[[5]]]),np.full((2,1,1),5)):
             with self.assertRaises(ValueError):replay_choices(r,bad,"dynamic",c)
+
+    def test_timing_gate_ignores_prompt_cost_and_requires_both_requests(self):
+        # Four periods, four repeats, two requests, seven synchronized single-ID steps.
+        t=np.full((4,4,2,7),100.)
+        t[[0,3],:,:,:4]=500.
+        t[[0,3],:,0,4:]=75.;t[[0,3],:,1,4:]=95.
+        cells,passed=clock_cells(t)
+        self.assertEqual(cells[0]["dynamic"]["n"],24)
+        self.assertEqual(cells[0]["dynamic"]["mean_ms"],75.)
+        self.assertFalse(passed)
