@@ -31,3 +31,28 @@ the fixed Mistral tokenizer must give 361,972 IDs without BOS/EOS.
   both texts would not supply the absent two-budget external speed test.
   Shakespeare is one literary source; positional strata are not independent
   books or models. Keep raw text, token IDs, scores and weights out of Git.
+
+**Reproduction.** The WikiText freezer command now also accepts
+`--shakespeare PLAY_TXT SEALED_WIKI_PANELS`; all earlier input paths and
+eleven ordered prior directories are unchanged. Use a **new** output path.
+Read the pre-score SHA-256 from the freezer's output, retain it separately
+from the score workers, and use an empty scoring directory containing
+only the released source under `src/`:
+
+```sh
+bash scripts/run_mistral_second_source.sh "$parent" "$study" "$panels" "$pre_score_sha" \
+    "$external" "$anchor" "$lang" "$model" "$crc"
+```
+
+The shell reserves at least 6 GiB of free disk before starting (the 16
+external raw logit pieces alone total 4,194,304,000 bytes); it never
+deletes an older result. Workers see a single 64-window chunk, not the
+full panel file or prior outcomes. To replay without weights:
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_qconfirm.py "$study" "$lang" "$anchor" \
+    "${ordered_sixteen_manifest_pins[@]}" --second-seal "$pre_score_sha"
+```
+
+Use `--raw` on the host holding the full external logits. The same audit,
+without `--second-seal`, reproduced the original WikiText report bytes.

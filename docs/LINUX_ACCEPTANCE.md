@@ -14,8 +14,9 @@ ve rakibe karşı genel bir kazanım ayrı iddialardır.
 | İki bütçede kalite–gecikme Pareto kazanımı: dense **ve** eğitilmiş MoE | Gösterilmedi | [4.096 hedefli Mistral-7B çalışmasında](REPAIRED_ENVELOPES.md) 2/4 GiB RAM'de HARP-Q PPL 25,153 / 21,851; Q4_K_M 17,919 ve daha hızlı. [Ayrı kör panelde](BLIND_DENSE.md) de Q4_K_M her iki bütçede hem daha hızlı hem daha doğru (192 hedef). [MoE uzman bütçesi](MOE_EXPERT_BUDGET.md) sentetik bloktadır; eğitilmiş Mixtral veya ikinci GPU sonucu değildir. |
 
 **Daha sonraki gerçek model deneyleri bu son satırı kapatmıyor.**
-Mistral'da [yeni kalite politikası](MISTRAL_512_CONFIRM.md) 32.768 bağımsız
-hedefte Q4_K_M'ye karşı %1 PPL marjını karşıladı; [dar bütçeli okuma
+Mistral'da [yeni kalite politikası](MISTRAL_512_CONFIRM.md) 512 ayrı WikiText
+penceresindeki 32.768 hedefte Q4_K_M'ye karşı %1 PPL marjını karşıladı.
+Aynı penceredeki tokenlar bağımsız tekrar sayılmadı. [Dar bütçeli okuma
 kazancı](MISTRAL_SMALL_BANDS.md) iki panelde birden gecikme kazancına
 dönüşmedi. Eğitilmiş tam Granite MoE'de [native küçük önbellek](GRANITE_NATIVE_CACHE.md)
 384 MiB host / 320 MiB motor sınırında iki isteği hızlandırdı.
