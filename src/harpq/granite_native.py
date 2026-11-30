@@ -5,6 +5,12 @@ from .granite_progressive import name_for
 from .granite_rtn_wire import frame_size
 
 
+def check_routing_controls(ids):
+    # Independent PyTorch CUDA topk(8) on a constant row and arange(32)%3.
+    if not np.array_equal(ids,[[7,6,4,5,1,0,2,3],[23,20,14,17,5,2,8,11]]):
+        raise ValueError("incorrect tie handling")
+
+
 def check_routing(expected, actual):
     x,y=map(np.asarray,(expected,actual))
     if x.shape!=y.shape or x.ndim!=2 or x.shape[1]!=8:raise ValueError("bad routing shape")

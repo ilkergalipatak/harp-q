@@ -2,12 +2,10 @@
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include <cublas_v2.h>
 #include "granite_packets.hpp"
 using gn::need;using B=__nv_bfloat16;using U=unsigned char;
 extern "C" bool gx_probe();extern "C" void gx_report();
 static void cudaok(cudaError_t rc){need(rc==cudaSuccess,cudaGetErrorString(rc));}
-static void blas(cublasStatus_t rc){need(rc==CUBLAS_STATUS_SUCCESS,"cublas status "+std::to_string(int(rc)));}
 template<class T> T* alloc(size_t n){T* p;cudaok(cudaMalloc(&p,n*sizeof(T)));return p;}
 template<class T> void send(T* p,const void* src,size_t n){cudaok(cudaMemcpy(p,src,n*sizeof(T),cudaMemcpyHostToDevice));}
 template<class T> void dump(std::ofstream& f,const T* p,size_t n){
@@ -27,7 +25,19 @@ __global__ void select8(const B* z,int* ids,B* gates){
     unsigned seen=0;float sum=0,weights[8];
     for(int j=0;j<8;++j){int best=-1;for(int e=0;e<32;++e){
         if(!(seen&(1u<<e)) && (best<0||__bfloat162float(z[e])>__bfloat162float(z[best])))best=e;
-    }ids[j]=best;seen|=1u<<best;weights[j]=expf(__bfloat162float(z[best])-__bfloat162float(z[ids[0]]));sum+=weights[j];}
+    }ids[j]=best;seen|=1u<<best;}
+    // PyTorch 2.7: gather strict winners then boundary ties in source order;
+    // its <=32 unstable sort uses a padded 32-way bitonic network.
+    float cutoff=__bfloat162float(z[ids[7]]);int lane[32],used=0;
+    for(int j=0;j<32;++j)lane[j]=-1;
+    for(int pass=0;pass<2;++pass)for(int e=0;e<32 && used<8;++e){
+        float val=__bfloat162float(z[e]);if(pass?val==cutoff:val>cutoff)lane[used++]=e;}
+    for(int size=2;size<=32;size*=2)for(int stride=size/2;stride;stride/=2)for(int a=0;a<32;++a){
+        if(a&stride)continue;int b=a+stride;bool dir=(a&size)!=0;
+        bool first=lane[b]<0||(lane[a]>=0&&__bfloat162float(z[lane[a]])>__bfloat162float(z[lane[b]]));
+        if(first==dir){int t=lane[a];lane[a]=lane[b];lane[b]=t;}
+    }
+    for(int j=0;j<8;++j){ids[j]=lane[j];weights[j]=expf(__bfloat162float(z[lane[j]])-__bfloat162float(z[lane[0]]));sum+=weights[j];}
     // Wire and index-add order is increasing expert id, independent of rank.
     for(int j=0;j<8;++j){int slot=0;for(int k=0;k<8;++k)slot+=ids[k]<ids[j];gates[slot]=__float2bfloat16_rn(weights[j]/sum);}
 }
@@ -39,19 +49,26 @@ __global__ void activate(const B* up,B* act){
 __global__ void combine(const B* down,const B* gates,B* mix){
     int j=blockIdx.x*blockDim.x+threadIdx.x;if(j>=1024)return;
     float sum=0;for(int k=0;k<8;++k){B v=__float2bfloat16_rn(__bfloat162float(down[k*1024+j])*__bfloat162float(gates[k]));
-        sum+=__bfloat162float(v);}
+        sum=__bfloat162float(__float2bfloat16_rn(sum+__bfloat162float(v)));}
     mix[j]=__float2bfloat16_rn(sum);
 }
+__global__ void gemv(const B* w,const B* in,B* out,int cols){
+    int lane=threadIdx.x%32,row=blockIdx.x*4+threadIdx.x/32;
+    // Independent cancellation probes distinguish the K=512 contiguous lane
+    // chunk from the K=1024 interleaved traversal (same launch geometry).
+    float sum=0;int chunk=cols==512?16:1;
+    for(int base=lane*chunk;base<cols;base+=32*chunk)for(int k=0;k<chunk;++k){
+        int i=base+k;sum=fmaf(__bfloat162float(w[row*cols+i]),__bfloat162float(in[i]),sum);}
+    for(int d=16;d;d/=2)sum+=__shfl_down_sync(0xffffffffu,sum,d);
+    if(!lane)out[row]=__float2bfloat16_rn(sum);
+}
 struct Engine {
-    cublasHandle_t h;U* data=alloc<U>(8*136*1024);B* weight=alloc<B>(1024*1024);
+    U* data=alloc<U>(8*136*1024);B* weight=alloc<B>(1024*1024);
     B *router=alloc<B>(24*32*1024),*x=alloc<B>(1024),*z=alloc<B>(32),*gates=alloc<B>(8);
     B *up=alloc<B>(8192),*act=alloc<B>(4096),*down=alloc<B>(8192),*mix=alloc<B>(1024);int* order=alloc<int>(8);
-    U* scratch=alloc<U>(4<<20);
-    Engine(){blas(cublasCreate(&h));blas(cublasSetWorkspace(h,scratch,4<<20));}
-    ~Engine(){cublasDestroy(h);for(void* p:std::vector<void*>{data,weight,router,x,z,gates,up,act,down,mix,order,scratch})cudaFree(p);}
+    ~Engine(){for(void* p:std::vector<void*>{data,weight,router,x,z,gates,up,act,down,mix,order})cudaFree(p);}
     void dot(B* w,B* in,B* out,int rows,int cols){
-        float a=1,b=0;blas(cublasGemmEx(h,CUBLAS_OP_T,CUBLAS_OP_N,rows,1,cols,&a,w,CUDA_R_16BF,cols,
-                          in,CUDA_R_16BF,cols,&b,out,CUDA_R_16BF,rows,CUBLAS_COMPUTE_32F,CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+        gemv<<<rows/4,128>>>(w,in,out,cols);cudaok(cudaGetLastError());
     }
     void project(gn::Reader& reader,int l,int e,int p,int d,B* in,B* out,std::ofstream& io){
         auto v=reader.load(l,e,p,d);send(data,v.body.data(),v.body.size());int c=p?512:1024;
@@ -59,7 +76,17 @@ struct Engine {
         io<<l<<" "<<e<<" "<<p<<" "<<d<<" "<<v.depth<<" "<<v.file<<" "<<v.body.size()<<"\n";
     }
 };
+static long long read_bytes(){
+    std::ifstream f("/proc/self/io");std::string key;long long n;
+    while(f>>key>>n)if(key=="read_bytes:")return n;throw std::runtime_error("no process read counter");
+}
 int main(int argc,char** argv)try {
+    if(argc==9 && std::string(argv[1])=="prefix"){
+        gn::Reader r(argv[2],argv[3]);auto x=gn::small(argv[4],336*2048,"d381b0795c06ff77aff69319ea51545812f9b4f9933199aa89fa85bce7cb5b85");
+        need(gx_probe(),"GPU probe");Engine g;send(g.x,x.data(),1024);
+        std::ofstream f(argv[7],std::ios::binary),io(argv[8]);int p=std::stoi(argv[5]),d=std::stoi(argv[6]);
+        g.project(r,0,28,p,d,g.x,g.up,io);dump(f,g.up,1024);gx_report();return 0;
+    }
     if(argc!=7)return 2;
     gn::Reader reader(argv[1],argv[2]);
     auto inputs=gn::small(argv[3],336*2048,"d381b0795c06ff77aff69319ea51545812f9b4f9933199aa89fa85bce7cb5b85");
@@ -67,7 +94,12 @@ int main(int argc,char** argv)try {
     need(gx_probe(),"GPU allocation probe");struct End{~End(){gx_report();}} report;
     Engine g;send(g.router,routers.data(),routers.size()/2);
     std::ofstream f(argv[5],std::ios::binary),io(argv[6]);need(bool(f)&&bool(io),"out");
-    for(int j=0;j<336;++j){
+    for(int mode=0;mode<2;++mode){
+        B synthetic[32];for(int k=0;k<32;++k)synthetic[k]=__float2bfloat16_rn(float(mode?k%3:0));
+        send(g.z,synthetic,32);select8<<<1,1>>>(g.z,g.order,g.gates);int v[8];cudaok(cudaMemcpy(v,g.order,sizeof(v),cudaMemcpyDeviceToHost));
+        std::fprintf(stderr,"GNTIE");for(int e:v)std::fprintf(stderr," %d",e);std::fprintf(stderr,"\n");
+    }
+    auto before=read_bytes();for(int j=0;j<336;++j){
         int l=j%24;send(g.x,inputs.data()+2048*j,1024);g.dot(g.router+l*32*1024,g.x,g.z,32,1024);
         select8<<<1,1>>>(g.z,g.order,g.gates);int ids[8];cudaok(cudaMemcpy(ids,g.order,sizeof(ids),cudaMemcpyDeviceToHost));
         int sorted[8];std::copy_n(ids,8,sorted);std::sort(sorted,sorted+8);
@@ -80,5 +112,5 @@ int main(int argc,char** argv)try {
         f.write(reinterpret_cast<char*>(ids),sizeof(ids));dump(f,g.gates,8);dump(f,g.up,8192);dump(f,g.act,4096);
         dump(f,g.down,8192);dump(f,g.mix,1024);
     }
-    f.close();io.close();need(bool(f)&&bool(io),"output close");return 0;
+    std::fprintf(stderr,"GNREAD %lld\n",read_bytes()-before);f.close();io.close();need(bool(f)&&bool(io),"output close");return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"granite: %s\n",e.what());return 3;}

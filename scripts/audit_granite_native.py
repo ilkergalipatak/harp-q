@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from audit_granite_control import read,require
 from granite_read_floor import REFERENCE,MANIFEST
-from harpq.granite_native import check_routing
+from harpq.granite_native import check_routing,check_routing_controls
 from harpq.granite_rtn_wire import projection_bill
 from harpq.integrity import sha256_file
 
@@ -19,7 +19,9 @@ def audit(root,arm,pin):
     ref=read(root.parent/"rtn-cache-v1/frequency4/result.json",REFERENCE)
     require(c["reference"]==REFERENCE and c["manifest"]==MANIFEST and c["ids"]==ref["inputs"] and
             all(sha256_file(cap/f)==h for f,h in c["files"].items()),"unsealed capture")
-    require(r["host_cap"]==384<<20 and r["swap"]==r["rc"]==0 and 0<r["peak"]<=384<<20 and
+    diagnostic=(arm=="cublas-diag")
+    host=(1536 if diagnostic else 384)<<20
+    require(r["host_cap"]==host and r["swap"]==r["rc"]==0 and 0<r["peak"]<=host and
             all(sha256_file(d/f)==r[k] for f,k in (("scores.bin","scores"),("native.log","log"),("io.txt","io"))),"bad worker")
     log=(d/"native.log").read_text().splitlines()
     probe=[l for l in log if l.startswith("GXPROBE ")];bud=[l for l in log if l.startswith("GXBUDGET ")]
@@ -39,6 +41,12 @@ def audit(root,arm,pin):
                 file,body=projection_bill(part,depth)
                 require(arr[p,k].tolist()==[t%24,e,p,depth,depth,file,body],"opened unexpected projection")
                 bytecount+=file
+    direct=None
+    if not diagnostic:
+        check_routing_controls([list(map(int,l.split()[1:])) for l in log if l.startswith("GNTIE ")])
+        v=[int(l.split()[1]) for l in log if l.startswith("GNREAD ")]
+        require(len(v)==1 and v[0]>=bytecount,"missing kernel byte witness")
+        direct=v[0]
     metrics={}
     with np.load(cap/"oracle.npz",allow_pickle=False) as refdata:
         for k in ("router","gates","up","act","down","mix"):
@@ -50,8 +58,9 @@ def audit(root,arm,pin):
                             max_rel_l2=float(err.max()),median_rel_l2=float(np.median(err)))
     return dict(arm=arm,period=pin,exe=r["exe"],host_peak=r["peak"],engine_peak=peak,
                 selections=int(selection.sum()),ordered=int((rows["ids"]==ids).all(1).sum()),metrics=metrics,
-                projection_fetches=io.size//7,file_bytes=bytecount,child_block_bytes=r["child_blocks"]*512,
-                pass_boundary=bool(selection.all() and metrics["mix"]["exact_rows"]==336))
+                projection_fetches=io.size//7,file_bytes=bytecount,kernel_bytes_during_loop=direct,
+                child_block_bytes=r["child_blocks"]*512,
+                pass_boundary=bool(not diagnostic and selection.all() and metrics["mix"]["exact_rows"]==336))
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("root",type=Path);p.add_argument("arm");p.add_argument("pin")

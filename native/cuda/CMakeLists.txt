@@ -8,7 +8,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_
   target_compile_options(harpq_granite_moe PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-msse4.2>)
   target_link_options(harpq_granite_moe PRIVATE -Wl,--export-dynamic)
   set_target_properties(harpq_granite_moe PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
-  target_link_libraries(harpq_granite_moe PRIVATE CUDA::cudart CUDA::cublas CUDA::cuda_driver ${HARPQ_PACKET_CRYPTO} ${CMAKE_DL_LIBS})
+  target_link_libraries(harpq_granite_moe PRIVATE CUDA::cudart CUDA::cuda_driver ${HARPQ_PACKET_CRYPTO} ${CMAKE_DL_LIBS})
 endif()
 
 add_library(harpq_anchor_fused SHARED ../src/anchor_fused.cu)

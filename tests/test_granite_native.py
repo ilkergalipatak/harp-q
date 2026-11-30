@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.granite_native import check_routing,inventory_lines
+from harpq.granite_native import check_routing,inventory_lines,check_routing_controls
 
 
 class NativeGraniteTests(unittest.TestCase):
@@ -12,3 +12,8 @@ class NativeGraniteTests(unittest.TestCase):
 
     def test_incomplete_index_must_not_reach_native_worker(self):
         with self.assertRaises(ValueError):list(inventory_lines({}))
+
+    def test_tie_selftest_rejects_stable_sort_substitution(self):
+        measured=[[7,6,4,5,1,0,2,3],[23,20,14,17,5,2,8,11]]
+        check_routing_controls(measured)
+        with self.assertRaises(ValueError):check_routing_controls([list(range(8)),measured[1]])
