@@ -18,11 +18,20 @@ def bill(pages,layers):
     return 32*pages*4096+layers*32*frame_size(14336,3)
 
 
-def choose_layers(control,probes):
+def choose_layers(control,probes,*,count=4):
     base=np.asarray(control,dtype="f8");arms=np.asarray(probes,dtype="f8")
-    if base.shape!=(32,) or arms.shape!=(32,32) or not np.isfinite(base).all() or not np.isfinite(arms).all():
+    if type(count)!=int or count not in (4,8) or base.shape!=(32,) or arms.shape!=(32,32) or not np.isfinite(base).all() or not np.isfinite(arms).all():
         raise ValueError("expected all 32 single-layer probes on the same 32 calibration windows")
-    return np.sort(np.argsort((arms-base).mean(1),kind="stable")[:4]).tolist()
+    return np.sort(np.argsort((arms-base).mean(1),kind="stable")[:count]).tolist()
+
+def screen20_decision(windows):
+    if set(windows)!={"original","few4","few8","fixed8"}:raise ValueError("incomplete calibration arms")
+    w={k:np.asarray(v,dtype="f8") for k,v in windows.items()}
+    if any(v.shape!=(32,) or not np.isfinite(v).all() or v.min()<0 for v in w.values()):
+        raise ValueError("expected 32 finite paired training losses")
+    means={k:float(v.mean()) for k,v in w.items()};better=int(np.sum(w["few8"]<w["original"]))
+    return dict(mean_nll=means,ppl={k:float(np.exp(v)) for k,v in means.items()},better=better,
+                advance=better>16 and means["few8"]<min(means["original"],means["fixed8"]))
 
 
 def decision(windows):

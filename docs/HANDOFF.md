@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
-**Latest: [compact RAM down dots in the full Mistral clock](MISTRAL_HOST_DOWN.md).**
+**Latest: [full-model demand vs scan](MISTRAL_SCAN_COST.md) and [equal-byte quality screen](MISTRAL_20PAGE_SCREEN.md).**
+384 full-model latency forwards, GPU 0. Exact QD64 read 59 MiB residual
+instead of 448 MiB/token; all logits and rankings matched the previous
+host-down witness. 5.55–5.88× faster *than the equal-byte serial reader*
+in the matched mean clock, but slower than a one-layer-ahead full scan
+(324/390 vs 199/204 ms for WikiText/Shakespeare in that separate pair).
+Look-ahead did not pass its own two-panel 10% p95 gate. No default change.
+At the same logical optional budget, 20 dynamic pages + 8 W8 down layers
+lost to 472 + 4 at training NLL (14/32 window wins); no new test IDs spent.
+Next: hold the four down layers and the 59 MiB up budget fixed, price and
+screen layer-specific contiguous up refinement on calibration data before
+fresh quality tests or another model. External ~31 ms comparator and
+independent WikiText gate remain open. No downloads. WSL 912/912 Python;
+Mac 886 passed + 26 explicit skips, native 13 passed + 20 explicit skips.
+
+**Previous: [compact RAM down dots in the full Mistral clock](MISTRAL_HOST_DOWN.md).**
 Large row/scan, equal existing host/GPU slots: warm full-model mean
 361→283 ms (WikiText), 359→278 ms (Shakespeare); p95 fell 21–23%.
 The host arm saves ~1.50 GB weight H2D/token, not SSD reads. Cold first

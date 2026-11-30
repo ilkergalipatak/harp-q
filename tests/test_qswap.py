@@ -4,6 +4,23 @@ from harpq.qswap import choose_layers,bill,decision,capacity
 
 
 class SwapTest(unittest.TestCase):
+    def test_train_only_extension_buys_eight_down_at_equal_bytes(self):
+        base=np.zeros(32);delta=np.tile(np.arange(32)[::-1,None],(1,32))
+        self.assertEqual(choose_layers(base,delta,count=8),list(range(24,32)))
+        self.assertEqual(bill(20,8),bill(472,4))
+        with self.assertRaises(ValueError):choose_layers(base,delta,count=0)
+
+    def test_training_screen_rejects_ties_and_outlier_only_mean_improvement(self):
+        from harpq.qswap import screen20_decision
+        w={k:np.full(32,3.) for k in ("original","few4","few8","fixed8")}
+        self.assertFalse(screen20_decision(w)["advance"])
+        w["few8"][0]=1
+        self.assertFalse(screen20_decision(w)["advance"])
+        w["few8"][:17]=2
+        self.assertTrue(screen20_decision(w)["advance"])
+        w["fixed8"][:]=1
+        self.assertFalse(screen20_decision(w)["advance"])
+
     def test_remaining_capacity_obeys_guards_on_both_sides_of_blocked_span(self):
         self.assertEqual(capacity(60,[(20,25)],width=5,guard=5),5)
         self.assertEqual(capacity(19,[(5,12)],width=5,guard=5),0)

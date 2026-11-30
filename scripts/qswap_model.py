@@ -52,9 +52,10 @@ def run(a):
     idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
-    pin=PRIOR["wiki"] if a.job=="replay" else PINS["fit" if a.job=="probe" else a.job]
+    train=a.job in ("probe","screen20")
+    pin=PRIOR["wiki"] if a.job=="replay" else PINS["fit" if train else a.job]
     ids=np.load(BytesIO(bound_bytes(a.panel,pin,65536)),allow_pickle=False)
-    if ids.shape!=(32 if a.job=="probe" else 64,65) or ids.dtype!=np.int64 or sha256_file(a.crc)!=CRC:
+    if ids.shape!=(32 if train else 64,65) or ids.dtype!=np.int64 or sha256_file(a.crc)!=CRC:
         raise ValueError("input identity or geometry")
     meta=json.loads(bound_bytes(a.packs/"manifest.json",MANIFEST,1<<20));index=meta["matrices"]
     if meta["format"]!="HQRA0001" or set(index)!=names(True)[0] or meta["shards"]!={k:list(v) for k,v in SHARDS.items()}:
@@ -80,7 +81,20 @@ def run(a):
         print("completed",label,flush=True)
         return dict(windows=w,read=e.read,calls=len(order),selections=e.selections)
 
-    if a.job=="probe":
+    if a.job=="screen20":
+        from qswap_wire import PROBE
+        from budget_scope import cgroup
+        cg=cgroup(4)
+        fit=json.loads(bound_bytes(a.fit,PROBE,1<<20))
+        four=choose_layers(fit["control"],fit["probes"]);eight=choose_layers(fit["control"],fit["probes"],count=8)
+        if (fit["panel"]!=pin or four!=fit["layers"] or four!=[1,24,29,30] or
+                eight!=[1,4,5,16,23,24,29,30]):raise ValueError("training receipt changed")
+        for arm,k,layers,static in (("original",472,four,False),("few4",20,four,False),
+                                    ("few8",20,eight,False),("fixed8",20,eight,True)):
+            rec=forward(arm,static,k,layers);rec.update(pages=k,layers=layers,logical=bill(k,len(layers)))
+            result["arms"][arm]=rec
+        result.update(fit=PROBE,host_cap=int((cg/"memory.max").read_text()),swap_cap=int((cg/"memory.swap.max").read_text()))
+    elif a.job=="probe":
         evidence=[]
         for j in range(-1,8):
             lanes=[-1]*4 if j<0 else list(range(j*4,j*4+4))
@@ -119,6 +133,6 @@ def run(a):
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("job",choices=("probe","replay","wiki","play"))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("job",choices=("probe","replay","wiki","play","screen20"))
     for k in ("panel","model","packs","crc","maps","fit","ref","out"):p.add_argument(k,type=Path)
     with wsl.gpu_lock(GPU):run(p.parse_args())

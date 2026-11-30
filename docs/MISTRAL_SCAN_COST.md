@@ -111,7 +111,7 @@ satırı 8.192 B ekler; zorunlu projeksiyon dosya okuması sıfırdır. Diğer
 H2D trafiği ve down aktivasyonu önceki deneye eşit. Her katmanda dönen
 başarılı CQE ve nbytes sayıldı; WikiText/Shakespeare'de token başına
 ortalama **11.043/11.771 bitişik parça**, 189/201 toplu gönderim,
-gözlenen en yüksek aynı-ekip istek sayısı 64. QD64, önden taramanın
+gözlenen en yüksek eşzamanlı kuyruk derinliği 64. QD64, önden taramanın
 gecikmesini yakalayamadı. Bunlar dosyadan dönen baytlar; fiziksel NVMe
 medya okuma sayacı, enerji tasarrufu veya host cache'isiz PCIe izi değil.
 

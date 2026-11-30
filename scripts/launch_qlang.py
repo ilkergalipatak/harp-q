@@ -16,6 +16,11 @@ def launch(a):
         args=[a.external/"score-control",a.external/"gguf-exact/mistral-q4_k_m.gguf",
               a.external/"external/replay.json",old,pan/"wiki.npy",pan/"play.npy"]
         paths+=[*args,a.external/"llama-build/bin"];script="qlang_external"
+    elif job=="screen20":
+        if a.swap is None or a.training_from is None:raise ValueError("sealed training and map roots required")
+        panel=a.training_from/"panels/fit.npy";fit=a.training_from/"probe/result.json";maps=a.swap/"fit/maps.npz"
+        paths+=[a.model,a.anchor/"packs",a.crc,panel,maps,fit]
+        script="qswap_model";args=[job,panel,a.model,a.anchor/"packs",a.crc,maps,fit,fit]
     elif a.swap is not None:
         prior=a.swap;panel=(prior/"panels/wiki.npy" if job=="replay" else pan/(("fit" if job=="probe" else job)+".npy"))
         maps=prior/"fit/maps.npz";fit=a.study/"probe/result.json";ref=prior/"wiki/result.json"
@@ -45,7 +50,8 @@ def launch(a):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("job",choices=("external","replay","fit","wiki","play","diag-wiki","diag-play","probe"))
+    p.add_argument("job",choices=("external","replay","fit","wiki","play","diag-wiki","diag-play","probe","screen20"))
+    p.add_argument("--training-from",type=Path)
     p.add_argument("--swap",type=Path,help="prior frozen language-study root; enable the equal-byte study")
     for k in ("parent","study","external","anchor","model","crc"):p.add_argument(k,type=Path)
     launch(p.parse_args())
