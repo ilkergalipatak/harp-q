@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Granite, 16 frozen short requests](GRANITE_WORKLOAD16.md).**
+**Latest (2026-11-30): [Granite second physical budget](GRANITE_SECOND_BUDGET.md).**
+At 224 MiB host, zero swap, 288 MiB engine, the 1-GPU/2-RAM frequency
+map reduced mean/p95 713.55/722.06 → 607.53/632.66 ms/token, with 16/16
+paired wins and exact reference scores/routes. Expert file/H2D savings
+13.95%/5.91%; the larger map was correctly rejected. At 384/320 MiB the
+frequency path was faster in absolute time (541.17 ms/token). These are
+same-engine results, not a win against llama.cpp. Archive
+`progressive-1/native-granite-v1/tight16-v1`; [pins](evidence/granite-tight16.sha256).
+Next: [physically qualify coalesced expert reads](GRANITE_COALESCED.md).
+
+**Previous (2026-11-30): [Granite, 16 frozen short requests](GRANITE_WORKLOAD16.md).**
 On GPU 0 at 384 MiB host / 320 MiB engine, with identical quantized logits
 and routing, demand-filled frequency retention cut expert file/H2D bytes
 22.44%/10.12% vs no retention. Mean decode 717.33 → 541.17 ms/token;

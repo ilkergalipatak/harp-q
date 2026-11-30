@@ -21,7 +21,9 @@ dönüşmedi. Eğitilmiş tam Granite MoE'de [native küçük önbellek](GRANITE
 384 MiB host / 320 MiB motor sınırında iki isteği hızlandırdı.
 [Önceden sabitlenen 16 istemde](GRANITE_WORKLOAD16.md) kuantize referansla
 skor ve rota eşleşti. Aynı motorun sıfır-önbellek kontrolüne göre ortalama
-decode gecikmesi %24,56, p95 %20,76 azaldı; bu tek bütçe ve kısa bağlamdır.
+decode gecikmesi %24,56, p95 %20,76 azaldı. [İkinci fiziksel bütçede](GRANITE_SECOND_BUDGET.md)
+(224/288 MiB) aynı kısa istemlerde düşüş %14,86 ve %12,38; mutlak frekans
+ortalaması ise ilk bütçedeki 541,17 yerine 607,53 ms/token.
 Bunları dış sisteme karşı iki eş bütçeli kalite–gecikme sonucu olarak sayma.
 
 ### Kısa istek: dosyanın hangi kısmını gerçekten okuduk?
