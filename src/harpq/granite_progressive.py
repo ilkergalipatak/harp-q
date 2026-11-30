@@ -64,9 +64,9 @@ def verify_traffic(routes,io,depth,n):
     return totals[0].tolist()
 
 
-def quality_delta(a,b,windows=128):
+def quality_delta(a,b,windows=128,*,positions=64):
     a,b=(np.asarray(v,dtype="f8") for v in (a,b))
-    if windows not in (64,128) or a.shape!=(windows,64) or a.shape!=b.shape or not np.isfinite([a,b]).all():
+    if positions not in (63,64) or windows not in (64,128) or a.shape!=(windows,positions) or a.shape!=b.shape or not np.isfinite([a,b]).all():
         raise ValueError("bad loss panel")
     delta=(a-b).mean(1);blocks=delta.reshape(-1,4).mean(1)
     draws=np.random.default_rng(620414).integers(0,len(blocks),(5000,len(blocks)))

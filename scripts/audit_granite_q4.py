@@ -6,22 +6,26 @@ from audit_granite_control import GPU,read,require
 from audit_granite_dev import DEV,GROUP_DEV
 from audit_granite_rtn8 import GROUP_REPORT
 from audit_granite_selected import REF,data
-from granite_q4_control import Q4,EXE,TOOL,GGUF,INPUTS,RECORD
+from granite_q4_control import Q4,Q6,EXE,TOOL,GGUF,INPUTS,RECORD
 from granite_q4_period import SEAL,QUALITY,FIXED,BIN
 from harpq.granite_gguf import compare_scores
-from harpq.granite_pressure import admission_outcome,compare_panel,envelope,inspect_log,unit_oom
+from harpq.granite_pressure import admission_outcome,compare_panel,envelope,inspect_log,unit_oom,verify_q6_types
 from harpq.integrity import sha256_file
 
 
-def quality(root):
-    seal=read(root/"identity/seal.json",SEAL)
+def quality(root,*,recipe="q4",score_pin=QUALITY,fixed_pin=FIXED):
+    require(recipe in ("q4","q6"),"unregistered recipe")
+    model,seal_pin,payload,size=(Q4,SEAL,820105216,821840768) if recipe=="q4" else (
+        Q6,"18a0b984d0923eb93e3f751c6590ec9b7fb36a68c6005af2230418b55e596bd3",1097469952,1099205504)
+    seal=read(root/"identity/seal.json",seal_pin)
     require((seal["source"],seal["gguf"],seal["quantizer"],seal["tensors"],seal["payload"],seal["bytes"])==
-            (GGUF,Q4,TOOL,242,820105216,821840768),"model inventory")
+            (GGUF,model,TOOL,242,payload,size),"model inventory")
+    if recipe=="q6":verify_q6_types(seal["types"])
     pr=root.parent.parent;gr=pr.parent
-    d=root/"quality";r=read(d/"result.json",QUALITY)
-    require((r["gpu"],r["inputs"],r["exe"],r["seal"],r["panels"])==(GPU,INPUTS,EXE,SEAL,[DEV,GROUP_DEV]),"quality worker")
+    d=root/"quality";r=read(d/"result.json",score_pin)
+    require((r["gpu"],r["inputs"],r["exe"],r["seal"],r["panels"])==(GPU,INPUTS,EXE,seal_pin,[DEV,GROUP_DEV]),"quality worker")
     b=read(gr/"original/result.json","b839755d5a4f3eb2cb74df042fb5cfee26c04a8ae449a961df0cc7af396d0aed")
-    require(np.array_equal(np.reshape(b["ids"],(2,7)),INPUTS) and sha256_file(d/"fixed.bin")==r["fixed"]==FIXED,"history")
+    require(np.array_equal(np.reshape(b["ids"],(2,7)),INPUTS) and sha256_file(d/"fixed.bin")==r["fixed"]==fixed_pin,"history")
     fixed=compare_scores(data(gr/"original/logits.npy",b["logits"]),np.fromfile(d/"fixed.bin","<f4").reshape(14,49152))
     native_dir=pr/"route-deterministic-v2";b=read(native_dir/"result.json",REF)
     with data(native_dir/"bf16-repeat.npz",b["live_pins"]["bf16"]) as z:native_a=z["plain0"]
@@ -37,8 +41,8 @@ def quality(root):
         require(np.array_equal(q["target"],ids[:,1:]) and 0<=q["pred"].min()<=q["pred"].max()<49152 and
                 np.isfinite(q["loss"]).all() and q["loss"].min()>=0,"bad scored targets")
         mix=pr/"rtn-mixed-v1"/("dynamic-"+k);m=read(mix/"result.json",h)
-        with data(mix/"quality.npz",m["quality"]) as z:panels[k]=compare_panel(native,z["loss"],q["loss"])
-    return dict(seal=SEAL,quality=QUALITY,panels=panels,fixed=fixed,equivalent=all(p["equivalent"] for p in panels.values()))
+        with data(mix/"quality.npz",m["quality"]) as z:panels[k]=compare_panel(native,z["loss"],q["loss"],recipe)
+    return dict(seal=seal_pin,quality=score_pin,panels=panels,fixed=fixed,equivalent=all(p["equivalent"] for p in panels.values()))
 
 
 def clock(root,pins):
@@ -101,7 +105,12 @@ def admission(root,pins):
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("mode",choices=("quality","clock","admission"))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("mode",choices=("quality","quality-q6","clock","admission"))
     p.add_argument("root",type=Path);p.add_argument("pins",nargs="*")
-    a=p.parse_args();r=quality(a.root) if a.mode=="quality" else {"clock":clock,"admission":admission}[a.mode](a.root,a.pins)
+    a=p.parse_args()
+    if a.mode=="quality-q6":
+        if len(a.pins)!=2:p.error("quality-q6 requires result and fixed-score SHA-256")
+        r=quality(a.root,recipe="q6",score_pin=a.pins[0],fixed_pin=a.pins[1])
+    elif a.mode=="quality":r=quality(a.root)
+    else:r={"clock":clock,"admission":admission}[a.mode](a.root,a.pins)
     print(json.dumps(r,sort_keys=True,allow_nan=False))

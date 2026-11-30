@@ -26,13 +26,30 @@ def unit_oom(cold, fields):
     return all(fields.get(k)==v for k,v in expected.items()) and 0<int(fields["MemoryPeak"])<=cold["host"]<<20
 
 
-def compare_panel(native, harp, q4):
-    forward = quality_delta(q4, harp, 64)
-    reverse = quality_delta(harp, q4, 64)
-    return dict(ppl={k:float(np.exp(np.mean(a, dtype=np.float64))) for k,a in
-                     (("native",native),("harp",harp),("q4",q4))},
-                q4_vs_native=quality_delta(q4,native,64), q4_vs_harp=forward,
-                harp_vs_q4=reverse, equivalent=forward["pass_1pct"] and reverse["pass_1pct"])
+def verify_q6_types(types):
+    # 24 layers: Q/K/V/O + three merged expert matrices; one tied embedding.
+    if dict(types)!={"Q6_K":169,"F32":73}:
+        raise ValueError("not the Granite Q6_K inventory")
+
+
+def position_excess(candidate,harp):
+    a,b=(np.asarray(x,dtype=np.float64) for x in (candidate,harp))
+    if a.shape!=(64,64) or a.shape!=b.shape or not np.isfinite([a,b]).all():
+        raise ValueError("expected complete paired 64-window panel")
+    delta=a-b
+    def group(x):return dict(targets=x.size,total_nats=float(x.sum()),mean_nats=float(x.mean()))
+    first,rest=group(delta[:,0]),group(delta[:,1:]);total=first["total_nats"]+rest["total_nats"]
+    return dict(first=first,rest=rest,total_nats=total,first_fraction=first["total_nats"]/total if total else None)
+
+
+def compare_panel(native, harp, candidate, label="q4"):
+    if label not in ("q4","q6"):raise ValueError("unregistered comparator")
+    forward = quality_delta(candidate, harp, 64)
+    reverse = quality_delta(harp, candidate, 64)
+    return {"ppl":{k:float(np.exp(np.mean(a, dtype=np.float64))) for k,a in
+                   (("native",native),("harp",harp),(label,candidate))},
+            label+"_vs_native":quality_delta(candidate,native,64),label+"_vs_harp":forward,
+            "harp_vs_"+label:reverse,"equivalent":forward["pass_1pct"] and reverse["pass_1pct"]}
 
 
 def inspect_log(log, mib):
