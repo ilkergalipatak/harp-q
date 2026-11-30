@@ -1,5 +1,10 @@
 # HARP-Q handoff
 
+**Marian policy clock:** [registered protocol](MARIAN_POLICY_CLOCK.md),
+WSL `classic-marian.wPmFHU/wmt-study/policy-clock-v1`. Existing WMT and
+the qualified folded/physical dynamic workers only. Eight fresh processes;
+require per-arm semantic replay before interpreting any clock.
+
 **Latest (2026-11-30): [layerwise Mistral prefill](MISTRAL_LAYER_PREFILL.md#qualification-result).**
 WSL `qconfirm.935ocF/micro-layer-v1`; [four GPU 0 workers](evidence/mistral-layer-prefill.sha256)
 passed both independent dense and serial controls. All four prefill file/H2D

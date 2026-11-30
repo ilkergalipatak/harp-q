@@ -19,7 +19,7 @@ from harpq.integrity import sha256_file
 from harpq.marian_audit import audit_reads
 from harpq.marian_generate import cap, free_decode
 from harpq.marian_band_cache import receipt
-from harpq.marian_cache_clock import order, visits, timed_decoder
+from harpq.marian_cache_clock import order, visits, timed_decoder, policy_schedule
 from harpq.mistral_packing import native_checksum
 from prepare_marian_bands import save
 from run_marian_bands import GPU, Projection, checked
@@ -70,10 +70,14 @@ def run(a):
     physical = teacher or a.arm == "stream"
     if a.cache and not physical:
         raise ValueError("only the physical band path supports a cache")
+    policy=a.policy_period is not None
     clock=a.clock_period is not None
     if clock and (not physical or (a.cache or "zero")!=order(a.clock_period)):
         raise ValueError("wrong clock path or period")
     folded=a.static_control=="folded"
+    if policy and (not physical or clock or a.static_control=="cached" or
+                   policy_schedule(a.policy_period)[0]!=("folded" if folded else a.cache)):
+        raise ValueError("wrong paired policy clock")
     if a.static_control and (not physical or clock or (folded==bool(a.cache))):
         raise ValueError("static admission needs either code slots or exactly one resident matrix")
     view_pin = VIEWS["teacher-stream" if teacher else "free"]
@@ -92,6 +96,9 @@ def run(a):
         raise ValueError("shared core contains incorrect weights")
     del state
     checksum = native_checksum(checked(a.lib, LIB)) if physical else None
+    if policy:
+        torch.cuda.synchronize()
+        setup_start=time.perf_counter_ns()
     projs = []
     for i,layer in enumerate(model.model.decoder.layers):
         if folded:
@@ -112,6 +119,11 @@ def run(a):
     model.cuda()
     parts, batch, warmups = [], [], []
     warm,measured=visits(rows,a.clock_period) if clock else ([],rows)
+    if policy:
+        torch.cuda.synchronize()
+        setup_end=time.perf_counter_ns()
+        warm,measured=rows[:2],rows[::-1] if policy_schedule(a.policy_period)[1] else rows
+        clock=True
     if clock:
         torch.cuda.synchronize()
         period_start=time.perf_counter_ns()
@@ -198,6 +210,7 @@ def run(a):
     if a.static_control:
         manifest.update(static_control=a.static_control,fixed=fixed)
         if folded:manifest["admission"]=[p.admission for p in projs]
+    if policy:manifest.update(policy_period=a.policy_period,setup_window=[setup_start,setup_end])
     save(a.out/"manifest.json",manifest)
 
 
@@ -209,5 +222,6 @@ if __name__=="__main__":
     p.add_argument("--lib",type=Path)
     p.add_argument("--cache",choices=("narrow","wide"))
     p.add_argument("--clock-period",type=int,choices=range(9))
+    p.add_argument("--policy-period",type=int,choices=range(4))
     p.add_argument("--static-control",choices=("cached","folded"))
     run(p.parse_args())

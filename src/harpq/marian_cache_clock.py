@@ -24,6 +24,13 @@ def visits(rows,period):
     return rows[:2], rows[::-1] if period//3==1 else rows
 
 
+def policy_schedule(period):
+    """Two matched rounds: both arms see the same panel order within a round."""
+    if type(period) is not int or not 0 <= period < 4:
+        raise ValueError("expected policy period 0..3")
+    return ("wide", "folded", "folded", "wide")[period], period >= 2
+
+
 def validate_sample(x,n):
     begin,end,calls=x["begin"],x["end"],x["calls"]
     if (type(begin) is not int or type(end) is not int or not 0<begin<end or n<1 or len(calls)!=n):
