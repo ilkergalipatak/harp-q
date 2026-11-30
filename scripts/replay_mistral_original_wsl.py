@@ -40,18 +40,15 @@ def original_config():
 
 
 @torch.inference_mode()
-def replay(a):
+def original_scores(model,inputs):
     cfg=original_config()
-    archive=json.loads(bound_bytes(a.archive,ARCHIVE,1<<20))
-    ids=np.load(BytesIO(bound_bytes(a.panel,PANEL[0],65536)),allow_pickle=False)
-    check(ids.shape==(64,65) and ids.dtype==np.int64,'wrong panel')
     torch.use_deterministic_algorithms(True)
     torch.backends.cuda.matmul.allow_tf32=False; torch.backends.cudnn.allow_tf32=False
     idle=wsl.check_idle(GPU); wsl.verify_cuda_mask(GPU)
     with ExitStack() as stack:
         files={}
         for file,(n,h) in SHARDS.items():
-            p=a.model/file
+            p=model/file
             check(p.stat().st_size==n and sha256_file(p)==h,'wrong original shard')
             shard=stack.enter_context(safe_open(p,framework='pt',device='cpu'))
             for k in shard.keys():
@@ -78,16 +75,23 @@ def replay(a):
             check(getattr(owner,k).shape==w.shape,n)
             setattr(owner,k,torch.nn.Parameter(w.float().cuda(),requires_grad=False))
         net.model.rotary_emb=MistralRotaryEmbedding(cfg,device='cuda'); net.eval()
-        out=net(input_ids=torch.from_numpy(ids[:,:-1].copy()).cuda(),use_cache=False)
-        check(state.names==order and out.past_key_values is None and out.logits.shape==(64,64,32000),'wrong output')
-        losses=token_losses(out.logits.cpu().numpy(),ids[:,1:]).mean(axis=1)
-        delta=check_original_replay(archive['arms']['original']['windows'],losses)
-        result=dict(panel=PANEL[0],gpu=GPU,idle=idle,archive=ARCHIVE,shards=SHARDS,calls=len(order),
-                    weights_buffer_bytes=state.one_matrix.weight_buffer.numel()*4,
-                    targets=4096,max_window_nll_delta=delta,nll=float(losses.mean()),
-                    ppl=float(np.exp(losses.mean())),windows=losses.tolist())
-        with a.out.open('x') as f: json.dump(result,f,sort_keys=True,allow_nan=False)
-        print('original checkpoint',result['nll'],delta,flush=True)
+        out=net(input_ids=torch.from_numpy(inputs.copy()).cuda(),use_cache=False)
+        check(state.names==order and out.past_key_values is None and out.logits.shape==(*inputs.shape,32000),'wrong output')
+        return (out.logits.cpu().numpy(),dict(gpu=GPU,idle=idle,shards=SHARDS,calls=len(order),
+                    weights_buffer_bytes=state.one_matrix.weight_buffer.numel()*4))
+
+
+def replay(a):
+    archive=json.loads(bound_bytes(a.archive,ARCHIVE,1<<20))
+    ids=np.load(BytesIO(bound_bytes(a.panel,PANEL[0],65536)),allow_pickle=False)
+    check(ids.shape==(64,65) and ids.dtype==np.int64,'wrong panel')
+    logits,meta=original_scores(a.model,ids[:,:-1])
+    losses=token_losses(logits,ids[:,1:]).mean(axis=1)
+    delta=check_original_replay(archive['arms']['original']['windows'],losses)
+    result=dict(panel=PANEL[0],archive=ARCHIVE,**meta,targets=4096,max_window_nll_delta=delta,nll=float(losses.mean()),
+                ppl=float(np.exp(losses.mean())),windows=losses.tolist())
+    with a.out.open('x') as f: json.dump(result,f,sort_keys=True,allow_nan=False)
+    print('original checkpoint',result['nll'],delta,flush=True)
 
 
 if __name__=='__main__':

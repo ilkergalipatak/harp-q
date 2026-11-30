@@ -1,9 +1,31 @@
 import unittest
+import math
 
 from harpq.k_requests import next_input, matched_history, check_history
 
 
 class KRequestTests(unittest.TestCase):
+    def test_bulk_oracle_scores_the_first_unseen_token_at_the_last_prompt_input(self):
+        import numpy as np
+        from harpq.k_requests import select_bulk_rows
+        x = np.broadcast_to(np.arange(23,dtype="f4")[None,:,None],(4,23,32000))
+        y = select_bulk_rows(x)
+        self.assertEqual(y.shape, (4,8,32000))
+        self.assertEqual(y[2,:,10].tolist(), list(range(15,23)))
+        with self.assertRaises(ValueError):
+            select_bulk_rows(x[:,:22])
+
+    def test_pooled_ppl_counts_targets_not_the_number_of_requests(self):
+        from harpq.k_requests import common_totals
+        rows = [{"shared":1, "matched":0, "nll":[2.,1.]},
+                {"shared":3, "matched":2, "nll":[0.,1.]}]
+        t = common_totals(rows)
+        self.assertEqual((t["requests"],t["targets"],t["same"]), (2,4,2))
+        self.assertAlmostEqual(t["delta_nll"], -.5)
+        self.assertAlmostEqual(t["relative_ppl"], math.expm1(-.5))
+        with self.assertRaises(ValueError):
+            common_totals([dict(rows[0], nll=None)])
+
     def test_own_follows_prediction_common_follows_reference(self):
         self.assertEqual(next_input("own", 3, 9), (3, None))
         self.assertEqual(next_input("common", 3, 9), (9, None))
