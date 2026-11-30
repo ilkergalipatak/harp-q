@@ -6,6 +6,22 @@ from harpq.granite_cert_clock import panel_view,clock_jobs
 
 
 class CertClockTests(unittest.TestCase):
+    def test_cost_summary_counts_a_traversal_once_and_keeps_milestones_separate(self):
+        from harpq.granite_cert_clock import deployment_costs
+        workers={}
+        for b,t,a,k,_ in clock_jobs(True):
+            marks=dict(probe=500,first_position=800,first_prediction=1600)
+            if a=='B':marks['table_ready']=200
+            workers[f'{b}/{t}']=dict(decode_reads_file_h2d=[k+1,100,50],
+                launch_to_ms=marks,supervisor_table_ms=0 if a=='A' else 20,gross_process_ms=9000,
+                scored_prefill_mean_ms=700,engine_peak=200,host_peak=100)
+        s=deployment_costs(workers)
+        self.assertEqual(s['tight']['decode_reads_file_h2d_per_traversal'],[3,200,100])
+        self.assertNotIn('launch_to_table_ready_ms',s['wide']['ordinary'])
+        self.assertEqual(s['wide']['certified']['launch_to_table_ready_ms'],[200,200])
+        workers['wide/p3-0']['decode_reads_file_h2d'][0]+=1
+        with self.assertRaises(ValueError):deployment_costs(workers)
+
     def test_routed_ranges_use_previous_positions_only_and_reset_each_request(self):
         import numpy as np
         from harpq.granite_cert_clock import expected_reads

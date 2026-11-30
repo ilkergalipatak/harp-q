@@ -45,3 +45,28 @@ def expected_reads(routes,slots):
     unit=sum(span(part,0,3)[2] for part in ('input','output'))
     owned=np.stack([(seen*(slots==tier)).sum(axis=(2,3))*unit for tier in (1,2)],axis=-1)
     return rows,owned
+
+
+def deployment_costs(workers):
+    """Describe non-primary costs of the already audited clock; ranges are across processes."""
+    jobs=list(clock_jobs(True))
+    if set(workers)!={f'{b}/{t}' for b,t,*_ in jobs}:raise ValueError('incomplete measured clock')
+    summary={}
+    for budget in ('tight','wide'):
+        cell={};bill=None
+        for i,a in enumerate('ABBA'):
+            rows=[workers[f'{budget}/p{i}-{k}']['decode_reads_file_h2d'] for k in (0,1)]
+            current=[sum(col) for col in zip(*rows,strict=True)]
+            if len(current)!=3 or (bill is not None and current!=bill):raise ValueError('unequal decode bill')
+            bill=current
+        cell['decode_reads_file_h2d_per_traversal']=bill
+        for a,name in [('A','ordinary'),('B','certified')]:
+            rows=[workers[f'{b}/{tag}'] for b,tag,arm,_,_ in jobs if b==budget and arm==a]
+            def bounds(values):return [min(values),max(values)]
+            ranges={k:bounds([r[k] for r in rows]) for k in
+                    ('supervisor_table_ms','gross_process_ms','scored_prefill_mean_ms','engine_peak','host_peak')}
+            for key in (('table_ready',) if a=='B' else ())+('probe','first_position','first_prediction'):
+                ranges[f'launch_to_{key}_ms']=bounds([r['launch_to_ms'][key] for r in rows])
+            cell[name]=ranges
+        summary[budget]=cell
+    return summary
