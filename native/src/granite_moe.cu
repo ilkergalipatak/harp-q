@@ -80,6 +80,20 @@ static long long read_bytes(){
     std::ifstream f("/proc/self/io");std::string key;long long n;
     while(f>>key>>n)if(key=="read_bytes:")return n;throw std::runtime_error("no process read counter");
 }
+static void routed(Engine& g,gn::Reader& reader,int l,B* router,int (&ids)[8],std::ofstream& io){
+    g.dot(router,g.x,g.z,32,1024);
+    select8<<<1,1>>>(g.z,g.order,g.gates);cudaok(cudaMemcpy(ids,g.order,sizeof(ids),cudaMemcpyDeviceToHost));
+    int sorted[8];std::copy_n(ids,8,sorted);std::sort(sorted,sorted+8);
+    for(int k=0;k<8;++k){int e=sorted[k],d=(e==ids[0]||e==ids[1])?4:3;
+        g.project(reader,l,e,0,d,g.x,g.up+k*1024,io);
+        activate<<<2,256>>>(g.up+k*1024,g.act+k*512);
+    }
+    for(int k=0;k<8;++k){int e=sorted[k];g.project(reader,l,e,1,(e==ids[0]||e==ids[1])?4:3,g.act+k*512,g.down+k*1024,io);}
+    combine<<<4,256>>>(g.down,g.gates,g.mix);cudaok(cudaGetLastError());
+}
+#ifdef HARPQ_GRANITE_FULL
+#include "granite_full.cuh"
+#else
 int main(int argc,char** argv)try {
     if(argc==9 && std::string(argv[1])=="prefix"){
         gn::Reader r(argv[2],argv[3]);auto x=gn::small(argv[4],336*2048,"d381b0795c06ff77aff69319ea51545812f9b4f9933199aa89fa85bce7cb5b85");
@@ -100,17 +114,10 @@ int main(int argc,char** argv)try {
         std::fprintf(stderr,"GNTIE");for(int e:v)std::fprintf(stderr," %d",e);std::fprintf(stderr,"\n");
     }
     auto before=read_bytes();for(int j=0;j<336;++j){
-        int l=j%24;send(g.x,inputs.data()+2048*j,1024);g.dot(g.router+l*32*1024,g.x,g.z,32,1024);
-        select8<<<1,1>>>(g.z,g.order,g.gates);int ids[8];cudaok(cudaMemcpy(ids,g.order,sizeof(ids),cudaMemcpyDeviceToHost));
-        int sorted[8];std::copy_n(ids,8,sorted);std::sort(sorted,sorted+8);
-        for(int k=0;k<8;++k){int e=sorted[k],d=(e==ids[0]||e==ids[1])?4:3;
-            g.project(reader,l,e,0,d,g.x,g.up+k*1024,io);
-            activate<<<2,256>>>(g.up+k*1024,g.act+k*512);
-        }
-        for(int k=0;k<8;++k){int e=sorted[k];g.project(reader,l,e,1,(e==ids[0]||e==ids[1])?4:3,g.act+k*512,g.down+k*1024,io);}
-        combine<<<4,256>>>(g.down,g.gates,g.mix);cudaok(cudaGetLastError());dump(f,g.z,32);
+        int l=j%24,ids[8];send(g.x,inputs.data()+2048*j,1024);routed(g,reader,l,g.router+l*32*1024,ids,io);dump(f,g.z,32);
         f.write(reinterpret_cast<char*>(ids),sizeof(ids));dump(f,g.gates,8);dump(f,g.up,8192);dump(f,g.act,4096);
         dump(f,g.down,8192);dump(f,g.mix,1024);
     }
     std::fprintf(stderr,"GNREAD %lld\n",read_bytes()-before);f.close();io.close();need(bool(f)&&bool(io),"output close");return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"granite: %s\n",e.what());return 3;}
+#endif

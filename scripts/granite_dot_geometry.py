@@ -22,10 +22,9 @@ def seq(x):
     return y
 
 
-def simulate(a,v,style,warp):
-    # One warp per row, observed in the independent PyTorch profiler.
-    x=a.reshape(len(a),-1,32,v).transpose(0,2,1,3)
-    if style=="linear":lane=seq(x.reshape(len(a),32,-1))
+def simulate(a,v,style,warp,lanes=32):
+    x=a.reshape(len(a),-1,lanes,v).transpose(0,2,1,3)
+    if style=="linear":lane=seq(x.reshape(len(a),lanes,-1))
     elif style=="vector":lane=seq(seq(x))
     elif style=="across":lane=seq(seq(x.swapaxes(2,3)))
     elif style=="across_pair":lane=tree(seq(x.swapaxes(2,3)),False)

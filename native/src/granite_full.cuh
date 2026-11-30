@@ -1,0 +1,117 @@
+// Fixed-geometry evidence path. Shared BF16 stays on device, expert planes never do.
+#include <iostream>
+#include <math_constants.h>
+namespace full {
+constexpr int H=1024,V=49152,L=24,C=7;
+constexpr size_t bank_bytes=253333504, chunk=1<<20;
+__device__ float val(B a){return __bfloat162float(a);}
+__device__ float bf(float a){return val(__float2bfloat16_rn(a));}
+__global__ void embed(const B* row,B* x){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;x[i]=__float2bfloat16_rn(val(row[i])*12);
+}
+__global__ void norm(const B* x,const B* scale,B* y){
+    __shared__ float squares[256];int i=threadIdx.x;float s=0;
+    for(int k=i;k<H;k+=256){float v=val(x[k]);s=__fadd_rn(s,__fmul_rn(v,v));}
+    squares[i]=s;__syncthreads();
+    for(int d=128;d;d/=2){if(i<d)squares[i]+=squares[i+d];__syncthreads();}
+    float inv=rsqrtf(squares[0]*(1.f/H)+1e-6f);
+    for(int k=i;k<H;k+=256)y[k]=__float2bfloat16_rn(bf(val(x[k])*inv)*val(scale[k]));
+}
+__global__ void residual(B* h,const B* delta){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;h[i]=__float2bfloat16_rn(val(h[i])+bf(val(delta[i])*.22f));
+}
+__global__ void rotate(B* v,int pos){
+    int k=threadIdx.x,j=blockIdx.x*64+k;
+    float theta=pos/powf(1500000.f,k/32.f),cs=bf(cosf(theta)),sn=bf(sinf(theta));
+    float a=val(v[j]),b=val(v[j+32]);
+    v[j]=__float2bfloat16_rn(bf(a*cs)+bf(-b*sn));
+    v[j+32]=__float2bfloat16_rn(bf(b*cs)+bf(a*sn));
+}
+__global__ void attend(const B* q,const B* keys,const B* values,B* ctx,int pos){
+    int h=blockIdx.x,i=threadIdx.x;__shared__ float prob[C];
+    if(i<=pos){
+        // Synthetic QK probes: four contiguous 16-term accumulators, then half-tree.
+        float part[4]={};for(int k=0;k<4;++k)for(int j=k*16;j<k*16+16;++j)
+            part[k]=fmaf(val(q[64*h+j]),val(keys[i*512+(h/2)*64+j]),part[k]);
+        float s=(part[0]+part[2])+(part[1]+part[3]);
+        prob[i]=bf(bf(s)/64);
+    }
+    __syncthreads();
+    if(i<32){
+        float v=i<=pos?prob[i]:-CUDART_INF_F,mx=v;
+        for(int d=4;d;d/=2)mx=fmaxf(mx,__shfl_xor_sync(0xffffffffu,mx,d,8));
+        float term=i<=pos?expf(v-mx):0.f,z=term;
+        for(int d=4;d;d/=2)z+=__shfl_xor_sync(0xffffffffu,z,d,8);
+        if(i<=pos)prob[i]=bf(term/z);
+    }
+    __syncthreads();
+    float s=0;for(int t=0;t<=pos;++t)s=fmaf(prob[t],val(values[t*512+(h/2)*64+i]),s);
+    ctx[h*64+i]=__float2bfloat16_rn(s);
+}
+__global__ void head(const B* w,const B* in,float* y){
+    // The tied 49152-row matrix dispatches 16 lanes per row, not 32 like expert GEMV.
+    int lane=threadIdx.x%16,row=blockIdx.x*4+threadIdx.x/16;float sum=0;
+    for(int i=lane;i<H;i+=16)sum=fmaf(val(w[row*H+i]),val(in[i]),sum);
+    for(int d=8;d;d/=2)sum+=__shfl_down_sync(0xffffffffu,sum,d,16);
+    if(!lane)y[row]=bf(bf(sum)/6.f);
+}
+struct Shared {
+    B* bank=alloc<B>(bank_bytes/2);
+    Shared(const std::string& dir){
+        auto pins=gn::small(dir+"/shared.pins",242*32,"7f2f5202794da64f77511c59604bff2fc039453f71445cea0b94ce2fa0e0c059");
+        int fd=open((dir+"/shared.bf16").c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
+        struct stat st{};need(fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size==bank_bytes,"shared bank size");
+        void* buf=nullptr;need(!posix_memalign(&buf,4096,chunk),"shared staging");
+        std::unique_ptr<void,decltype(&std::free)> mem(buf,&std::free);
+        for(size_t off=0;off<bank_bytes;off+=chunk){auto n=std::min(chunk,bank_bytes-off);
+            need(pread(fd,buf,n,off)==ssize_t(n) && !memcmp(gn::sha(buf,n).data(),pins.data()+off/chunk*32,32),"shared digest");
+            send(bank+off/2,buf,n/2);
+        }
+        need(!close(fd),"shared bank close");
+    }
+    ~Shared(){cudaFree(bank);}
+};
+struct State {
+    B *h=alloc<B>(H),*q=alloc<B>(H),*ctx=alloc<B>(H),*att=alloc<B>(H);
+    B *keys=alloc<B>(L*C*512),*values=alloc<B>(L*C*512);float* scores=alloc<float>(V);
+    ~State(){for(void* p:std::vector<void*>{h,q,ctx,att,keys,values,scores})cudaFree(p);}
+};
+}
+int main(int argc,char** argv)try {
+    using namespace full;
+    if(argc!=5)return 2;
+    gn::Reader reader(argv[1],argv[2]);need(gx_probe(),"GPU allocation probe");
+    struct End{~End(){gx_report();}} report;
+    Engine g;Shared shared(argv[3]);State s;
+    std::string dir=argv[4];std::ofstream scores(dir+"/scores.bin",std::ios::binary),io(dir+"/io.txt"),routes(dir+"/routes.bin",std::ios::binary);
+    bool debug=std::getenv("HARPQ_FULL_DEBUG")!=nullptr;std::ofstream trace;
+    if(debug)trace.open(dir+"/boundary.bin",std::ios::binary);
+    auto before=read_bytes();int token;
+    for(int request=0;request<2;++request)for(int pos=0;pos<C;++pos){
+        need(bool(std::cin>>token)&&token>=0&&token<V,"token");
+        if(pos==0){cudaok(cudaMemset(s.keys,0,L*C*512*sizeof(B)));cudaok(cudaMemset(s.values,0,L*C*512*sizeof(B)));}
+        embed<<<4,256>>>(shared.bank+token*H,s.h);
+        B* w=shared.bank+V*H;
+        for(int l=0;l<L;++l){
+            auto take=[&](int n){B* old=w;w+=n;return old;};
+            norm<<<1,256>>>(s.h,take(H),g.x);
+            B* keys=s.keys+l*C*512;B* values=s.values+l*C*512;
+            g.dot(take(H*H),g.x,s.q,H,H);g.dot(take(512*H),g.x,keys+pos*512,512,H);
+            g.dot(take(512*H),g.x,values+pos*512,512,H);
+            rotate<<<16,32>>>(s.q,pos);rotate<<<8,32>>>(keys+pos*512,pos);
+            attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);g.dot(take(H*H),s.ctx,s.att,H,H);
+            if(debug){dump(trace,s.h,H);dump(trace,g.x,H);dump(trace,s.ctx,H);dump(trace,s.att,H);}
+            residual<<<4,256>>>(s.h,s.att);norm<<<1,256>>>(s.h,take(H),g.x);
+            if(debug){dump(trace,s.h,H);dump(trace,g.x,H);}
+            int ids[8];routed(g,reader,l,take(32*H),ids,io);
+            routes.write(reinterpret_cast<char*>(ids),sizeof(ids));residual<<<4,256>>>(s.h,g.mix);
+        }
+        need(size_t(w+H-shared.bank)*2==(bank_bytes-2048),"model geometry");
+        norm<<<1,256>>>(s.h,w,g.x);
+        head<<<V/4,64>>>(shared.bank,g.x,s.scores);dump(scores,s.scores,V);
+    }
+    std::string tail;need(!(std::cin>>tail),"trailing token");
+    std::fprintf(stderr,"GNREAD %lld\n",read_bytes()-before);scores.close();routes.close();io.close();
+    if(debug){trace.close();need(bool(trace),"diagnostics");}
+    need(scores&&routes&&io,"output close");return 0;
+}catch(const std::exception& e){std::fprintf(stderr,"granite full: %s\n",e.what());return 3;}

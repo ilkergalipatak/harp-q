@@ -17,13 +17,24 @@ def run(a):
     if scores.exists() or io.exists():raise ValueError("not a fresh directory")
     with (a.out/"scope.json").open("x") as f:
         json.dump(dict(group=cg.name,host_cap=a.host<<20,swap=0,exe=a.pin),f,sort_keys=True)
+    cmd=[a.exe,a.capture/"inventory.txt",a.pack]
+    data=None
+    if a.shared:
+        if any((a.capture/k).exists() for k in ("inputs.u16","routers.u16")):
+            raise ValueError("captured activations visible to full model")
+        cmd.extend((a.shared,a.out))
+        data=b"1318 4253 28089 821 225 35 34\n16016 3741 20573 1412 322 13587 438\n"
+    else:cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16",scores,io))
     with log.open("xb") as f:
-        rc=subprocess.run([a.exe,a.capture/"inventory.txt",a.pack,a.capture/"inputs.u16",a.capture/"routers.u16",
-                           scores,io],stdout=f,stderr=f,timeout=420).returncode
+        rc=subprocess.run(cmd,input=data,stdout=f,stderr=f,timeout=420).returncode
     result=dict(group=cg.name,host_cap=a.host<<20,swap=0,peak=int((cg/"memory.peak").read_text()),
                 events=(cg/"memory.events").read_text(),rc=rc,exe=a.pin,log=digest(log),
                 child_blocks=resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock,
                 scores=digest(scores) if scores.exists() else None,io=digest(io) if io.exists() else None)
+    if a.shared:
+        result["inputs"]=data.decode().splitlines()
+        result["routes"]=digest(a.out/"routes.bin") if (a.out/"routes.bin").is_file() else None
+        result["debug"]="HARPQ_FULL_DEBUG" in os.environ
     path=a.out/"period.json"
     with path.open("x") as f:json.dump(result,f,sort_keys=True)
     print(digest(path),result["rc"],result["peak"],flush=True)
@@ -32,4 +43,5 @@ def run(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("exe","capture","pack","out"):p.add_argument(k,type=Path)
-    p.add_argument("pin");p.add_argument("--host",type=int,choices=(384,1536),default=384);run(p.parse_args())
+    p.add_argument("pin");p.add_argument("--shared",type=Path)
+    p.add_argument("--host",type=int,choices=(384,1536),default=384);run(p.parse_args())
