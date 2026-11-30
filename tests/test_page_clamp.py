@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.page_clamp import PageClamp, pack_bands
+from harpq.page_clamp import PageClamp, pack_bands, verify_applied
 from harpq.qlayer import micro_pages
 
 
@@ -32,3 +32,11 @@ class PageClampTests(unittest.TestCase):
             with self.assertRaises(ValueError):c.choose(t,i,self.proposal)
         self.table[0,0,0]=1
         with self.assertRaises(ValueError):PageClamp(self.table,'all')
+
+    def test_audit_counts_set_changes_not_just_rank_and_detects_false_phase(self):
+        natural=self.table.copy();natural[15,0,0]=68;natural[16,0,:2]=[1,0]
+        chosen=natural.copy();chosen[:16]=self.table[:16]
+        r=verify_applied('prefill',self.table,natural,micro_pages(chosen))
+        self.assertEqual(r['prefill'],dict(natural_sets=1,natural_ranks=1,applied_sets=0,applied_ranks=0))
+        self.assertEqual(r['decode'],dict(natural_sets=0,natural_ranks=1,applied_sets=0,applied_ranks=1))
+        with self.assertRaises(ValueError):verify_applied('decode',self.table,natural,micro_pages(chosen))

@@ -49,3 +49,18 @@ class PageClamp:
     def finish(self):
         if not self.seen.all():raise ValueError("incomplete clamped model")
         return self.natural.tobytes()
+
+
+def verify_applied(arm,dense,natural,pages):
+    if arm not in ('all','prefill','decode') or natural.shape!=SHAPE or dense.shape!=SHAPE:
+        raise ValueError("unrecognized clamp scope")
+    micro_pages(natural);applied=pack_bands(pages);summary={}
+    for phase,s in [('prefill',slice(0,16)),('decode',slice(16,64))]:
+        d,n,a=dense[s],natural[s],applied[s]
+        if not np.array_equal(a,d if arm in ('all',phase) else n):
+            raise ValueError("applied pages violate recorded original decision or frozen phase")
+        summary[phase]={}
+        for key,v in [('natural',n),('applied',a)]:
+            summary[phase][key+'_sets']=int(np.any(np.sort(v,axis=-1)!=np.sort(d,axis=-1),axis=-1).sum())
+            summary[phase][key+'_ranks']=int(np.any(v!=d,axis=-1).sum())
+    return summary
