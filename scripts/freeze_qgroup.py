@@ -13,6 +13,8 @@ from harpq import k_requests
 from harpq.anchor_allocation import stratified
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
+from harpq.qpredict import add_prior,PANEL_SEAL as PREDICT,PINS as PREDICT_IDS
+from harpq.qgroup import SEAL as QGROUP
 
 
 def freeze(a):
@@ -40,6 +42,12 @@ def freeze(a):
     seen.append(np.load(a.requests/"ids.npy", allow_pickle=False))
     for key, source in (("fit","train"), ("play","play")):
         spans[key].extend((s,s+65) for s in req["sources"][source]["starts"])
+    previous=getattr(a,"after_qgroup",None)
+    if previous is not None:add_prior(previous,spans,seen)
+    predictor=getattr(a,"after_predictor",None)
+    if predictor is not None:
+        if previous is None:raise ValueError("missing original layout exclusion")
+        add_prior(predictor,spans,seen,pin=PREDICT,pins=PREDICT_IDS)
     a.out.mkdir(mode=0o700)
     meta = {}
     for key,path,pin,count,seed in (("fit",a.train,TRAIN_SHA,32,620351),("wiki",a.test,TEST_SHA,64,620352),
@@ -49,13 +57,18 @@ def freeze(a):
         text = (path.read_text(encoding="utf-8") if key=="play" else
                 "\n\n".join(pq.read_table(path, columns=["text"])["text"].to_pylist()))
         ids = np.asarray(tok.encode(text,add_special_tokens=False,truncation=False),dtype="<i8")
+        if previous is not None:seed+=10
+        if predictor is not None:seed+=10
         starts, rows = stratified(ids,count,spans[key],seen,seed)
         seen.append(rows)
         out = a.out/(key+".npy")
         np.save(out,rows,allow_pickle=False)
         meta[key] = dict(seed=seed, starts=starts, file=sha256_file(out), source=pin)
     with (a.out/"seal.json").open("x") as f:
-        json.dump(dict(panels=meta, prior=priors, requests=k_requests.SEAL),f,sort_keys=True)
+        seal=dict(panels=meta, prior=priors, requests=k_requests.SEAL)
+        if previous is not None:seal["excluded_qgroup"]=QGROUP
+        if predictor is not None:seal["excluded_predictor"]=PREDICT
+        json.dump(seal,f,sort_keys=True)
     print(sha256_file(a.out/"seal.json"), flush=True)
 
 
@@ -64,4 +77,6 @@ if __name__=="__main__":
     for k in ("train","test","play","tok","w4","upper","mlp","e6","replica","requests","out"):
         p.add_argument(k,type=Path)
     p.add_argument("prior",nargs=6,type=Path)
+    p.add_argument("--after-qgroup",type=Path,help="select disjoint predictor study with fixed seeds 620361–3")
+    p.add_argument("--after-predictor",type=Path,help="select disjoint detached-page study, seeds 620371–3")
     freeze(p.parse_args())
