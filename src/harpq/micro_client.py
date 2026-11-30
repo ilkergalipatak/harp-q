@@ -1,6 +1,17 @@
 """Link live, prompt-only token events to the current eight-page Mistral worker."""
+from hashlib import sha256
 from .anchor_mps import check_exchange, client_limit, native_only, server_limit
 from .anchor_wire import decode_request, score_events
+
+WIKI_REQUEST_SHA='5747cba64ddf0eb16c121e0c433d1206d1481150e10953b854e0a14d47cea6d1'
+
+
+def q4_request(text):
+    request=text.strip()
+    horizon,_,_=decode_request(request,'own')
+    if horizon!=4 or sha256(request.encode('ascii')).hexdigest()!=WIKI_REQUEST_SHA:
+        raise ValueError('not the same registered prompt as the eight-page worker')
+    return request
 
 
 def candidate_receipt(raw, model, gib, library_sha):

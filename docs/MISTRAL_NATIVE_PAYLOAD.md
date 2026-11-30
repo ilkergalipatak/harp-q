@@ -88,3 +88,15 @@ selected-page archive against the previously sealed reference, as well
 as both host scopes, emitted IDs and weight traffic. Preserve failed scopes.
 The Q4_K_M controller and independent cold-weight admission are separate
 requirements before any native external speed comparison.
+
+For a matched **WSL identity check only**, follow both HARP scopes with
+two cold Q4_K_M scopes, 2 then 4 GiB. Use the existing
+`scripts/anchor_client_scope.sh identity-q4-own q4 GIB 4 ...`, piping
+only the registered HARP prompt request into stdin. The exact Q4 binary,
+14 offloaded layers, token horizon, GGUF, own-history mode, and input SHA
+are fixed. Do not reset page caches globally. Compare Q4's own history
+across budgets; do **not** demand that different quantizers pick the same
+tokens. Put separate outputs under `STUDY/q4-{2,4}`, seal their raw JSON
+in `q4-receipts.sha256`, then add `--q4-seal PRIVATE_WEIGHT_SEAL_JSON`
+to the audit above. The candidate was not equivalently cold-qualified;
+do not compare these process times.

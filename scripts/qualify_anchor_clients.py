@@ -27,6 +27,9 @@ def memory_sample(group,label,pid=None):
 
 
 def run(a):
+    own=getattr(a,'q4_own',False)
+    if own and (a.arm,a.horizon,a.mode)!=('q4',4,'identity'):
+        raise ValueError('this comparator qualification is four-token Q4 identity only')
     if a.mode=='cap':native_only(platform.system(),platform.release())
     group=cgroup(a.gib);gpu=wsl.full_gpu(os.environ['CUDA_VISIBLE_DEVICES'])
     root=a.weights;h=root/'harp';bin=a.bin;out=a.out;out.mkdir(mode=0o700)
@@ -41,18 +44,25 @@ def run(a):
         cmd=([sys.executable,'-u','scripts/anchor_wire_harp.py',h/'shared',h/'packs',h/'quality.json',h/'chosen.bin',
               a.crc,a.fused,out/'model.json',str(a.gib),'common',*a.hidden[:2],'--auth-workers','4','--fenced-upload',
               '--client-witness',bin/'libclient.so'] if a.arm=='harp' else
-             [bin/'wire-control',root/'q4/model.gguf','14','16','0','--wire-common'])
+             [bin/'wire-control',root/'q4/model.gguf','14','16','0','--wire-own' if own else '--wire-common'])
         cmd=list(map(str,cmd));raw.update(command=cmd,client_lib=sha256_file(bin/'libclient.so'),executable=sha256_file(Path(cmd[0])))
-        ids=np.load(BytesIO(bound_bytes(a.cal,CAL,65536)),allow_pickle=False);req=encode_request(ids[0].tolist(),a.horizon,'common')
+        panel=CAL
+        if own:
+            from audit_anchor_admission import LIB,Q4_BIN
+            from harpq.micro_client import WIKI_REQUEST_SHA,q4_request
+            if (raw['client_lib'],raw['executable'])!=(LIB,Q4_BIN):raise ValueError('wrong qualified Q4 binary')
+            panel=WIKI_REQUEST_SHA;req=q4_request(sys.stdin.read(2048))
+        else:
+            ids=np.load(BytesIO(bound_bytes(a.cal,CAL,65536)),allow_pickle=False);req=encode_request(ids[0].tolist(),a.horizon,'common')
         with wsl.gpu_lock(gpu):
             pre=snapshot(gpu) if a.mode=='cap' else wsl.check_idle(gpu)
             phase('before-cold')
-            raw.update(pre=pre,panel=CAL,request=req,cold=cold(root,a.arm,root/'seal.json',a.seal))
+            raw.update(pre=pre,panel=panel,request=req,cold=cold(root,a.arm,root/'seal.json',a.seal))
             phase('before-launch')
             capture(cmd,req,gpu,a.mode,pre,out,raw,phase)
             phase('exit')
         if raw['rc'] or 'reply' not in raw:raise ValueError('incomplete model or client witness')
-        raw['scores']=score_events(raw['launch'],raw['events'],req,'common')
+        raw['scores']=score_events(raw['launch'],raw['events'],req,'own' if own else 'common')
     except Exception as e:
         raw['error']=str(e);raise
     finally:
@@ -71,4 +81,5 @@ if __name__=='__main__':
     p.add_argument('seal');p.add_argument('hidden',type=Path,nargs=5)
     p.add_argument('--phases',action='store_true',help='untimed diagnosis: sample memory counters at each emission')
     p.add_argument('--horizon',type=int,choices=(4,32),default=4)
+    p.add_argument('--q4-own',action='store_true',help='same four-token prompt as the current eight-page worker on stdin')
     run(p.parse_args())

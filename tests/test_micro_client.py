@@ -14,6 +14,15 @@ REQ = encode_request(list(range(16)), 4, 'own')
 
 
 class CandidateTests(unittest.TestCase):
+    def test_q4_receives_only_the_registered_four_step_prompt(self):
+        from harpq.micro_client import q4_request
+        from hashlib import sha256
+        from unittest.mock import patch
+        with patch('harpq.micro_client.WIKI_REQUEST_SHA',sha256(REQ.encode()).hexdigest()):
+            self.assertEqual(q4_request(REQ+'\n'),REQ)
+            for other in (REQ+' 17',REQ.replace('15','16'),REQ.replace('4 ','3 ',1)):
+                with self.assertRaises(ValueError):q4_request(other)
+
     def fixture(self):
         raw = dict(pid=11, peer=11, gpu=GPU, hello=f'CLIENT 11 {GPU}', reply='IDENTITY',
                    mode='identity', client_cap_mib=None, rc=0, request=REQ, launch=1,

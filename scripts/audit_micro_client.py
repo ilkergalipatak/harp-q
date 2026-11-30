@@ -54,8 +54,54 @@ def audit(study,ref,mode,lib):
     return dict(mode=mode,cases=cases,comparison_eligible=False)
 
 
+def comparators(study,ref,seal):
+    from anchor_private_weights import q4_inventory
+    from audit_anchor_admission import LIB,Q4_BIN,SEAL
+    from harpq.anchor_mps import check_exchange
+    from harpq.anchor_private import check_cold_pages
+    from harpq.anchor_wire import score_events
+    from harpq.micro_client import WIKI_REQUEST_SHA,q4_request
+    meta=read(seal,SEAL)['q4']
+    candidates=audit(study,ref,'identity',LIB)
+    pins=ledger(study/'q4-receipts.sha256')
+    require(set(pins)=={f'q4-{g}/raw.json' for g in (2,4)})
+    old=ledger(study/'receipts.sha256')
+    prev=read(study/'g4-client-wiki/scope-end.json',old['g4-client-wiki/scope-end.json'])['end']
+    groups={v['scope'] for v in candidates['cases'].values()};cases={};tokens=None
+    for g in (2,4):
+        key=f'q4-{g}/raw.json';r=read(study/key,pins[key]);p=r['phases']
+        require((r['arm'],r['mode'],r['gib'],r['horizon'],r['panel'],r['gpu'],r['rc'])==
+                ('q4','identity',g,4,WIKI_REQUEST_SHA,GPU,0) and 'error' not in r
+                and r['client_cap_mib'] is None and r['comparison_eligible'] is False
+                and r['client_lib']==LIB and r['executable']==Q4_BIN
+                and r['command'][2:]==['14','16','0','--wire-own']
+                and r['live_exe']==r['command'][0] and r['live_scope'].startswith('0::/')
+                and Path(r['live_scope'][3:]).name==r['cgroup'] and r['cgroup'] not in groups
+                and r['limit']==g<<30 and r['swap']==0 and r['peak']>0
+                and p[0]['label']=='before-cold' and p[-1]['label']=='exit'
+                and prev<=p[0]['at']<=r['launch']<=r['events'][-1][1]<=p[-1]['at'])
+        events=dict(line.split() for line in r['memory_events'].splitlines())
+        require(events['oom']==events['oom_kill']=='0' and r['cold']['seal']==SEAL and
+                sha256_file(study/f'q4-{g}/stderr')==r['stderr'])
+        verify_admission(GPU,r['pre'])
+        check_exchange('identity',r['hello'],r['reply'],r['pid'],r['peer'],GPU)
+        check_cold_pages(q4_inventory(),meta,r['cold'])
+        scores=score_events(r['launch'],r['events'],q4_request(r['request']),'own')
+        require(scores==r['scores'] and (tokens is None or scores['tokens']==tokens))
+        tokens=scores['tokens'];prev=p[-1]['at'];groups.add(r['cgroup'])
+        cases[str(g)]=dict(pid=r['pid'],host_peak=r['peak'],tokens=tokens,client_cap_mib=None)
+    return dict(**candidates,q4_own=cases)
+
+
 if __name__=='__main__':
     p=ArgumentParser(description=__doc__)
     p.add_argument('study',type=Path);p.add_argument('reference',type=Path)
     p.add_argument('mode',choices=('identity','cap'));p.add_argument('lib_sha')
-    a=p.parse_args();print(json.dumps(audit(a.study,a.reference,a.mode,a.lib_sha),sort_keys=True))
+    p.add_argument('--q4-seal',type=Path)
+    a=p.parse_args()
+    if a.q4_seal:
+        from audit_anchor_admission import LIB
+        require((a.mode,a.lib_sha)==('identity',LIB))
+        report=comparators(a.study,a.reference,a.q4_seal)
+    else:report=audit(a.study,a.reference,a.mode,a.lib_sha)
+    print(json.dumps(report,sort_keys=True))
