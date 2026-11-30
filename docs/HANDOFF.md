@@ -1,5 +1,18 @@
 # HARP-Q handoff
 
+**WSL2 Granite — bottleneck measured, candidate qualified, new panel frozen.**
+The [two-envelope phase profile](GRANITE_PHASES.md) identified packet
+validation (65.54% / 61.94% of host step time). [Frame certification](GRANITE_FRAME_CERT.md)
+passed all four original-panel GPU 0 scopes with unchanged scores, ordered
+routes and exact file/H2D traffic. No model download or weaker parent/CRC
+policy. Both Mac replays matched WSL. Worker `6cd4fde`, audit `89b6c57`.
+Next: qualify both validation modes on the [new 16-prompt panel](GRANITE_CERT_CLOCK.md)
+then run the separate ABBA clock. Do not take timing from the old admission
+runs. WSL `context32-v1/{phases-v1,frame-cert-v1,cert-clock-v1}`; the
+last contains the pinned panel but no new-panel model scores or timings yet.
+WSL: 1,124 tests passed. Native Ubuntu is not required for this next
+within-Granite experiment; the external Mistral total-VRAM gate remains distinct.
+
 **WSL2 GPU 0 — [prompt-only Mistral generation passed](MISTRAL_AUTONOMOUS_GENERATION_PLAN.md#result-both-prompts-kept-the-same-16-token-continuation-at-both-ram-limits).**
 All six scopes completed: both references and four streamed arms reached
 16 emissions, with zero changed IDs, sets or rankings. Bit-identical
@@ -7,11 +20,7 @@ scores/rankings between 2 and 4 GiB host RAM; 51.2% fewer decode file
 bytes at 4 GiB, same H2D. Mac replay matched. Registered `76ab770`,
 worker `e1f8988`, auditor `40acabf`, archive `qconfirm.935ocF/free16-v1`.
 No new shard, external speed claim or whole-client VRAM admission.
-Do not rerun these prompts for a wider claim. With native Ubuntu offline,
-the next lower-cost WSL mechanism check is to attribute Granite reader
-validation versus direct I/O and compute before changing its paired layout;
-the [terminal SHA work screen](GRANITE_PAIR_CLOCK.md#is-the-terminal-packet-digest-a-promising-next-optimization)
-does not itself justify a latency trial. Latest WSL regression: 1,118 tests passed.
+Do not rerun these prompts for a wider claim.
 
 **WSL autonomous sentinels complete; all 16 model scopes closed.**
 [Eight new physical 64-position histories](MISTRAL_PHYSICAL_SENTINELS.md#result-all-eight-streamed-histories-passed-the-q4-comparison-depends-on-the-text)

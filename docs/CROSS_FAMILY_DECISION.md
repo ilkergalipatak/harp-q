@@ -147,3 +147,11 @@ host RAM, devam adımı başına mantıksal dosya okumasını %51,2 düşürdü;
 H2D değişmedi. Bu iki örnekte mekanizma çalışıyor. BF16 kalite eşliği,
 eşit toplam VRAM'de Q4_K_M'ye karşı hız veya eski WikiText hatasının
 giderildiği sonucunu çıkarmıyoruz.
+
+Granite tam modelinde [adım içi ölçüm](GRANITE_PHASES.md#result-the-host-spends-more-time-checking-expert-packets-than-reading-them)
+iki bütçede de en büyük host maliyetini paket doğrulamasında buldu
+(%65,54 / %61,94). [Sertifikalı çerçeve okuyucu](GRANITE_FRAME_CERT.md#result-certified-lookup-preserved-the-full-native-execution-in-both-budgets)
+aynı ağırlıklarda seçilen uzmanları ve her iki bütçede 256/256 serbest
+üretilen tokenı korudu. Ek host tablosu 1.572.904 bayt; dosya/H2D baytları
+değişmedi. Yeni, ayrı 16 istem için [bağımsız süre kapısı](GRANITE_CERT_CLOCK.md)
+henüz açık; bu doğrulamalar dış rakibe karşı hız veya kalite kazancı değildir.

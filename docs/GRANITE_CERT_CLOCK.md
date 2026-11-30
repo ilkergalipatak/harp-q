@@ -37,3 +37,11 @@ drawn prompt on failure. This is a systems panel, not a language test.
 Even a pass establishes a **within-HARP-Q** effect of authentication on this
 model and hardware. It neither reverses the old paired-layout result nor
 establishes superiority to an external engine or a cross-family Q1 claim.
+
+Panel frozen offline on WSL after four successful original-panel scopes.
+Source `403c94a`; `context32-v1/cert-clock-v1/panel.json` SHA-256
+`1e7590c772916eefb9e53e1de551ba29d9053e756e9d4f5eef864c32efcffdec`.
+Mac verified the content hash and independently found no four-gram
+overlap with the excluded histories or any earlier accepted new span,
+for all 16 prompts. This is an input identity, not a timing result.
+Do not redraw.
