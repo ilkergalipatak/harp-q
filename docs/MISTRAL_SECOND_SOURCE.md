@@ -44,7 +44,7 @@ bash scripts/run_mistral_second_source.sh "$parent" "$study" "$panels" "$pre_sco
     "$external" "$anchor" "$lang" "$model" "$crc"
 ```
 
-The shell reserves at least 6 GiB of free disk before starting (the 16
+The shell requires at least 6 GiB of free disk before starting (the 16
 external raw logit pieces alone total 4,194,304,000 bytes); it never
 deletes an older result. Workers see a single 64-window chunk, not the
 full panel file or prior outcomes. To replay without weights:
@@ -56,3 +56,14 @@ PYTHONPATH=src:scripts python scripts/audit_qconfirm.py "$study" "$lang" "$ancho
 
 Use `--raw` on the host holding the full external logits. The same audit,
 without `--second-seal`, reproduced the original WikiText report bytes.
+
+**Pre-score admission (2026-11-30).** Offline WSL freezer `a2cffb5`
+selected all 512 windows without changing any quota. [Ten pinned files](evidence/mistral-second-source-panel.sha256)
+in `qconfirm.935ocF/second-source-v1/panels`. Before any scoring the Mac
+reassembled all eight chunks, verified all 32 positional quotas, all 514
+guard intervals, and cross-checked 12-ID exclusions against the 11 sealed
+historical panel archives, the four earlier clock requests, both development
+panels, the WikiText confirmation and between chosen windows. The WSL
+freezer additionally checked the original tokenized sources, historical
+WikiText intervals and training-anchor neighborhoods. This is input
+admission only, not evidence for noninferiority on Shakespeare.
