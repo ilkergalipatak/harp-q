@@ -20,6 +20,9 @@ def launch(a):
         (f"{j}-{b}-{m}",b,m,j) for j,lst in enumerate((CELLS,CELLS[::-1])) for b,m in lst]
     if a.mode=="residency":
         jobs=[(f"{j}-{b}-{p}-{m}",b,m,j,p) for j,order in enumerate((ARMS,ARMS[::-1])) for b,p,m in order]
+    elif a.mode=="small-band":
+        from harpq.qsmall import jobs as small_band_jobs
+        jobs=small_band_jobs()
     elif a.mode=="capture-down":jobs=[("capture","large","scan",0,"row")]
     elif a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan"):
         prefix,arms={"host-full":("full",("gpu","host")), "scan-clock":("scan",("original","probe")),
@@ -31,7 +34,7 @@ def launch(a):
     else:jobs=[(*v,None) for v in jobs]
     for tag,b,m,j,placement in jobs:
         out=a.study/tag
-        resume=a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan")
+        resume=a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan","small-band")
         if resume and (out/"result.json").exists():continue
         out.mkdir(mode=0o700,exist_ok=resume);tmp=out/"tmp";tmp.mkdir(mode=0o700,exist_ok=resume)
         paths=[src,Path(sys.prefix),a.parent/"lib",a.crc,a.shared,maps,fit,*panels,a.packs/"manifest.json"]
@@ -61,7 +64,7 @@ def launch(a):
         if a.mode=="capture-down":argv+=["--capture-down"]
         if resume:
             argv+=["--host-study"]
-            if a.mode!="host-full" or tag.endswith("-host"):
+            if a.mode not in ("host-full","small-band") or tag.endswith("-host"):
                 so=a.study/"host.so";cmd+=["--ro-bind",so,so];argv+=["--host-down",so]
             if tag.endswith("-probe"):argv+=["--page-probe"]
             if tag.endswith("-ahead"):argv+=["--ahead"]
@@ -77,6 +80,6 @@ def launch(a):
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     launch(p.parse_args())
