@@ -79,3 +79,15 @@ requests. Guest expert-file bytes were 128,289,472,512; H2D bytes
 125,516,414,976, exactly the totals forecast from the independent oracle.
 Prompts and generated IDs were teacher-replayed in these native admissions;
 these are neither free-running production timings nor an external quality win.
+
+**Both physical layouts, tight budget.** All four independent workers passed
+the same checks under 224/288 MiB, including the two unscored warm-ups per
+wave. The Mac aggregate audit exactly matches the WSL report. Over the 16×16
+decode forwards (prompt processing excluded), separate files needed 259,674
+expert read calls; coalesced extents needed 85,134. Both read 63,414,829,056
+expert bytes and transferred 62,556,930,048 bytes H2D. Over all prompt and
+decode positions, 24,492/196,608 projection requests read no expert file;
+13,404 read only a missing suffix. Actual expert file bytes are guest-side
+ext4/O_DIRECT counters, **not** a Windows-host physical NVMe counter.
+Single RTX 4090 GPU 0, driver 610.88, unmodified weights/ranks, batch one.
+Do not use these qualification workers' latencies to claim a speedup.

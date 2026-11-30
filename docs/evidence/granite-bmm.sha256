@@ -13,3 +13,9 @@ ccaf02820b9854f2cabc71c246221638411ac780ec0cf85095004a5e7735b6f9  compact-v1/wid
 12e63c2f14523976444e034e5edcf371d25a893f102f2f95497035065f0cba86  compact-v1/tight/q-stages-0/qualification.json
 02a54fb8da30a4b8594b36072efe26528483db33a0222347a590aef63894b098  compact-v1/tight/q-stages-1/period.json
 9fa3b0420b23eceaa2bedb9bdeafd914b629d679352d2db084b1443248f7f773  compact-v1/tight/q-stages-1/qualification.json
+25e22cb66b6daf9de8351efe805ddaf33990a5d10161baa755ba03705d092e0c  compact-v1/tight/q-extents-0/period.json
+b6b2d5adc2bc19c41455a5d30856bcd3fb757445a97b977570c59a00888eea5a  compact-v1/tight/q-extents-0/qualification.json
+0f4b6f8363b3a87953eaede3d6f150ccfcaf8b00cfff93827a83f83b5505d33d  compact-v1/tight/q-extents-1/period.json
+a0de5876044146a4d919b7ede9f854e5dd1b76c373b98c5649a12fea2b575a94  compact-v1/tight/q-extents-1/qualification.json
+271fa2abd602fcbe0814cb380f56854fea1f80b17024efe3fabe3d1d510d6140  compact-v1/tight/gates.sha256
+61372ff533b3552009ef1dfc9039510ec4c1252eb0d65e576da59c9a9f8aec0d  compact-v1/tight/gates.json

@@ -9,6 +9,9 @@ from harpq.granite_extent import check_ranges,verify_study_order
 from harpq.granite_workload import clock_panel
 
 FORECAST={"tight":(48822,16054,11922997248,11727667200),"wide":(42126,14368,10277388288,10987732992)}
+# Decode only, positions 16..31, derived from the sealed dense oracle's routes
+# and the frozen placement, not from worker bytes, timings or measured winners.
+LONG_FORECAST={"tight":(259674,85134,63414829056,62556930048),"wide":(218772,74810,53362753536,58532659200)}
 
 
 def run(root,ledger,budget,clock,*,extended_oracle=None):
@@ -54,9 +57,9 @@ def run(root,ledger,budget,clock,*,extended_oracle=None):
         arms[layout],_,qualified[layout]=collect("q-"+layout,layout,0)
     a,b=arms["stages"],arms["extents"]
     require(np.array_equal(qualified["stages"][:,-2:],qualified["extents"][:,-2:]),"different bytes per prompt")
-    if not extended_oracle:
-        require((a["opens_reads_file_offsets"][1],b["opens_reads_file_offsets"][1],*b["file_h2d"])==FORECAST[budget],
-                "physical calls/traffic do not reproduce the registered forecast")
+    expected=(LONG_FORECAST if extended_oracle else FORECAST)[budget]
+    require((a["opens_reads_file_offsets"][1],b["opens_reads_file_offsets"][1],*b["file_h2d"])==expected,
+            "physical calls/traffic do not reproduce the independent forecast")
     out=dict(budget=budget,qualification=arms)
     if clock:
         measures=[]
