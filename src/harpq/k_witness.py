@@ -31,16 +31,22 @@ class WitnessReader(StageReader):
     def first(self,name,i,size,raw,parent):
         return super().verify(name,i,size,raw,parent)
 
+    def _binding(self,name,i,size,raw,parent):
+        m=self.index[name]
+        return (parent,m['sha'][i],m['kind'],tuple(m['shape']),size,len(raw))
+
+    def _remember(self,key,binding,digest,raw):
+        fingerprints=self._chunks(raw)
+        self.records[key]=(binding,digest,fingerprints)
+        self.digest_bytes+=len(fingerprints)
+
     def verify(self,name,i,size,raw,parent):
         if name not in self.eligible:return self.first(name,i,size,raw,parent)
-        m=self.index[name];key=(name,i)
-        binding=(parent,m['sha'][i],m['kind'],tuple(m['shape']),size,len(raw))
+        key=(name,i);binding=self._binding(name,i,size,raw,parent)
         prev=self.records.get(key)
         if prev is None:
             body,digest=self.first(name,i,size,raw,parent)
-            fingerprints=self._chunks(raw)
-            self.records[key]=(binding,digest,fingerprints)
-            self.digest_bytes+=len(fingerprints)
+            self._remember(key,binding,digest,raw)
             return body,digest
         old,digest,fingerprints=prev
         if old!=binding or self._chunks(raw)!=fingerprints:

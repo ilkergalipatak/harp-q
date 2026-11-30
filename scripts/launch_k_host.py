@@ -79,7 +79,8 @@ def validate_oom(rec,tag,g):
     unit=rec["unit"];journal=rec["journal"];mode=tag.rsplit("-",1)[1]
     gate=(tag.startswith("g") and mode in ("base","share","pair")) or (tag.startswith("t") and mode in ("base","size","keep"))
     gate=gate or (tag.startswith("i") and mode in ("base","split","rows"))
-    auth=tag.startswith("c") and mode in ("serial","parallel")
+    auth=(tag.startswith("c") and mode in ("serial","parallel")) or bool(
+        re.fullmatch(rf"l[01]-g{g}-(r1-own|r3-common)-(parallel|paced|overlap)",tag) and g in (2,4))
     stripe=bool(re.fullmatch(r"z[01]-g4-(r1-own|r3-common)-(cpu|serial|overlap)",tag)) and g==4
     starts=[line for line in journal if line.startswith(f"Started {unit} - [systemd-run] ")]
     if not (re.fullmatch(r"[a-zA-Z0-9-]+\.scope",unit) and rec["rc"]!=0 and len(starts)==1
@@ -155,6 +156,13 @@ def launch(a):
                 or a.sha!=CORRECTED_HOST or 4 not in auth_budgets(bounded(a.stripe_parent/"audit.json",PARENT),a.expand_sha)):
             raise ValueError("striped FFNs require the qualified 4 GiB parallel-auth client")
         trials=stripe_design()
+    if a.slab_parent:
+        from launch_k_wire import auth_budgets,AUTH_PRIMARY,CORRECTED_HOST
+        from audit_k_tail import bounded
+        if (not a.expand_lib or any((a.stripe_parent,a.auth_parent,a.pair_lib,a.stage_study,a.island_study))
+                or a.sha!=CORRECTED_HOST or auth_budgets(bounded(a.slab_parent/"audit.json",AUTH_PRIMARY),a.expand_sha)!={2,4}):
+            raise ValueError("requires qualified full-frame first-read path at both budgets")
+        trials=slab_design()
     if a.pair_lib:
         if not a.expand_lib or sha256_file(a.pair_lib)!=a.pair_sha:raise ValueError("unsealed gate study")
         trials=gate_design()
@@ -173,7 +181,7 @@ def launch(a):
         cmd=["systemd-run","--user","--quiet","--scope","-p",f"MemoryMax={g}G","-p","MemorySwapMax=0","--",
              "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",r]
         allowed=[Path(sys.prefix),r/"lib",y/"src",a.kernel,a.lib,cert,panel,fixture/"seal.json",fixture/"packet"]
-        use_expand=a.expand_lib and (a.stripe_parent or a.auth_parent or a.pair_lib or a.stage_study or a.island_study or tag.endswith("-expand"))
+        use_expand=a.expand_lib and (a.slab_parent or a.stripe_parent or a.auth_parent or a.pair_lib or a.stage_study or a.island_study or tag.endswith("-expand"))
         if a.island_study and tag.endswith("-rows"):allowed.append(a.island_study)
         if use_expand:allowed.append(a.expand_lib)
         if a.pair_lib and tag.endswith("-pair"):allowed.append(a.pair_lib)
@@ -207,7 +215,7 @@ def launch(a):
             cmd+=["--stage-budget","keep"]
             if not tag.endswith("-base"):cmd+=["--island",tag.rsplit("-",1)[1]]
             if tag.endswith("-rows"):cmd+=["--island-rows-lib",a.island_study]
-        if a.auth_parent:cmd+=["--native-auth",tag.rsplit("-",1)[1]]
+        if a.auth_parent or a.slab_parent:cmd+=["--native-auth",tag.rsplit("-",1)[1]]
         if a.stripe_parent:
             cmd+=["--native-auth","parallel"]
             if not tag.endswith("-cpu"):cmd+=["--stripe",tag.rsplit("-",1)[1]]
@@ -232,6 +240,17 @@ def expand_design(auth=False):
             for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
                 order=pair if (i+rep+g//2)%2==0 else reversed(pair)
                 for mode in order:yield f"c{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
+
+
+def slab_design():
+    modes=("parallel","paced","overlap")
+    for rep in (0,1):
+        for g in ((2,4) if not rep else (4,2)):
+            for i,(row,h) in enumerate(((1,"own"),(3,"common"))):
+                offset=(g//2+i)%3
+                order=modes[offset:]+modes[:offset]
+                for mode in (order if not rep else reversed(order)):
+                    yield f"l{rep}-g{g}-r{row}-{h}-{mode}",row,h,"host-q8x2",g,True
 
 
 def gate_design(staging=False,island=False):
@@ -262,4 +281,5 @@ if __name__=="__main__":
     p.add_argument("--island-study",type=Path,metavar="SEALED_ROW_LIBRARY")
     p.add_argument("--auth-parent",type=Path,metavar="QUALIFIED_EXPANSION_STUDY")
     p.add_argument("--stripe-parent",type=Path,metavar="QUALIFIED_AUTH_STUDY")
+    p.add_argument("--slab-parent",type=Path,metavar="QUALIFIED_AUTH_STUDY")
     p.add_argument("--resume-after");p.add_argument("--resume-unit");launch(p.parse_args())

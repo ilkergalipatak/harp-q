@@ -15,6 +15,7 @@ class TransferMonitor(PathMonitor):
             s["transfer"]=self.engine.stats()
             r=self.engine.reader
             if hasattr(r,"auth_receipt"):s["auth"]=r.auth_receipt()
+            if hasattr(r,"slab_receipt"):s["slab"]=r.slab_receipt()
             if getattr(r,"report",None) and r.report["reads"]:s["cold_profile"]=r.finish()
             if getattr(self.engine,"cold_jobs",None):
                 s["cold_jobs"],self.engine.cold_jobs=self.engine.cold_jobs,[]
@@ -43,7 +44,7 @@ if __name__ == "__main__":
     p.add_argument("--native-rows",action="store_true",help="compact authenticated full RAM FFN planes on admission")
     p.add_argument("--attention-layout",action="store_true",help="same host/GPU bytes, prioritize attention weights")
     p.add_argument("--cold",choices=("profile","sha","pipe","both"),help="only the initial compulsory projection reads")
-    p.add_argument("--native-auth",choices=("serial","parallel"),help="count first-read checks with native prefill fixed")
+    p.add_argument("--native-auth",choices=("serial","parallel","paced","overlap"),help="count first-read checks with native prefill fixed")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
@@ -138,8 +139,12 @@ if __name__ == "__main__":
                     opts.update(host_lib=a.host_lib,host_sha=a.host_sha,host_mode=a.arm[5:])
             reader=WitnessReader
             if a.native_auth:
-                from harpq.k_cold import counted_reader
-                reader=counted_reader(a.native_auth)
+                if a.native_auth in ("paced","overlap"):
+                    from harpq.k_slab import slab_reader
+                    reader=slab_reader(a.native_auth)
+                else:
+                    from harpq.k_cold import counted_reader
+                    reader=counted_reader(a.native_auth)
             if a.cold:
                 from harpq.k_cold import ConcurrentReader,ProfileReader
                 if a.cold=="profile":reader=ProfileReader

@@ -56,6 +56,10 @@ class StageReader:
             raise ValueError('invalid frame identity, checksum or dependency')
         return body,digest
 
+    def _read_frame(self,stream,name,i,size,raw):
+        if stream.readinto(raw)!=len(raw):raise ValueError('short read or wrong frame size')
+        return self.verify
+
     def load(self,name,depth,*,observe=None,span=None):
         m=self.index[name];kind=m['kind'];r,c=m['shape'];parent=bytes(32);parts=[];bill=0
         timed = observe is not None or span is not None
@@ -69,10 +73,11 @@ class StageReader:
                 break
             with os.fdopen(fd,'rb',buffering=0) as f:
                 s=os.fstat(fd)
-                if not stat.S_ISREG(s.st_mode) or s.st_size!=total or f.readinto(raw)!=total:
+                if not stat.S_ISREG(s.st_mode) or s.st_size!=total:
                     raise ValueError('short read or wrong frame size')
+                verify=self._read_frame(f,name,i,size,raw)
             if timed:t1=perf_counter_ns()
-            body,digest=self.verify(name,i,size,raw,parent)
+            body,digest=verify(name,i,size,raw,parent)
             parts.append(body);bill+=total;parent=digest
             if timed:
                 t2=perf_counter_ns()
