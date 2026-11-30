@@ -61,3 +61,60 @@ arm in every period. The internal TTFT screen passes only if each of the
 eight paired layerwise TTFTs is at least 20% lower; never pool away a loss.
 Report all pairs and ranges, no confidence interval from two prompts or
 claim about production p95, NAND, decode speed or external competition.
+
+## Clock result: the first-token gain survived order reversal, not a decode win
+
+16/16 fresh scopes finished; no OOM, swap, or cgroup max events. All
+new score/page archives matched their own previously qualified arm byte
+for byte, including every live continuation. The 16 reports reconciled
+every prefill and continuation byte bill. Same RTX 4090 environment as
+qualification. Durations below start **before worker launch**.
+
+| Host budget, prompt | Round 1 serial → layerwise TTFT (s) | Round 2 serial → layerwise TTFT (s) |
+| --- | ---: | ---: |
+| 2 GiB, WikiText | 39.083 → 13.349 | 38.640 → 13.080 |
+| 2 GiB, Shakespeare | 38.767 → 13.185 | 38.775 → 13.107 |
+| 4 GiB, WikiText | 33.027 → 13.653 | 28.725 → 14.204 |
+| 4 GiB, Shakespeare | 32.798 → 13.939 | 32.780 → 13.496 |
+
+All **8/8** paired TTFT reductions exceeded 20%; the observed range was
+50.55–66.20%. After READY, the ranges were 35.217–35.568 → 9.777–9.917 s
+(2 GiB) and 24.903–29.342 → 9.966–10.559 s (4 GiB); initialization alone
+does not explain the change. During **continuation**, the mean of 12
+intervals per budget/arm was 1.801 → 1.883 s at 2 GiB and 1.309 → 1.137 s
+at 4 GiB. No consistent decode gain, no reduction in warmed weight traffic:
+the experiment changed how the prompt is evaluated, not the continuing
+single-token path. Largest cgroup peaks: 2,039,791,616 B (2 GiB),
+3,772,088,320 B (4 GiB); torch peak reserved 1,717,567,488 B in every arm.
+No total-client GPU cap, external comparison, or generalization to longer
+prompts. Worker `05aed81`, auditor `8f6ba35`, WSL archive
+`qconfirm.935ocF/micro-layer-clock-v1`.
+The Mac independently reconstructed the byte-identical report from
+[all 64 clock receipts](evidence/mistral-layer-prefill-clock.sha256) and their score files.
+
+## Reproduction without downloads
+
+Use separate, new, private directories for `QUAL` and `CLOCK`; for each
+put the tracked worker tree under `src/` and the sealed `rows.sha` and
+`leaf-queue.so` at its root, as in [prompt-only qualification](MISTRAL_MICRO_WIRE.md).
+With the same GPU UUID, eight threads and offline environment (do not set
+the environment to use a different GPU), run from each worker checkout:
+
+```sh
+python scripts/launch_qcompact.py layer-prefill "$ROOT" "$QUAL" "$SWAP" "$LANG_STUDY" \
+    "$ANCHOR/packs" "$SHARED" "$CRC_LIB" "$FUSED_LIB"
+# Only after qualification passes, from the registered clock worker checkout:
+python scripts/launch_qcompact.py layer-clock "$ROOT" "$CLOCK" "$SWAP" "$LANG_STUDY" \
+    "$ANCHOR/packs" "$SHARED" "$CRC_LIB" "$FUSED_LIB"
+```
+
+Never relaunch over partial evidence. Pin each period's start/end scope,
+result and parent stream JSON; the result seals the corresponding full
+score archive. Then replay independently (the old serial folder is `WIRE`):
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_micro_layer.py "$QUAL" "$WIRE" \
+    "$ANCHOR" "$SWAP" "$QUAL/receipts.sha256"
+PYTHONPATH=src:scripts python scripts/audit_micro_layer_clock.py "$CLOCK" "$WIRE" \
+    "$QUAL" "$CLOCK/receipts.sha256"
+```

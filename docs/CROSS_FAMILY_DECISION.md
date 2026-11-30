@@ -63,3 +63,10 @@ girdide 2 ve 4 GiB toplam host kotasında, swap olmadan aynı çıktıyı verdi.
 Dar kotada sıcak konum başına dosya okuması 2,05 katına çıktı; GPU'ya kopyalanan
 bayt değişmedi. Bu yalnızca **host RAM** koşulunu sınar: 2.560 MiB toplam GPU
 istemci kotası ve dış rakibe karşı gecikme kapıları henüz geçilmedi.
+
+[İstemi katman başına tek geçişte hazırlama](MISTRAL_LAYER_PREFILL.md) iki
+16-tokenlık istemde aynı kotalarda doğrulandı. Zorunlu ağırlıkları her girdi
+konumu için yeniden okumadan, ama ek sayfaları her konumda bağımsız seçerek
+ilk çıktı için 5,902 GB dosya okundu. Bu değişiklik **sonraki tokenların**
+dosya faturasını düşürmez; çalışır bir ilk-token optimizasyonu iki bütçede
+dış rakip karşısında sıcak decode üstünlüğünün yerine geçmez.

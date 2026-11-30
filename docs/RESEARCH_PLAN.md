@@ -8,6 +8,16 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
 
+The [layerwise Mistral prompt](MISTRAL_LAYER_PREFILL.md) now executes the
+quality-selected model with one mandatory read per projection and separate
+optional selections per input position. Measure first-token and subsequent
+latency separately; preserve the two-source quality decision. For native
+reproduction use the [candidate-specific payload](MISTRAL_NATIVE_PAYLOAD.md),
+not the older private table. While native whole-client comparison is
+unavailable, the next classical-model comparison is the **known folded
+static implementation** against cached dynamic Marian on the same WMT
+sentences. A small quality advantage need not imply lower latency.
+
 | Architecture | What the evidence supports | Next decision |
 | --- | --- | --- |
 | [Dense Mistral](MISTRAL_512_CONFIRM.md) | The unchanged eight-page policy passed the 1% PPL margin vs llama.cpp Q4_K_M on **two** 512-window panels, 32,768 targets each. Worst upper gaps across the two registered block sizes: WikiText +0.271%, [Shakespeare +0.529%](MISTRAL_SECOND_SOURCE.md). [Reduced traffic](MISTRAL_SMALL_BANDS.md) did not always improve latency. Separately, [conventional K-quants under a 2 GiB host cap](MISTRAL_K_CURVE_48.md) delivered token 48 sooner in 8/8 paired runs on two texts, but token 1 later in 8/8. | Compare the **same** quality-qualified progressive candidate against Q4_K_M at the two whole-client envelopes. Do not transfer the conventional codec's clock or claim across-budget external speed superiority. |

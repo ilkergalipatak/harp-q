@@ -38,6 +38,13 @@ and content digest before any JSON is returned. No network, mutation,
 credentials or automatic copying. Canonical emitted manifest SHA-256:
 `214dbfaaa0e8670710d60fb343d761b9d5b25f445e2fe7cf1e5fabd298c0863e`.
 
+After the 16 timing scopes closed, the WSL source host verified all
+10,281,437,814 bytes with `--verify`. Its emitted manifest matched
+the independent Mac metadata reconstruction's SHA-256 above. Archive
+`qconfirm.935ocF/native-payload-v1/files.json`, verifier `417ccea`.
+All 1,064 Linux Python tests passed, no skips. No model or dataset download
+and no cross-host movement of weights in this verification.
+
 For a native handoff, independently verify after transfer. In addition
 to this data: bring the registered development/evaluation prompt IDs and
 their seals **only to the supervisor**; rebuild the native SM89 GPU and I/O

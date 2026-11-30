@@ -6,7 +6,12 @@ passed both independent dense and serial controls. All four prefill file/H2D
 bills exactly matched the prediction (5.902 / 5.788 GB, versus serial
 57.103 or 30.431 / 61.916 GB). Same continuation bills. First-token
 observations 13.39–14.29 s. Independent serial/layerwise clock preregistered
-below the qualification result; no outside-engine latency or total GPU cap.
+and now [completed](MISTRAL_LAYER_PREFILL.md#clock-result-the-first-token-gain-survived-order-reversal-not-a-decode-win):
+16 new scopes, 8/8 TTFT reductions of 50.55–66.20%, no consistent decode
+gain. WSL `qconfirm.935ocF/micro-layer-clock-v1`. The [portable payload](MISTRAL_NATIVE_PAYLOAD.md)
+was hash-verified on WSL after timing (878 files both arms; nothing copied
+to native Linux). Next external gate requires live native process admission
+for this candidate, not the older table. No external latency or total GPU cap.
 
 **Previous (2026-11-30): [prompt-only eight-page Mistral](MISTRAL_MICRO_WIRE.md#result-prompt-only-correctness-passed-serial-prefill-is-expensive).**
 Both four-token continuations, all 38 score rows and 1,216 layer/page sets
