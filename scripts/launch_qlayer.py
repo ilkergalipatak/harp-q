@@ -11,11 +11,13 @@ from harpq.qconfirm import chunk_pin
 
 def launch(a):
     chunk=getattr(a,"chunk",None)
+    second=getattr(a,"second_seal",None)
+    if second is not None and chunk is None:raise ValueError("second-source worker needs a sealed chunk")
     if chunk is not None and a.job not in ("external","micro"):raise ValueError("no training on confirmation IDs")
     out=a.study/(a.job if chunk is None else f"{a.job}-{chunk}");out.mkdir(mode=0o700);tmp=out/"tmp";tmp.mkdir(mode=0o700)
     src=a.study/"src";maps=a.lang/"fit/maps.npz";fit=a.study/"probe/result.json"
     if chunk is not None:
-        seal=a.study/"panels/seal.json";pin=chunk_pin(seal,chunk)
+        seal=a.study/"panels/seal.json";pin=chunk_pin(seal,chunk,second)
         panel=seal.parent/f"chunk-{chunk}.npy";fitpin="none";extra=[]
     elif a.job=="probe":
         panel=a.swap/"panels/fit.npy";pin=PINS["fit"];fitpin="none";extra=[]
@@ -27,6 +29,7 @@ def launch(a):
         panel=a.study/"panels/dev.npy";pin=a.panel_pin;fitpin=a.fit_pin;extra=[fit]
     cmd=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
          "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
+    if second is not None:cmd.append("--unshare-net")
     paths=[src,Path(sys.prefix),a.parent/"lib",panel]
     if a.job=="external":
         exe=a.external/"score-control";gguf=a.external/"gguf-exact/mistral-q4_k_m.gguf"
@@ -38,7 +41,9 @@ def launch(a):
     for path in (out,Path.home()/".cache/harpq-gpu-locks"):cmd+=["--bind",path,path]
     worker=(["scripts/qlayer_external.py",panel,exe,gguf,out] if a.job=="external" else
             ["scripts/qlayer_model.py",a.job,panel,a.model,a.packs,a.crc,maps,fit,pin,fitpin,out])
-    if chunk is not None and a.job=="external":worker+=["--seal",seal,"--chunk",str(chunk)]
+    if chunk is not None and a.job=="external":
+        worker+=["--seal",seal,"--chunk",str(chunk)]
+        if second is not None:worker+=["--second-seal",second]
     cmd+=["--chdir",src,"--",sys.executable,"-u",*worker]
     with (out/"log").open("x") as f:
         ret=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
@@ -52,4 +57,5 @@ if __name__=="__main__":
     for k in ("parent","study","swap","lang","model","packs","crc"):p.add_argument(k,type=Path)
     p.add_argument("--fit-pin",default="");p.add_argument("--panel-pin",default="");p.add_argument("--external",type=Path)
     p.add_argument("--chunk",type=int,choices=range(8))
+    p.add_argument("--second-seal",help="independent pre-score SHA-256 for the registered second source")
     launch(p.parse_args())

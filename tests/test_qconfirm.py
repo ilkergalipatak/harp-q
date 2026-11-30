@@ -1,9 +1,37 @@
 import unittest
+import hashlib
+import json
+import tempfile
+from pathlib import Path
 import numpy as np
-from harpq.qconfirm import freeze_starts, decision, source_intervals
+from harpq import k_requests,qconfirm
+from harpq.qconfirm import freeze_starts, decision, source_intervals, locked_panel
 
 
 class ConfirmTests(unittest.TestCase):
+    def test_second_source_requires_explicit_digest_and_full_stratified_panel(self):
+        starts=[j*361972//32+150*i for j in range(32) for i in range(16)]
+        row=dict(source=qconfirm.PLAY,seed=620430,starts=starts,blocked=514,panel="a"*64,
+                 first_source_seal=qconfirm.SEAL,requests_seal=k_requests.SEAL,
+                 chunks=[hashlib.sha256(bytes([i])).hexdigest() for i in range(8)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"seal.json"
+            def put(obj):
+                data=json.dumps(obj).encode();path.write_bytes(data)
+                return hashlib.sha256(data).hexdigest()
+            pin=put(row)
+            self.assertEqual(locked_panel(path,pin),row)
+            self.assertEqual(qconfirm.chunk_pin(path,2,pin),row["chunks"][2])
+            with self.assertRaises(ValueError): locked_panel(path)
+            with self.assertRaises(ValueError): qconfirm.chunk_pin(path,-1,pin)
+            for change in (dict(source="different"),dict(seed=620403),dict(blocked=512),
+                           dict(starts=starts[16:]+starts[:16]),dict(starts=starts[:-1]),
+                           dict(chunks=["b"*64]*8),dict(chunks=["not a digest"]+row["chunks"][1:]),
+                           dict(requests_seal="changed"),dict(first_source_seal="absent")):
+                pin2=put({**row,**change})
+                with self.subTest(change=list(change)),self.assertRaises(ValueError): locked_panel(path,pin2)
+                with self.assertRaises(ValueError): locked_panel(path,pin)
+
     def test_cross_source_blocklist_binds_actual_rows_not_just_offsets(self):
         text=np.arange(300,dtype="<i8")
         starts=[0,235];rows=np.stack([text[:65],text[-65:]])

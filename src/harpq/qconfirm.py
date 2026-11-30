@@ -1,11 +1,14 @@
 """Blind, guarded fixed-quota sampling and paired full-panel confirmation."""
 import math
 import json
+import re
 import numpy as np
+from . import k_requests
 from .lazy_experts import bound_bytes
 
 SEAL="5694b949aa29dbb87cec40d1bf3c0c44dec2dc84fe94d010170365a131780b47"
 PANEL="d8fc80620098c8f8fb61c23f529e2419d84bae80083b757586f215386a506964"
+PLAY="86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed"
 
 
 def source_intervals(corpus,starts,rows):
@@ -20,11 +23,33 @@ def source_intervals(corpus,starts,rows):
     return [(s,s+65) for s in starts]
 
 
-def chunk_pin(seal,index):
-    rec=json.loads(bound_bytes(seal,SEAL,65536))
-    if type(index)!=int or not 0<=index<8 or rec["panel"]!=PANEL or len(set(rec["chunks"]))!=8:
+def locked_panel(seal,second_seal=None):
+    # The second digest must come from an independently archived pre-score seal.
+    rec=json.loads(bound_bytes(seal,SEAL if second_seal is None else second_seal,65536))
+    chunks=rec["chunks"];s=rec["starts"]
+    def digest(h):return isinstance(h,str) and re.fullmatch("[0-9a-f]{64}",h) is not None
+    if (not digest(rec["panel"]) or len(chunks)!=8 or not all(map(digest,chunks))
+            or len(set(chunks))!=8 or len(s)!=512 or not all(type(v) is int for v in s)
+            or any(b-a<129 for a,b in zip(s,s[1:]))):
+        raise ValueError("invalid confirmation geometry")
+    if second_seal is None:
+        n=334660
+        if (rec["panel"],rec["seed"],rec["blocked"])!=(PANEL,620403,959):
+            raise ValueError("not the original WikiText panel")
+    else:
+        n=361972
+        if (rec.get("first_source_seal"),rec.get("requests_seal"),rec["source"],rec["seed"],rec["blocked"])!=(
+                SEAL,k_requests.SEAL,PLAY,620430,514):
+            raise ValueError("not the registered second source")
+    if any(not j*n//32<=v<=((j+1)*n//32)-65 for j in range(32) for v in s[j*16:j*16+16]):
+        raise ValueError("confirmation strata changed")
+    return rec
+
+
+def chunk_pin(seal,index,second_seal=None):
+    if type(index)!=int or not 0<=index<8:
         raise ValueError("invalid confirmation shard")
-    return rec["chunks"][index]
+    return locked_panel(seal,second_seal)["chunks"][index]
 
 
 def freeze_starts(corpus,blocked,prior,strata,per,seed):

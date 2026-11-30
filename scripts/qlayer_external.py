@@ -19,7 +19,8 @@ DEV="b106bd7447817bd8b756529e4f4aed2b935ff57202f360cfc8d2707d7525bff0"
 def run(a):
     cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     if (a.seal is None)!=(a.chunk is None):raise ValueError("incomplete confirmation binding")
-    pin=DEV if a.seal is None else chunk_pin(a.seal,a.chunk)
+    if a.second_seal is not None and a.seal is None:raise ValueError("second source without a seal")
+    pin=DEV if a.seal is None else chunk_pin(a.seal,a.chunk,a.second_seal)
     if (sha256_file(a.exe),sha256_file(a.gguf),sha256_file(a.panel))!=(EXECUTABLE,GGUF,pin):
         raise ValueError("external score provenance")
     ids=np.load(a.panel,allow_pickle=False)
@@ -38,4 +39,5 @@ if __name__=="__main__":
     p=ArgumentParser(description=__doc__)
     for k in ("panel","exe","gguf","out"):p.add_argument(k,type=Path)
     p.add_argument("--seal",type=Path);p.add_argument("--chunk",type=int)
+    p.add_argument("--second-seal")
     with wsl.gpu_lock(GPU):run(p.parse_args())
