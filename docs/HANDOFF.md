@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
-**Latest: [fresh Mistral requests, shared vs self-generated histories](MISTRAL_K_REQUESTS.md).**
+**Latest: [Mistral packed transfers vs the real external token clock](MISTRAL_K_TRANSFER.md).**
+Two staging slots preserved every score/byte and cut paired warm means
+1090 → 933 ms (2 GiB) and 441 → 367 ms (4 GiB). A separate stream alone
+did not beat same-stream staging. Private guest-cache-cold, same host
+4 GiB/zero swap, physical GPU 0: 357 vs 56 ms/token versus llama.cpp hybrid
+Q4_K_M; all four matching pairs lost. No equal-total-VRAM or cross-family
+claim. WSL `$r/ktransfer.RIqH5J`, Mac `build/ktransfer-RIqH5J`; three
+matching audit digests, 740 WSL tests. No jobs remaining. Next: test the
+actual CPU cost of direct compressed FFN projection and activation-only
+movement; faster copies alone leave 2.831 GB/token on PCIe at 4 GiB.
+
+**Previous: [fresh Mistral requests, shared vs self-generated histories](MISTRAL_K_REQUESTS.md).**
 GPU 0, two new WikiText-train and two Shakespeare windows; 16 prompt IDs,
 eight selections, 24 masked packet clients. Exact scores across 2/4 GiB,
 all 64 internal argmaxes equal. Conventional llama.cpp Q4_K_M: 31/32
