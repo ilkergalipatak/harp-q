@@ -159,3 +159,35 @@ or page census existed. Preserve the failed scope. A fresh execution in
 (`aa534bb2c3c1bed316e6ec3a4aac8f90bcba8d5319763b5d924b379eb9d02a39`)
 and the unchanged prompt, policy and thresholds, with only the supervisor
 import fixed. Never backfill the failed scope from the new one.
+
+### Result: both actual engines started with zero guest-resident weight pages
+
+WSL2/ext4 on the single RTX 4090 GPU 0, driver 610.88; actual
+eight-page layerwise HARP worker (Torch 2.7.1+cu126) and the existing
+14-layer-offload Q4_K_M client, batch one, eight threads. Four successful
+fresh scopes with no swap or OOM. Each received the same 16 input IDs
+and generated its own four tokens without an extra warm-up.
+
+| Actual client | Files / bytes authenticated | 4 KiB pages | Resident before eviction (2 / 4 GiB) | Resident after eviction (2 / 4 GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Eight-page HARP-Q | 877 / 5,912,998,326 | 1,443,625 | 1,437,308 / 28,561 | **0 / 0** |
+| llama.cpp Q4_K_M | 1 / 4,368,439,488 | 1,066,514 | 783,248 / 391,852 | **0 / 0** |
+
+Before launching HARP, the supervisor identified 941 read-only model
+paths mapped to the 877 sealed inodes (64 additional views for grouped
+base stages). The complete HARP score and selected-page archive matched
+the prior reference in both scopes. Both engines reproduced their own
+previous four-token output at both host caps. All four cgroup peaks
+reached the configured limits; these peaks include fixture verification,
+not just inference. **File-cache qualification passed; external latency
+and native client VRAM enforcement were not measured.** Guest page
+eviction does not force physical SSD or Windows caches cold.
+
+Source `4db5763`; [seals include the preserved pre-launch failure](evidence/mistral-cold-clients.sha256).
+Independent Mac audit of the GPU receipts, logits/selections and cold
+censuses matched the WSL JSON byte-for-byte:
+`8646d7ef3225c99862c26739b0e53152021e3777909062c013d1f630f8934de1`.
+All 1,084 Linux unit tests passed without skips. Recreate private copies
+and register fresh inode seals on native Linux; WSL seal identities are
+not transferable. Recheck the cold state and actual-client 2,560 MiB
+limit **on the same native run** before timing.

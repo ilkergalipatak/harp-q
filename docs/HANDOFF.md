@@ -22,10 +22,15 @@ identical Mac replay, Linux 1,081 Python tests passed. Next Mistral gate:
 native private client cap plus equivalent cold-file qualification for both
 engines; do not substitute the old static HARP package.
 
-The matched [private cold-file procedure](MISTRAL_NATIVE_PAYLOAD.md#private-cold-file-qualification-not-a-clock)
-is now registered for the same HARP and Q4 clients. New WSL archive:
-`qconfirm.935ocF/micro-cold-client-v1`. Preserve failures, check the two
-complete page censuses and output parity; no speed claim from this run.
+The matched [cold guest-file admission](MISTRAL_NATIVE_PAYLOAD.md#result-both-actual-engines-started-with-zero-guest-resident-weight-pages)
+passed at 2 and 4 GiB for both model clients. 877 files/941 HARP views,
+1,443,625 pages; one Q4 GGUF, 1,066,514 pages. Zero resident pages for
+both at both launches and unchanged per-engine outputs. Preserved failed
+prelaunch scope and private seal in `qconfirm.935ocF/micro-cold-client-v1`;
+four successful scopes in `micro-cold-client-v2`, source `4db5763`.
+Mac replay matched, Linux 1,084 tests passed. Native SSH was unreachable.
+Do not repeat on WSL for a speed claim: on native Linux qualify the same
+two actual client processes, cold pages and the preconfigured GPU cap.
 
 **Marian vs [folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
 eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic

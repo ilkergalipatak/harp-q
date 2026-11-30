@@ -95,3 +95,9 @@ Bu bir dağıtım düzeni karşılaştırmasıdır, harici rakibi geçme sonucu 
 [Mistral'da gerçek HARP ve Q4 istemcileri](MISTRAL_NATIVE_PAYLOAD.md#result-actual-candidate-and-actual-q4-client-identified-on-wsl)
 iki RAM sınırında aynı istemle doğrulandı; bütün istemciyi kapsayan GPU kotası
 ve aynı koşullarda dış hız ölçümü halen açık.
+
+Mistral için [eşit soğuk başlangıç](MISTRAL_NATIVE_PAYLOAD.md#result-both-actual-engines-started-with-zero-guest-resident-weight-pages)
+WSL'de her iki RAM bütçesinde doğrulandı: model başlamadan HARP-Q'da
+1.443.625, Q4_K_M'de 1.066.514 dosya sayfasının hiçbiri misafir Linux
+önbelleğinde değildi. İki motor da kendi önceki çıktısını korudu. Bu,
+disk denetleyicisinin önbelleğini veya istemci VRAM tavanını ölçmez.
