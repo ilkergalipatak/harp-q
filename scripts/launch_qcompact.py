@@ -1,0 +1,51 @@
+"""Serial isolated CUDA workers: expose only scored prefixes; no original shards."""
+from argparse import ArgumentParser
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.qcompact import CELLS
+from harpq.qlang import depth
+from qcompact_oracle import MANIFEST
+
+def launch(a):
+    src=a.study/"src";group=a.swap/"grouped";maps=a.lang/"fit/maps.npz";fit=a.swap/"probe/result.json"
+    panels=[a.swap/"panels"/(k+".npy") for k in ("wiki","play")]
+    locks=Path.home()/".cache/harpq-gpu-locks";mats=json.loads(bound_bytes(a.packs/"manifest.json",MANIFEST,1<<20))["matrices"]
+    jobs=[("oracle",None,None,0)] if a.mode=="oracle" else [
+        (f"{j}-{b}-{m}",b,m,j) for j,lst in enumerate((CELLS,CELLS[::-1])) for b,m in lst]
+    for tag,b,m,j in jobs:
+        out=a.study/tag;out.mkdir(mode=0o700);tmp=out/"tmp";tmp.mkdir(mode=0o700)
+        paths=[src,Path(sys.prefix),a.parent/"lib",a.crc,a.shared,maps,fit,*panels,a.packs/"manifest.json"]
+        opts=[]
+        if b is not None:
+            paths.extend([a.kernel,group])
+        for n in mats:
+            up=n.endswith(".up_proj");steps=2 if up and b is not None else depth(n,"full")
+            if n.endswith(".down_proj") and int(n.split(".")[2]) in (1,24,29,30):steps=4
+            for s in range(steps):
+                dst=a.packs/(n+"."+str(s))
+                if up and b is not None:opts.extend(("--ro-bind",group/dst.name,dst))
+                else:paths.append(dst)
+        cmd=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
+             "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
+        for p in paths:cmd.extend(("--ro-bind",p,p))
+        cmd+=opts
+        for p in (out,locks):cmd.extend(("--bind",p,p))
+        base=[a.packs,a.shared,maps,fit,a.crc,*panels,out]
+        argv=(["scripts/qcompact_oracle.py",*base] if b is None else
+              ["scripts/qcompact_device.py",*base,group,a.kernel,b,m,str(j)])
+        cmd+=["--chdir",src,"--",sys.executable,"-u",*argv]
+        with (out/"log").open("x") as f:
+            rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),stdin=subprocess.DEVNULL,stdout=f,
+                              stderr=subprocess.STDOUT,timeout=2700).returncode
+        if rc:raise RuntimeError((out/"log").read_text()[-2200:])
+        print(tag,sha256_file(out/"result.json"),flush=True)
+
+if __name__=="__main__":
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock"))
+    for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
+    launch(p.parse_args())

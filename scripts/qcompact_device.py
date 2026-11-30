@@ -1,0 +1,158 @@
+"""Single-GPU packed Mistral clock. Keep weights compressed at all cache tiers."""
+from argparse import ArgumentParser
+import fcntl
+import json
+import os
+from pathlib import Path
+import time
+import numpy as np
+import torch
+from torch.nn.functional import silu
+from transformers.cache_utils import DynamicCache
+from anchor_device import DirectEngine,attach_shared
+from harpq import mixtral_wsl as wsl
+from harpq.anchor_residency import expected_step
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.mistral_packing import native_checksum
+from harpq.qcompact import K,limits
+from harpq.qcompact_kernel import Mixed
+from harpq.qleaf import LeafIndex,open_pages,read_selected
+from harpq.qlang import depth
+from qcompact_oracle import setup,tokens,save
+from qswap_wire import PACKAGE,MAP,PROBE,MANIFEST,GPU,write
+
+
+class Packed:
+    def __init__(self,a,idx,layers,maps):
+        self.mode=a.mode;self.maps=maps;self.crc=native_checksum(a.crc)
+        self.baseplan={n:(2 if n.endswith(".up_proj") else 4 if n.endswith(".down_proj") and
+                       int(n.split(".")[2]) in layers else depth(n,"full")) for n in idx}
+        self.mats=dict(idx);self.catalogs={};self.fds={}
+        pkg=json.loads(bound_bytes(a.group/"result.json",PACKAGE,1<<20))
+        if pkg["manifest"]!=MANIFEST or pkg["map"]!=MAP:raise ValueError("unbound pages")
+        for n,m in pkg["matrices"].items():
+            if (a.packs/(n+".2")).exists():raise ValueError("original up visible")
+            self.mats[n]=m
+            self.catalogs[n]=LeafIndex(bound_bytes(a.group/(n+".table"),m["catalog"],m["table_bytes"]),
+                                       m["catalog"],n,MAP,14336)
+            fd=open_pages(a.group/(n+".pages"),3584)
+            if fd is None or not fcntl.fcntl(fd,fcntl.F_GETFL)&os.O_DIRECT:raise ValueError("not direct")
+            self.fds[n]=fd
+        if len(self.catalogs)!=32:raise ValueError("missing catalogs")
+        gc,rc=limits(a.budget,a.mode)
+        self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=gc,ram_bytes=rc,
+                               auth_workers=4,fenced_upload=True)
+        self.op=Mixed(a.kernel);self.gate=None
+        self.host_alloc=torch.empty(K*4096+4095,pin_memory=True,dtype=torch.uint8)
+        o=(-self.host_alloc.data_ptr())%4096;self.host=self.host_alloc[o:o+K*4096]
+        self.tmp=torch.empty_like(self.host,device="cuda")
+        self.pool=torch.empty((32,K*4096),device="cuda",dtype=torch.uint8) if a.mode=="static" else None
+        self.event=torch.cuda.Event();self.pending=False
+        self.scan_alloc=np.empty((14<<20)+4095,dtype="u1");o=(-self.scan_alloc.ctypes.data)%4096
+        self.scan=self.scan_alloc[o:o+(14<<20)];self.scan.fill(0)
+        self.perm={};self.inv={};self.fixed={};self.staticmap={}
+        self.offset=torch.arange(K,dtype=torch.int32,device="cuda")
+        for i,(p,s) in maps.items():
+            self.perm[i]=torch.from_numpy(p.astype("int64")).cuda();self.inv[i]=torch.from_numpy(np.argsort(p)).cuda()
+            ranked=s[:K].copy();ids=np.sort(ranked).astype("int64")
+            self.fixed[i]=(ranked,ids)
+            slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
+            slot.scatter_(0,torch.from_numpy(ids).cuda(),self.offset);self.staticmap[i]=slot
+        self.reset()
+
+    def reset(self):
+        if self.pending:self.event.synchronize();self.pending=False
+        self.base.release_host();self.base.filled.clear();self.base.reader.receipts.clear()
+        self.pgfilled=set();self.gate=None
+
+    def begin(self):
+        self.base.history.clear();self.base.sources.clear();self.ranked={};self.bills={}
+
+    def pages(self,n,i,ids):
+        parents=self.base.reader.receipts[(n,1,self.mats[n]["sha"][1])]
+        if self.mode=="static" and i in self.pgfilled:return self.pool[i],(0,0,0)
+        if self.pending:self.event.synchronize();self.pending=False
+        out=self.host.numpy().reshape(K,4096);fd=self.fds[n];idx=self.catalogs[n]
+        if self.mode=="scan":
+            nr=os.preadv(fd,[self.scan],0)
+            if nr!=self.scan.size:raise OSError("short sequential residual")
+            np.take(self.scan.reshape(-1,4096),ids,axis=0,out=out)
+            for j,h in enumerate(ids):idx.verify(int(h),parents[h//32],out[j].tobytes(),self.crc)
+            calls=1
+        else:
+            calls=read_selected(fd,memoryview(out.reshape(-1)),ids,idx,parents,self.crc);nr=out.size
+        dev=self.pool[i] if self.mode=="static" else self.tmp
+        dev.copy_(self.host,non_blocking=True);self.event.record();self.pending=True
+        if self.mode=="static":self.pgfilled.add(i)
+        return dev,(nr,out.size,calls)
+
+    def linear(self,n,x,prefix):
+        i=int(n.split(".")[2])
+        if n.endswith(".up_proj"):
+            if self.gate is None or self.gate[0]!=i:raise ValueError("wrong gate")
+            _,g=self.gate;self.gate=None
+            if self.mode=="static":
+                ranked,ids=self.fixed[i];slot=self.staticmap[i]
+            else:
+                energy=g.double().square().index_select(-1,self.perm[i]).reshape(3584,4).sum(-1)
+                ix=energy.argsort(descending=True,stable=True)[:K]
+                ranked=ix.cpu().numpy().astype("<u2");ids=np.sort(ranked).astype("int64")
+                slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
+                slot.scatter_(0,ix.sort().values,self.offset)
+            self.ranked[i]=ranked
+            buf,d=self.base.acquire(n,x,self.baseplan)
+            if d!=2:raise ValueError("missing W4 parent in scored run")
+            page,self.bills[i]=self.pages(n,i,ids)
+            return self.op(buf,page,slot,x,14336).index_select(-1,self.inv[i])
+        if self.gate is not None:raise ValueError("stale gate")
+        y=self.base.linear(n,x,self.baseplan)
+        if n.endswith(".gate_proj"):self.gate=(i,silu(y))
+        return y
+
+    def close(self):
+        if self.pending:self.event.synchronize()
+        self.base.close()
+        for fd in self.fds.values():os.close(fd)
+
+
+@torch.inference_mode()
+def run(a):
+    idle,layers,idx,maps=setup(a)
+    start=time.perf_counter_ns();e=Packed(a,idx,layers,maps)
+    try:
+        net,state,order,_,shared=attach_shared(a.shared,idx,e);torch.cuda.synchronize()
+        init=time.perf_counter_ns()-start;rec={}
+        for key in (("wiki","play") if a.rep==0 else ("play","wiki")):
+            cache=DynamicCache();e.reset();logits=[];choices=[];items=[]
+            for t,token in enumerate(tokens(a,key)):
+                e.begin();state.names.clear();state.prefix=e.baseplan
+                inp=torch.tensor([[int(token)]],device="cuda");torch.cuda.synchronize();begin=time.perf_counter_ns()
+                y=net(input_ids=inp,past_key_values=cache,use_cache=True)
+                choice=int(y.logits[0,0].argmax());torch.cuda.synchronize();wall=time.perf_counter_ns()-begin
+                if state.names!=order or y.past_key_values is not cache or len(e.ranked)!=32 or len(e.bills)!=32:
+                    raise ValueError("incomplete graph")
+                arrays=(*cache.key_cache,*cache.value_cache)
+                if len(arrays)!=64 or any(not z.is_cuda or z.shape!=(1,8,t+1,128) for z in arrays):raise ValueError("KV")
+                h=e.base.history
+                if any(d!=e.baseplan[n] for n,d,_,_ in h):raise ValueError("unplanned fallback")
+                base=[sum(q[j] for q in h) for j in (2,3)]
+                if base!=expected_step(e.mats,e.baseplan,e.base.slots,t>0):raise ValueError("unpriced residency")
+                b=np.asarray(list(e.bills.values())).sum(0).tolist()
+                hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
+                items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
+                logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
+            rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
+            print(key,"done",flush=True)
+        result=dict(gpu=GPU,idle=idle,manifest=MANIFEST,package=PACKAGE,probe=PROBE,map=MAP,mode=a.mode,
+            budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
+            shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
+            peak_reserved=torch.cuda.max_memory_reserved())
+        write(a.out/"result.json",result)
+    finally:e.close()
+
+if __name__=="__main__":
+    p=ArgumentParser(description=__doc__)
+    for k in ("packs","shared","maps","fit","crc","wiki","play","out","group","kernel"):p.add_argument(k,type=Path)
+    p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
+    with wsl.gpu_lock(GPU):run(p.parse_args())
