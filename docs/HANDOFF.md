@@ -14,6 +14,12 @@ under `context32-v1/paired-clock-v1/{tight,wide}/p<period>-<wave>`.
 First actual worker observed live. Inspect the existing process and final
 receipts; don't start a duplicate. No clock verdict at this checkpoint.
 
+The actual eight-page Mistral candidate now has an opt-in
+[live model-client qualification](MISTRAL_NATIVE_PAYLOAD.md#live-client-of-the-eight-page-candidate),
+distinct from the earlier static worker. Run WSL identity only after the
+Granite clock closes; native full-client cap requires the private server
+on native Linux. Neither mode is an external performance measurement.
+
 **Marian vs [folded static](MARIAN_POLICY_CLOCK.md#result-the-quality-gain-has-a-measurable-latency-cost):**
 eight complete GPU 0 processes, 256 sources / 170 documents. Wide dynamic
 was 1.953× slower per free sentence and 1.904× per matched teacher

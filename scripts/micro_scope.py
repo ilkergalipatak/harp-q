@@ -23,7 +23,30 @@ def observe(argv,request):
         except ValueError as e:raw["observation_error"]=str(e)
     return raw
 
-def supervise(gib,out,argv,*,wire=False):
+def observe_client(argv,request,gib,out,mode,library,seal):
+    import os
+    import platform
+    from anchor_live_client import capture,snapshot
+    from harpq.integrity import sha256_file
+    from harpq.micro_client import candidate_receipt
+    from harpq.mixtral_wsl import full_gpu
+    gpu=full_gpu(os.environ['CUDA_VISIBLE_DEVICES'])
+    raw=dict(mode=mode,gpu=gpu,kernel=platform.release(),events=[],request=request,
+             horizon=4,command=list(map(str,argv)),client_cap_mib=None)
+    try:
+        if sha256_file(library)!=seal:raise ValueError('unregistered client witness binary')
+        raw['client_library_sha256']=seal
+        raw['executable_sha256']=sha256_file(Path(argv[0]))
+        raw['pre']=snapshot(gpu) if mode=='cap' else None
+        capture(argv,request,gpu,mode,raw['pre'],out,raw,lambda *_:None)
+        if raw['rc']:raise ValueError('model process did not finish')
+        raw['candidate']=candidate_receipt(raw,json.loads((out/'result.json').read_text()),gib,seal)
+    except Exception as error:
+        raw['error']=str(error)
+    return raw
+
+
+def supervise(gib,out,argv,*,wire=False,client=None):
     cg=cgroup(gib)
     def save(name,r):
         with (out/name).open("x") as f:json.dump(r,f,sort_keys=True)
@@ -33,7 +56,10 @@ def supervise(gib,out,argv,*,wire=False):
     begin=dict(scope=cg.name,begin=time.monotonic_ns(),cap=int((cg/"memory.max").read_text()),
                swap=int((cg/"memory.swap.max").read_text()))
     save("scope-start.json",dict(**begin,events=initial))
-    if wire:
+    if client:
+        proof=observe_client(argv,sys.stdin.read(2048),gib,out,*client)
+        save("client.json",proof);rc=proof.get('rc',1) or int('error' in proof)
+    elif wire:
         observation=observe(argv,sys.stdin.read(2048))
         save("stream.json",observation);rc=observation["rc"] or int("observation_error" in observation)
     else:rc=subprocess.run(argv,stdin=subprocess.DEVNULL).returncode
@@ -44,4 +70,6 @@ def supervise(gib,out,argv,*,wire=False):
 
 if __name__=="__main__":
     wire=sys.argv[3]=="--wire"
-    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4 if wire else 3:],wire=wire))
+    client=sys.argv[4:7] if sys.argv[3]=="--client" else None
+    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[7 if client else 4 if wire else 3:],
+                       wire=wire,client=client))

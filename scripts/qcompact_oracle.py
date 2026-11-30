@@ -15,8 +15,20 @@ from anchor_device import attach_shared
 from qswap_model import Trade
 from qswap_wire import PROBE,MANIFEST,CRC,GPU,write
 
-def setup(a):
-    idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU);torch.use_deterministic_algorithms(True)
+def setup(a,*,native_client=None):
+    if native_client is None:
+        idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
+    else:
+        # The supervisor checks the private MPS server, then authenticates our
+        # live context. A Windows idle snapshot is neither available nor evidence.
+        import os, platform
+        from harpq.anchor_mps import native_only
+        native_only(platform.system(),platform.release())
+        if ('HARPQ_ADMISSION_FD' not in os.environ or
+                os.environ.get('CUDA_MPS_PINNED_DEVICE_MEM_LIMIT')!=native_client+'=2560M'):
+            raise ValueError('native client preflight missing')
+        wsl.verify_cuda_mask(native_client);idle=None
+    torch.use_deterministic_algorithms(True)
     torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
     if sha256_file(a.crc)!=CRC:raise ValueError("CRC")
     fit=json.loads(bound_bytes(a.fit,PROBE,1<<20));layers=choose_layers(fit["control"],fit["probes"])

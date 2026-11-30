@@ -54,3 +54,37 @@ be wired to the *current* candidate and actual Q4_K_M client in a private
 preconfigured native test environment. A Torch allocator fraction is not
 that witness. Do not infer native MPS setup, total-client GPU residence,
 an external clock or access to a second host from this inventory.
+
+### Live client of the eight-page candidate
+
+`launch_qcompact.py layer-client-identity` runs the actual layerwise prompt
+prefill and eight-page decode, with just the first WikiText development prompt
+and four greedy emissions (or EOS), in separate 2 and 4 GiB no-swap scopes.
+Use the same paths, offline environment, eight threads and fresh study directory
+as [layer prefill](MISTRAL_LAYER_PREFILL.md#reproduction-without-downloads).
+Append `--client-library /absolute/path/to/libclient.so --client-sha256 SHA256`.
+For the established WSL build the SHA-256 must be
+`10c02960cc872015aae7e037f7f02fcd596fefeb8f5ca0330984557881a4464f`.
+The worker calls the library after its last token, with weights, KV and CUDA
+context still live. A lightweight parent verifies kernel-supplied sender PID
+and UID, cgroup, executable, physical CUDA UUID and the causal token stream.
+WSL identity sends no allocation challenge; a passing result has **no**
+whole-client VRAM cap. The allocator fraction is never promoted to one.
+
+For a separately admitted native RTX 4090, `layer-client-cap` additionally
+requires the tested binary hash, exact full UUID in `CUDA_VISIBLE_DEVICES`,
+and an existing private native MPS endpoint visible inside the sandbox. Its
+server must already have a 2560 MiB cap; do not start/reconfigure it from
+this procedure. The exact model PID must be its sole live client. The same
+CUDA context must pass 16 MiB / reject 2561 MiB / pass 16 MiB. WSL refusal
+is intentional. Neither mode downloads weights or runs an external clock.
+
+After both jobs finish, in the study directory, seal
+`g{2,4}-client-wiki/{client,result,scope-start,scope-end}.json` with
+`sha256sum` into a fresh `receipts.sha256`. Run
+`scripts/audit_micro_client.py STUDY LAYER_REFERENCE identity|cap LIB_SHA`
+via the project Python interpreter. This checks the complete scores and
+selected-page archive against the previously sealed reference, as well
+as both host scopes, emitted IDs and weight traffic. Preserve failed scopes.
+The Q4_K_M controller and independent cold-weight admission are separate
+requirements before any native external speed comparison.

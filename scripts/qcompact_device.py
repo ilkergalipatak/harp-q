@@ -202,7 +202,16 @@ def run(a):
         if a.host_gib not in (2,4) or a.wiki.exists() or a.play.exists():
             raise ValueError("wire requires an admitted worker with both full panels hidden")
         wire=OwnStream(sys.stdin.read(2048),lambda *fields:print(*fields,time.monotonic_ns(),flush=True))
-    idle,layers,idx,maps=setup(a)
+    witness_path=getattr(a,"client_library",None)
+    client_mode=getattr(a,"client_mode",None)
+    gpu=GPU
+    if witness_path is not None or client_mode is not None:
+        if (wire is None or not a.layer_prefill or client_mode not in ("identity","cap")
+                or witness_path is None or 'HARPQ_ADMISSION_FD' not in os.environ):
+            raise ValueError("client witness requires the supervised prompt-only layer worker")
+        gpu=wsl.full_gpu(os.environ['CUDA_VISIBLE_DEVICES'])
+        if client_mode=="identity" and gpu!=GPU:raise ValueError("not the qualified WSL GPU")
+    idle,layers,idx,maps=setup(a,native_client=gpu if client_mode=="cap" else None)
     placement=getattr(a,"placement",None);rows=None;cg=None
     admission=getattr(a,"host_gib",None)
     if admission is not None:
@@ -297,7 +306,7 @@ def run(a):
                 with dest.open("xb") as f:np.savez(f,x=x,y=y)
                 rec[key]["down"]=sha256_file(dest)
             if not wire:print(key,"done",flush=True)
-        result=dict(gpu=GPU,idle=idle,manifest=MANIFEST,package=PACKAGE,probe=PROBE,map=MAP,mode=a.mode,
+        result=dict(gpu=gpu,idle=idle,manifest=MANIFEST,package=PACKAGE,probe=PROBE,map=MAP,mode=a.mode,
             budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
             shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
             peak_reserved=torch.cuda.max_memory_reserved())
@@ -314,6 +323,12 @@ def run(a):
         if e.micro:result["up_band_pages"]=8
         if admission is not None:result["host_admission"]=dict(gib=admission,scope=cg.name,total_gpu_cap_verified=False)
         if e.serial_exact:result["serial_exact"]=True
+        if witness_path is not None:
+            import ctypes
+            # Before closing the actual model, KV, packet pools or CUDA context.
+            result["client_witness"]=sha256_file(witness_path)
+            if ctypes.CDLL(str(witness_path.resolve())).hq_client_witness():
+                raise RuntimeError("live model CUDA client failed qualification")
         write(a.out/"result.json",result)
     finally:
         if rows is not None:rows.close()
@@ -334,4 +349,7 @@ if __name__=="__main__":
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
     p.add_argument("--serial-exact",action="store_true")
-    with wsl.gpu_lock(GPU):run(p.parse_args())
+    p.add_argument("--client-mode",choices=("identity","cap"))
+    p.add_argument("--client-library",type=Path)
+    args=p.parse_args()
+    with wsl.gpu_lock(os.environ["CUDA_VISIBLE_DEVICES"] if args.client_mode=="cap" else GPU):run(args)

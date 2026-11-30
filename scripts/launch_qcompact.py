@@ -13,7 +13,17 @@ from harpq.qlang import depth
 from qcompact_oracle import MANIFEST
 
 def launch(a):
-    wire=a.mode in ("prompt-wire","layer-prefill","layer-clock")
+    client=a.mode in ("layer-client-identity","layer-client-cap")
+    wire=client or a.mode in ("prompt-wire","layer-prefill","layer-clock")
+    if client:
+        import re
+        if a.client_library is None or not a.client_library.is_absolute() or not re.fullmatch('[0-9a-f]{64}',a.client_sha256 or ''):
+            raise ValueError("provide the absolute live-client library and its registered SHA-256")
+        if sha256_file(a.client_library)!=a.client_sha256:raise ValueError("wrong client library")
+        if a.mode=="layer-client-cap":
+            import platform
+            from harpq.anchor_mps import native_only
+            native_only(platform.system(),platform.release())
     src=a.study/"src";group=a.swap/"grouped";maps=a.lang/"fit/maps.npz";fit=a.swap/"probe/result.json"
     panels=[a.swap/"panels"/(k+".npy") for k in ("wiki","play")]
     locks=Path.home()/".cache/harpq-gpu-locks";mats=json.loads(bound_bytes(a.packs/"manifest.json",MANIFEST,1<<20))["matrices"]
@@ -30,6 +40,8 @@ def launch(a):
     elif a.mode=="layer-clock":
         from harpq.micro_prefill import clock_jobs
         jobs=[(f"g{g}-r{rep}-{arm}-{key}","small","scan",rep,"row") for rep,g,arm,key in clock_jobs()]
+    elif client:
+        jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
     elif wire:
         jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if a.mode=="prompt-wire"]
         jobs += [(f"g{g}-physical-{k}","small","scan",0,"row") for g,k in
@@ -90,6 +102,7 @@ def launch(a):
         if admission:
             lib=a.study/"leaf-queue.so";cmd+=["--ro-bind",lib,lib]
             argv+=["--host-study","--leaf-queue",lib,"--micro","--host-gib",str(host_gib)]
+        if client:cmd+=["--ro-bind",a.client_library,a.client_library]
         cmd+=["--chdir",src,"--"]
         if admission or wire:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
         stream={"stdin":subprocess.DEVNULL}
@@ -101,18 +114,25 @@ def launch(a):
             key=tag.rsplit("-",1)[1];panel=a.swap/"panels"/(key+".npy")
             data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
             stream={"input":encode_request(data[0,:16].tolist(),4,"own").encode("ascii")}
-            cmd+=["--wire"];argv+=["--own-wire"]
-            if a.mode=="layer-prefill" or a.mode=="layer-clock" and "-layer-" in tag:argv+=["--layer-prefill"]
+            if client:
+                client_mode=a.mode.rsplit("-",1)[1]
+                cmd+=["--client",client_mode,a.client_library,a.client_sha256]
+                argv+=["--client-mode",client_mode,"--client-library",a.client_library]
+            else:cmd+=["--wire"]
+            argv+=["--own-wire"]
+            if client or a.mode=="layer-prefill" or a.mode=="layer-clock" and "-layer-" in tag:argv+=["--layer-prefill"]
         cmd+=[sys.executable,"-u",*argv]
         with (out/"log").open("a" if resume else "x") as f:
             rc=subprocess.run(cmd,env=dict(os.environ,TMPDIR=str(tmp)),**stream,stdout=f,
                               stderr=subprocess.STDOUT,timeout=2700).returncode
+        if rc and client:raise RuntimeError(f"{tag} live client failed; retain original scope and client receipts")
         if rc and (admission or wire):
             print(tag,"failed",rc,"see original log and scope receipts",flush=True);continue
         if rc:raise RuntimeError((out/"log").read_text()[-2200:])
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap"))
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
+    p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
     launch(p.parse_args())
