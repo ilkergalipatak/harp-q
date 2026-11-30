@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
-**Latest (2026-11-30): [Mistral independent quality](MISTRAL_512_CONFIRM.md),
+**Latest (2026-11-30): [Marian physical demand](MARIAN_BAND_PILOT.md),
+[WMT24++ teacher scores](MARIAN_WMT24.md), [full Granite MoE](GRANITE_DEMAND.md).**
+Marian: 240 vs 1,920 KiB optional reads/token; 2,424 projection checks.
+In 256 WMT segments dynamic beat static in NLL but missed the separate
+1% FP32 PPL margin. Next: free-generation chrF2 and streamed WMT parity.
+Granite's selected-only BF16 path matched all logits, all 336 router
+calls and all 5,376 expert reads in a 24-layer GPU run. Next: expert
+W4/W6 parity, then whole-model quality and memory/latency baselines.
+No additional downloads are needed.
+
+**Previous (2026-11-30): [Mistral independent quality](MISTRAL_512_CONFIRM.md),
 [second memory budget](MISTRAL_SMALL_BANDS.md), [classic Marian handoff](MARIAN_CLASSIC.md).**
 On GPU 0 the frozen demand policy passed the 1% external quality margin on
 512 fresh windows (upper +0.271%). At the tighter budget total model file
