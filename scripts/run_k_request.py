@@ -28,6 +28,9 @@ class TransferMonitor(PathMonitor):
                 if getattr(self,"copy_clock",None) is not None:
                     s["cold_copy"]=self.copy_clock.finish()
                     self.copy_clock=None
+                if getattr(self,"body_upload",None) is not None:
+                    s["body_upload"]=self.body_upload.finish()
+                    self.body_upload=None
         return s
 
 
@@ -55,13 +58,15 @@ if __name__ == "__main__":
     p.add_argument("--copy-trace",action="store_true",help="time serial cold read/verify and pageable host staging/upload calls")
     p.add_argument("--attestation",nargs=2,metavar=("TABLE","PUBLISHER_PIN"))
     p.add_argument("--prompt-events",action="store_true",help="profile only the 16-token attested prefill")
+    p.add_argument("--body-upload",action="store_true",help="upload verified immutable bodies during first demand")
     p.add_argument("--expand-lib",type=Path);p.add_argument("--expand-sha")
     p.add_argument("--ffn",choices=("share","pair"));p.add_argument("--pair-lib",type=Path);p.add_argument("--pair-sha")
     p.add_argument("--stage-budget",choices=("size","keep"))
     p.add_argument("--stripe",choices=("serial","overlap"))
     p.add_argument("--island",choices=("split","rows"));p.add_argument("--island-rows-lib",type=Path)
     a = p.parse_args()
-    if a.prompt_events and not (a.attestation and a.gib==4 and a.attention_layout and not a.curve48):
+    if (a.prompt_events or a.body_upload) and not (a.attestation and a.gib==4 and a.attention_layout
+            and not a.curve48 and not (a.prompt_events and a.body_upload)):
         p.error("prompt clock requires the selected short 4 GiB attestation path")
     if a.attestation and (a.native_auth!="parallel" or a.copy_trace or a.stripe):
         p.error("enrollment study requires the qualified parallel-auth configuration")
@@ -191,6 +196,9 @@ if __name__ == "__main__":
             if a.copy_trace or a.prompt_events:
                 from harpq.k_copy_trace import ColdCopyTrace
                 mon.copy_clock=ColdCopyTrace(mon.engine)
+            if a.body_upload:
+                from k_body_upload import BodyUpload
+                mon.body_upload=BodyUpload(mon.engine)
         return mon.engine
 
     try:
