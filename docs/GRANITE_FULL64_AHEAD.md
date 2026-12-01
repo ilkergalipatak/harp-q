@@ -161,3 +161,15 @@ The rerun released the idle-check lock before invoking the unchanged tests
 (which keep their own GPU guards): **1,245/1,245 passed**, no skips. The
 two-cohort admission reproduced both reports; eight separate clocks started
 in WSL unit `harpq-granite-gate8-clock-r2`. No timing verdict at admission.
+
+Secondary diagnostic fixed while periods were running, **before examining
+any period timings**, not part of the original primary gate. Separate the
+48 scored continuation inputs into positions 16–31, 32–47 and 48–63
+(zero based). Show all three, both caps, both adjacent-order mean ratios,
+pooled mean and p95 A/S and strict prompt wins. Check that equal-duration
+position bins have equal sample counts and their mean times reconstruct
+the primary arms. Describe a gain as present in all thirds only if both
+adjacent mean ratios and the pooled p95 ratio are below one in each third
+at both budgets. No causal interpretation of position (routes and histories
+change too), no extrapolation beyond position 63, and no rescue of a failed
+primary criterion.
