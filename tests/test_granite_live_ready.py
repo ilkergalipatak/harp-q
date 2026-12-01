@@ -3,6 +3,18 @@ from harpq.granite_live_ready import ticks,projection_rows
 
 
 class FullLiveReady(unittest.TestCase):
+    def test_second_arrives_after_first_emission_even_if_first_ends_at_release(self):
+        from harpq.granite_live_ready import clock_job
+        normal=[1]*31;early=normal.copy();early[15]=0
+        both=list(ticks([normal,normal],"staggered"))
+        self.assertEqual(both[:16],[[(0,p)] for p in range(16)])
+        self.assertEqual(both[16:31],[[(0,p+16),(1,p)] for p in range(15)])
+        self.assertEqual(both[31:],[[(1,p)] for p in range(15,31)])
+        self.assertEqual(list(ticks([early,early],"staggered")),
+                         [[(j,p)] for j in range(2) for p in range(16)])
+        self.assertEqual(clock_job("tight",1,staggered=True),("staggered",False))
+        with self.assertRaises(ValueError):clock_job("wide",0,lockstep=True,staggered=True)
+
     def test_lockstep_ledger_rejects_disjoint_but_reordered_periods(self):
         from audit_granite_live_clock import order_lockstep
         from harpq.granite_live_ready import clock_job

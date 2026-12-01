@@ -3,21 +3,24 @@ from functools import lru_cache
 from .granite_extent import span
 
 
-def clock_job(budget,period,*,lockstep=False):
-    if budget not in ("tight","wide") or type(period)!=int or period not in range(4):
+def clock_job(budget,period,*,lockstep=False,staggered=False):
+    if (budget not in ("tight","wide") or type(period)!=int or period not in range(4)
+            or (lockstep and staggered)):
         raise ValueError("unknown Granite budget or clock period")
     serial=(period in (0,3))==(budget=="tight")
-    return (("separate" if lockstep else "serial") if serial else "paired",period>=2)
+    return (("separate" if lockstep else "serial") if serial else
+            ("staggered" if staggered else "paired"),period>=2)
 
 
 def ticks(choices,policy):
-    if policy not in ("paired","serial","separate") or len(choices)!=2 or any(len(r)<31 for r in choices):
+    if policy not in ("paired","serial","separate","staggered") or len(choices)!=2 or any(len(r)<31 for r in choices):
         raise ValueError("invalid reference or policy")
     stops=[next((p+1 for p in range(15,31) if row[p]==0),31) for row in choices]
     pos=[0,0]
     while pos!=stops:
         lanes=[(i,p) for i,p in enumerate(pos) if p<stops[i]]
         if policy=="serial":lanes=lanes[:1]
+        if policy=="staggered" and pos[0]<16:lanes=lanes[:1]
         yield lanes
         for i,p in lanes:pos[i]=p+1
 
