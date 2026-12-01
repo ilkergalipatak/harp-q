@@ -46,8 +46,12 @@ On the [classic Marian encoder](MARIAN_STREAMED_ENCODER.md), 12 sources /
 peak allocated fell 60.13 MiB, at 75,669,504 file B per source.
 The integrated decoder then passed all 102 greedy score rows, 612 bands,
 and the full-run 48 MiB gate (saving **60.66 MiB**); tied vocabulary and
-active GPU KV preserved. WSL and Mac audits agree. The broader 256-source
-WMT memory gate is registered separately; no decode speed claim.
+active GPU KV preserved. The [full 256-source WMT gate](MARIAN_STREAMED_ENCODER.md#whole-model-wmt-result-less-gpu-memory-in-exchange-for-source-reads)
+also passed: 17,464 complete FP32 score rows and 104,784 ordered bands
+matched. Peak allocated 358.92 → 286.77 MiB, at 72.16 MiB of extra
+encoder file reads per source; none in target decode. WSL + Mac also
+confirmed IDs and receipts against the older qualified decoder. Next:
+registered TTFT/continuation timing, **not** measured by this run.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

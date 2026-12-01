@@ -95,8 +95,12 @@ toplam üretimi artırıyor mu?
   [Encoder katmanlarını kaynak başına bir kez yüklemek](MARIAN_STREAMED_ENCODER.md)
   farklı bir kazanım verdi: 12 cümlede tüm ara çıktılar aynı kalırken yalnız
   encoder'ın tepe GPU tahsisi 60,13 MiB düştü. Bedeli cümle başına 75,67 MB
-  dosya okuması. Bu bir FP32 yerleşim deneyi, tam çeviride hız/kalite veya
-  toplam VRAM kazanımı değil.
+  dosya okuması. Ardından **tam çeviri** aynı kuantize decoder ile 256 WMT
+  kaynağında doğrulandı: 17.464 tokenın tam skorları ve 104.784 paket seçimi
+  aynı, tepe PyTorch GPU tahsisi 358,92 → 286,77 MiB (−%20,10). Kaynak
+  başına 72,16 MiB ek encoder okuması, hedef üretiminde sıfır encoder okuması.
+  Bu bir FP32 encoder yerleşim sonucu; genel hızlanma, FP32 kalite denkliği
+  veya cihaz genelinde kullanılan toplam VRAM iddiası değil.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir

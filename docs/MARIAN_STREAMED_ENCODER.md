@@ -131,3 +131,61 @@ peak allocated saving of at least 48 MiB is required, regardless of
 context length. Retain failures and cap hits. A pass establishes a memory
 trade-off on this panel, not better translation, lower physical disk reads
 or faster generation. WMT reference scoring and clocks are separate gates.
+
+### Whole-model WMT result: less GPU memory in exchange for source reads
+
+**Passed on the registered full panel.** Single RTX 4090 GPU 0 on
+Windows/WSL2 ext4, same driver, CUDA and settings as the authored run.
+All 256 sources (3–212 tokens; 17,580 in total), 17,464 actual generated
+positions, including four EOS-cap stops. All encoder output hashes and all
+full-vocabulary FP32 score rows, tokens, stops and 104,784 ordered decoder
+band decisions matched across arms. Both held active self/cross KV on GPU.
+The result also matched the *older, separately run* fused-wide control on
+256/256 for IDs, stop flags, bands, residency source, range digest and
+optional file/H2D bytes. That secondary comparison has no historical
+full-score hashes or independent translation quality labels.
+
+| Full WMT panel, bytes | Resident | Streamed |
+|---|---:|---:|
+| Whole-process peak PyTorch allocated | 376,358,912 | 300,701,696 |
+| Setup / source / decode peak allocated | 323,980,288 / 368,997,376 / 376,358,912 | 248,323,072 / 300,602,880 / 300,701,696 |
+| Peak reserved by PyTorch | 402,653,184 | 329,252,864 |
+| Peak host cgroup, 4 GiB/no swap | 1,015,066,624 | 993,984,512 |
+| Encoder block file / H2D, after setup | 0 / 0 | 19,371,393,024 / 19,368,247,296 |
+| Decoder optional file / H2D, after setup | 1,719,705,600 / 2,129,723,392 | 1,719,705,600 / 2,129,723,392 |
+| Guest process reads, source / decode intervals | 5,779,456 / 1,730,109,440 | 19,371,585,536 / 1,719,705,600 |
+
+Peak allocated decreased by **72.15 MiB (20.10%)**; both whole-run
+peaks occurred in decode, after the source workspace was gone in the
+streamed case. This is not total GPU VRAM. Exactly 1,536 authenticated
+encoder block reads, six per source and zero during target decode.
+Each source paid 75,669,504 requested file bytes. Neither guest reads
+nor O_DIRECT proves physical NAND traffic under WSL. No timing from this
+instrumented run, no claim against an external system or full FP32 model.
+
+Reproduction: use worker `15bf121` and the launcher above, adding
+`WMT_STUDY/free-v1/views/free.json` as the eighth argument. For CPU
+replay, run `scripts/audit_marian_full_stream.py CORE OUT META_SHA RESIDENT_SHA
+STREAM_SHA --wmt`; the optional `scripts/compare_marian_full_history.py OUT
+WMT_STUDY/unpack-v1/fused/stream/p0 VERIFIED_SHA` checks the older run.
+Use a complete source checkout, not just an overlay on PYTHONPATH.
+Both reports reproduced byte for byte on Mac and WSL. [Pinned run
+digests](evidence/marian-full-translate.sha256). No model weights in Git.
+
+### Next measurement: does the memory saving cost first-token latency?
+
+Keep both implementations, GPU 0, physical reads, 4 GiB no-swap scope
+and the same 256 source IDs. Four new separate workers: resident then
+streamed (forward order), streamed then resident (reverse). Warm up on
+the first two canonical inputs in each worker, exclude those warm-up
+visits, reset sentence-local cache tags before every measured input.
+Measure setup separately. Primary endpoint: paired source admission to
+first emitted target ID (TTFT; includes all source-block reads). Also
+report total ms/source, continuation ms/token and p50/p95, traffic and
+peaks. Do not put full-vocabulary CPU hashes, evidence-only fences or
+log writes inside the timed intervals. Recheck every generated ID, stop,
+band, range digest and transfer against this qualified run after timing;
+reject mismatched runs. Report both paired round ratios and a paired
+95% document bootstrap interval (170 documents, 5,000 draws, seed
+620429); claim a direction only when the interval and both rounds agree.
+Report a latency penalty if observed. This protocol is **not yet run**.
