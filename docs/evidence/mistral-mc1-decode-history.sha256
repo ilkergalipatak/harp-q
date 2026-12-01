@@ -23,3 +23,6 @@ c9987c169d3b3188d482364aa3b228eea70e3731e0a48af562d6646add2ca171  wiki-doc-roste
 f7de3a2f4e24f172ab3645630a5c50e918dd9673297dabed86dee704e64d180b  history-replay-transfer-v1/files.txt
 f84f79deeee6a733f4ca2dbc18c714e2d1dfe0dc6774e61ef70c7e96f75c0704  history-replay-transfer-v1/physical-48.tar
 5d62bc00ba9acc5dae2425df5c5da6ff2b3fd60bf10f0cfa0751a4568d226b1d  mac/build/mc1-history-panel-replay-v2/mac-48-prefix-check.json
+f455237f38d81dbbb81be3284b33eb578c552c267162934160514dc6fa17b5d3  mc1-odds-check-source-v1.tgz
+6356790d95a46e921d3c46a3eb99c4b5f0de6fa6239a2920894a2cf07ff5130c  raw-odds-v1/sentinel.json
+badb0b06c2d4d8d44dca01f54cfe0b3cb0e02ba2f6775e223acdaff335c5c2a6  mac/build/mc1-raw-odds-sentinel-v1.json

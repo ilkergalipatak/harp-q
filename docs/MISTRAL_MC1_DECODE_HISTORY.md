@@ -134,6 +134,40 @@ row 87, KV length 17). Its cause is not identified. Neither value is a
 Windows physical-drive counter. No suffix losses or clocks were used for
 this check; no changes to the experiment or its stopping rule.
 
+### Independent check of the likelihood calculation
+
+The portable replay above uses the same loss implementation as the WSL
+primary audit. For a second arithmetic path, run:
+
+```sh
+PYTHONPATH=src:scripts python scripts/check_mc1_raw_likelihood.py \
+  "$WORK" "$VERIFIED_SHA" "$CONFIRM" --sentinel "$DEP/history64-v2"
+```
+
+The input digest must be the digest of the final `verified.json`, **not**
+the receipts-ledger digest. For the published two-prompt qualification,
+use its directory and report digest and omit `--sentinel`. No model or
+GPU is needed. The checker verifies both Q4 order artifacts against their
+recorded hashes, including their input IDs. It shifts the label by one
+position, subtracts its logit from every vocabulary entry and sums the
+log-mass in a balanced `logaddexp` tree. It checks every paired position
+and the two engines' separate span means within 1e−12 nat. On the full
+panel it recomputes the same frozen bootstrap from whole-block counts,
+interpolates the sorted draws and requires identical pass/fail decisions.
+This is a numerical witness, not an additional statistical test.
+
+On the two published prompts, all 128 paired positions (96 decode)
+agreed; max deviation was 3.56e−15 nat or less on both Mac and WSL.
+These prompts alone do not produce a panel bound. The WSL CPU worker
+in `deployment32-v1/raw-odds-v1` waits for the original panel supervisor;
+only a successful check of the complete report publishes `full.json`.
+For Mac replay, the verified first 48 workers above are followed by
+`history-replay-transfer-v1/tail-14.tar`. Once the WSL arithmetic check
+passes, `raw-odds-v1/delta.tar` contains the final report, ledger and Q4
+raw controls. Its reverse-order logit files may be tar hard links to
+their matching forward file: both original runs have already been
+authenticated separately. The full original WSL replay remains intact.
+
 ### Paired execution-shape sensitivity (secondary, not an admission rule)
 
 Before examining the expanded physical decode losses, use the same
