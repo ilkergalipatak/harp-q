@@ -74,6 +74,16 @@ class Packed:
             self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
             self.cellop=CellFused(a.mc1_down_kernel);self.down_calls=[]
             reader_args['reader_type']=MixedReader
+        gate_arm=getattr(a,'development_gates',None)
+        if gate_arm:
+            from harpq.mistral_gate_history import apply_catalog,catalog
+            if not (self.cellop and matched) or gate_arm not in ('control','fit'):
+                raise ValueError('isolated incremental MC1 development only')
+            overlay=a.packs/'gates.json'
+            if gate_arm=='fit':
+                self.mats=apply_catalog(self.mats,catalog(overlay,MANIFEST))
+            elif overlay.exists():raise ValueError('calibrated manifest visible in control')
+            self.gate_history=[]
         self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=0 if replay else gc,ram_bytes=0 if replay else rc,
                                auth_workers=4,fenced_upload=True,**reader_args)
         if replay:
@@ -236,7 +246,13 @@ class Packed:
             y=self.cellop(buf,x,*self.cells[n]['shape'],d);self.down_calls.append([i,d])
             return y
         y=self.base.linear(n,x,self.baseplan)
-        if n.endswith(".gate_proj"):self.gate=(i,silu(y))
+        if n.endswith(".gate_proj"):
+            self.gate=(i,silu(y))
+            if hasattr(self,'gate_history'):
+                logical,d,r,h=self.base.history[-1]
+                if logical!=n or d!=2 or any((n,j,self.mats[n]['sha'][j]) not in self.base.reader.receipts for j in (0,1)):
+                    raise ValueError('gate served without validated W4 ancestry')
+                self.gate_history.append([i,d,self.base.sources[-1],r,h])
         return y
 
     def close(self):
@@ -426,6 +442,11 @@ def run(a):
             else:verify_calls(e.down_calls,1+len(rec['own']['steps']))
             result['mc1']=dict(pack=PACK,kernel=FUSED,calls=e.down_calls)
         if block:result['causal_block']=64
+        if hasattr(e,'gate_history'):
+            from harpq.mistral_gate_history import FIT,check_calls
+            check_calls(e.gate_history)
+            result['development_gates']=dict(arm=a.development_gates,pack=FIT if a.development_gates=='fit' else MANIFEST,
+                                            calls=e.gate_history)
         if replay:result['layer_replay']=[16,48]
         if fixed:result['fixed_bands']=dict(policy=fixed,slot_bytes=e.tmp.numel())
         if getattr(a,'mc1_selector',None):
@@ -467,6 +488,7 @@ if __name__=="__main__":
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
     p.add_argument("--mc1-down-kernel",type=Path)
+    p.add_argument("--development-gates",choices=('control','fit'))
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-quarter-probe",action='store_true')
