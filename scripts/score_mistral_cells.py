@@ -1,0 +1,85 @@
+"""Four full forwards on training windows only; reuse the unmodified page selector."""
+import argparse
+from io import BytesIO
+import json
+from pathlib import Path
+import numpy as np
+import torch
+from budget_scope import cgroup
+from harpq import mixtral_wsl as wsl
+from harpq.anchor_packets import read_matrix
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.mistral_cell_device import expand
+from harpq.mistral_cell_pack import wire_name
+from harpq.mistral_cells import decode
+from harpq.mistral_packing import native_checksum
+from harpq.mistral_spec import SHARDS,names
+from harpq.physical_cohort import prompt_pins
+from harpq.qlang import layout
+from harpq.qswap import MAP
+from qgroup_study import CRC,GPU,MANIFEST,write
+from qlayer_model import BandEngine,attach_model,score_windows
+
+
+class Cells(BandEngine):
+    def apply(self,n,x,levels):
+        if n not in self.new:return super().apply(n,x,levels)
+        m=self.new[n];r,c=m['shape']
+        ws={d:torch.empty((r,c),device='cuda') for d in levels}
+        for row,parts,bytes_read in read_matrix(self.cellroot,wire_name(n),m,max(levels),self.crc):
+            if len(parts)!=max(levels):raise ValueError('missing candidate residual')
+            self.read+=bytes_read
+            for d,w in ws.items():
+                v=expand(parts[:d],c,self.shifts)
+                if not row and not np.array_equal(v.cpu().numpy(),decode(parts[:d],c)):raise ValueError('stripe mismatch')
+                w[row:row+128].copy_(v)
+        return {d:torch.nn.functional.linear(x,w) for d,w in ws.items()}
+
+
+@torch.inference_mode()
+def score(a):
+    cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
+    torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
+    torch.backends.cudnn.allow_tf32=False
+    pin=prompt_pins('dev')[0];ids=np.load(BytesIO(bound_bytes(a.panel,pin,65536)),allow_pickle=False)
+    original=json.loads(bound_bytes(a.packs/'manifest.json',MANIFEST,1<<20));idx=original['matrices']
+    if ids.shape!=(64,65) or ids.dtype!=np.int64 or set(idx)!=names(True)[0] or sha256_file(a.crc)!=CRC:
+        raise ValueError('wrong development inputs')
+    e=Cells(a.packs,idx,native_checksum(a.crc));e.new={};e.sizes=[472]*32
+    with np.load(BytesIO(bound_bytes(a.maps,MAP,2<<20)),allow_pickle=False) as z:
+        for i,(p,s) in enumerate(zip(z['p'],z['s'],strict=True)):layout(p,s,14336,924);e.maps[i]=(p,s)
+    if a.mode=='cells':
+        m=json.loads(bound_bytes(a.cellroot/'manifest.json',a.cellpin,65536))
+        e.new=m['matrices'];e.cellroot=a.cellroot
+        if ((m['format'],m['original'],m['shards'])!=('MC1',MANIFEST,{k:list(v) for k,v in SHARDS.items()})
+                or set(e.new)!={n for n in idx if n.endswith('.up_proj')}):raise ValueError('wrong candidate identity')
+        for n,v in e.new.items():
+            if v['size']!=idx[n]['size'] or v['shape']!=idx[n]['shape']:raise ValueError('changed stage budget')
+            # Walk full ancestry on disk, including W8 never requested by this policy.
+            for row,parts,_ in read_matrix(a.cellroot,wire_name(n),v,4,e.crc):
+                if len(parts)!=4:raise ValueError('incomplete sealed candidate')
+                if row==0:
+                    for d in range(1,5):
+                        if not np.array_equal(expand(parts[:d],4096,e.shifts).cpu().numpy(),decode(parts[:d],4096)):
+                            raise ValueError('full-prefix device witness')
+    net,state,order,_,_=attach_model(a.model,idx,e);batches=[];windows={}
+    for arm in ('staticmicro','micro'):
+        e.reset();e.depths={};state.prefix=arm;state.names.clear()
+        y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
+        if (state.names!=order or len(order)!=224 or e.gate is not None or y.past_key_values is not None or
+                y.logits.shape!=(64,64,32000) or e.read!=sum(sum(idx[n]['size'][:e.depths[n]]) for n in order)):
+            raise ValueError('incomplete graph or unmatched bytes')
+        windows[arm]=score_windows(y.logits,ids);del y
+        batches.append(dict(arm=arm,calls=len(order),dense_file_bytes=e.read,selections=e.selections))
+        print('completed',arm,flush=True)
+    write(a.out/'result.json',dict(mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
+          idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
+          boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('control','cells'))
+    for k in ('panel','model','packs','crc','maps','cellroot','out'):p.add_argument(k,type=Path)
+    p.add_argument('cellpin')
+    with wsl.gpu_lock(GPU):score(p.parse_args())
