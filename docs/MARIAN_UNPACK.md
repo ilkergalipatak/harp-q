@@ -37,3 +37,22 @@ endpoints each round's fused/eager mean ratio ≤0.95, its upper interval
 unfavorable: static has a different quality/placement policy. No external
 engine or new quality-replication claim. Never admit a failed numerical
 run on the basis of a good timing.
+
+### Secondary question, frozen before the first teacher clock
+
+Does the time saved per matched decoder call depend on whether any of
+the six residuals came from file? Use **only the same two teacher
+rounds**, omitting sentence starts, with bins taken from the original
+qualified source traces, never from timings. Split into GPU-only,
+RAM/no-file, 1–3 file misses, and 4–6 file misses. Reconcile bin counts
+and summed times to the primary full-panel endpoint. Report counts,
+documents, both paired round savings and pooled mean/p95 per bin;
+less than 200 distinct positions or 32 documents is descriptive only.
+One predeclared interaction: absolute saving (eager minus fused
+ms/call) on **any-file minus no-file** calls. Paired 170-document
+bootstrap, 5,000 draws, seed 620432, keep both orders and all positions
+of each drawn document. Only describe a directional interaction if
+both round effects and the entire 95% interval agree and both groups
+meet support. This compares full decoder intervals on observed groups,
+not isolated kernel or causal storage effects; it cannot rescue the
+primary gate. No additional GPU workload.
