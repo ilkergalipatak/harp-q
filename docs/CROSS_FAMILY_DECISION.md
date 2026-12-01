@@ -70,6 +70,17 @@ az dosya baytı istedi. Bu bir ek GPU hız ölçümü değil. O tokenda sırası
 henüz gelmeyen seçili uzmanları koruyan LRU bile sabite göre dört koşulun
 hiçbirinde önceden istenen %5 tasarrufu vermedi.
 
+Granite'te [her katmandan bir tam W6 ön eki yerine iki W8 eki
+tutmak](GRANITE_RETAINED_SUFFIX.md) çağrı sayısını düşürdü, ama
+dosya baytını %3,89–4,90 **artırdı**. Aynı toplam RAM'i [katmanlar
+arasında eğitim izine göre dağıtmak](GRANITE_GLOBAL_RESIDENCY.md)
+daha iyi çalıştı: GPU'ya giden bayt aynıyken dosya %0,69–0,88 azaldı.
+Bu dondurulmuş harita %5 eşiğini geçmedi. Aynı GPU yerleşimiyle,
+gelecek rotalar bilinse dahi bu ailede sekiz isteme ortak en iyi
+değişmez harita dört koşulda en fazla %1,55–3,82 kazandırıyor.
+Bu, istek boyunca değişebilen bir önbellek ya da farklı bir biçim
+için sınır değil; yeni bir MoE gecikme ölçümü de değil.
+
 Bu soru tek kullanıcının token gecikmesinden farklı: aynı anda hazır iki
 istek aynı fiziksel ağırlık önekini istiyorsa, ikinci kopyayı okumamak
 toplam üretimi artırıyor mu?
@@ -132,11 +143,18 @@ toplam üretimi artırıyor mu?
   256 cümlede encoder okuması 771 → 516, RAM→GPU kopyası 1.536 →
   1.281 oldu. Decoder dahil dosya baytı %28,10, H2D %14,96 azaldı.
   Tepe ayrılmış GPU belleği 314 → 328 MiB; bu kez aynı tavan altında
-  **daha fazla bellek kullanıldı**. Bu iki yerleşim arasında henüz
-  gecikme ölçülmedi. Sınır 320 MiB'ye indirildiğinde ikisi de yine
+  **daha fazla bellek kullanıldı**. Bu doğruluk koşusu zamanlanmadı.
+  Sınır 320 MiB'ye indirildiğinde ikisi de yine
   256/256 çeviriyi aynı skorlar ve aynı aktarım sayılarıyla bitirdi.
   Blok 1 GPU'dayken tepe rezervasyon bu kez tam 320 MiB oldu.
   Daha uzun bağlam veya başka bir GPU için aynı sonucu varsayamayız.
+  [İki bütçedeki sekiz eşlenik zamanlama koşusu](MARIAN_ONE_GPU_BLOCK.md#warm-clock-result-first-token-gate-passed-at-both-caps)
+  bu yerleşim için hız sorusunu da yanıtladı. Üç RAM yuvası aynıyken
+  blok 1'i GPU'da tutmak, 320/336 MiB'de ilk token ortalamasını
+  **%14,86 / %14,60**, tamamlanan çeviri ortalamasını **%3,15 / %1,89**
+  düşürdü. İki bütçede de ilk token p95'i iyileşti. Sonraki tokenlarda
+  iki bütçeye yayılan hız üstünlüğü yok. Aynı kuantize modelin iki akış
+  yerleşimi arasındaki bu sonuç, dış motor üstünlüğü değildir.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir

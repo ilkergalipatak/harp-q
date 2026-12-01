@@ -125,3 +125,40 @@ avoids host authentication. Receipts must match qualified token IDs,
 stops, bands, uploaded payloads and direct extents; H/G warm encoder
 reads must be 768/512 and uploads 1,536/1,280 per period. No other
 changes to caps, prompts, decoder, hardware or locks. No new downloads.
+
+### Warm clock result: first-token gate passed at both caps
+
+All eight WSL2 GPU-0 processes finished in the registered order. Same
+256 WMT24++ English→German sources / 170 documents, batch 1, two warm-ups
+per period. At both caps every measured period reproduced the qualified
+17,464 token IDs, stops and all selected decoder packets. Full-vocabulary
+equivalence was independently qualified above; timed workers did not
+copy logits to CPU for a second numerical test. Mac independently
+reconstructed the exact WSL report from [raw period hashes](evidence/marian-device-clock.sha256).
+
+| Cap/placement | TTFT mean / median / p95 (ms) | Mean continuation (ms/token) | Mean completed translation (ms/source) |
+|---|---:|---:|---:|
+| 320 MiB H | 57.81 / 57.16 / 62.11 | 5.991 | 460.51 |
+| 320 MiB G | 49.22 / 48.82 / 52.05 | 5.903 | 446.01 |
+| 336 MiB H | 57.49 / 57.14 / 60.42 | 5.891 | 453.49 |
+| 336 MiB G | 49.10 / 48.81 / 51.44 | 5.889 | 444.93 |
+
+Mean first-token time fell **14.86% / 14.60%** (320/336 MiB).
+Forward/reverse ratios were 0.8528 / 0.8499 and 0.8536 / 0.8544.
+Paired document-bootstrap 95% intervals for G/H: [0.8480, 0.8547] and
+[0.8514, 0.8568]. Pooled p95 also fell at both caps. Mean full translation
+fell **3.15% / 1.89%**. Continuation was 1.47% shorter at 320 MiB but
+had no clear change at 336 MiB (ratio CI [0.9938, 1.0054]); do not claim
+a decoder speedup across budgets. Model startup (1.93–2.12 s) is excluded.
+
+Both rounds at both limits reproduced 768 → 512 encoder file requests
+and 1,536 → 1,280 uploads across the warm panel. H/G file bytes including
+the unchanged decoder were 11,405,402,112 / 8,176,836,608, matching guest
+reads. H/G peak allocated 286.77 / 299.31 MiB, reserved 314 / 320 MiB
+at the lower and 314 / 328 MiB at the higher limit. The candidate avoids
+file I/O, host authentication and H2D for the retained block together;
+these clocks do not isolate time spent in any one of them. This is a
+matched **internal streamed-policy** improvement, not a win over an
+external runtime, fully resident model or a second hardware platform.
+Reproduce using `--device-clock`, then
+`scripts/audit_marian_device_clock.py CLOCK WMT HOST UPPER LOWER PERIODS_SHA`.

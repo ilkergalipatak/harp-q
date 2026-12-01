@@ -51,3 +51,6 @@ Positive change here means **more** file bytes. H2D identical per step
 for both feasible layouts. The extra misses for a full W6 prefix cost
 more than the smaller W8 reads avoided. This rules out this donor/pair
 exchange, not skipping some layers or a global allocation across layers.
+The [subsequent global allocation](GRANITE_GLOBAL_RESIDENCY.md) tests
+that separate question. The WSL and Mac
+[exchange report hashes](evidence/granite-global-layout.sha256) matched.

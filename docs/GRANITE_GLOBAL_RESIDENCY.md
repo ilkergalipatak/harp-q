@@ -57,3 +57,43 @@ request, and common total ≤ learned/fixed totals. A common bound below
 a per-request bound below 5% also rules out choosing a different fixed
 directory for each request there. Above 5% means headroom, not an
 online algorithm or speed claim. No rescore of held-out language quality.
+
+## Results: static trained layouts do not reach the 5% target
+
+File savings vs the physically measured map; positive means fewer bytes.
+Hindsight columns are *upper limits* on savings, not executable online
+results. All four cells verified the fixed worker's paired calls, guest
+expert extents and H2D at every position. Candidate H2D was identical
+per position. Evaluations: eight requests × 48 decode positions per cell.
+
+| Roster/budget | Global W6 only | Global W6 + W8 | Joint file wins | Best single common map | Best request-specific fixed maps |
+|---|---:|---:|---:|---:|---:|
+| Regression/tight | 0.55% | 0.70% | 7/8 | 1.55% | 4.74% |
+| Regression/wide | 0.61% | 0.88% | 8/8 | 2.55% | 9.15% |
+| Confirmation/tight | 0.53% | 0.69% | 7/8 | 2.02% | 5.30% |
+| Confirmation/wide | 0.41% | 0.76% | 7/8 | 3.82% | 11.56% |
+
+Learned tight/wide joint maps contained 46/94 full host prefixes and
+**five tails model-wide** at each cap. Charged host bytes were
+61,120,512 / 122,462,208 vs 61,341,696 / 122,683,392 for the
+48/96-prefix-only maps. Heterogeneous joint layouts used 0–6 and 1–8
+prefixes per layer respectively. The optimizer rewarded *bytes saved
+after first demand*, not a smaller number of possibly larger reads.
+
+Even with exact future routes, no common static map of this family can
+reach 5% in **any** cell. Allowing a separate clairvoyant fixed map for
+each request still misses on regression/tight (4.74%); the wide
+headroom is not a practical speed result. The bound keeps the physical
+GPU placement and model fixed, allows only the specified host prefix
+and authenticated-tail records, and excludes dynamic replacement within
+a request. Do not promote either learned map, or generalize the bound to
+other models, quantization formats, schedules or workloads.
+
+Reproduce with `scripts/freeze_granite_global_residency.py DYNAMIC_B RANKS_JSON`
+and then `scripts/screen_granite_global_residency.py MAP REGRESSION CONFIRMATION`
+(optionally `--hindsight`). The separate uniform exchange uses
+`scripts/screen_granite_retained_suffix.py REGRESSION CONFIRMATION`.
+No new prompts, assets, router choices or GPU-executed replacement policies.
+Mac and WSL independently reproduced the same four [report/map hashes](evidence/granite-global-layout.sha256).
+All 1,344 WSL Python tests passed; Mac ran 1,344 with 32 platform skips,
+and 15/35 native tests with 20 platform skips.

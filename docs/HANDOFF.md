@@ -73,8 +73,10 @@ Encoder reads / H2D uploads fell from 771 / 1,536 to 516 / 1,281;
 GPU reservation rose 314 → 328 MiB. At 320 MiB, both fresh workers also
 finished all 256; identical score/traffic witnesses. The retained-block
 worker reserved 320 MiB, not 328, with unchanged 299.31 MiB allocated.
-Both reports replayed identically on Mac. No latency measurement of this
-pair; no extrapolation to other workloads or GPUs.
+Both reports replayed identically on Mac. The subsequent eight matched
+clock workers passed the joint TTFT gate: mean H→G 57.81→49.22 and
+57.49→49.10 ms at 320/336 MiB. Mean sentence time −3.15% / −1.89%;
+no consistent ITL gain across caps. No external engine in this test.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
@@ -104,6 +106,11 @@ confirmed that the physically tested fixed map required 10.87–16.15%
 fewer expert file bytes than a simulated LRU of identical size. Even an
 LRU protecting experts already selected this token failed the 5% gate
 against fixed in all four cells. No new MoE latency comparison.
+The [global MoE residency screen](GRANITE_GLOBAL_RESIDENCY.md) closed
+static layout tuning under these exact constraints: trained joint layouts
+save 0.69–0.88% file; even a common fixed map with future routes can save
+only 1.55–3.82%. Only a per-request oracle on some cells exceeds 5%.
+Uniform prefix-for-tail exchange costs 3.89–4.90% more bytes.
 The [new Mistral systems pair](MISTRAL_FREE16_REPLICATION.md)
 finished all six separate GPU-0 processes in `qconfirm.935ocF/free16-systems-v1`.
 Both requests emitted all 16 reference tokens at both caps; Shakespeare
