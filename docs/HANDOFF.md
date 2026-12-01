@@ -28,7 +28,15 @@ H2D saving after charging indices. Seven genuine matrices decoded exactly
 on GPU 0 at both caps. However, raw H2D took ~2.29 ms vs ~576 ms for copy
 and reference inflate (sum over seven operators); all eight rounds lost.
 Do not integrate this decoder or treat this as a full-token clock. Next
-WSL candidate: a parallel base layout usable by projection itself.
+WSL candidate [MB1](MISTRAL_MASK_BASE.md) was then tested: 5.173%
+modeled warm-step H2D savings; fused GPU outputs exact on 29 conditions
+per cap. Seven real H2D+GEMV operators averaged 6.071 → 6.045 ms
+and 6.057 → 6.016 ms at 2/4 GiB. Only 3/4 pairs won at each cap:
+stop MB1; no token-latency claim. Next test reuse of **unmodified MC1**
+mandatory packets across two ready requests; distinguish this from
+the [previous non-MC1 systems pair](MISTRAL_TWO_READY.md). Keep the
+failed MC1 rank gates and do not count two-request throughput as
+single-user speedup.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

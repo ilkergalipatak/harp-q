@@ -12,3 +12,10 @@ ae090555071af59c021bc418b04619c5d2c00d1b31e110ef724d95e6e59e7b10  fused-v1/cap-4
 3d90a9005babd87331ae259cbaf13f570b0c30c057073b2526525f017d1436a0  fused-v1/verified.json
 0f5d3a399ed643429cba577b3133edb7b3f61dc01ec132f98f4056c22270b6a9  fused-v1/archive-files.sha256
 8f762a1b5678929634d2b166eebae7ea096fe1a978dcac41ff806b99931ea165  fused-v1/replay.tgz
+# Matched GPU clock: fused-v1/clock-v1/
+a94cc426bbb8df6b1cf5723d4e3fa502660f73a3b270c745733483ef07effeb7  fused-v1/clock-v1/worker.tgz
+f7aa076543158da5a6e1dd27661f6e065eeeae1bfdccd02eb6436e28d6318247  fused-v1/clock-v1/cap-2.json
+5fd8075fc3bb45469d5166de9c4bda80819e3fdb2514493007dde216966a5653  fused-v1/clock-v1/cap-4.json
+149b3813d6f2007a2c95a06d4da26d8258392041d3b94866c62c9c8754189860  fused-v1/clock-v1/verified.json
+3ed4aa699b821d2ee352119b0d819d41d682bbb97c5241dc099c3fc91b3876e5  fused-v1/clock-v1/archive-files.sha256
+b5975a96404f103b7c0c6ff70fc9db4673ce38acda64d90956af473be37c6c94  fused-v1/clock-v1/replay.tgz

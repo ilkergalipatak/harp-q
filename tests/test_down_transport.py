@@ -3,6 +3,19 @@ import unittest
 
 
 class DownTransport(unittest.TestCase):
+    def test_project_clock_includes_detached_pages_and_checks_every_digest(self):
+        from harpq.down_transport import clock_order,project_rounds
+        from copy import deepcopy
+        expected=dict(raw=50,wire=43,pages=12,digest='a'*64)
+        def record(v):
+            return [v,expected[v]+12,'a'*64,10 if v=='raw' else 8,20 if v=='raw' else 21]
+        trials=[[record(v) for v in clock_order(2,i)] for i in range(4)]
+        self.assertEqual(project_rounds(trials,expected,2)[0],{'raw':[10,20],'wire':[8,21]})
+        for index,bad in [(1,50),(2,'b'*64),(3,20),(4,0)]:
+            altered=deepcopy(trials);altered[2][1][index]=bad
+            with self.assertRaises(ValueError):project_rounds(altered,expected,2)
+        with self.assertRaises(ValueError):project_rounds(trials,expected,4)
+
     def test_operator_clock_requires_each_complete_paired_round_to_win(self):
         from harpq.down_transport import clock_order,paired_sums
         self.assertEqual([clock_order(2,i)[0] for i in range(4)],['raw','wire','wire','raw'])

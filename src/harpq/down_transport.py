@@ -88,6 +88,22 @@ def clock_order(cap,i):
     return ['raw','wire'] if ((i in (0,3))==(cap==2)) else ['wire','raw']
 
 
+def project_rounds(trials,expected,cap):
+    """Reconstruct matched clocks only if the actual H2D bill and output were witnessed."""
+    if len(trials)!=4:raise ValueError('incomplete paired rounds')
+    rows=[]
+    for i,pair in enumerate(trials):
+        if [v[0] for v in pair]!=clock_order(cap,i):raise ValueError('unregistered order')
+        row={}
+        for arm,bill,digest,copy,total in pair:
+            if (type(bill)!=int or bill!=expected[arm]+expected['pages'] or digest!=expected['digest']
+                    or type(copy)!=int or type(total)!=int or not 0<copy<total):
+                raise ValueError('bad transfer, output digest, or projection clock')
+            row[arm]=[copy,total]
+        rows.append(row)
+    return rows
+
+
 def paired_sums(rows,cap):
     # Order matters: JSON sort_keys would discard execution order if not stored separately.
     if len(rows)!=7 or any(len(v)!=4 for v in rows.values()):raise ValueError('incomplete clock')

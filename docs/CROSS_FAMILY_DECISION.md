@@ -32,6 +32,13 @@ GPU açma kayıpsız ama ham kopyadan yavaş. Bu açıcıyla uçtan uca hız
 kazanımı yoktur denemez, çünkü model koşulmadı; eldeki operatör ölçümü
 onu entegre etmek için gerekçe sağlamıyor.
 
+Doğrudan projeksiyon içinde okunabilen [MB1](MISTRAL_MASK_BASE.md)
+ise tüm sayısal kontrolleri geçti. Yedi gerçek aktarımda bayt %4,876
+azaldı; aktarım + hesap süresi ortalamada 2/4 GiB için yalnız
+0,026 / 0,040 ms düştü. Her bütçede dört turun üçü daha hızlıydı:
+önceden belirlenen tutarlılık koşulu sağlanmadı. Bu sonuç
+otokorelasyonlu dört tekrardan bir token hızı veya genelleme çıkarmaz.
+
 **Önceki aday:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
 geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü
 üst sınır WikiText'te +%1,116, Shakespeare'de +%0,769; sürekli dinamiğe
