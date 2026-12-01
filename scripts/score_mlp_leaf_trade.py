@@ -78,6 +78,9 @@ class Trade(Engine):
                     for w,s in ((high,parts),(low,parts[:-1])))):raise ValueError('down witness')
             lo[row:row+128]=low;delta[row:row+128]=high-low;self.read+=cost;seen.append(row)
         if seen!=list(range(0,4096,128)):raise ValueError('missing stripe')
+        return self.down_output(n,x,mask,lo,delta)
+
+    def down_output(self,n,x,mask,lo,delta):
         y=linear(x,lo)+linear(x*mask,delta)
         for b,t in ((0,63),(31,0)):
             mat=lo[:16].double()+delta[:16].double()*mask[b,t];z=x[b,t].double()
@@ -96,13 +99,20 @@ def run(a):
     separate(fit['starts'],dev['starts'])
     ids=np.load(BytesIO(bound_bytes(a.panel,PINS['fit'],65536)),allow_pickle=False)
     if ids.shape!=(32,65) or ids.dtype!=np.int64 or ids.min()<0 or ids.max()>=32000:raise ValueError('fit IDs')
+    evidence,_=forward(a,ids,cg,idle)
+    write(a.out/'result.json',dict(panel=PINS['fit'],fit_seal=SEAL,dev_seal=DEV_SEAL,**evidence))
+
+
+@torch.inference_mode()
+def forward(a,ids,cg,idle,factory=Trade):
+    """Evaluate a previously authenticated fit. Panel admission is owned by each caller."""
     m=read(a.packs/'manifest.json',MANIFEST);idx=m['matrices'];dw=read(a.mc1/'manifest.json',PACK)
     if (m['format']!='HQRA0001' or set(idx)!=names(True)[0] or sha256_file(a.crc)!=CRC or
         dw['format']!='MC1' or dw['original']!=MANIFEST or m['shards']!=dw['shards'] or
         m['shards']!={k:list(v) for k,v in SHARDS.items()}):raise ValueError('wrong model or pack')
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
-    e=Trade(a.packs,idx,native_checksum(a.crc));e.down=checked_down(idx,dw['matrices']);e.pack=a.mc1;e.routes={}
+    e=factory(a.packs,idx,native_checksum(a.crc));e.down=checked_down(idx,dw['matrices']);e.pack=a.mc1;e.routes={}
     with np.load(BytesIO(bound_bytes(a.maps,MAP,2<<20)),allow_pickle=False) as maps:
         for i,(p,s) in enumerate(zip(maps['p'],maps['s'],strict=True)):
             layout(p,s,14336,924);e.maps[i]=p.copy()
@@ -114,10 +124,10 @@ def run(a):
     losses=score_windows(y.logits,ids,per_target=True)
     events=dict(line.split() for line in (cg/'memory.events').read_text().splitlines())
     if events['oom']!='0' or events['oom_kill']!='0':raise ValueError('invalid memory admission')
-    write(a.out/'result.json',dict(arm=a.arm, panel=PINS['fit'],fit_seal=SEAL,dev_seal=DEV_SEAL,
+    return dict(arm=a.arm,
         map=MAP,original=MANIFEST,mc1=PACK,gpu=GPU,idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),
         boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),calls=len(order),events=events,
-        model_stage_bytes=e.read,routes=e.routes,target_losses=losses))
+        model_stage_bytes=e.read,routes=e.routes,target_losses=losses),e
 
 
 if __name__=='__main__':

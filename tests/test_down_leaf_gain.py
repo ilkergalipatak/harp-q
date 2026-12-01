@@ -19,3 +19,22 @@ class DownLeafGain(unittest.TestCase):
         self.assertFalse(verdict(a,a,e,.9*e)['advance'])
         self.assertFalse(verdict(a,a-.01,e,e)['advance'])
         with self.assertRaises(ValueError):verdict(a,a[:,:32],e,e)
+
+    def test_layer_accounting_rejects_more_replacements_than_requested(self):
+        from harpq.down_leaf_gain import local_rows
+        s={str(i):np.full((2,32,2),i+1,dtype=float).tolist() for i in range(32)}
+        t={str(i):{'replaced':[0,1]} for i in range(32)}
+        a,b,z=local_rows(s,t)
+        self.assertTrue(np.all(a==528) and np.array_equal(a,b))
+        self.assertEqual(z['suffix_replaced'],32)
+        t['15']['replaced'][1]=32*48*112+1
+        with self.assertRaises(ValueError):local_rows(s,t)
+
+    def test_final_layer_cross_splits_nll_not_percentage_ppl(self):
+        from harpq.down_leaf_gain import attribution
+        y=np.full((32,64),3.)
+        v=attribution(y,y+.001,y-.002,y-.0006)['suffix']
+        self.assertAlmostEqual(v['early_mnat'][0],1.2)
+        self.assertAlmostEqual(v['last_mnat'][0],-1.8)
+        self.assertAlmostEqual(v['interaction_mnat'][0],.4)
+        self.assertAlmostEqual(v['difference_mnat'][0],3.)

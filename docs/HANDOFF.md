@@ -41,9 +41,16 @@ The [equal-byte up/down leaf trade](MISTRAL_MLP_LEAF_TRADE.md) is complete
 outside PROMPT_DEV. No winning global quota on 32 train windows. All six
 WSL direct-read and pinned H2D spot checks realized the same optional
 9,285,632 / 9,277,440 bytes per layer and position. Independent Mac replay
-passed. Do not run another quota sweep on this fit. Next: with counts held
-fixed, test whether specific leaf choices improve final MLP output on a
-separate existing calibration input set. No language or latency promotion.
+passed. Do not run another quota sweep on this fit. The [signed down-leaf
+gain screen](MISTRAL_DOWN_LEAF_GAIN.md) is also complete on disjoint qswap
+training inputs. At identical quotas suffix local SSE fell 0.235%, but
+relative PPL rose 0.054% (one-sided upper +0.131%); joint gate failed.
+Layer 31 supplied 90.88% of SSE improvement; two crossed model forwards
+did not establish a dominant suffix language contribution. Old control
+replay exact; do not rerun, or promote the selector or either hybrid.
+Next: on the nonoverlapping qleaf fit, test whether restoring BF16 down
+outputs at fixed upstream requests buys language headroom at all. This
+is a diagnostic, not a new deployment, external result or latency claim.
 Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
