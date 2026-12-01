@@ -37,3 +37,24 @@ generic boolean checks only the set. Here a pure ordering difference on a
 common history also fails the registered **ranked** comparison. Keep the
 old row-128 report and its decision unchanged; replay the same six new
 receipts with this explicit check, without changing model arithmetic.
+
+### Conditional two-ready replication (before inspecting these continuations)
+
+Use only this same WikiText–Shakespeare pair and the existing paired
+worker; do not substitute a row. First require the six isolated scopes
+above to pass **including order**, and independent receipt replay. If
+either request stops early, record the valid EOS for the isolated study
+but do not open this matched 16+16-token throughput replication. If the
+gate passes, qualify four new serial/paired scopes, using the same order,
+zero-swap host limits, live GPU KV, and within-request bitwise criteria
+as the [original protocol](MISTRAL_TWO_READY.md). Bind the new pair to its
+own isolated scores, not the original row-128 report. From the same initial
+empty state, serial retains its mandatory cache between requests.
+
+Only on exact qualification run eight new counterbalanced periods in one
+boot on idle GPU 0. No timing claims from qualifications. Require lower
+guest weight-file and H2D totals for paired service and higher aggregate
+tokens/s in **both lane orders at both host caps**. Report mean/p95 ongoing
+token intervals separately even if worse. Do not pool the earlier pilot
+with this pair to manufacture independent requests; this is not a language
+quality or an external-engine evaluation.
