@@ -107,3 +107,9 @@ This check starts from the printed means, uses the registered PCG64 draws
 and independent scalar sums, sorting and percentile interpolation. It
 checks the published bounds and joint verdict; it does not replace raw-logit
 verification on WSL.
+
+The resident Q4_K_M control completed: 64 unique documents and the two
+endpoint repeats. An additional read-only pass recomputed all 66 raw-logit
+hashes and input-wire hashes and checked the loader's 33/33 placement in
+each record. Both repeated histories produced bit-identical logits. This
+qualifies the **control only**, not the HARP-Q quality gate.
