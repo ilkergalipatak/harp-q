@@ -7,15 +7,18 @@ bits; aggregate 1.650× / 1.559× serial throughput at 2/4 GiB. Ongoing
 inter-token latency **increased**; two already-ready prompts only. Use
 `qconfirm.935ocF/two-ready-v2/clock-v1/clock-final.json`, not v1 (failed
 batch-shaped normalization) or the earlier mislabeled seconds summaries.
-The [Granite two-ready boundary](GRANITE_TWO_READY.md) passed 336 trained
-operator records, 164 mixed-depth shared experts, 25.37% less cold file
-traffic; actual full MoE serving is **not** demonstrated. WSL
-`native-granite-v1/context32-v1/two-ready-boundary-v1`; worker `985369f`.
-Both final reports replayed identically on Mac. No pending GPU jobs;
-latest WSL suite 1,173/1,173, Mac 1,173 cases with 30 platform skips,
-14 native tests executed and 20 explicit native skips. Next on GPU 0:
-two prompt-only **full Granite generations**, with real prefix caches and
-separate live KV, vs two serial requests; gate timings on exact outputs.
+The [full two-request Granite decoder](GRANITE_TWO_READY.md) now qualifies
+at both 224/288 and 384/320 MiB host/tracked-GPU caps. First two frozen
+cert-clock prompts, 16 emitted IDs each, all scores and ordered routes exact;
+12.99% / 11.39% fewer expert file bytes than cache-retaining serial service.
+WSL `native-granite-v1/context32-v1/live-ready.Pnsf8n`, worker `40e34dc`.
+This is distinct from the cold operator boundary's 25.37% file reduction.
+The independent `context32-v1/live-clock.xrrtTF` clocks passed all eight
+audits. Aggregate throughput +14.0% / +15.8%; mean ongoing ITL and mean
+request completion worsened. No external superiority claim. Next: validate
+the trade-off on the other seven frozen pairs without choosing by overlap.
+Latest WSL suite 1,176/1,176; Mac 1,176 cases, 30 platform skips, native
+14 executed / 20 explicit skips. No model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
 8 forced reloads and 16 resident runs, all bit-exact across policies of

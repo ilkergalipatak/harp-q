@@ -7,6 +7,7 @@ struct ExpertLane {
 static int live_ready(char** argv){
     need(C==32,"context32 required");
     std::string policy=argv[6];need(policy=="serial" || policy=="paired","ready policy");
+    const bool clock=std::string(argv[5])=="--ready-clock";
     int prompt[2][16],pos[2]{},next[2]{},finished=0;
     for(auto& row:prompt)for(auto& id:row)need(bool(std::cin>>id) && id>=0 && id<V,"prompt ID");
     std::string tail;need(!(std::cin>>tail),"unexpected continuation");
@@ -26,7 +27,7 @@ static int live_ready(char** argv){
     for(int step=0;finished!=3;++step){
         int mask=3^finished;if(policy=="serial")mask&=-mask;
         B* w=shared.bank+V*H;int token[2]{};
-        auto prior=reader.calls;auto before=read_bytes();
+        auto prior=reader.calls;auto before=read_bytes();size_t h2d=0;
         for(int j=0;j<2;++j)if(mask&(1<<j)){
             token[j]=pos[j]<16?prompt[j][pos[j]]:next[j];
             embed<<<4,256>>>(shared.bank+token[j]*H,state[j].h);
@@ -55,7 +56,8 @@ static int live_ready(char** argv){
                         g.dot(g.weight,p?v[j].act+slot*512:v[j].x,p?v[j].down+slot*H:g.up,H,cols);
                         if(!p)activate<<<2,256>>>(g.up,v[j].act+slot*512);
                     }
-                    io<<step<<' '<<l<<' '<<e<<' '<<p<<' '<<u.depth[0]<<' '<<u.depth[1]<<' '
+                    h2d+=f.h2d;
+                    if(!clock)io<<step<<' '<<l<<' '<<e<<' '<<p<<' '<<u.depth[0]<<' '<<u.depth[1]<<' '
                       <<f.actual<<' '<<f.prior<<' '<<f.file<<' '<<f.h2d<<'\n';
                 }
             }
@@ -74,6 +76,7 @@ static int live_ready(char** argv){
             if(pos[j]>=15 && (next[j]==0 || pos[j]==30))finished|=1<<j;
             ++pos[j];
         }
+        if(clock)std::fprintf(stderr,"GNBILL %d %zu\n",step,h2d);
         std::fprintf(stderr,"GNLIVE %d %d %zu %zu %zu %zu %lld %zu %zu\n",step,mask,
             reader.calls.opens-prior.opens,reader.calls.reads-prior.reads,reader.calls.bytes-prior.bytes,
             reader.calls.offsets-prior.offsets,read_bytes()-before,g.cache->owned[0],g.cache->owned[1]);

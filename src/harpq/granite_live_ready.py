@@ -3,6 +3,13 @@ from functools import lru_cache
 from .granite_extent import span
 
 
+def clock_job(budget,period):
+    if budget not in ("tight","wide") or type(period)!=int or period not in range(4):
+        raise ValueError("unknown Granite budget or clock period")
+    serial=(period in (0,3))==(budget=="tight")
+    return ("serial" if serial else "paired",period>=2)
+
+
 def ticks(choices,policy):
     if policy not in ("paired","serial") or len(choices)!=2 or any(len(r)<31 for r in choices):
         raise ValueError("invalid reference or policy")

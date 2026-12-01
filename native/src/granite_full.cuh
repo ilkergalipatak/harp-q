@@ -134,7 +134,8 @@ static B* attention(Engine& g,State& s,B*& w,int l,int pos,bool debug,std::ofstr
 #include "granite_live_ready.cuh"
 int main(int argc,char** argv)try {
     using namespace full;
-    if(argc==10 && std::string(argv[5])=="--ready-full")return live_ready(argv);
+    if(argc==10 && (std::string(argv[5])=="--ready-full" || std::string(argv[5])=="--ready-clock"))
+        return live_ready(argv);
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
     bool certified=argc==10 && std::string(argv[5])=="--generate-certified";
     bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");

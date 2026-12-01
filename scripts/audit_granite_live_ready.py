@@ -6,23 +6,28 @@ from pathlib import Path
 import numpy as np
 from audit_granite_pair import ledger,read,require
 from audit_granite_native_cache import SLOTS
-from harpq.granite_live_ready import geometry,projection_rows,ticks
+from harpq.granite_live_ready import clock_job,geometry,projection_rows,ticks
 from harpq.granite_native_cache import slot_map
 from harpq.mixtral_wsl import verify_admission
 from run_granite_live_ready import CERT,GPU,MAPS,PANEL,digest
 
 OLD="0556d799177e904b00e31675e76dfd02422b50ac4209bafc0397c8ddee1eadee"
 
-def observe(study,b,arm,seals):
-    ctx=study.parent;old=ctx/"cert-clock-v1";key=f"{b}/{arm}"
-    cap,slotpath,slotpin=MAPS[b];vr=(288 if b=="tight" else 320)<<20
+def observe(study,b,arm,seals,period=None):
+    tag=arm if period is None else f"p{period}-{arm}"
+    ctx=study.parent;old=ctx/"cert-clock-v1";key=f"{b}/{tag}"
+    cap,_,slotpin=MAPS[b];vr=(288 if b=="tight" else 320)<<20
     prior=read(old/"qualification.json",OLD)["workers"][b+"/qB-0"]
     ref=old/b/"qB-0";receipt=read(ref/"period.json",prior["period"])
     require(all(digest(ref/name)==receipt[k] for name,k in (("scores.bin","scores"),("routes.bin","routes"))),
             "original qualified arrays changed")
     ref_scores=np.memmap(ref/"scores.bin","<f4",mode="r").reshape(10,32,49152)[2:4]
     ref_routes=np.memmap(ref/"routes.bin","<i4",mode="r").reshape(10,32,24,8)[2:4]
-    choices=ref_scores.argmax(-1);prompts=read(old/"panel.json",PANEL)["prompts"][:2]
+    prompts=read(old/"panel.json",PANEL)["prompts"][:2]
+    if period is not None:
+        expected_arm,rev=clock_job(b,period);require(expected_arm==arm,"unregistered service policy")
+        if rev:prompts.reverse();ref_scores=ref_scores[::-1];ref_routes=ref_routes[::-1]
+    choices=ref_scores.argmax(-1)
     input_sha=hashlib.sha256("".join(" ".join(map(str,r))+"\n" for r in prompts).encode()).hexdigest()
     adm=f"{key}-admission.json";admission=read(study/adm,seals[adm]);verify_admission(GPU,admission["idle"])
     require(admission["prompt_sha"]==input_sha,"wrong prompt identity")
@@ -41,22 +46,27 @@ def observe(study,b,arm,seals):
     require(limit==vr and 0<peak<=min(total,limit) and vmm==managed==denied==0,"GPU accounting")
     scores=np.fromfile(out/"scores.bin","<u4").reshape(-1,49152)
     routes=np.fromfile(out/"routes.bin","<i4").reshape(-1,8)
-    trace=np.loadtxt(out/"io.txt",dtype="i8")
+    trace=np.loadtxt(out/"io.txt",dtype="i8") if period is None else None
+    billed=rows("GNBILL")
     schedule=list(ticks(choices,arm));lane_events=rows("GNLANE");step_events=rows("GNLIVE")
+    if period is None:require(not billed,"clock worker in qualification")
+    else:require((out/"io.txt").stat().st_size==0 and len(billed)==len(schedule),"not a compact clock")
     require(len(step_events)==len(schedule),"incomplete process I/O")
     seen=set();offset=sample=0;slots=np.frombuffer(table,"u1").reshape(24,32)
-    unit=sum(geometry(p,0,3)[2] for p in (0,1));bill=[0]*4;shared=mixed=0;emitted=[0,0];last=0
+    unit=sum(geometry(p,0,3)[2] for p in (0,1));bill=[0]*4;shared=mixed=0;emitted=[0,0];last=0;stamps=[[],[]]
     for t,lanes in enumerate(schedule):
         lines=[]
         for l in range(24):
             ranks={j:ref_routes[j,pos,l].tolist() for j,pos in lanes}
             lines.extend(projection_rows(t,l,ranks,slots,seen))
         expected=np.array(lines,dtype="i8")
-        require(np.array_equal(trace[offset:offset+len(lines)],expected),f"expert/depth/transfer mismatch step {t}")
+        if trace is not None:
+            require(np.array_equal(trace[offset:offset+len(lines)],expected),f"expert/depth/transfer mismatch step {t}")
         offset+=len(lines)
         pairs=expected[::2];mask=(pairs[:,4]>0)&(pairs[:,5]>0)
         shared+=int(mask.sum());mixed+=int((mask&(pairs[:,4]!=pairs[:,5])).sum())
         size=int(expected[:,8].sum());copies=int(expected[:,9].sum());calls=int((pairs[:,8]>0).sum())
+        if period is not None:require(billed[t]==[t,copies],"incorrect native H2D")
         off=sum(geometry(0,int(tier),int(d))[0]+geometry(1,int(tier),int(d))[0]
                 for d,tier,n in pairs[:,[6,7,8]] if n)
         st,live,opens,reads,file,ofs,guest,gpu,ram=step_events[t]
@@ -73,10 +83,15 @@ def observe(study,b,arm,seals):
                     np.array_equal(scores[sample+idx],ref_scores[j,pos].view("<u4")),f"numerical divergence {j}:{pos}")
             stamp=lane_events[sample+idx][5];require(stamp>last,"out of order lane");last=stamp
             emitted[j]+=int(pos>=15)
+            if pos>=15:stamps[j].append(stamp)
         sample+=count
-    require(len(scores)==len(lane_events)==sample and len(routes)==24*sample and len(trace)==offset,"trailing data")
-    return dict(exe=r["exe"],group=r["group"],host_peak=r["peak"],device_peak=peak,positions=sample,
+    require(len(scores)==len(lane_events)==sample and len(routes)==24*sample and
+            (trace is None or len(trace)==offset),"trailing data")
+    result=dict(exe=r["exe"],group=r["group"],host_peak=r["peak"],device_peak=peak,positions=sample,
                 emitted=emitted,shared=shared,mixed=mixed,reads_file_h2d_guest=bill)
+    if period is not None:result.update(timing=dict(makespan_ns=last,ttft_ns=[v[0] for v in stamps],
+            completion_ns=[v[-1] for v in stamps],itl_ns=[[y-x for x,y in zip(v,v[1:])] for v in stamps]))
+    return result
 
 def audit(study,pin):
     require(digest(study/"receipts.sha256")==pin,"incorrect ledger")

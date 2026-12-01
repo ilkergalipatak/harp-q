@@ -3,6 +3,14 @@ from harpq.granite_live_ready import ticks,projection_rows
 
 
 class FullLiveReady(unittest.TestCase):
+    def test_both_arms_see_each_order_after_qualification(self):
+        from harpq.granite_live_ready import clock_job
+        for budget in ("tight","wide"):
+            jobs=[clock_job(budget,i) for i in range(4)]
+            self.assertEqual(len(set(jobs)),4)
+            self.assertEqual(jobs[0][0],jobs[-1][0])
+            self.assertEqual(jobs[1][0],jobs[2][0])
+        with self.assertRaises(ValueError):clock_job("wide",-1)
     def test_emit_eos_once_and_let_other_request_finish(self):
         choices=[[0]*32,[0]*15+[12]*17]
         paired=list(ticks(choices,"paired"))

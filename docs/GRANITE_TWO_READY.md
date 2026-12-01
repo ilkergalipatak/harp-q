@@ -121,3 +121,55 @@ Build with `build_granite_pair_wsl.sh`; launch each budget/policy with
 `PYTHONPATH=src:scripts python scripts/audit_granite_live_ready.py STUDY LEDGER_SHA`.
 The Mac replay regenerated the same canonical report from the raw receipts
 and the sealed frequency ranking. [Checksums](evidence/granite-live-ready.sha256).
+
+### Independent clock protocol
+
+Use the same frozen two prompts, stopping rules, placements and caps. First
+repeat all four detailed qualifications on the actual clock build. Only
+after replaying that qualification, admit eight **new** processes: tight
+serial/paired/paired/serial, wide paired/serial/serial/paired; reverse prompt
+order in periods 2 and 3 (zero-based) at each cap. Each arm therefore sees
+both orders. Each begins with empty expert cache and private KV, no timed
+warm-up. Before each run verify GPU identity and idle state; mask other GPUs.
+
+Use a monotonic native clock after shared-weight admission, immediately before
+first prefill, through the synchronized choice of the last generated ID;
+this is neither cold startup nor network TTFT. Keep equal-volume full score
+and route witnesses. Suppress per-expert text formatting in timed workers;
+instead reconcile per-step native open, pread, offset, byte, H2D and residency
+totals against the independently qualified routes and placement. Audit *every*
+measured score and route again. Compare total emitted IDs / total makespan
+over both repeats, both request-order ratios, queue-inclusive first-token
+latency by service position, and mean/p95 within-request inter-token latency.
+Two prompts do not establish a population confidence interval or an external win.
+
+### Measured service result: more aggregate tokens, longer intervals per request
+
+The four new qualifications and eight independent service clocks passed. All
+measured scores, routes, native feedback chains, expert H2D and direct-read
+counters matched the replay. Same WSL2/ext4 RTX 4090 GPU 0, driver 610.88,
+SM89/CUDA 12.9, no swap. Times below are model-ready native seconds; score
+copies, route witnesses and per-step counters remain enabled in both arms.
+
+| Host / tracked GPU MiB | Aggregate token/s, serial → paired | Ratio, forward / reverse order | First token, first / second request (s), serial → paired | Mean / p95 inter-token (s), serial → paired |
+|---|---:|---:|---|---|
+| 224 / 288 | 2.184 → 2.490 (+14.0%) | 1.154× / 1.126× | 3.64 / 10.88 → 6.58 / 6.59 | .238 / .275 → .418 / .468 |
+| 384 / 320 | 2.537 → 2.938 (+15.8%) | 1.152× / 1.165× | 3.21 / 9.42 → 5.45 / 5.46 | .203 / .225 → .362 / .399 |
+
+The pair finished sooner, but mean completion **per request increased**:
+10.84 → 12.85 s tight, 9.36 → 10.89 s wide. Serving the second request
+earlier helps its queue wait; the first request waits longer and neither
+lane has the single-request token cadence. Keep this off by default. A
+useful next gate is to repeat on the seven previously unclocked adjacent
+pairs from the frozen panel, keeping the first pair exploratory, and to
+report the fraction of pairs benefiting at each cap. No external model
+quality, multi-GPU throughput or production SLO conclusion follows.
+
+WSL: `context32-v1/live-clock.xrrtTF`. For each budget build the same
+worker for both arms and follow the qualification instructions above.
+Launch independent periods with `run_granite_live_ready.py ... --period I
+--qual QUALIFICATION_JSON_SHA`; only the enrolled executable, order and
+registered arm are accepted. Seal scopes and idle receipts separately
+in `clock.sha256`. Use `PYTHONPATH=src:scripts python scripts/audit_granite_live_clock.py
+STUDY QUALIFICATION_JSON_SHA CLOCK_LEDGER_SHA` for offline replay.
+[Clock and build pins](evidence/granite-live-clock.sha256).

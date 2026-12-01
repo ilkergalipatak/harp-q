@@ -29,7 +29,8 @@ def paths(a):
 
 def execute(a):
     exe,inv,pack,shared,slots,cert=paths(a)
-    cap,_,pin=MAPS[a.budget];out=a.study/a.budget/a.arm
+    cap,_,pin=MAPS[a.budget];tag=a.arm if a.period is None else "p"+str(a.period)+"-"+a.arm
+    out=a.study/a.budget/tag
     if digest(exe)!=a.exe or digest(slots)!=pin or digest(cert)!=CERT or os.environ["CUDA_VISIBLE_DEVICES"]!=GPU:
         raise ValueError("changed worker, placement, certificate or device")
     if a.child:
@@ -38,7 +39,7 @@ def execute(a):
                 int((cg/"memory.swap.max").read_text()) or (a.study.parent/"cert-clock-v1").exists()):
             raise ValueError("unqualified scope")
         with (out/"native.log").open("xb") as f:
-            rc=subprocess.run([exe,inv,pack,shared,out,"--ready-full",a.arm,slots,pin,cert],
+            rc=subprocess.run([exe,inv,pack,shared,out,"--ready-full" if a.period is None else "--ready-clock",a.arm,slots,pin,cert],
                               stdout=f,stderr=f,timeout=420).returncode
         save(out/"scope.json",dict(group=cg.name,cap=cap<<20,swap=0,peak=int((cg/"memory.peak").read_text()),
              events=(cg/"memory.events").read_text(),rc=rc,exe=a.exe,map=pin,cert=CERT,
@@ -49,10 +50,17 @@ def execute(a):
     panel=a.study.parent/"cert-clock-v1/panel.json"
     if digest(panel)!=PANEL:raise ValueError("wrong frozen prompts")
     prompts=json.loads(panel.read_bytes())["prompts"][:2]
+    if a.period is not None:
+        from harpq.granite_live_ready import clock_job
+        from audit_granite_live_ready import audit
+        qual=read_qualified(a.study,a.qual,audit)
+        arm,reverse=clock_job(a.budget,a.period)
+        if arm!=a.arm or qual["workers"][a.budget+"/"+arm]["exe"]!=a.exe:raise ValueError("wrong clock arm")
+        if reverse:prompts.reverse()
     data="".join(" ".join(map(str,row))+"\n" for row in prompts).encode()
     with gpu_lock(GPU):
         idle=check_idle(GPU);verify_cuda_mask(GPU);out.mkdir()
-        save(out.parent/(a.arm+"-admission.json"),dict(idle=idle,prompt_sha=hashlib.sha256(data).hexdigest()))
+        save(out.parent/(tag+"-admission.json"),dict(idle=idle,prompt_sha=hashlib.sha256(data).hexdigest()))
         script=Path(__file__).resolve()
         binds=[arg for path in (a.root/"lib",script,exe,inv,pack,shared,slots,cert)
                for arg in ("--ro-bind",path,path)]
@@ -62,8 +70,15 @@ def execute(a):
               "--setenv","TMPDIR","/tmp","--setenv","PYTHONPATH","","/usr/bin/python3",script,*sys.argv[1:],"--child"],
               input=data,check=True)
 
+def read_qualified(study,pin,audit):
+    if not pin or digest(study/"qualification.json")!=pin:raise ValueError("unsealed qualification")
+    row=json.loads((study/"qualification.json").read_bytes())
+    if row!=audit(study,row["ledger"]):raise ValueError("qualification replay failed")
+    return row
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("root","study"):p.add_argument(name,type=Path)
     p.add_argument("budget",choices=MAPS);p.add_argument("arm",choices=("serial","paired"))
-    p.add_argument("exe");p.add_argument("--child",action="store_true");execute(p.parse_args())
+    p.add_argument("exe");p.add_argument("--child",action="store_true")
+    p.add_argument("--period",type=int,choices=range(4));p.add_argument("--qual");execute(p.parse_args())
