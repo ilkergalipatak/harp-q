@@ -57,9 +57,62 @@ projections and selected 472 pages per layer/position. This is a
 within-pack contrast, not two trained models and not a new GPU run.
 Mac and WSL reproduced the same JSON from `down-cell-dev-v1/cells/result.json`
 using `scripts/audit_mc1_selector_development.py DOWN`.
-[Evidence](evidence/mistral-down-cells.sha256). The existing external
-study scored only the dynamic MC1 arm: the comparative result over
-both 512-window panels remains **open**.
+[Evidence](evidence/mistral-down-cells.sha256). The previous external
+study scored only the dynamic MC1 arm. The separate run below adds the
+missing fixed arm on exactly the same windows.
+
+## External result: adaptive selection passed both quality gates
+
+Full Mistral-7B-v0.1 on WSL2/ext4, single RTX 4090 GPU 0, driver
+610.88, PyTorch 2.7.1+cu126, Transformers 4.51.3. Twenty fresh isolated
+4-GiB/no-swap scopes, including the six registered controls. Maximum
+observed cgroup peak reached 4 GiB; no OOM or OOM kill. This is **host**
+memory, not whole-device VRAM. One deterministic teacher-forced forward
+per scope, batch 64 × context 64, eight CPU threads, TF32 disabled.
+No warm-up or latency measurement: timing is not an endpoint.
+Both new dynamic controls reproduced their sealed MC1 records exactly;
+both independent fixed duplicates matched their first runs. Every fixed
+chunk used the original ordered calibration bands in every layer, the
+same down depths, 224 projections and 5,396,496,384 aligned reference
+weight bytes per forward. This dense quality oracle does not measure the
+cost of fetching only the selected pages online.
+
+Lower PPL is better. Parentheses are the preregistered **one-sided 95%
+upper** relative PPL changes, not symmetric confidence intervals.
+
+| Source (512 windows each) | PPL dynamic / fixed / Q4_K_M | Dynamic vs fixed (upper) | Dynamic vs Q4 (upper) | Fixed vs Q4 (upper) |
+|---|---|---:|---:|---:|
+| WikiText | 18.4893 / 18.6621 / 18.5567 | −0.9260% (−0.7263%) | −0.3629% (+0.0296%) | +0.5684% (+0.9221%) |
+| Shakespeare | 20.7155 / 21.0242 / 20.8902 | −1.4683% (−1.3128%) | −0.8363% (−0.3529%) | +0.6414% (+1.1237%) |
+
+Dynamic beat fixed in 335 / 376 windows respectively and in all 32
+stratum means in **each** source. Mean paired NLL differences were
+−0.009303 and −0.014792 nat/target; upper limits −0.007289 and −0.013214.
+Dynamic vs Q4 won 252 / 286 windows and 22 / 24 strata; fixed vs Q4
+won 224 / 237 windows and 11 / 12 strata. Dynamic satisfies the +1% Q4
+noninferiority margin on both. Fixed satisfies it on WikiText only;
+its Shakespeare upper bound exceeds +1%, which **does not** prove its
+true degradation exceeds +1%. WikiText does not establish dynamic
+superiority to Q4. These 65,536 targets were not used to fit the
+selector, but they are previously studied corpora; no new holdout,
+hardware generalization, latency or quality–latency Pareto claim.
+
+The independent Mac replay reproduced the controls byte for byte. Every
+loss, NLL bound, count and decision in the full report matched; only the
+Shakespeare fixed/Q4 upper bound converted to percent differed by one
+floating-point step (2.22e−16 percentage points). See the
+[artifact ledger](evidence/mistral-down-cells.sha256)
+under `static-mc1-v1/external-v1`. A shell expansion initially produced
+an empty final ledger (retained as `empty-first-ledger.sha256` on WSL);
+the successful seal names all 20 original result files explicitly.
+No GPU worker was retried or selected based on its outcome.
+After the GPU run, a separate CPU audit on WSL read all 8,388,608,000
+bytes of the Q4 FP32 logits, verified the real executable and GGUF
+hashes, and recalculated the target losses. It reproduced the original
+raw-reference SHA-256. This audit is not part of the 4-GiB worker memory
+claim. All 1,382 Linux regression tests passed without skips; Mac ran
+the same suite with 33 explicit platform skips and passed its native
+CPU checks. No weights or raw logits were copied into Git.
 
 ## How to reproduce the external control
 
@@ -118,6 +171,17 @@ Conditionally on the same work geometry, prefill file/H2D would be
 payload bytes, **not** necessarily zero time; extent count and selecting
 the rows still cost time. No physical fixed read, latency or new quality
 result is obtained by this calculation.
+
+The same byte count does not imply the same number of reads. The trace
+also checks each dynamic miss against the observed count of contiguous
+file reads. Across the three decode steps, measured dynamic read requests
+were 1,186 / 1,209 / 1,138 (WikiText) and 1,309 / 1,353 / 1,291
+(Shakespeare), identical across caps. The fixed map would require **526**
+per step in either source. In prefill the respective measured dynamic
+counts were 18,924 and 19,930, versus a predicted 526 fixed with retention.
+These are I/O requests, **not** submission syscalls, NAND transactions or
+clock measurements. Count actual requests and completions in the physical
+replication rather than inferring speed from this layout advantage.
 
 Repeat with `scripts/screen_mc1_selector_slot.py DOWN CONFIRM LANG ANCHOR`.
 It revalidates the four archived physical tapes and the two original

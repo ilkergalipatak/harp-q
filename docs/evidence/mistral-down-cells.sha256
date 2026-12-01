@@ -51,3 +51,18 @@ e92552eeab91f4884001164c542178ddf74c1a9bf97e780a1eddbb2c589850ca  full-free4-v1/
 5b8468f1a1b1a6b3d1278f794c2c129f3ea3021853ae8a9742f924806841ebaf  static-mc1-v1/development.tgz
 70a05329450c5091d4665f63bff6d065c79bbd6e0d8563d79f5639c2063e5da6  static-mc1-v1/development.json
 8996f599fead1bb808c022b084769b49220f6aeae23cc86219d668a54e616cf0  static-mc1-v1/linux-tests.log
+# Same-pack fixed calibration versus adaptive selection. WSL GPU 0, 20 original workers.
+2d1abdd365eef69c5d7eca2214c5d5d8e4421234f617be6338915a9e4eadcb4c  static-mc1-v1/external-v1/source.tgz
+00e9331377d0706fa14763364867c88579a487c752d61954edff8b1f46ebaff6  static-mc1-v1/external-v1/audit.tgz
+354039b6deb6c4ba4d02b1bebc2290f3d5a9e3e77393f7f94b11773da477bf72  static-mc1-v1/external-v1/controls.sha256
+77fd253099221f6654c93aee0ba89aa720200f6809a4a32f406c500c2f269b1b  static-mc1-v1/external-v1/controls.json
+c19227304b93265b8876d2ca69ad0e5327406faec6372b6d7e71db0d7288512a  static-mc1-v1/external-v1/scores.sha256
+bbcd0a9fc8ad26717327742a1e336673d288b0f559b814d9e4b4b65013a6ac69  static-mc1-v1/external-v1/verified.json
+f76511c6818b632ac8f1560a6d1b09780ad9962b7ecf71e19049b97aa76f1481  static-mc1-v1/external-v1/replay.tgz
+0d5d9fc06e3aed29512fa9fd4dede251d3a1dd0ccba685cad1cc37eee311521f  static-mc1-v1/external-v1/rechecked-raw.json
+02608ed2af6d822fd93e06f0170219bd5f4d3a130f7ec15f3b5be12141e28834  static-mc1-v1/external-v1/final-linux-tests.log
+# Separate CPU-only pricing from authentic midpoint GPU receipts (not a physical fixed run).
+4351af07a576916e7ad3af26ea78c3bbdb2d62940108eb1b8923827f5cbe7c69  static-mc1-v1/external-v1/slot.tgz
+a848a4d899aaaa8dc599f510f7a76afb1e0ef0efa00e1aa2a71f1aa6e4129690  static-mc1-v1/external-v1/slot-screen.json
+52ec61554751a470acefe51406690c66b3825116cc43f368cdfc8bf198c858f1  static-mc1-v1/external-v1/slot-extents.tgz
+ad1df993bf52bbe53d97dde14b2b1e89fda7e3b78d197fb2c2939ad4e31bdbd0  static-mc1-v1/external-v1/slot-extents.json

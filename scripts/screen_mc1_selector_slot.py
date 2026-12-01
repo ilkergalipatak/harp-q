@@ -28,6 +28,11 @@ def misses(requests):
     return out
 
 
+def cold_extents(requests):
+    return [1+int(np.count_nonzero(np.diff(np.sort(pages)) != 1)) if miss else 0
+            for (_,_,pages),miss in zip(requests,misses(requests),strict=True)]
+
+
 def screen(d, confirm, lang, anchor):
     root = d/'replicate-midpoint-v1'
     prior = read(root/'verified.json', MID)
@@ -54,13 +59,17 @@ def screen(d, confirm, lang, anchor):
         prices = {}
         for policy in ('dynamic','fixed'):
             requests = [(j,parents[j],dynamic[t,j] if policy=='dynamic' else static[j]) for t,j in order]
-            cold = iter(misses(requests)); bills = []
+            extents = iter(cold_extents(requests)); bills = []
             for observed,group in zip(paid,groups,strict=True):
-                count = sum(next(cold) for _ in group)
+                ranges = [next(extents) for _ in group]
+                count = sum(n>0 for n in ranges)
                 require(all(row[4] == BYTES for row in group))
+                if policy=='dynamic':
+                    require(all(n in (0,row[1]) for n,row in zip(ranges,group,strict=True)))
                 saved = (len(group)-count)*BYTES
-                bills.append(dict(misses=count,hits=len(group)-count,file_h2d=[v-saved for v in observed]))
-            require(next(cold,None) is None)
+                bills.append(dict(misses=count,hits=len(group)-count,read_requests=sum(ranges),
+                                  file_h2d=[v-saved for v in observed]))
+            require(next(extents,None) is None)
             prices[policy] = bills
         periods[tag] = dict(measured_dynamic_file_h2d=paid, one_slot=prices)
     require(len(periods) == 4)

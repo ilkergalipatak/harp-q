@@ -148,7 +148,12 @@ toplam üretimi artırıyor mu?
   ilk istek %13,05 / %17,30 gecikti, dolayısıyla aynı %10 sınırı yine
   geçilemedi. Ağırlık paylaşımından doğan kazancı, dinamik kuantizasyonun
   statik seçiciye üstünlüğü olarak raporlamayın. [Aynı MC1 ile sabit
-  seçici kontrolü](MISTRAL_MC1_STATIC_CONTROL.md) bu ikinci iddiayı sınar.
+  seçici kontrolünde](MISTRAL_MC1_STATIC_CONTROL.md) ise aynı ağırlık ve
+  aynı sayfa bütçesinde dinamik seçim WikiText / Shakespeare PPL'sini
+  %0,926 / %1,468 azalttı (tek yönlü %95 üst sınır −%0,726 / −%1,313).
+  Dinamik yol dış Q4'e göre %1 kalite marjını ikisinde de geçti; sabit
+  yol Shakespeare'de geçemedi. Bu dil kalitesi kanıtıdır. Aynı sürümde
+  fiziksel sabit seçiciye karşı gecikme üstünlüğü hâlâ gösterilmedi.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

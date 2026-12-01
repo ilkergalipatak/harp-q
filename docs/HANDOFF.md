@@ -36,10 +36,17 @@ Keep the failure. Unpadded mixed-position MC1 passed eight physical
 qualifications and eight independent clocks' equivalence checks (every
 score bit, ordered page, KV length and forecast byte). Makespan −13.92% /
 −11.33%, first-client completion +13.05% / +17.30%: the joint gate
-still failed. Mac replayed all three reports. Next: the [same-pack fixed
-selector control](MISTRAL_MC1_STATIC_CONTROL.md), not another scheduling
-threshold. Development PPL 18.0697 dynamic vs 18.2406 fixed;
-the fixed MC1 comparator has not yet scored the two full external panels.
+still failed. Mac replayed all three reports. The [same-pack fixed
+selector control](MISTRAL_MC1_STATIC_CONTROL.md) is now complete: 20
+WSL GPU-0 scopes, 65,536 target positions across the two
+sealed panels, exact fresh dynamic and fixed duplicate controls. Dynamic
+vs fixed relative PPL −0.9260% WikiText / −1.4683% Shakespeare; the +1%
+Q4 margin passed on both for dynamic, only on WikiText for fixed.
+Mac exactly replayed controls and all NLLs/decisions; one percentage
+conversion differed by 2.22e−16 percentage points. Use
+`static-mc1-v1/external-v1`; next qualify real fixed-retained vs dynamic
+at 2/4 GiB. Single-slot replay predicts 885 MiB saved in prefill but no
+decode payload saving on these two prompts; fewer extents are not a clock.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
