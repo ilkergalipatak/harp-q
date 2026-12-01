@@ -6,10 +6,19 @@ The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
 outputs matching. Never time this binary. `boundary-v2` and `gate-cause.json`
 isolate a one-word expert gate at layer 5. Repair `77d45fc`, original
-roster rerun `full64-gate8-repair-v1`; six unseen-at-64 prompts + four
+roster rerun `full64-gate8-repair-v1` passed all four arms (640/640 full
+score rows, 15,360/15,360 ordered routes, actual I/O replay in each);
+Mac independently reproduced its report. Six unseen-at-64 prompts + four
 controls registered in `563be30`, WSL `full64-gate8-confirm-v1`. Both
 cohorts must independently pass before clocks. [Marian first-band](MARIAN_SENTENCE_BAND.md)
 failed its development screen; do not open WMT or a GPU trial for that rule.
+GPU-0 services for this checkpoint: `harpq-granite-gate8-confirm` runs the
+independent panel, `harpq-granite-gate8-archive2b` archives then runs the
+1,245 tests, and `harpq-granite-gate8-conditional-clock` attempts the
+eight registered clocks only after both replays, clean Linux tests, and an
+unchanged boot. Do not treat a queued clock as latency evidence. Inspect
+`result.sha256` in each study and `clock-result.sha256` in the repair
+directory; do not restart completed or partially completed periods in place.
 
 The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected
 qualifications and eight separate clocks. Exact single-request score/rank

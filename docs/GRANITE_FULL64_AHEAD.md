@@ -105,3 +105,29 @@ on independent Mac replay. The small `gate-cause.json` came from a separate
 GPU-only intervention after the portable archive was sealed (it is not in
 that tarball). `scripts/granite_gate_cause.py STUDY` reproduces it on GPU 0
 with the locally pinned publisher assets and the 6-GiB oracle scope.
+
+## Same-roster repair: all four admissions pass
+
+Worker `77d45fc`, WSL `context32-v1/full64-gate8-repair-v1`. Reused
+the original oracle bytes, 16-ID prompts and slot maps, without generating
+a replacement reference. Same host, device, precision, context, batch
+and budgets as above. Each of tight S/A and wide S/A independently matched
+640/640 complete score rows (31,457,280 values per worker), 640/640 greedy
+predictions and fed IDs, and 15,360/15,360 ordered eight-expert decisions.
+The per-step I/O replay accepted the actual selected expert, depth, tier
+and transfer; no unselected expert was read. All 384 scored continuation
+steps per arm were included in the traffic counts below.
+
+| Host / tracked GPU cap (MiB) | Paired direct reads | Expert file / H2D bytes, identical S/A | A staged = consumed | Host peak S / A (B) | Tracked GPU peak, S = A (B) |
+|---|---:|---:|---:|---:|---:|
+| 224 / 288 | 64,042 | 95,639,076,864 / 94,028,365,824 | 55,988 | 234,881,024 / 234,881,024 | 292,184,176 |
+| 384 / 320 | 56,315 | 80,585,293,824 / 88,268,636,160 | 49,142 | 386,318,336 / 389,779,456 | 322,855,024 |
+
+The repair changed the oracle-mismatched file bill by **one additional
+direct read** over the scored continuation at each cap, even though every
+greedy token was unchanged. The earlier failing traffic is not the
+corrected reference traffic. This is an on-demand expert test with a
+resident shared bank and device KV, **not** lower PPL, an external-runtime
+comparison, or a latency measurement. [Repair pins](evidence/granite-gate8-repair.sha256).
+Independent Mac replay checked every archived file hash and reproduced the
+WSL four-arm qualification JSON byte-for-byte; it did not execute the model.
