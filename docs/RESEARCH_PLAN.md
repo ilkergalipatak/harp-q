@@ -44,8 +44,11 @@ and both 512-window external panels against original and Q4_K_M. The external
 upper relative PPL limits vs Q4 were +0.030% and −0.353% (margin +1%).
 Its direct-file/pinned-RAM/fused-GPU down projection now matches the CPU
 oracle on two trained layers at every prefix and on both host caps.
-Next qualify the **whole model** in constrained physical inference; do
-not transfer another representation's speed to it.
+The **whole model** then reproduced four greedy tokens per source and
+exact cross-cap outputs. One intra-set rank exchange on WikiText failed
+the strict gate. Isolate the position-0/layer-20 permutation; no external
+clock, no weaker success criterion. The previously excluded Shakespeare
+cohort is now conditionally feasible, not physically validated.
 For MoE, the new [per-request coverage ledger](GRANITE_REQUEST_COVERAGE.md)
 separates the token's sparse selection from a 64-position request's
 broad expert working set; the latter does not imply simultaneous residency.

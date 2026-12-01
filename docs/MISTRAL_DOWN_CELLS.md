@@ -187,3 +187,82 @@ and feasible interval for the physical upper limit. This checks whether
 the **same difficult design** is now compatible with +1%; it is neither
 new held-out evidence nor physical quality measurement. No seed search,
 no relaxed thresholds, no automatic large GPU expansion.
+
+### Full model on WSL GPU 0: tokens match; strict gate fails on one ranking
+
+Six fresh network-isolated, no-swap processes ran to completion: two
+4-GiB dense full-history oracles and four physical workers (two sources ×
+2/4 GiB). Only 16 prompt IDs went into each worker; both physical workers
+independently generated the same four greedy IDs as their source's oracle.
+Each performed 128 MC1 down projections (the 32 registered depths on
+each of four forwards). Actual CUDA-device KV was checked at each step.
+The original down files were not mounted; only the authenticated MC1
+prefixes required by those layers were visible. No weights downloaded.
+
+| Source / both host budgets | Four emitted IDs | Max abs logit error | Max row-relative L2 | Ordered disagreements out of 608 decisions |
+|---|---|---:|---:|---:|
+| WikiText | 297, 272, 28705, 28750 | 1.071e−4 | 5.344e−6 | 1 |
+| Shakespeare | 8527, 9675, 28725, 304 | 4.578e−5 | 2.139e−6 | 0 |
+
+The two physical runs per source matched bit-for-bit on **all 19 ×
+32,000 logits** and 19 × 32 ranked decisions, across caps. Against the
+independent oracle, both had zero greedy disagreements and zero
+substituted pages. WikiText position 0 / layer 20 nevertheless exchanged
+bands **390 and 330 at ranks 32–33**; the selected 59-band set and sorted
+guest file extents were unchanged. This is a reproducible **failure** of
+the registered ordered criterion, not a language-quality failure or
+permission to run the speed comparison.
+
+| Accounted guest file / H2D bytes | 2 GiB host | 4 GiB host |
+|---|---:|---:|
+| 16-position prefill, per request | 5,902,041,088 / 5,788,270,592 | 5,902,041,088 / 5,788,270,592 |
+| Per subsequent decode step (3 per request) | 3,475,251,200 / 3,803,717,632 | 1,697,128,448 / 3,803,717,632 |
+
+More host RAM reduced guest file reads by 51.17% per decode step but did
+not reduce H2D bytes. This is a byte count, not NAND traffic, latency,
+throughput or a whole-client GPU cap. Torch peak **reserved** was
+1,717,567,488 bytes in all physical workers. Recompute with
+`scripts/audit_free_generation.py STUDY RECEIPTS_SHA CONFIRMATION ORIGINAL_MANIFEST --mc1-down`;
+the WSL report and independent Mac replay have identical SHA-256.
+
+**Same-row feasibility, not a physical panel.** On the previously
+registered 64 rows per source, the original / MC1 one-sided upper relative
+PPL vs Q4 was **+0.8131% / +0.5312%** (WikiText) and **+1.1771% /
++0.2090%** (Shakespeare). If every physical row reproduced its dense NLL
+to 0.0001 nat, the MC1 upper bounds would lie in [0.5211%, 0.5412%] /
+[0.1990%, 0.2190%]. Thus the old Shakespeare obstruction does not apply
+to MC1 on the same draw; this neither measures that fidelity nor
+overrides the failed generation gate. Mac and WSL reproduced
+`scripts/forecast_down_physical_cohort.py` byte-for-byte.
+
+**Frozen follow-up:** retain the failed report and rerun only the WikiText
+oracle and 2-GiB physical worker. At positions 0 and 1, layer 20, capture
+the gate, channel permutation, FP64 energies and ordered bands *after*
+selection. Compare identical-input rankers on the GPU and compare the
+dense production widths 16, 17, 18 and 19 with physical prefill 16.
+Require each instrumented path to reproduce its uninstrumented full
+output bits, ordered choices and weight/queue ledger. Do not identify
+the first upstream operation from this ranker probe alone.
+
+The instrumented paths reproduced their uninstrumented logits **bit for
+bit**, all ordered pages, emissions and logical I/O. On the same two
+captured positions × five inputs the two rankers and all four dense
+reduction widths reproduced all 448 FP64 energies and 59 ranks exactly.
+At position 0 the signed energy difference (390 minus 330) was −4.40e−7,
+−2.28e−6, −1.49e−6 and **+3.38e−6** for dense widths 16–19, versus
+−1.19e−6 for physical prefill. Thus the last full-history recomputation
+changed its *own* earlier decision relative to its 16-position prefill;
+the observed swap does not diagnose a different physical packet or
+sorting bug. It does not resolve every possible difference in upstream
+activations. At position 1 the gap stayed around −0.02505 on both paths.
+
+**Secondary time-aligned check (not a replacement primary).** Before
+inspecting these per-position outputs, repeat the two original full-history
+oracles at the same four-token horizon/row-zero prompts. At width 16 save
+all 16 live logits and ordered choices; at 17, 18 and 19 save only the
+new last position. Require the previously sealed final-state archives,
+emitted IDs, inputs and down-plan receipts to reproduce. Compare this
+separate 19-position tape to the already sealed physical runs and to the
+oracle's own final 19-position history, across all 32 layers. Keep the
+original primary failed even if this exploratory comparison passes.
+No second physical workload, no timing gate or speed claim.
