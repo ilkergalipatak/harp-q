@@ -86,3 +86,27 @@ existing model shards with `scripts/build_mistral_cells.py --role down`,
 weight scan, and `scripts/check_down_cell_direct.py PACK SCRATCH CRC_LIB`
 for direct reads on the same filesystem. None of these file checks proves
 low SSD bytes/token or measured inference latency.
+
+### Conditional physical continuation (not a measured result)
+
+Only if the **external** decision passes on both sources, qualify a
+separately identified fused MC1 down projection. Never pass MC1 W6/W8
+digits into the legacy HQRA kernel: signed residual digits and subcell
+indices have different meanings. First compare all four packed prefixes
+with the independent NumPy decode on zero, edge and trained data, GEMV
+and multi-position input. Exercise absent optional files at the actual
+depth returned by the direct reader. No dense weight expansion in the
+fused path and no hidden fallback to BF16 checkpoint weights.
+
+Then, at each existing 2/4-GiB no-swap host limit on WSL GPU 0, take
+**row zero in each existing source**, its first 16 IDs only and four
+greedy emissions (or EOS). Keep the original GPU weight-slot and Torch
+allocator limits (1,008 and 1,728 MiB), row-wise input, active KV on GPU,
+QD64 and the original 59-of-448 up selector. Reference: independent,
+same-candidate dense full-history scores and ranked bands, no future or
+oracle outputs exposed to the physical worker. Require emitted IDs, full
+score max abs ≤0.003 and max row-relative L2 ≤0.0001, identical ordered
+bands, bit-exact results between caps, and exact package/queue receipts
+and actual guest file/H2D bills. Report a rank-only discrepancy separately
+but do not count it as strict success. No clocks, external speed claims,
+or automatic large physical panel if these qualifications fail.
