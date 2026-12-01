@@ -92,6 +92,11 @@ toplam üretimi artırıyor mu?
   açılmadı. Bu, çeviri kalitesi hakkında yeni bir ölçüm değil.
   [Tek gerçek GPU yuvasında](MARIAN_CACHE_HEADROOM.md) her band değişiminde
   kopyalama zorunlu; aynı sıra ve bütçede silme kuralı bu sınırı düzeltemez.
+  [Encoder katmanlarını kaynak başına bir kez yüklemek](MARIAN_STREAMED_ENCODER.md)
+  farklı bir kazanım verdi: 12 cümlede tüm ara çıktılar aynı kalırken yalnız
+  encoder'ın tepe GPU tahsisi 60,13 MiB düştü. Bedeli cümle başına 75,67 MB
+  dosya okuması. Bu bir FP32 yerleşim deneyi, tam çeviride hız/kalite veya
+  toplam VRAM kazanımı değil.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir
