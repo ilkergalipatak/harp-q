@@ -164,6 +164,20 @@ toplam üretimi artırıyor mu?
   sınır +%0,159). Ters sıranın da çalıştırıldığı dört karşılaştırmada
   devam konumlarındaki etkiler sıfırdan ayırt edilemedi. Hibritler için
   eşdeğerlik, dış veri sonucu veya hız kazanımı iddia edilmiyor.
+  Sonraki sekiz ayrı istemde her iki fiziksel yol kendi referansının
+  dört tokenını da verdi. Kararın verildiği andaki **paket sırası** da
+  istendiğinde iki RAM sınırında sabit yol 8/8, dinamik yol 3/8 geçti.
+  Dört istemde yalnız sıra değişti. Shakespeare satır 64'te ise iki
+  konum/katmanda okunan sayfa kümesi gerçekten değişti. Bu yüzden
+  hız karşılaştırması sekiz isteme değil, sadece üçüne uygulanabilir;
+  iki RAM sınırı bağımsız istem sayısını artırmaz.
+  24 yeni zamanlamada sabit yol her üç geçerli istemde de ilk tokenı
+  ve dört tokenın tamamını daha erken verdi. Sonraki tokenların
+  ortalamasında ise 4 GiB'de üç istemin ikisinde **dinamik** yol
+  daha hızlıydı. Shakespeare'deki iki gerçek paket değişimi, aynı
+  aktivasyonda farklı sıralamadan değil, sıralamadan önce oluşan
+  sayısal farktan kaynaklandı. Dört kopyalı tampon tasarımı her
+  istemde %5 aktarım tasarrufu koşulunu karşılamadı; hız deneyi açılmadı.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

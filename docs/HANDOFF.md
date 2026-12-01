@@ -60,25 +60,28 @@ forward (dynamic prompt / fixed continuation) completed the development
 factorial; all paired continuation intervals include zero, not evidence
 of equivalence. Mac replayed both reports bit for bit. See the
 [phase receipts](evidence/mistral-mc1-phase.sha256); WSL child directories
-`static-mc1-v1/phase16-v1` and `cross-v1` inside it. Next: qualify
-the two **pure** selectors on eight predeclared clock prompts at 2/4 GiB
-before timing; no hybrid cutoff search. The new WSL study is
-`static-mc1-v1/external-v1/physical-v1/quarters-v1`. Its first six
-completed scopes (WikiText row 64) matched their references at both
-caps, independently replayed on Mac. Check the existing launcher and
-scope receipts rather than launching a second copy. Partial reports
-do not admit clocks. At the 12-scope checkpoint Shakespeare row 64
-dynamic failed both caps despite matching all emitted IDs (19 rank
-differences, two true set changes); fixed passed both. Mac replayed
-this negative result too. A one-shot WSL follow-up waits on the original
-launcher, then gates fresh clocks on the complete independent audit.
-Check its live process and `followup.log` before starting any work on
-GPU 0. At 24 scopes, both row-192 prompts had one ordering-only
-disagreement and no set change for dynamic at both caps. Four unique
-prompts total; no interim clock eligibility. WSL/Mac replay identical.
-A separate one-shot diagnostic waits for the clock pipeline before
-observing the two true exchanges on Shakespeare row 64 (not a repair
-or a second speed run); see `probe-followup.log`, then `cutoff-probe-v1`.
+`static-mc1-v1/phase16-v1` and `cross-v1` inside it.
+In `static-mc1-v1/external-v1/physical-v1/quarters-v1`, all 48 GPU-0
+qualifications completed. Fixed and dynamic produced all four of their
+own reference IDs on all eight prompts and had identical outputs across
+2/4 GiB host caps. Fixed passed 8/8 ordered-reference gates, dynamic
+3/8. Four prompts had order-only differences. On Shakespeare row 64,
+19 orders differed, including two different page sets. Only WikiText
+64/320 and Shakespeare 448 at both caps were admitted to fresh clocks;
+no retries, relaxed gate or prompt substitution.
+All 24 clocks in `clock-v1` verified on WSL and Mac. On the eligible
+subset fixed improved first-token and whole-request latency in all
+three prompts at both caps. Subsequent-token direction changed with
+budget: at 4 GiB dynamic was faster on two of three.
+`cutoff-probe-v1`: identical gates gave identical GPU ranks/energies;
+natural activation changes exchanged 172/81 then 398/75 at position 8.
+Do not promote the four-span partial-slot design: only 4/16 modeled cells
+passed. There are no pending quarter-study GPU jobs. Next, if pursuing
+the source of the second exchange, test a **single layer-20 intervention**
+on the already rejected development request, against the original
+uninstrumented physical and issued outputs. Keep that intervention out
+of quality or timing claims; broader actual-stream quality and matched
+external-engine latency are still open.
 [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O

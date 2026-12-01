@@ -8,6 +8,13 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
 
+The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
+separates generated output agreement from faithful online packet selection.
+At both host budgets all requests emitted the four reference token IDs;
+fixed passed 8/8 ordered-reference gates and dynamic 3/8. Time only the
+three qualified prompt pairs per budget. Keep the other five in the
+fidelity denominator and in untimed traffic analyses.
+
 At 64 positions the [expanded Granite verification](GRANITE_FULL64_AHEAD.md)
 found that correct generated IDs can conceal wrong full logits and expert
 routes. The original four workers failed and were never timed. The first

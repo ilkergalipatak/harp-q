@@ -568,3 +568,119 @@ This is an engineering screen, not a quality or speed gate: it excludes
 host scatter, directory updates, fencing, authentication and submission
 costs. Reproduce with `scripts/screen_mc1_partial_slot.py QUAL MIDROOT
 CONFIRM LANG QUAL_SHA`. It re-audits the original physical receipts.
+
+### Completed eight-prompt qualification
+
+All 48 fresh GPU-0 scopes completed. At 2 and 4 GiB hard host limits the
+physical scores and page choices were bit-identical across budgets within
+each policy. All physical runs reproduced all four of their own reference
+output IDs. Fixed passed all eight distinct prompts at each cap. Dynamic
+passed **three of eight**, not six independent prompts. In the table,
+differences count position/layer sites against the dense decision **as
+issued**, not disagreements between the fixed and dynamic policies.
+
+| Source, row | Dynamic rank differences | Dynamic set differences | Max absolute logit error | Paired clocks |
+|---|---:|---:|---:|---|
+| WikiText 64 | 0 | 0 | 0.00002626 | both caps |
+| WikiText 192 | 1 | 0 | 0.00004363 | excluded |
+| WikiText 320 | 0 | 0 | 0.00003624 | both caps |
+| WikiText 448 | 1 | 0 | 0.00004673 | excluded |
+| Shakespeare 64 | 19 | 2 | 0.02207565 | excluded |
+| Shakespeare 192 | 1 | 0 | 0.00013447 | excluded |
+| Shakespeare 320 | 2 | 0 | 0.00005209 | excluded |
+| Shakespeare 448 | 0 | 0 | 0.00007486 | both caps |
+
+For each 16-ID prompt, fixed read 4,974,051,328 file bytes and submitted
+4,860,280,832 H2D bytes; dynamic read 5,902,041,088 and submitted
+5,788,270,592. For each subsequent position the two policies had the
+same bill: 3,475,251,200 / 1,697,128,448 file bytes at 2 / 4 GiB,
+and 3,803,717,632 H2D bytes at either cap. Fixed issued 526 optional
+read requests per decode step, dynamic 1,175–1,399. These counters do
+not measure physical SSD or PCIe bus bytes. Maximum PyTorch reservation
+was 1,717,567,488 bytes (not whole-device memory). The timing subset
+is selected by fidelity; it does not estimate latency for all eight.
+
+### Fresh clocks: the first-token effect replicated, the decode effect did not
+
+All 24 eligible GPU-0 clocks passed their own full-score, ordered-page,
+traffic and emitted-token checks; all emitted four tokens. Each entry
+below averages the two reversed repeats within a prompt before giving
+prompts equal weight. Percent change is fixed/dynamic − 1; negative is
+faster for fixed. Times exclude process initialization.
+
+| Host cap, source | Qualified / four | First token, fixed / dynamic (ms) | Change | Later interval, fixed / dynamic (ms) | Change | READY to last token change |
+|---|---:|---:|---:|---:|---:|---:|
+| 2 GiB, WikiText | 2/4 | 8,127 / 9,840 | −17.41% | 1,707 / 1,837 | −7.05% | −13.69% |
+| 2 GiB, Shakespeare | 1/4 | 8,181 / 9,802 | −16.54% | 1,700 / 1,850 | −8.15% | −13.50% |
+| 4 GiB, WikiText | 2/4 | 8,264 / 10,054 | −17.80% | 1,261 / 1,171 | +7.74% | −11.19% |
+| 4 GiB, Shakespeare | 1/4 | 8,319 / 9,964 | −16.51% | 1,337 / 1,275 | +4.85% | −10.59% |
+
+Per-prompt changes (first token / later mean / completion), using both
+repeats: at 2 GiB, WikiText 64: −17.16 / −5.44 / −12.98%; WikiText
+320: −17.66 / −8.64 / −14.40%; Shakespeare 448: −16.54 / −8.15 /
+−13.50%. At 4 GiB: WikiText 64: −18.16 / −5.13 / −14.63%;
+WikiText 320: −17.43 / +22.53 / −7.58%; Shakespeare 448: −16.51 /
++4.85 / −10.59%. Fixed won all first-token and four-token completion
+comparisons but only one of three subsequent-token comparisons at
+4 GiB. Equal decode byte counts do not imply equal latency. This does
+not identify the cause of that reversal, compare an external engine,
+or establish a quality-matched latency advantage.
+
+### Why Shakespeare 64 changed two page sets
+
+The two fresh untimed GPU workers reproduced the original instrument-free
+scores, decisions and logical work. At position 8, both rankers run on
+*either identical captured activation* reproduced every one of the 448
+FP64 band energies and the same 59 ranks on GPU (four layers × two inputs
+× two rankers). These are not exact ties:
+
+| Layer | Natural physical vs issued | Energy(dense-selected) − energy(physical-selected), dense / physical | RMS difference of gate inputs |
+|---:|---|---:|---:|
+| 19 | identical ranks | — | 2.24e−7 |
+| 20 | 172 → 81 at boundary 59/60 | +1.205e−6 / −2.325e−6 | 2.37e−7 |
+| 21 | 398 → 75 at boundary 59/60 | +0.001399 / −0.003333 | 5.98e−4 |
+| 22 | same bands, different order | — | 8.91e−4 |
+
+The observed mechanism is a sign change in the **incoming** band-energy
+margin. The layer-21 input differs more after the layer-20 exchange;
+this observation alone does not establish that reversing only the first
+exchange would prevent the second, or which operation first introduced
+the smaller perturbation. Do not relax the issued-order gate.
+
+**Language consequence, exploratory:** `scripts/score_mc1_prefill_consequence.py
+QUAL MIDROOT CONFIRM LANG QUAL_SHA` scores only the 16 common causal
+prompt positions against their *shifted source-document* targets, never
+the generated continuation or a later full-history recomputation.
+These are 128 target occurrences across the eight previously inspected
+prompts, not two independent panels per RAM cap. On Shakespeare 64
+dynamic, physical minus own issued reference averaged **+0.00005201
+nat/target**; the largest absolute target-loss difference was 0.00069413
+nat at position 8. All other dynamic prompts had a largest target-loss
+difference below 0.000024 nat. That local effect does not certify full
+corpus PPL, long generation stability, or equivalence to Q4. WSL/Mac
+matched all discrete fields; the largest float-field difference was
+9.72e−17 nat (upper bound).
+
+### Partial retention: do not launch the proposed GPU transport
+
+Across all eight dynamic traces at both caps, an idealized one-slot plan
+cut total prefill file payload by 6.88–7.58% with 25.67–30.94% fewer
+source extents. With four permitted destination copies per request, total
+H2D fell only 4.47–5.31%; a single span saved only 1.36–2.20%. The
+four-span plan would issue 1,933–1,952 prefill copies instead of 512.
+Only WikiText 192 and 320 passed the combined ≥5% file/H2D requirement
+at both caps: **4/16 cells**, not all 16. Decode and fixed payload did
+not change. Across 19 positions the dynamic traces touched 287.625–312.75
+MiB of the optional 448 MiB bank (cumulative coverage, not simultaneous
+VRAM). This is trace pricing, not measured throughput or a new runtime.
+Keep the current slot implementation and retain the negative result.
+
+The Mac replay of the full qualification, clocks, three-way history,
+partial-slot screen and portable activation probe matched WSL byte for
+byte. The crossed GPU kernels ran on WSL only. An independent calculation
+from the 24 raw READY/TOKEN streams also reproduced all grouped clock
+means and win counts. The frozen clock checkout ran 1,399 Linux tests:
+one explicit unrelated Marian custom-op skip (the op was not loaded in
+this Mistral environment). Mac regressions with the later descriptive
+prefill helper: 1,406 tests, 33 platform skips, plus native CUDA-off checks.
+[Evidence fingerprints](evidence/mistral-mc1-quarter.sha256).
