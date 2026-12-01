@@ -348,7 +348,17 @@ and 104,784 decoder selections. Hits still authenticated the full frame.
 | Peak host cgroup | 980,455,424 B | 1,046,257,664 B | 1,046,728,704 B |
 
 The first request read all six blocks; each subsequent request read
-only three in the selective arm. Actual additional retained frame bytes
+only three in the selective arm. This is the encoder read minimum for
+this configuration: a source needs six distinct blocks, at most three
+can already be in private RAM, and no GPU block is retained across
+sources. From an empty start the lower bound is
+`6 + 255 × (6 − 3) = 771`. Plain LRU misses because five other blocks
+are accessed between two demands for the same block. The even-numbered
+blocks have no special model importance here: any fixed three reach
+the same byte bound on this cyclic, equal-size access sequence. That
+argument does not transfer to a routed expert trace.
+
+Actual additional retained frame bytes
 were 37,834,752 plus 4,095 B raw alignment allowance. All modes also
 used a separate 12,615,679 B temporary pinned allocation (12,611,584 B
 frame plus 4,095), released at the end of source encoding. All three
@@ -356,8 +366,10 @@ peaked at 300,701,696 B allocated / 329,252,864 B reserved on GPU.
 No encoder reads in decode. Decoder file/H2D remained 1,719,705,600 /
 2,129,723,392 B. The RAM tier therefore cut encoder file demand
 **49.80%** without reducing H2D or changing a model decision. File bytes
-are guest/requested extents, not physical NAND counters. This full-score
-pass was not timed.
+are guest/requested extents, not physical NAND counters. Counting both
+encoder blocks and decoder packets after setup, requested file traffic
+fell from 21,091,098,624 to 11,443,236,864 B (−45.74%); counted H2D
+stayed 21,497,970,688 B. This full-score pass was not timed.
 
 Reproduce with the WMT launcher plus `--host-tier`; replay using
 `scripts/audit_marian_encoder_host.py OUT QUALIFIED_WMT_OUT PERIODS_SHA`.
@@ -383,3 +395,36 @@ gates. Report total ms/source and continuation ms/token descriptively,
 plus round ratios, mean/p50/p95 and paired document intervals (5,000
 draws, seed 620429). These are two temporal repeats on the same GPU.
 A byte-only benefit or failure against either control is not a TTFT win.
+
+### Clock result: fewer reads and a shorter first-token wait, below the joint target
+
+All six WSL2 GPU-0 processes completed. All 256 measured sources per
+period reproduced the qualified token IDs, stop decisions, selected
+packets and decoder traffic; the two warm-ups were verified but excluded.
+Same model, hardware, limits and authentication as the cold host-tier
+gate above. Setup (1.94–2.03 s per process) is outside the timings.
+Every period reached 286.77 MiB allocated / 314 MiB reserved on GPU.
+
+| Streamed placement | Measured encoder reads / period | TTFT mean / median / p95 (ms) | Continuation mean (ms/token) | Translation mean (ms/source) |
+|---|---:|---:|---:|---:|
+| No retained encoder blocks | 1,536 | 63.77 / 63.29 / 67.60 | 6.007 | 467.53 |
+| Three LRU slots | 1,536 | 66.07 / 64.77 / 74.47 | 6.312 | 490.35 |
+| Three selective slots | 768 | 57.52 / 56.96 / 60.94 | 5.944 | 457.10 |
+
+Selective cut mean TTFT by **9.79%** vs no slots (round ratios
+0.9099 / 0.8944; paired document 95% ratio interval [0.8985, 0.9059])
+and **12.93%** vs LRU (0.8882 / 0.8537; [0.8658, 0.8756]). Both pooled
+p95s improved. The first ratio vs no slots exceeded 0.90: the registered
+joint TTFT gate **failed**, despite shorter observed first-token waits
+in both rounds against both controls. Do not tune or repeat this panel
+until it passes. Continuation changes were inconsistent by round against
+both controls; no decode-speed claim. These three paths all stream the
+encoder. This is not a win against a fully resident model or an outside
+engine. The two rounds are not independent hardware replications.
+
+For the half-file warm encoder, actual requested and guest weights after
+setup (encoder + decoder) were 11,405,402,112 vs 21,091,098,624 B.
+H2D remained constant. Reproduce with `scripts/run_marian_full_stream.sh`
+and the WMT source-only view, selecting `--host-clock`; verify with
+`scripts/audit_marian_host_clock.py CLOCK WMT PHYSICAL CLOCK_LEDGER PHYSICAL_RESULT_SHA`.
+Mac reconstructed the exact WSL report from the [pinned raw records](evidence/marian-encoder-host.sha256).

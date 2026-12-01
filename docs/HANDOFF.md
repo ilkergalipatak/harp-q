@@ -55,9 +55,17 @@ separate four-period clock passed replay: TTFT 10.77 → 63.44 ms,
 continuation 5.816 → 5.911 ms, total ms/source +14.71%. This buys
 space, not speed. Under the explicit 336 MiB torch cap, resident failed
 on its first source, stream completed all 256 exactly; both completed at
-448 MiB. CPU replay on both hosts matched. Next: the registered physical
-zero/three-LRU/three-fixed host-tier gate at 336 MiB. Replay forecasts
-1,536/1,536/771 encoder file reads; no physical RAM-tier speed claim.
+448 MiB. CPU replay on both hosts matched. At 336 MiB the three cold
+host-tier runs all passed the same full-score gate: zero / three LRU /
+three selective demand-populated slots needed 1,536 / 1,536 / 771 real
+encoder file reads, with 0 / 0 / 765 private RAM hits. H2D did not
+change; the two three-slot arenas each cost 37,838,847 pinned bytes.
+See the [physical host-tier records](evidence/marian-encoder-host.sha256).
+The registered six-process host clock also finished: mean TTFT (ms)
+zero / LRU / selective = 63.77 / 66.07 / 57.52. Fewer file reads and
+shorter waits, but **no joint ≥10% TTFT win**: forward selective/zero
+was 0.9099. No consistent continuation improvement. Mac reproduced the
+entire result. Keep the byte saving; do not retune on the same panel.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
@@ -81,7 +89,13 @@ guest traffic, unchanged tracked device peaks. Mac reproduced the primary
 and all three position bins from the sealed files. Archive
 `full64-gate8-repair-v1/clock-portable-v1`; use the [clock pins](evidence/granite-full64-clock.sha256).
 [Prompt-conditioned slot placement](GRANITE_PROMPT_SLOTS.md) failed all four
-trace gates; keep the serving map. The [new Mistral systems pair](MISTRAL_FREE16_REPLICATION.md)
+trace gates; keep the serving map. Across the two sealed 64-position
+rosters, [bounded host-admission replay](GRANITE_HOST_ADMISSION.md)
+confirmed that the physically tested fixed map required 10.87–16.15%
+fewer expert file bytes than a simulated LRU of identical size. Even an
+LRU protecting experts already selected this token failed the 5% gate
+against fixed in all four cells. No new MoE latency comparison.
+The [new Mistral systems pair](MISTRAL_FREE16_REPLICATION.md)
 finished all six separate GPU-0 processes in `qconfirm.935ocF/free16-systems-v1`.
 Both requests emitted all 16 reference tokens at both caps; Shakespeare
 at zero-based position 29/layer 28 exchanged band ranks 41–42 (338, 390).

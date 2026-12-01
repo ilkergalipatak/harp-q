@@ -79,3 +79,6 @@ FULL64_GATE8_REPAIR FULL64_GATE8_CONFIRM`, adding `--followup` for
 protection and the byte floor. The exhaustive unit test checks the
 oracle against all cache/bypass choices on short traces. No papers,
 weights, new prompts or calibration parameters were introduced.
+The independent WSL CPU replay returned the same two report hashes as
+the Mac replay; the 1,330-test WSL suite completed without skips.
+See the [study file identities](evidence/granite-host-admission.sha256).

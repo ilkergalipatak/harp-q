@@ -63,6 +63,13 @@ bellekteki uzmanları değiştirmek](GRANITE_PROMPT_SLOTS.md) dört koşulun
 hiçbirinde %5 dosya tasarrufuna ulaşmadı. Ne bu simülasyon ne de tek GPU'daki
 ölçüm Mistral veya Marian için aynı sonucu gösterir.
 
+Granite'te [eşit RAM ile iki uzman yerleşiminin karşılaştırması](GRANITE_HOST_ADMISSION.md)
+da sınırı gösterdi. İki eski GPU panelinin her iki bütçesinde ölçülmüş
+sabit uzman yerleşimi, aynı rotalarda simüle edilen LRU'dan %10,87–16,15
+az dosya baytı istedi. Bu bir ek GPU hız ölçümü değil. O tokenda sırası
+henüz gelmeyen seçili uzmanları koruyan LRU bile sabite göre dört koşulun
+hiçbirinde önceden istenen %5 tasarrufu vermedi.
+
 Bu soru tek kullanıcının token gecikmesinden farklı: aynı anda hazır iki
 istek aynı fiziksel ağırlık önekini istiyorsa, ikinci kopyayı okumamak
 toplam üretimi artırıyor mu?
@@ -106,6 +113,19 @@ toplam üretimi artırıyor mu?
   yerleşik encoder ilk kaynakta durdu; akışlı yol 256/256 kaynağı bitirdi.
   448 MiB sınırında ikisi de 256/256 bitirdi. Bu bir bellek–gecikme
   takasıdır; FP32 kalite denkliği veya cihaz genelinde VRAM iddiası değildir.
+  Aynı 336 MiB sınırında, altı encoder bloğundan 0/2/4'ü yalnız ilk
+  istenişte RAM'e almak da fiziksel olarak doğrulandı. 256 çeviride
+  encoder dosya okuması 1.536'dan 771'e düştü (19,371 → 9,724 GB);
+  aynı büyüklükte üç yuvalı LRU hiç isabet alamadı. GPU'ya taşınan
+  baytlar ve 17.464 tam skor satırı değişmedi. Her iki önbelleğin de
+  ek maliyeti hizalama dahil 37.838.847 bayt sabitlenmiş RAM.
+  [Ayrı altı zaman koşusunda](MARIAN_STREAMED_ENCODER.md#clock-result-fewer-reads-and-a-shorter-first-token-wait-below-the-joint-target)
+  seçici yerleşimde ilk token ortalaması 57,52 ms, önbelleksiz 63,77 ms,
+  LRU'da 66,07 ms oldu. Seçici yol iki turda da hızlıydı; ancak
+  önbelleksiz kontrole göre ilk turdaki %9,01 düşüş, her tur için
+  koyduğumuz %10 eşiğine ulaşmadı. **Birleşik hız koşulu geçilmedi.**
+  Sonraki tokenlar için tutarlı hızlanma yok. Sonuç: akışlı modelin
+  dosya gereksinimi azaldı; tamamen GPU'da duran modeli geçti demiyoruz.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir
