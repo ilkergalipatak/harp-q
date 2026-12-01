@@ -11,3 +11,6 @@ a5ee9ef82c834c983ff8007eda6fb63628038b03a72e0ef1b2a99f9f917329e1  clock-v1/run/p
 c8057a614410cd4243b2806e5646172c822e1bf9d0d71e75d266810ad3965c2e  clock-v1/run/result.json
 6387011521661c4f506bc32437d728157b94a928cbd1159287348c78367f8adf  clock-v1/run/archive-files.sha256
 00e1c47e7f5220a323812ee6a5c59f300d33c1137e9cb51f11ddce0481d36169  clock-v1/run/replay.tgz
+# CPU-only zero/LRU/fixed-admission screen on qualified WMT visits
+0d005491f60ce1d7ccc39f7cd9a02103bde72b61811db2b2ba3561e62063c423  capacity-v1/screen.tgz
+d25278ba104b3bf1cbdd3db90f95a2bb0c58534c5514524847f822e932d4650f  capacity-v1/screen.json

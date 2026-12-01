@@ -273,3 +273,27 @@ the first source has none. Enable a *physical* three-slot test only if
 replay recovers the parent file/H2D receipt at zero slots, and bypass
 meets this cold-start lower bound with ≥45% fewer file bytes than both
 zero and ordinary LRU. A forecast is not measured SSD traffic or TTFT.
+
+**Screen passed on sealed visits, not a physical cache run.** From a cold
+start, three slots with insert-on-miss LRU yielded **zero hits**: each
+new source evicted the tail of the last one before reaching those blocks.
+Retaining only 0/2/4 on first demand attained the exact lower bound of
+771 file reads vs 1,536 for both other policies (−49.80%). Forecast file
+bytes: 9,723,531,264 vs 19,371,393,024; H2D remains 19,368,247,296 B
+for all three, because no encoder weights persist on GPU across inputs.
+The 37,834,752 B of retained host records are an additional capacity
+cost, not free RAM. Replay: `scripts/screen_marian_encoder_host.py
+QUALIFIED_WMT_OUT`; both hosts produced the same digest.
+
+**Next physical gate:** all 256 canonical WMT sources, no warm-up, one
+streamed GPU block, actual 336 MiB PyTorch and 4 GiB no-swap host limits,
+three fresh workers: zero retained host blocks, three LRU slots, three
+fixed-admission slots. Begin cold and never preload; only actual demand
+may populate the bounded private RAM slots. Verify the entire record
+with SHA-256/CRC32C on each use, including RAM hits, so this isolates
+read avoidance from skipped authentication. Charge alignment slack and
+temporary pinned staging separately. Require the full-score receipts of
+the parent, the forecasted counts/bytes and ordered residency source on
+each block, unchanged H2D, no encoder reads in decode and no additional
+GPU weight slots. Only after physical equivalence should a matched TTFT
+clock decide whether read avoidance actually helps. No new weights/data.
