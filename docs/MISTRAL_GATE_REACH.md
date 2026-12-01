@@ -30,6 +30,34 @@ changing which existing tail bits are emitted **cannot** recover original
 weight fidelity at that depth and frozen W4. Neither inequality predicts
 perplexity, speed or improvement from a different codec.
 
+## Result: the existing tail cannot undo W4 scale clipping
+
+All 1,879,048,192 weights across 32 gate projections were checked on the
+WSL CPU; no GPU or text was visible. Each layer reproduced the stored
+actual SSE. Independent summation on Mac reproduced the totals.
+
+| BF16 weight SSE, all gates | W6 | W8 |
+|---|---:|---:|
+| Original pack before scale calibration | 33.5962 | 9.8097 |
+| Calibrated pack, actual stored digits | 46.8168 | 26.8213 |
+| Best possible discrete digits at that calibrated W4 | 46.8168 | 26.3163 |
+| Continuous correction within the same endpoints (lower bound) | 36.0901 | 25.5887 |
+
+At W6 the existing digits already attain the optimum. At W8, allowing
+even a different W6 parent can remove only **1.88%** of the fitted W8
+SSE. The best attainable discrete SSE remains **1.394× / 2.683×** the
+original, and is worse in each of the 32 layers at each depth. Range
+alone accounts for 77.09% / 95.40% of measured W6/W8 SSE. At W8,
+23,913,880 magnitudes above the maximum correction for anchor seven
+(1.27% of all weights) account for 74.89% of the measured SSE just
+through their distance beyond that endpoint.
+
+Do not spend a GPU language run on merely picking different signed
+digits at the same W4 anchor to recover the old W6/W8 weight error.
+This is not a lower bound for another codebook, a different W4 anchor,
+or target-token NLL. [Source and report pins](evidence/mistral-gate-reach.sha256)
+are relative to the WSL `deployment32-v1` directory.
+
 ## Separate weight-only candidate, fixed before its pack is built
 
 Test exactly two existing complete HQRA paths per 128-weight group: the
