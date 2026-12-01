@@ -11,6 +11,16 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 | Sisteme faydası var mı? | Kaliteyi geçen **aynı** sürümle gerçek SSD→RAM→GPU üretimi, iki bütçede aynı dış kontrole karşı ölçüm. | Farklı sürümlerin en iyi hız ve kalite değerlerini birleştirmek |
 | Aktarılabiliyor mu? | Klasik yoğun Transformer ve farklı eğitilmiş MoE'de tam model deneyleri; ikinci GPU/depolama yapılandırması. | Aynı mimariyi başka hosta kurmak veya sentetik iz oynatmak |
 
+**Son dış kontrol:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
+geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü
+üst sınır WikiText'te +%1,116, Shakespeare'de +%0,769; sürekli dinamiğe
+göre iki ortalama da kötüleşti. [Kural ve tüm sonuçlar](MISTRAL_WINDOW_POLICY_FLOOR.md).
+Yeni seçim eşiği denemek yerine bir sonraki adayın *aynı bayta ne kadar
+bilgi kodladığını* geliştirme verisinde sınayacağız. Granite'te ise her
+adımda uzmanların yalnız dörtte biri seçilse de 64 konumda ortalama
+uzman paketi baytlarının %89,12'sine dokunuldu. [Bu oran](GRANITE_REQUEST_COVERAGE.md)
+aynı anda gereken bellek değildir; Marian için de bir tahmin değildir.
+
 ## İki hazır istek: mimariler arası sınır
 
 **Tek istek için en güçlü ölçüm farklı bir mekanizmadan geliyor.**

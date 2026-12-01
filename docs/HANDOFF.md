@@ -30,9 +30,20 @@ Both requests emitted all 16 reference tokens at both caps; Shakespeare
 at zero-based position 29/layer 28 exchanged band ranks 41–42 (338, 390).
 Identical page sets/physical sorted extents, but ordered gate **failed**.
 Use `ordered/verified.json`, not the set-only preliminary boolean; Mac
-replay exact. No paired speed test for this cohort. Next: same-input
-activation/energy witness; no open GPU clock or new download. WSL latest
-1,255/1,255 tests; Mac 30 Python and 20 native platform skips. Do not
+replay exact. No paired speed test for this cohort. The GPU-0 same-input
+witness is complete: both rankers give identical energies on either captured
+gate. A small upstream activation difference flips the order, not the set.
+The [prefix-only Mistral quality choice](MISTRAL_WINDOW_POLICY_FLOOR.md)
+passed development, then failed both external sources against always
+dynamic: stop this selector and leave the remaining chunks unopened.
+The [Granite cold request ledger](GRANITE_REQUEST_COVERAGE.md) reconciles
+both admissions and budgets: 89.12% mean unique expert bytes at 64 positions,
+12.09× / 10.26× cumulative-to-unique reads, not simultaneous residence.
+Source `71e4bf4`, WSL `full64-gate8-repair-v1/clock-portable-v1/cold-union-v1`.
+WSL 1,264/1,264 tests; Mac 30 Python and 20 native platform skips.
+For the next dense experiment, change the residual representation on development
+data under the existing aligned byte budget; keep policy and page count fixed
+to separate encoding from selection. No open GPU clock or download. Do not
 redirect to native Ubuntu or restart completed periods in place.
 
 The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected

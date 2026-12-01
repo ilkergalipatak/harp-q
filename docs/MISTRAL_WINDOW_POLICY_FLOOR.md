@@ -100,3 +100,29 @@ chosen loss < dynamic, and upper chosen/Q4 relative PPL ≤+1%. Passing
 would authorize a wider check, not show population noninferiority.
 Report both sources on failure and don't redraw. These are compressed
 reference paths on known histories, not a deployed dual-prefill service.
+
+**External result: stop this selector.** Both prefixes were sealed before
+either suffix run. Both full workers reproduced the original losses and
+page selections for both arms. Each row below has 64 requests and 3,136
+scored suffix targets. A negative relative PPL change favors the chooser.
+
+| Source | Fixed choices | Wins / ties / losses vs dynamic | Strata won vs dynamic | Relative PPL vs dynamic (95% upper) | Relative PPL vs Q4_K_M (95% upper) |
+|---|---:|---:|---:|---:|---:|
+| WikiText | 18 | 9 / 46 / 9 | 2/4 | +0.0064% (+0.1226%) | +0.8595% (**+1.1156%**) |
+| Shakespeare | 9 | 4 / 55 / 5 | 1/4 | +0.0766% (+0.1460%) | −0.3166% (+0.7690%) |
+
+Signed mean NLL differences (nat/target), in original stratum order:
+
+| Source | Comparator | Overall | Four contiguous groups of 16 requests |
+|---|---|---:|---|
+| WikiText | Dynamic | +0.000064 | −0.000806, +0.001187, −0.001465, +0.001340 |
+| Shakespeare | Dynamic | +0.000765 | +0.000156, −0.000094, +0.001581, +0.001419 |
+| WikiText | Q4_K_M | +0.008558 | +0.012761, +0.009576, +0.006094, +0.005802 |
+| Shakespeare | Q4_K_M | −0.003171 | +0.007541, −0.003114, −0.025127, +0.008017 |
+
+The Q4 margin held on this Shakespeare chunk but not on WikiText;
+neither source improved on always dynamic by mean suffix loss. Do not
+open the remaining chunks, adjust the threshold, or time this chooser.
+The original external logits were verified on WSL; independent Mac replay
+of the sealed per-target exports and both policy receipts reproduced the
+same decision byte-for-byte. [Evidence pins](evidence/mistral-prompt-first.sha256).

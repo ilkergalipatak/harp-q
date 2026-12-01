@@ -32,7 +32,15 @@ activation both rankers reproduced every energy and rank on GPU 0: the
 discrepancy is upstream of the selector. The independent [whole-window
 quality bound and causal development screen](MISTRAL_WINDOW_POLICY_FLOOR.md)
 address the harder external question without treating this permutation
-as a language-quality loss.
+as a language-quality loss. Its subsequent prefix-only selector failed
+the registered two-source external test. Do not sweep more confirmation
+chunks. Next dense question: can a different residual encoding improve
+development NLL under the same aligned packet bytes and **unchanged**
+selection policy? Before confirmation, verify every executable prefix,
+base-only fallback, and full-model loss independently of local tensor MSE.
+For MoE, the new [per-request coverage ledger](GRANITE_REQUEST_COVERAGE.md)
+separates the token's sparse selection from a 64-position request's
+broad expert working set; the latter does not imply simultaneous residency.
 
 At [post-first-token arrival](GRANITE_STAGGERED.md) Granite saved real
 file/H2D bytes in both budgets, but wide throughput lost in one order
