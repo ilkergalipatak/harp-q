@@ -1,5 +1,6 @@
 import unittest
 import tempfile
+import importlib.util
 from hashlib import sha256
 from pathlib import Path
 import numpy as np
@@ -47,6 +48,15 @@ class GateScale(unittest.TestCase):
         self.assertEqual(check_gate_reads(m,bill),640)
         for invalid in ({}, {**bill, next(iter(GATES)):28}, {**bill,'other':0}):
             with self.assertRaises(ValueError): check_gate_reads(m,invalid)
+
+    def test_replay_rejects_partial_ledger_before_opening_data(self):
+        path=Path(__file__).resolve().parents[1]/'scripts'/'audit_mistral_gate_scale.py'
+        spec=importlib.util.spec_from_file_location('gate_auditor',path)
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'receipts.sha256').write_text('0  control/result.json\n')
+            with self.assertRaisesRegex(ValueError,'evidence mismatch'):
+                mod.audit(root,None,None,None)
 
     def test_sealed_stage_files_and_missing_leaf(self):
         from harpq.mistral_gate_scale import pack_matrix

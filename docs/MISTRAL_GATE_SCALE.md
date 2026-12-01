@@ -29,3 +29,11 @@ the I/O scheduler or precision allocation.
   replacement). Also require nonpositive mean change on all 64 positions.
   Report first 16 separately. No grid using these outcomes, no claim of
   independent publication quality, no change to release defaults.
+
+Secondary, descriptive only: reuse the already scored full-GPU llama.cpp
+Q4_K_M on these **same development IDs**. Verify both 32-window raw files
+against their sealed reports and derive the shifted per-target losses. Show
+both HARP arms against this control on prompt, suffix and full context;
+do not substitute it for the registered primary or label it held-out.
+The panel is `qlayer.cxf0UF/micro-panels/dev.npy`, **not** the identically
+named file in `panels/`. Only the registered SHA is accepted.
