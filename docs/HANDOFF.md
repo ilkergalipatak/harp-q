@@ -62,12 +62,18 @@ tracked device allocation. The independent eight-prompt repeat also passed
 Mac replay exact. The [counterbalanced crossover](GRANITE_BALANCED_CAPS.md)
 then passed every adjacent pair: tight/ahead mean 14.12–16.54% and p95
 18.43–21.65% lower than wide/serial, despite more file traffic.
-WSL `context32-v1/balanced-caps-v1`. The [64-key admission](GRANITE_CONTEXT64_ADMISSION.md)
-failed QK on 17 late widths and AV on all 32 late widths. Both budgets
-returned identical bits; do **not** launch a context-64 full-model clock.
-Next address the AV reference dispatch change and QK reduction order,
-then independently re-admit. WSL `context32-v1/attention64-screen-v1`.
-No WSL GPU job outstanding. WSL 1,220/1,220 tests; Mac 30 Python and
+WSL `context32-v1/balanced-caps-v1`. The [initial long product screen](GRANITE_CONTEXT64_ADMISSION.md)
+failed; its [reduction repair](GRANITE_CONTEXT64_REPAIR.md) passed both
+seeds and short controls. The [causal chain](GRANITE_CAUSAL64.md) then
+exposed one RoPE coefficient at position 49 (zero-based). Reciprocal
+multiplication repaired it: 3,686,400 words exact with appended-only KV.
+The [trained 64-position pilot](GRANITE_FULL64.md) now passes on both caps:
+two 16-ID prompts × 48 greedy continuation IDs, 128 exact full score rows,
+3,072 exact ordered routes and independently replayed expert file/H2D trace
+per budget. WSL `context32-v1/full64-pilot-v1`. This is not a full-model
+speed or language-quality measurement. Qualify additional prompts before
+counterbalanced serial/read-ahead clocks at this length.
+No WSL GPU job outstanding. WSL 1,231/1,231 tests; Mac 30 Python and
 20 native platform skips. The [Marian same-layer screen](READ_AHEAD_TRANSFER.md)
 has only 1.99% / 1.98% ideal matched headroom on existing profile orders;
 do not implement that particular overlap on this evidence.
