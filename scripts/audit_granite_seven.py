@@ -1,8 +1,9 @@
 """Pin all 14 detailed qualifications before timing, replay each independent scope."""
+import argparse,json
 from pathlib import Path
 from audit_granite_live_ready import OLD,observe,read,require,ledger
 from run_granite_live_ready import PANEL,digest
-from harpq.granite_seven import EXE,jobs,tag
+from harpq.granite_seven import EXE,jobs,tag,summarize
 
 def names(clock):
     return [f"{b}/{tag(h,a,i)}" for h,b,i,a,_ in jobs(clock)]
@@ -30,3 +31,28 @@ def admitted(study,pin):
     require(q["prior"]==OLD and q["panel"]==PANEL and q["binaries"]==EXE and q["exact"] is True and
             set(q["workers"])==set(names(False)) and digest(study/"receipts.sha256")==q["ledger"],"unqualified panel")
     return q
+
+def report(study,qpin,cpin):
+    q=admitted(study,qpin);require(q==qualification(study,q["ledger"]),"qualified workers differ")
+    last=max(row["interval"][1] for row in q["workers"].values())
+    workers=replay(study,cpin,True,last,{row["group"] for row in q["workers"].values()})
+    cells={b:{} for b in EXE}
+    for h,b,i,a,rev in jobs(True):
+        row=workers[f"{b}/{tag(h,a,i)}"]
+        baseline=q["workers"][f"{b}/{tag(h,'paired',None)}"]
+        require(row["emitted"]==(baseline["emitted"][::-1] if rev else baseline["emitted"]),"wrong stop")
+        if a=="paired":
+            require(row["reads_file_h2d_guest"][:3]==baseline["reads_file_h2d_guest"][:3]
+                    and row["shared"]==baseline["shared"] and row["mixed"]==baseline["mixed"],"wrong expert path")
+        cells[b][h,a,rev]=row
+    budgets={b:summarize(x) for b,x in cells.items()}
+    return dict(qualification=qpin,clock=cpin,excluded_exploratory_pair=0,budgets=budgets,
+                joint_pass=all(b["passes"] for b in budgets.values()),exact=True,
+                clock_scopes=len(workers),qual_scopes=len(q["workers"]),
+                peaks={b:{k:max(v[k] for key,v in workers.items() if key.startswith(b+"/"))
+                          for k in ("host_peak","device_peak")} for b in EXE},external_claim=False)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("study",type=Path)
+    p.add_argument("qualification");p.add_argument("clock");a=p.parse_args()
+    print(json.dumps(report(a.study,a.qualification,a.clock),sort_keys=True,allow_nan=False))
