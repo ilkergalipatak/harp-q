@@ -11,13 +11,16 @@ yönlü %95 üst sınırlar sırasıyla −%1,365 ve +%1,562. Birleşik kısa
 istem testi geçmedi. Tamamı GPU'da duran Q4 burada yalnız kalite
 kontrolü; bütçe eşitliğini veya hız üstünlüğünü göstermiyor.
 
-[Ardışık decode kontrolünde](MISTRAL_MC1_DECODE_HISTORY.md) her
-kaynaktan bir istemde 48 adım boyunca KV GPU'da kaldı. Eş-geçmişli
-Q4'e göre göreli decode PPL −%2,19 / −%2,13; her adımda dosyadan
-3,475 GB ve hosttan GPU'ya 3,804 GB. Bu iki istem mekanizma kanıtı;
-genel kalite veya hız kanıtı değil. Diğer projeksiyon yükleri dosya
-baytlarının %98,22'si olduğundan yalnız seçili ek sayfaları önbelleğe
-almanın bu iki iş yükünde giderebileceği okuma miktarı sınırlı.
+[Tam ardışık decode paneli](MISTRAL_MC1_DECODE_HISTORY.md) ilk iki
+istemdeki olumlu yönü tekrarlamadı. 64 istem, toplam 3.072 eş-geçmişli
+decode hedefinde Q4_K_M'ye göre göreli PPL WikiText'te **+%1,545**,
+Shakespeare'de **+%0,302**; tek yönlü %95 üst sınırlar **+%3,070**
+ve **+%1,974**. İkisi de +%1 koşulunu sağlamadı. KV bütün adımlarda
+GPU'da kaldı; her adımda dosyadan 3,475 GB ve hosttan GPU'ya 3,804 GB
+ağırlık taşındı. Burada doğrulanan, gerektiğinde yükleme mekanizmasıdır;
+genel kalite veya hız üstünlüğü değil. WikiText farkının büyük kısmı
+yoğun referansta da var. Sonraki kalite değişikliği geliştirme verisinde
+sınanmalı. Daha az bayt okuyan başka bir sürümün kazancı bu modele yazılamaz.
 
 **Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
 makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik

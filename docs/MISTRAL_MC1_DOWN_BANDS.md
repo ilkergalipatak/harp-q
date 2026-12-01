@@ -197,3 +197,29 @@ The [co-ready prompt qualification](MISTRAL_MBL1_PREFILL.md) in turn
 found only 0.11% less dynamic file data than **one full sidecar per
 group** at width 12, despite 83.37% less than twelve isolated reads.
 Never count that 83.37% as a gain over a proper grouped dense baseline.
+
+## Completed development and GPU qualification
+
+On WSL2 RTX 4090 GPU 0 the full-leaf control reproduced the archived
+64 development-window losses and up selections. The 112/224 candidate
+then used exactly 112 bands at each of 4,096 positions in each of the
+32 down projections. Against **full MC1**, mean ΔNLL was +0.0055243
+nat/token (+0.554% relative PPL); the registered one-sided upper was
++0.0074091 nat/token (+0.744%). This **passes the +1% development
+margin with a cost**, not a quality improvement. It is a dense numerical
+oracle on the WikiText training split. It did not measure physical
+savings or beat an external quantizer. Mac recomputed the gate from
+both arms' raw target-loss matrices and the pinned original control.
+
+The admitted two-matrix CUDA worker then ran 96 selected-leaf cases
+and four missing-leaf fallbacks. The 100 × 4,096 outputs matched the
+independent FP64 references at the frozen mixed tolerance
+(`atol=3e-5, rtol=2e-5`, max absolute error 0.00010850). Every
+selection and read interval matched its receipt. Totals across these
+operator calls: **4,500,357,120 file B**, **4,466,802,688 weight H2D B**
+and **23,296 route D2H B**. Mac recomputed the GPU report byte-for-byte
+from the raw output array, reference, requests and manifest; see
+[fingerprints](evidence/mistral-mc1-down-bands.sha256).
+There is no full-model physical timing here. The separate
+[external MC1 decode gate](MISTRAL_MC1_DECODE_HISTORY.md) failed on both
+sources and is not superseded by this experiment.

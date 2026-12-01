@@ -39,6 +39,55 @@ corpora. Report host/GPU charge, file, H2D and read extents per decode.
 Keep the costly jobs serial, isolated and bounded to WSL GPU 0. No new
 assets, multi-GPU, public benchmark, or latency clock.
 
+### Final decision: streaming verified; neither source meets the quality margin
+
+All **64 requests** completed on RTX 4090 GPU 0 under WSL2/ext4. The
+primary comparison is HARP MC1 minus llama.cpp Q4_K_M, with identical
+16-token prefills and 48 single-token, source-fed forwards per request.
+Both Q4 run orders agreed bit-for-bit. A positive PPL difference is worse
+for HARP. The one-sided upper bound must be **at most +1% on each source**.
+
+| Decode only (1,536 targets/source) | Mean NLL HARP / Q4 | Relative PPL | Registered 95% upper | Prompts with lower HARP NLL |
+|---|---:|---:|---:|---:|
+| WikiText | 2.526354 / 2.511023 | +1.545% | +3.070% | 10/32 |
+| Shakespeare | 2.647596 / 2.644580 | +0.302% | +1.974% | 12/32 |
+
+**Do not advance this version on the external decode-quality criterion.**
+The two favorable sentinels below did not predict the full-panel result.
+The Shakespeare point estimate is inside the margin but its bound is not;
+failure to establish noninferiority is not proof that the population loss
+exceeds +1%. These are reused texts, not a document-held-out publication test.
+
+The paired shape diagnostic distinguishes weights/policy from execution
+shape without changing the primary decision. On the same suffixes, the
+dense HARP−dense Q4 mean ΔNLL was +0.015723 / +0.000765 (Wiki/play).
+Streamed HARP−dense HARP was −0.000011 / −0.000023. Incremental
+Q4−dense Q4 was +0.000381 / −0.002274. Subtracting the last term gives
+the observed HARP−Q4 differences (+0.015331 / +0.003016). The WikiText
+gap was already present in the dense control. This comparison does not
+identify a particular faulty matrix or establish that every token is
+insensitive to execution shape. Enumerating all eight-block resamples
+gave upper PPL +3.051% / +1.996%, confirming the same decision.
+
+Over the **3,072 actual decode steps**, all 64 KV tensors remained on
+GPU; HARP requested 3,475,251,200 weight-file B and 3,803,717,632 H2D B
+per step. All per-layer selected-run counts reconciled (3,855,241
+completed ranges). Linux process read accounting differed only once,
+by +69,632 B. The highest HARP cgroup peak was 2,055,331,840 B under
+2 GiB/no swap. Torch reserved 1,742,733,312 B, not total client VRAM.
+Q4 had 33/33 layers resident and is a **quality** comparator, not a
+matched-memory latency baseline. No free-generation or speed claim.
+
+Mac replayed the full primary WSL report from authenticated raw data.
+The second likelihood method on **both** systems checked all 4,096
+paired positions (prefill included only for integrity); its maximum
+discrepancy was 8.89e−15 nat or less. See the
+[receipt hashes](evidence/mistral-mc1-decode-history.sha256).
+The [112-band development test](MISTRAL_MC1_DOWN_BANDS.md) is separate:
+it compares against full MC1 on training-split windows, not against Q4.
+Even a pass there cannot overturn this result. Diagnose dense quality
+on development inputs; do not use these test histories to tune weights.
+
 ### Qualification result (two prompts, not the expanded endpoint)
 
 On WSL2/ext4 GPU 0 (RTX 4090, driver 610.88, PyTorch 2.7.1+cu126,
@@ -110,15 +159,15 @@ raw tree and its WSL `verified.json` at `DEP/history64-v2`. The portable
 auditor re-derives both rows from raw outputs; it allows 1e−12 absolute
 round-off only between already verified floating summaries. Types,
 discrete fields, source hashes, FP32 bit checks and all packet/KV
-checks remain exact. The running WSL job retains the frozen overlay.
+checks remain exact. The completed WSL job used the frozen overlay.
 
 **Partial replay cache, not a quality result.** The first 48 *additional*
 workers (rows 23 through 391, both sources; excludes the two row-7
 sentinels) are already on Mac in `build/mc1-history-panel-replay-v2/`.
 Their 192 regular files contain only per-worker JSON and score/choice
-archives. Use these files once the final WSL ledger authenticates them;
-only the remaining 14 workers, Q4 controls and final receipts still
-need transfer. Do not substitute the partial replay for the final audit.
+archives. The final WSL ledger authenticated these files; the remaining
+14 workers and Q4 controls were transferred separately for the full
+Mac replay. The partial replay alone is not the final audit.
 
 Against their earlier physical short runs, all 24,576,000 prefill FP32 score
 bit patterns and all 11,599,872 ordered page IDs matched. On the same
@@ -159,8 +208,8 @@ This is a numerical witness, not an additional statistical test.
 On the two published prompts, all 128 paired positions (96 decode)
 agreed; max deviation was 3.56e−15 nat or less on both Mac and WSL.
 These prompts alone do not produce a panel bound. The WSL CPU worker
-in `deployment32-v1/raw-odds-v1` waits for the original panel supervisor;
-only a successful check of the complete report publishes `full.json`.
+in `deployment32-v1/raw-odds-v1` completed and published `full.json`
+after checking the entire sealed report.
 For Mac replay, the verified first 48 workers above are followed by
 `history-replay-transfer-v1/tail-14.tar`. Once the WSL arithmetic check
 passes, `raw-odds-v1/delta.tar` contains the final report, ledger and Q4
@@ -217,8 +266,8 @@ sentinels alone. On WSL use the **version-matched** package in
 with the newer script and exited on import before scoring).
 The 48 floating fields of the Mac and WSL baseline reports agreed to
 2.23e−16 absolute; see [evidence](evidence/mistral-mc1-decode-history.sha256).
-The one-shot WSL CPU worker waits on the real panel supervisor before
-publishing `history-shape-v2/final.json`; a missing report is not a verdict.
+The one-shot WSL CPU worker published `history-shape-v2/final.json`
+after the original panel sealed; Mac independently reproduced the decomposition.
 
 ### Which WikiText articles do these histories cover?
 

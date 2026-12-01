@@ -1,6 +1,15 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
+**failed the +1% external quality margin on both sources**. WikiText:
+mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /
++1.974%. All 3,072 decode steps retained CUDA KV and reconciled the
+registered read bills. WSL and Mac both reproduced the gate, including an
+independent arithmetic check. Do not restart the three completed jobs
+or use these disclosed test rows for tuning. Investigate the dense
+quality gap on development data at fixed bytes, then qualify any new
+candidate before a genuinely unseen evaluation. No new data authorized here.
 In the [MBL1 prompt read](MISTRAL_MBL1_PREFILL.md), sharing two existing
 matrices' leaves passed 288 independent row-identity checks on WSL.
 At width 12 the dynamic union was 895 of 896 possible bands over four
@@ -8,13 +17,10 @@ groups. It saved just 0.11% against one full sidecar per group, not
 half the bytes. Price prefill separately from width-one decode.
 Use `down-band-screen-v1/prefill-union-v1/work/verified.json`; no GPU
 clock or new model quality result.
-For the [matched-history study](MISTRAL_MC1_DECODE_HISTORY.md), the
-separate CPU sensitivity worker in `deployment32-v1/history-shape-v2`
-waits for the live panel supervisor. Use `wait.pid` with a process check.
-Its existing `baseline.json` is dense reference only, not incremental
-quality (exact upper +3.0194%/+1.8751%). Only `final.json` includes
-the paired execution-shape identity; the primary quality verdict is
-still `history64-panel-v2/verified.json`.
+The primary Mistral record is `history64-panel-v2/verified.json` under
+`deployment32-v1`; `history-shape-v2/final.json` attributes execution
+shape, and `raw-odds-v1/full.json` checks likelihood arithmetic. The
+Mac raw replay is in `build/mc1-history-panel-replay-v2`.
 The [exact-range storage queue](MISTRAL_MBL1_QUEUE.md) passed the
 96-request/4-missing WSL qualification. Mac replayed the receipt
 byte-identically: same 705,822,720 file bytes, same 5,450 body reads,
@@ -27,21 +33,13 @@ dynamic final-stage selection had 50.4%/54.1% of equal-quota static SSE
 (WikiText/Shakespeare). WSL/ext4 actually read 7,352,320 bytes per
 matrix on 96 isolated requests, with all selected bytes and eight full
 output replays verified. Whole-token savings (file −6.87%/−14.06%;
-H2D −6.17% both) remain modeled. Keep both independent experiments:
-`deployment32-v1/history64-panel-v2` (unchanged long GPU panel) and
-`deployment32-v1/down-band-screen-v1` (CPU screen, `files-v1` storage
-qualification). Only run the registered development quality candidate
-after the first job seals and the archived MC1 development control
-reproduces. Its WSL supervisor in `down-band-screen-v1/dev-after-history-v1`
-passed preflight and is waiting on that exact panel process. Do not
-relaunch either job on the basis of a missing score file alone. No new
-models, new corpus, or clock.
-In `down-band-screen-v1/compact-device-v1` the SM89 sparse GEMV built
-offline. A real ext4 worker, blind to original final frames and oracle
-outputs, verified 400 CPU dot values across 96 selected and four
-missing-leaf calls. The GPU worker waits for the complete development
-quality decision; no claimed device outputs or timings before admission.
-Use its `gpu-supervisor.pid` with a process check and `gpu-dispatch.log`.
+H2D −6.17% both) remain modeled. The separate 112-band development
+quality test completed: +0.554% mean PPL, +0.744% upper **versus full
+MC1**, within the registered margin. The subsequent two-matrix GPU check
+passed all 409,600 scalar comparisons, including four missing-leaf cases.
+Both results replayed on Mac. Use `down-band-screen-v1/dev-after-history-v1`
+and `down-band-screen-v1/compact-device-v1/gpu`. Neither is an external
+quality result, a full-model physical band run or a latency clock.
 The [Granite flat control](GRANITE_FLAT_CONTROL.md) qualified all 768
 selected projection outputs against two no-retention controls on GPU 0.
 Original framed file / single W8 / dual flat W6-W8: 291 / 306 / 252 MiB

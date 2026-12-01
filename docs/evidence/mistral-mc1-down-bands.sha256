@@ -22,3 +22,9 @@ d09abfdb91df4f31bd087821d43d5725da0937bb3ddd9bc9950333d0533dbfab  down-band-scre
 15509f9dfa07165a845fa87bbbe31a3e5bac4eebf0dfb41dd028fde1315d07b6  down-band-screen-v1/prefill-union-v1/worker.tgz
 d63fc11cb6bd2685dbd6913be289a9eb7fad2db9fbadae279e0bf05e4ee73c47  down-band-screen-v1/prefill-union-v1/work/raw.json
 d12d5eb4375002ebf2587539bf73355b490f8cea0a1fc3b45b613669ab9ceda8  down-band-screen-v1/prefill-union-v1/work/verified.json
+01ecead1e599292baee6f3e7851d18152f66976210d0b5e4249ad2ed0646a9f8  down-band-screen-v1/dev-after-history-v1/receipts.sha256
+4eb3e997702fdf912304742316a881745aa76bd862ddeaa2e6c1b210f4b3b2bf  down-band-screen-v1/dev-after-history-v1/control/verified.json
+09f166a637b2569e1df98d64459155dfbf2c453d4b92ee13ecdfa812930b6c97  down-band-screen-v1/dev-after-history-v1/half/verified.json
+bd69b031fef3f09a3429ee5bcb4018d9312151b0cf430fa435d3023f8eef0b9c  down-band-screen-v1/compact-device-v1/gpu/receipts.sha256
+12dafad6ab151c5b3fa55bf18558cecc9101f91acccddced8cb2b3025055d393  down-band-screen-v1/compact-device-v1/gpu/verified.json
+4a3e4e7fcfc3a514280bf8fdf0059e1c2966b108bd8d65c1106b96590d7b3a51  raw-odds-v1/band-results.tar
