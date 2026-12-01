@@ -16,6 +16,12 @@ reproduces. Its WSL supervisor in `down-band-screen-v1/dev-after-history-v1`
 passed preflight and is waiting on that exact panel process. Do not
 relaunch either job on the basis of a missing score file alone. No new
 models, new corpus, or clock.
+In `down-band-screen-v1/compact-device-v1` the SM89 sparse GEMV built
+offline. A real ext4 worker, blind to original final frames and oracle
+outputs, verified 400 CPU dot values across 96 selected and four
+missing-leaf calls. The GPU worker waits for the complete development
+quality decision; no claimed device outputs or timings before admission.
+Use its `gpu-supervisor.pid` with a process check and `gpu-dispatch.log`.
 The [Granite flat control](GRANITE_FLAT_CONTROL.md) qualified all 768
 selected projection outputs against two no-retention controls on GPU 0.
 Original framed file / single W8 / dual flat W6-W8: 291 / 306 / 252 MiB

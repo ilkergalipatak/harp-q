@@ -148,3 +148,44 @@ First check the shared packed word calculation on CPU at output rows
 only admit the GPU qualification after the previously registered
 development quality gate passes. No relaxations, language scores, latency
 timing or additional data in this qualification.
+
+**Verified before the GPU gate.** The WSL offline build produced a
+standalone SM89 shared library (CUDA 12.9 / G++ 12, no GPU mounted).
+`mc1_band_word.hpp` is compiled into both the host check and the CUDA
+kernel. Mac and WSL focused tests reconstructed every synthetic weight bit
+at both refinement depths with no, partial and complete leaves. Mac:
+1,430 Python tests, no failures, 34 explicit skips; native CTest no
+failures, CUDA disabled. Neither compilation nor a host test is a CUDA
+result.
+
+On WSL the full-frame process sealed 100 independent × 4,096-output FP64
+reference vectors. A separate network-isolated, 2-GiB/no-swap worker
+could see the five required lower-stage files in total, never the two
+original high-stage files or the reference vectors. It made 100 real
+guest direct-read calls at the **projection** level (multiple file operations
+per projection), 96 with 112 chosen bands and four with the optional file
+absent. The four boundary rows per projection (400 FP64 dots) matched
+to a maximum absolute error of 2.78e−16. Complete prefix plus selected
+leaf requests totaled 4,500,357,120 bytes across these repeated fixtures;
+zero GPU/H2D, peak cgroup memory 119,607,296 bytes. Only the future
+GPU qualification compares all 409,600 values. All weights and both
+reference arrays remain on WSL. Its conditional supervisor waits on
+`dev-after-history-v1`, not on the sign of an interim score: see
+`compact-device-v1/gpu-dispatch.log` and eventually either
+`gpu/verified.json` or `gpu-not-admitted.txt`.
+
+**Read-count tradeoff, not latency.** The current direct reader uses one
+whole-file `readinto` per missing stage. Replacing the last-stage call
+by one metadata read plus the selected contiguous extents adds
+1,790–1,856 calls per 32-layer WikiText input (mean 1,813.42) and
+1,787–1,844 on Shakespeare (mean 1,818.25), on the **archived 12 inputs
+per source**. Count contiguous starts in each saved 224-bit dynamic
+mask, then sum the 32 counts for each position. Aggregate modeled file
+saving is 238,682,112 bytes/position, or only 125.6–130.4 KiB saved per
+added user-space read; not drive IOPS. This motivates a separate exact
+range-queue comparison, not reading through gaps. The pre-existing
+native io_uring/O_DIRECT test returned explicit skip 77 on WSL's
+`/tmp` tmpfs (no authoritative `STATX_DIOALIGN`); setting
+`HARPQ_DIRECT_IO_TEST_DIR` to the project ext4 passed, exit 0. It
+tests that backend on fixtures, **not** MBL1 through io_uring. The
+physical MBL1 receipts above are still the serial preadv path.
