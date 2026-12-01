@@ -1,6 +1,12 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [Marian file-miss follow-up](MARIAN_FETCH_SPLIT.md) subsequently
+closed on four fresh traversals. Use `wmt-study/fetch-split-v1/audited-v2.json`:
+the same 2,429 continuation misses in all arms, ~56% of fetch in preadv,
+but only ~6% of the full decoder. Worker `8147996`, offline auditor
+`04bb847`; do not repeat GPU timings or use the old control miss counts.
+
 All three queued studies finished; no worker is waiting and no new model
 shards were needed. Each Mac replay of the physical study reports
 matched WSL byte for byte. Use the original raw receipts for replay;

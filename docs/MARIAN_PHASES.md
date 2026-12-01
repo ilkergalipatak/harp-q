@@ -80,3 +80,6 @@ The Mac replayed the four original manifests and scored records against
 the prior ordinary source, reproducing WSL's complete result byte for byte.
 WSL suite: 1,134 tests passed. [Replay checksums](evidence/marian-phases.sha256);
 worker and audit source `e5c7f9d`.
+
+The [follow-up on actual file misses](MARIAN_FETCH_SPLIT.md) separates
+direct read time from the two frame checks with unchanged physical output.

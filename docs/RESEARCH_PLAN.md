@@ -12,8 +12,10 @@ Latest WSL2 wave, one RTX 4090 only: the [Granite decode clock](GRANITE_CERT_CLO
 passed both budgets (~46% lower mean at unchanged precision, scores and
 traffic vs the previous **internal** reader). The [Marian phase diagnostic](MARIAN_PHASES.md)
 identified obtaining packed codes, about 35% of measured fc2 and 15% of
-the whole fenced decoder call. Separate read cost from authentication
-before designing a new reader; keep the folded-static control. The
+the whole fenced decoder call. The [file-miss split](MARIAN_FETCH_SPLIT.md)
+attributes ~56% of fetch but only ~6% of total decoder time to preadv;
+frame validation is ~2.3% of total. Neither is a stand-alone route to
+eliminating the folded-static latency disadvantage. The
 [physical Mistral block scorer](MISTRAL_BLOCK64.md) passed dense fidelity
 and suffix controls on both rows but failed online equivalence on WikiText.
 Evaluate it separately as a known-history scorer; retain the token-by-token
