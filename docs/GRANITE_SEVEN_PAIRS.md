@@ -36,3 +36,16 @@ and exact frozen maps. No new weights, data, model knobs or cache tuning.
   p95 within-lane ITL, queue-inclusive TTFT by service position, per-request
   completion, peaks and actual bytes. No inference of single-user latency,
   full service startup, competition with an external engine or quality vs BF16.
+
+Secondary physical accounting, registered before examining the breakdown:
+decompose each *measured* serial-minus-paired file/H2D bill into W6 prefix
+and W8 extension. With this fixed non-evicting placement, a resident W6
+prefix is admitted only once per distinct expert in either process. Only a
+co-selection outside the GPU **and** RAM W6 map can remove duplicate W6
+file bytes; a co-selection outside the GPU map can remove a W6 H2D. A W8
+suffix is never retained and is shared only when **both** lanes place that
+expert in their top two. Count equal W6, mixed-depth and equal W8 demands,
+split by tier on the independent single-request routes; ignore solo tails.
+Require predicted and measured deltas to agree byte-for-byte at each pair,
+cap and order; if not, do not attribute traffic. No attribution of elapsed
+time to individual stages, and no comparison with a new all-W8 policy.
