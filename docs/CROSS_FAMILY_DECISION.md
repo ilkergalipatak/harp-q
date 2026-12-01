@@ -11,6 +11,15 @@ H2D ve motorun tepe GPU tahsisi değişmedi. Bu, seçilen uzmanları ve eksik
 kademeleri gerektiğinde yükleme fikrine sistem kanıtıdır; dış motora göre
 hız veya BF16'ya göre kalite üstünlüğü değildir.
 
+[Sekiz tam model zamanlaması](GRANITE_FLAT_CONTROL.md#result-compact-ahead-saves-file-bytes-but-loses-the-latency-clock)
+bu ayrımı gösterdi: aynı ön okuma ve aynı skorlarla kompakt okuyucu dar/geniş
+bütçede ortalama %9,73 / %8,66, p95'te %11,85 / %11,51 **yavaşladı**.
+İki grup ve iki bütçedeki [6+2 kontrolü](GRANITE_SIX_PLUS_TWO.md) de W6/W8
+iş yükünde dört kademeye özgü bayt avantajı olmadığını gösterdi: gerçek
+banka 1.224 MiB, aynı rota ve yerleşimde modellenen dosya/H2D baytları eşit.
+6+2 için tam model süresi ölçülmedi. Makalede dosya küçülmesini hızlanma,
+önek sayısını da tek başına yenilik kanıtı olarak kullanmayın.
+
 | Soru | Gerekli kanıt | Yeterli olmayan |
 |---|---|---|
 | Paket doğru mu? | Tüm öneklerde yoğun referansla eşlik; tek base ile çalışma; aktif KV GPU'da. | Sadece dosya özeti |

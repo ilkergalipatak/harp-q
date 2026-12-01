@@ -18,10 +18,15 @@ Compact selected read-ahead qualified on both cohorts/caps too: 55,988 /
 49,142 and 55,957 / 49,261 correctly issued and consumed reads over 384
 scored decode positions per arm; all scores, routes and traffic exact.
 Mac independently reproduced the [qualification](evidence/granite-compact-ahead.sha256).
-Eight fresh counterbalanced clocks dispatched in WSL `compact-v1/ahead-v1`,
-systemd user unit `harpq-granite-flat-compact-ahead-clock-v1`: inspect
-its state, `clock.log`, then `clock-result.json` and `portable-clock/replay.tgz`;
-do not relaunch based on an SSH timeout. Not the serving default.
+All eight fresh clocks finished in `compact-v1/ahead-v1`; both gates
+failed. Mean framed→compact 190.69→209.24 / 174.32→189.41 ms; p95 also
+worse. Zero prompt wins per cap. Mac replayed the WSL clock and an
+independent calculation corroborated it. Do not promote compact for speed.
+The [6+2 control](GRANITE_SIX_PLUS_TWO.md) bank in `flat-control-v1/split62-control-v1`
+matched all 1,536 trained flat W6/W8 images and 1,224 MiB expert payload.
+The two-level bank has identical modeled traffic to four stages on the observed
+W6/W8 routes. Next: run the frozen disk-only bottom-two W4 eligibility
+screen in that study, before any new language or timing experiment.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**

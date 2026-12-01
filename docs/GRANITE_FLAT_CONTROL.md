@@ -349,3 +349,34 @@ criterion, relax one or turn these prompts into an independent cohort.
 Recalculate the primary ratios, prompt wins, order pairs and cluster
 upper bound from the sealed raw clocks using integer step sums and a
 separate Type-7 quantile implementation (`granite_clock_independent.py`).
+
+### Result: compact-ahead saves file bytes but loses the latency clock
+
+All eight fresh prompt-only processes in one WSL boot finished and
+passed the score/route/depth/physical-range checks. Same host/engine
+limits, placement, GPU 0, ext4, batch one and workload as above.
+Each worker scored 384 continuing steps; there are eight distinct
+scored prompts, **not** 3,072 independent observations. Both arms use
+selected-expert read-ahead. Times are steady-clock *within* the native
+step, including the 49,152-score copy, greedy selection and evidence
+writes, not client TTFT or throughput for another model.
+
+| Host / engine MiB | Mean ms framed → compact | p95 ms framed → compact | Adjacent compact/framed means | Prompt wins | One-sided 95% upper mean ratio |
+|---|---:|---:|---:|---:|---:|
+| 224 / 288 | 190.69 → 209.24 (+9.73%) | 203.04 → 227.09 (+11.85%) | 1.0949, 1.0996 | 0/8 | 1.1010 |
+| 384 / 320 | 174.32 → 189.41 (+8.66%) | 186.56 → 208.03 (+11.51%) | 1.0843, 1.0889 | 0/8 | 1.1027 |
+
+All four tight workers reached 224 MiB host; engine peaks stayed 278.65
+and 307.90 MiB at the two respective caps. The leave-one-prompt-out
+mean ratio ranged from 1.0953–1.0978 tight and 1.0783–1.0884 wide.
+Neither primary gate passed. Keep the certified framed reader as the
+faster **tested** option and the compact reader as an opt-in storage
+trade-off. Do not attribute the slowdown to SHA, packing, memory
+reclaim, or the drive in isolation: this clock did not separate them.
+No equal-quality external-engine speed claim or scored W2/W4 workload.
+
+The full WSL report reproduced byte-for-byte on Mac from the
+[clock ledger](evidence/granite-compact-ahead.sha256). A second calculation
+from all eight sealed raw logs separately recovered the gate, both
+means and p95s, order ratios, wins and prompt-cluster bounds. Reproduce
+with `scripts/granite_clock_independent.py AHEAD_DIR CLOCK_RESULT_SHA`.
