@@ -175,3 +175,15 @@ bands, bit-exact results between caps, and exact package/queue receipts
 and actual guest file/H2D bills. Report a rank-only discrepancy separately
 but do not count it as strict success. No clocks, external speed claims,
 or automatic large physical panel if these qualifications fail.
+
+**Separate, no-GPU feasibility check.** Before opening subset results,
+reuse the exact published [physical cohort](MISTRAL_PHYSICAL_COHORT.md):
+two existing rows per stratum, 32 strata per source, identical SHA-ranked
+row identities, 10,000 paired stratum draws (seed 620433), unchanged row
+fidelity tolerance 0.0001 nat. Substitute only the externally sealed MC1
+per-window losses for the older HARP losses; preserve all Q4 comparators.
+For each source report the old and new dense point estimates, upper limits
+and feasible interval for the physical upper limit. This checks whether
+the **same difficult design** is now compatible with +1%; it is neither
+new held-out evidence nor physical quality measurement. No seed search,
+no relaxed thresholds, no automatic large GPU expansion.
