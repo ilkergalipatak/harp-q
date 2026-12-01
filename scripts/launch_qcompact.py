@@ -62,6 +62,9 @@ def launch(a):
     quarter_probe=getattr(a,'mc1_quarter_probe',False)
     layer20=getattr(a,'mc1_layer20',False)
     deploy=getattr(a,'mc1_deployment32',None)
+    history=getattr(a,'mc1_decode_sentinel',False)
+    if history and (not quarters or deploy or quarter_probe or quarter_clock or layer20):
+        raise ValueError('isolated MC1 sequential decode qualification required')
     admission_pin=getattr(a,'deployment_sentinel_ledger',None)
     if bool(admission_pin)!=(deploy=='panel') or (deploy and (not quarters or quarter_probe or quarter_clock)):
         raise ValueError('separate natural deployment study with mandatory sentinel')
@@ -84,6 +87,16 @@ def launch(a):
             raise ValueError('unqualified selector weights')
         quarter_prompts=files(*a.quality_panels)
         quarter_jobs={t:(row,key,arm,role) for t,g,row,key,arm,role in cases()}
+        if history:
+            from harpq.mc1_decode_history import CASES,LONG,PHYSICAL,study_inputs
+            from harpq.mc1_deployment32 import tapes
+            root=external/'physical-v1/quarters-v1/deployment32-v1'
+            prior=json.loads(bound_bytes(root/'verified.json',PHYSICAL,1<<20))
+            long=json.loads(bound_bytes(root/'long-reference-v1/verified.json',LONG,1<<20))
+            if long['physical']!=PHYSICAL or prior['targets']!=1024:raise ValueError('unqualified history parents')
+            data=tapes(*a.quality_panels)
+            quarter_jobs={t:(i,k,'dynamic-retain','physical') for t,k,i in CASES}
+            histories={(k,i):study_inputs(data[k][i]) for _,k,i in CASES}
         if deploy:
             from harpq.mc1_deployment32 import cases as deploy_cases,tapes
             data=tapes(*a.quality_panels)
@@ -389,6 +402,10 @@ def launch(a):
                 if mixed:argv+=['--mixed-position']
             elif pair=='qualify' and arm=='paired':argv+=['--pair-norm-probe']
             stream={'input':encode_pair(pair_prompts[::-1] if j else pair_prompts).encode('ascii')}
+        elif history:
+            argv+=['--teacher64','--layer-prefill','--mc1-down-kernel',downlib,'--mc1-selector',selector]
+            cmd+=['--teacher64']
+            stream={'input':' '.join(map(str,histories[qkey,qrow])).encode('ascii')}
         elif teacher:
             from harpq.micro_teacher import panel_row
             key=tag.rsplit("-",1)[1]
@@ -464,6 +481,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-quarters",action='store_true',help='separate eight-prompt selector qualification, no clocks')
     p.add_argument("--mc1-layer20",action='store_true',help='two untimed physical quarter-probe interventions')
     p.add_argument("--mc1-deployment32",choices=('sentinel','panel'))
+    p.add_argument("--mc1-decode-sentinel",action='store_true')
     p.add_argument("--deployment-sentinel-ledger",metavar='SHA256')
     p.add_argument("--mc1-quarter-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--mc1-quarter-probe",action='store_true',help='observation-only replay of Shakespeare row 64')

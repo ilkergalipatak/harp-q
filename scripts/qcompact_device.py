@@ -65,7 +65,10 @@ class Packed:
         if getattr(a,'mc1_down_kernel',None):
             from anchor_device import CellFused
             from harpq.down_generation import FUSED,MixedReader,load_down
-            if (sha256_file(a.mc1_down_kernel)!=FUSED or not a.own_wire or not a.layer_prefill or
+            matched=(getattr(a,'teacher64',False) and not a.own_wire and a.host_gib==2 and
+                     a.mc1_selector=='dynamic-retain' and not a.causal_block64 and not a.page_clamp and
+                     not a.selector_panel and not a.physical_fixed_bands)
+            if (sha256_file(a.mc1_down_kernel)!=FUSED or not (a.own_wire or matched) or not a.layer_prefill or
                     not self.micro or a.host_gib not in (2,4) or replay):
                 raise ValueError('expected the qualified MC1 decode worker')
             self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
@@ -389,6 +392,7 @@ def run(a):
                 b=np.asarray(list(e.bills.values())).sum(0).tolist()
                 hits={tier:e.base.sources.count(tier) for tier in ("gpu","ram","disk")}
                 items.append(dict(ns=wall,input=int(token),next=choice,base=base,pages=b,sources=hits))
+                if teacher and e.cellop is not None:items[-1]['cuda_kv_length']=int(arrays[0].shape[2])
                 if admission is not None:items[-1]["guest_read_bytes"]=read_bytes()-io0
                 if e.ahead:
                     if [v[0] for v in e.look]!=(list(range(1,32)) if t else []):raise ValueError("unpriced speculative read")
@@ -416,7 +420,10 @@ def run(a):
             peak_reserved=torch.cuda.max_memory_reserved())
         if e.cellop is not None:
             from harpq.down_generation import FUSED,PACK,verify_calls
-            verify_calls(e.down_calls,1+len(rec['own']['steps']))
+            if teacher:
+                from harpq.mc1_decode_history import verify_history_calls
+                verify_history_calls(e.down_calls)
+            else:verify_calls(e.down_calls,1+len(rec['own']['steps']))
             result['mc1']=dict(pack=PACK,kernel=FUSED,calls=e.down_calls)
         if block:result['causal_block']=64
         if replay:result['layer_replay']=[16,48]

@@ -24,20 +24,23 @@ static int64_t now_ns() {
 }
 
 // A separate, untimed score path. No label is fed as the input at the same position.
-static int score(llama_context *ctx, int rows, int columns) {
+static int score(llama_context *ctx, int rows, int columns, bool history=false) {
     auto b = llama_batch_init(columns,0,1);
     for (int row=0; row<rows; ++row) {
         llama_memory_clear(llama_get_memory(ctx),true);
-        b.n_tokens=columns;
-        for (int i=0; i<columns; ++i) {
+        for (int start=0; start<columns;) {
+          b.n_tokens=history ? (start==0 ? 16 : 1) : columns;
+          for (int i=0; i<b.n_tokens; ++i) {
             if (!(std::cin >> b.token[i]) || b.token[i]<0 || b.token[i]>=32000) return 2;
-            b.pos[i]=i; b.n_seq_id[i]=1; b.seq_id[i][0]=0; b.logits[i]=1;
-        }
-        if (llama_decode(ctx,b)) return 4;
-        llama_synchronize(ctx);
-        for (int i=0; i<columns; ++i) {
+            b.pos[i]=start+i; b.n_seq_id[i]=1; b.seq_id[i][0]=0; b.logits[i]=1;
+          }
+          if (llama_decode(ctx,b)) return 4;
+          llama_synchronize(ctx);
+          for (int i=0; i<b.n_tokens; ++i) {
             const auto *y=llama_get_logits_ith(ctx,i);
             if (!y || std::fwrite(y,sizeof(float),32000,stdout)!=32000) return 5;
+          }
+          start+=b.n_tokens;
         }
     }
     llama_batch_free(b);
@@ -85,7 +88,8 @@ static int cohort_run(llama_context *ctx, const std::vector<llama_token>& ids, i
 int main(int argc, char **argv) {
     const bool short_quality = argc==4 && std::string(argv[3])=="quality64";
     const bool prompt_quality = argc==4 && std::string(argv[3])=="quality16";
-    const bool quality = prompt_quality || short_quality || (argc==4 && std::string(argv[3])=="quality");
+    const bool history = argc==4 && std::string(argv[3])=="quality-history64";
+    const bool quality = history || prompt_quality || short_quality || (argc==4 && std::string(argv[3])=="quality");
     const bool incremental = argc==4 && std::string(argv[3])=="quality-stream32";
     const bool common_wire=argc==6 && std::string(argv[5])=="--wire-common";
     const bool wire=common_wire || (argc==6 && std::string(argv[5])=="--wire-own");
@@ -134,7 +138,8 @@ int main(int argc, char **argv) {
     auto *ctx = llama_init_from_model(model, cp);
     if (!ctx) return 3;
     if (quality) {
-        int result = score(ctx,short_quality ? 32 : 8,prompt_quality ? 16 : short_quality ? 64 : 128);
+        int result = history ? score(ctx,1,64,true) :
+            score(ctx,short_quality ? 32 : 8,prompt_quality ? 16 : short_quality ? 64 : 128);
         llama_free(ctx); llama_model_free(model); llama_backend_free();
         return result;
     }
