@@ -37,9 +37,14 @@ as the dominant source of loss. Fixing original requests and restoring all
 32 BF16 gates **raised** suffix PPL by 0.213% (95% interval +0.030% to
 +0.397%). Mac independently replayed the WSL intervals. Do not rerun these
 scores, keep tuning the gate table here or advance HQGT externally.
-Next: price optional up/down residuals on existing calibration inputs
-outside PROMPT_DEV, matching file and H2D budgets. Keep the 67-document
-reserve unmounted. No new downloads.
+The [equal-byte up/down leaf trade](MISTRAL_MLP_LEAF_TRADE.md) is complete
+outside PROMPT_DEV. No winning global quota on 32 train windows. All six
+WSL direct-read and pinned H2D spot checks realized the same optional
+9,285,632 / 9,277,440 bytes per layer and position. Independent Mac replay
+passed. Do not run another quota sweep on this fit. Next: with counts held
+fixed, test whether specific leaf choices improve final MLP output on a
+separate existing calibration input set. No language or latency promotion.
+Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /
