@@ -152,8 +152,12 @@ toplam üretimi artırıyor mu?
   aynı sayfa bütçesinde dinamik seçim WikiText / Shakespeare PPL'sini
   %0,926 / %1,468 azalttı (tek yönlü %95 üst sınır −%0,726 / −%1,313).
   Dinamik yol dış Q4'e göre %1 kalite marjını ikisinde de geçti; sabit
-  yol Shakespeare'de geçemedi. Bu dil kalitesi kanıtıdır. Aynı sürümde
-  fiziksel sabit seçiciye karşı gecikme üstünlüğü hâlâ gösterilmedi.
+  yol Shakespeare'de geçemedi. Aynı sürümde 14 fiziksel doğrulama ve
+  16 zamanlamada **sabit** seçici iki istemde ilk tokenı %17,91 / %16,59
+  erken verdi (2/4 GiB host RAM). Sabit yol istem başında dosya/H2D'den
+  885 MiB kazandı; sonraki tokenlarda bayt eşitken ortalama aralık
+  %7,99 / %0,41 kısaldı. Bu bir kalite–gecikme ödünleşimidir;
+  iki istemden bütün modellere hız üstünlüğü çıkarılamaz.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

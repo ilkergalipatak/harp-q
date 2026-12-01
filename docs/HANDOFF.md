@@ -43,10 +43,17 @@ sealed panels, exact fresh dynamic and fixed duplicate controls. Dynamic
 vs fixed relative PPL −0.9260% WikiText / −1.4683% Shakespeare; the +1%
 Q4 margin passed on both for dynamic, only on WikiText for fixed.
 Mac exactly replayed controls and all NLLs/decisions; one percentage
-conversion differed by 2.22e−16 percentage points. Use
-`static-mc1-v1/external-v1`; next qualify real fixed-retained vs dynamic
-at 2/4 GiB. Single-slot replay predicts 885 MiB saved in prefill but no
-decode payload saving on these two prompts; fewer extents are not a clock.
+conversion differed by 2.22e−16 percentage points. In its child
+`static-mc1-v1/external-v1/physical-v1`, all 14 prompt-only admission
+scopes passed and Mac exactly replayed the report. Both caps measured
+885 MiB less prefill file/H2D for fixed-retain, no decode payload saving,
+526 vs 1,138–1,353 actual optional reads per decode step. Use the
+[physical evidence ledger](evidence/mistral-mc1-selector-physical.sha256).
+All 16 fresh counterbalanced clocks also passed score/page/traffic
+replay. Fixed vs dynamic: TTFT −17.91% / −16.59%, mean subsequent
+interval −7.99% / −0.41%, READY-to-completion −14.34% / −11.94%.
+Both reports identical on Mac. Next: the registered 16-fixed-prompt /
+adaptive-decode development quality gate, not an unmeasured hybrid win.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**

@@ -267,3 +267,64 @@ directories below `PHYS`, audit via `scripts/audit_mc1_physical_selector.py
 PHYS RECEIPTS_SHA DOWN EXTERNAL CONFIRM LANG`. The fresh clock uses
 `--mc1-midpoint --mc1-selector-clock QUALIFICATION_SHA` in another empty
 directory. Its parent recomputes admission before allowing any clock.
+
+### Clock result: fixed retention wins first-token latency, not corpus quality
+
+All 16 fresh clocks exactly reproduced their own qualifying score bits,
+ordered selections, emissions and per-phase forecast file/H2D and read
+counts. The two prompts produced four tokens each and finished by horizon.
+Three live decode intervals per request. Each cell below is a mean of four
+processes per policy (two sources × two orders), in **seconds**. Differences
+are fixed relative to dynamic; lower is better.
+
+| Host cap | Metric | Dynamic-retain | Fixed-retain | Change | Fixed faster in matched pairs |
+|---|---|---:|---:|---:|---:|
+| 2 GiB | READY → first token | 9.833 | 8.072 | −17.91% | 4/4 |
+| 2 GiB | Mean subsequent token interval | 1.843 | 1.695 | −7.99% | 4/4 |
+| 2 GiB | READY → fourth token | 15.361 | 13.158 | −14.34% | 4/4 |
+| 4 GiB | READY → first token | 9.937 | 8.288 | −16.59% | 4/4 |
+| 4 GiB | Mean subsequent token interval | 1.338 | 1.333 | −0.41% | 3/4 |
+| 4 GiB | READY → fourth token | 13.952 | 12.287 | −11.94% | 4/4 |
+
+Worker prefill means (dynamic / fixed): 9.831 / 8.069 s at 2 GiB,
+9.934 / 8.285 s at 4 GiB. Excluded process-launch → READY means:
+3.346 / 3.527 and 3.581 / 3.608 s respectively, including worker-reported
+model initialization of 0.755 / 0.826 and 0.972 / 1.013 s. Full per-step
+intervals are in the sealed clock report. At 4 GiB the much smaller change
+in subsequent token latency despite fewer read requests is a useful limit:
+these observations do not separate CPU selection, queueing, transfer and
+compute costs. Of the 64 measured phase read-byte deltas, 63 equalled the
+requested payload; one exceeded it by 131,072 B.
+
+At the same weight budget the adaptive selector improved language quality
+on the two broader panels; the fixed selector improved TTFT on these two
+physical prompts. Neither establishes an all-purpose winner, an external
+engine speedup, performance on Marian/Granite, or a new hardware result.
+The clock auditor is `scripts/audit_mc1_selector_clock.py CLOCK PHYS DOWN
+EXTERNAL CONFIRM LANG QUALIFICATION_SHA CLOCK_LEDGER_SHA`. Mac replayed the
+full clock report byte for byte. [Qualification, clock and test
+hashes](evidence/mistral-mc1-selector-physical.sha256). On WSL all 1,388
+regression tests passed with no skips; Mac's suite had 33 platform skips
+and its native CPU checks passed.
+
+**Next quality hypothesis, registered on the mechanism, not on a
+timing winner.** Test one phase policy, not a search over cutoffs:
+calibrated bands for the 16 input positions of the existing prompt,
+then activation-selected bands for each newly fed token. Both use the
+same MC1 weights and 472-page budget. The first generated prediction
+comes from prompt position 15 and is therefore fixed-policy; adaptive
+decisions start at input position 16. Compute every later activation
+and KV on the actual hybrid history. Splicing losses or ranks from the
+two existing pure runs cannot establish the result.
+
+Start on the registered 64 × 64 development targets, with fresh pure
+dynamic/fixed controls matching the original development receipt. Compute
+paired whole-window NLLs and report the two segments separately. Expand
+to the already-studied external panels only if the development one-sided
+95% upper dynamic-relative PPL change is ≤+0.5% and the fixed-relative
+upper change is <0 (same paired draws, seed 620472). Keep both negative
+outcomes; do not tune 16, alter the model, or substitute another row.
+On expansion keep the same two bounds per source and the +1% external
+Q4 margin, original 32 strata/seed. Any physical claim for the hybrid
+requires its own executed I/O, score fidelity and fresh clocks. The phase
+policy has **not** been measured by the pure-selector comparison.
