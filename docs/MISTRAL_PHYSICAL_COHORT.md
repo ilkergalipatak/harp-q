@@ -67,3 +67,15 @@ five positions, separately by source. Count each paired history once
 if cross-cap equivalence holds. No removal of difficult positions and
 no new quality threshold, model execution or latency claim. Archive
 I/O for this check is separate from the scored worker traffic.
+
+Mechanism contrast (secondary, frozen before reading pilot losses): on
+the same 64 registered rows, compare archived dynamic eight-page bands
+with calibrated **fixed eight-page bands** (`staticmicro`, same 59 × 8
+pages per layer/position). Report the paired mean PPL change and
+one-sided 95% upper bound using the same strata/draws, and the conditional
+upper endpoint if every physical/dense drift is ≤0.0001. Reference is
+zero change, not the +1% external margin. On the four physically scored
+rows/source, report physical-vs-archived-static mean and window wins,
+descriptive only. No new *physical static* execution, timing or actual
+static traffic in this contrast. Even a benefit from adaptive selection
+cannot rescue the registered Q4_K_M gate.
