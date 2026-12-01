@@ -43,3 +43,24 @@ absolute W4 anchor (0, 1–6, 7); report W6 and W8 squared reconstruction
 error and signed error in magnitude for old and new, with counts and
 per-layer totals. The diagnostics are not activation-weighted or a proxy
 for the NLL gate, and cannot reopen it if it fails.
+
+### Cross the representations with the two natural page schedules
+
+The original development decision is negative (dynamic −0.278% relative
+PPL, fixed +0.128%). No external panel or new tuning. A changed rank hash
+alone does not prove changed physical pages or explain the dynamic gain.
+Prospectively replay **the same** 4,096 development positions: capture each
+representation's natural ranked 59-of-448 bands at all 32 layers. Require
+both natural score vectors and all page receipts to equal the preceding
+runs exactly. Count unordered set changes separately from order-only
+differences, and count replacement bands over all 131,072 decisions.
+
+On GPU 0, run both crossed full forwards: new weights on the old natural
+tape, old weights on the new natural tape. Force the actual original-channel
+mask (not just the reported plan); verify forced rank/extent receipts and
+the same file bill. Do not force logits or hidden activations. Report
+paired NLL contrasts of weight-only and route-only changes and their
+interaction, each with paired window-bootstrap 95% intervals (10,000 draws,
+PCG64 620473); average both possible orders to attribute the observed
+total. This is an offline counterfactual using future/unavailable route
+tapes, not an online policy, new promotion rule or external validation.
