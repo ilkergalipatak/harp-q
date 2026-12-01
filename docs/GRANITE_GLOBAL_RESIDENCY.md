@@ -33,3 +33,27 @@ H2D is identical and ≥6/8 requests save file bytes in each of four
 cells. Report optimally allocating only prefixes separately; do not
 credit tails for prefix reallocation. These are retained-storage byte
 budgets, not a measured process peak. No MoE speed or new quality claim.
+
+### Frozen-map outcome and a separate upper-bound question
+
+The development-only map was fixed as SHA-256
+`10e2cc2d59a162b660d26e1a4977b2e92dc2af287b0c0a87850b6acc54f17738`
+before evaluation. Joint saved 0.694–0.883% across the four cells;
+prefix-only saved 0.406–0.611%. Neither reached 5%; do not run a GPU
+clock or retune the maps. Both comparisons were against the physically
+tested selective map, not an empty-cache strawman.
+
+Register **before** optimizing on test routes: bound whether any one
+unchanging host directory of this specified family could have reached
+5% on these same requests. Run the same exact solver with actual future
+decode opportunities, charging cold start and all dependencies, (a) once
+per scored roster/cap for the best common directory; (b) per scored
+request/cap for an even more optimistic individually chosen directory.
+Use all eight scored requests (not warm-ups) and both learned and original
+layouts as feasible checks. Reconcile best scores against chronological
+file bills; require per-request optimum ≤ common-map bill on each
+request, and common total ≤ learned/fixed totals. A common bound below
+5% rules out this family of static directories **on that roster only**;
+a per-request bound below 5% also rules out choosing a different fixed
+directory for each request there. Above 5% means headroom, not an
+online algorithm or speed claim. No rescore of held-out language quality.
