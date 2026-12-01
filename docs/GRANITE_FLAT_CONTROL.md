@@ -287,6 +287,9 @@ and desired depth. Compact bytes in the slot remain unusable until the
 pair's stage CRC32C and SHA-256 have been checked on the consuming thread.
 The archived previously qualified framed-ahead executable is the control
 at each cap; do not rebuild a slower control or time serial in its place.
+Both paths verify what they consume, but their authentication granularity
+and host layout work differ. Even a passing clock measures the overall
+reader change; it cannot attribute the whole difference to disk bytes.
 
 The new corruption test failed with the prior reader and passed on an
 owned copy of a real trained WSL file after the change (wrong expert,
@@ -309,3 +312,6 @@ scores, routes and projection traces can be supplied by hard link from
 the *same representation* only if their digests match those recorded by
 the new worker. Its own native log, physical range/staging counters, clock
 samples, idle/scope and period receipts must still be provided.
+Create this allowlisted archive with
+`scripts/export_granite_overlap_evidence.py AHEAD_DIR NEW_ARCHIVE QUAL_RESULT_SHA`
+(add `--clock-result-sha CLOCK_RESULT_SHA` for the completed clock).
