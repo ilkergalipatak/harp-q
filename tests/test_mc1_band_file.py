@@ -10,6 +10,15 @@ from harpq.mc1_band_file import publish, fetch
 
 
 class BandFile(unittest.TestCase):
+    def test_profiling_preserves_serial_and_batch_receipts(self):
+        def many(fd,spans):return b''.join(os.pread(fd,n,off) for off,n in spans)
+        expected=fetch(self.path,self.spec,self.pin,[0,3])
+        for reader in (None,many):
+            phase={}
+            self.assertEqual(fetch(self.path,self.spec,self.pin,[0,3],read_many=reader,phase=phase),expected)
+            self.assertEqual(set(phase),{'metadata','bodies','verify'})
+            self.assertTrue(all(type(v)==int and v>=0 for v in phase.values()))
+            with self.assertRaises(ValueError):fetch(self.path,self.spec,self.pin,[0],phase=phase)
     def test_batch_receives_only_selected_extents_after_catalog_authentication(self):
         calls=[]
         def read_many(fd,ranges):

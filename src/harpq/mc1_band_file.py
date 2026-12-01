@@ -1,5 +1,6 @@
 """MBL1 experimental MC1 final-stage sidecar. Existing weight frames are unchanged."""
 from hashlib import sha256
+from time import perf_counter_ns
 import mmap
 import os
 import stat
@@ -41,9 +42,12 @@ def publish(path,spec,last_codes,checksum=crc32c):
     return sha256(head).hexdigest()
 
 
-def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c,read_many=None):
+def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c,read_many=None,phase=None):
     """Return authenticated final-stage bodies by band; missing means use the full lower prefix."""
     ident = identity(spec)
+    if phase is not None:
+        if not isinstance(phase,dict) or phase:raise ValueError('need fresh phase counters')
+        phase.update(metadata=0,bodies=0,verify=0)
     _, rows, cols, _, _ = spec
     selections = list(selected)
     if (any(type(i) is not int or not 0<=i<cols//64 for i in selections)
@@ -63,6 +67,7 @@ def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c,read_many
     size = rows*16
     reads = []
     def read(offset,count):
+        if phase is not None:tick=perf_counter_ns()
         if direct:
             with mmap.mmap(-1,count) as buf:
                 if os.preadv(fd,[buf],offset)!=count:raise ValueError('short direct read')
@@ -71,6 +76,7 @@ def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c,read_many
             b = os.pread(fd,count,offset)
             if len(b)!=count:raise ValueError('short buffered read')
         reads.append((offset,count))
+        if phase is not None:phase['metadata' if offset==0 else 'bodies']+=perf_counter_ns()-tick
         return b
     try:
         st = os.fstat(fd)
@@ -90,18 +96,22 @@ def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c,read_many
             j = end
         if read_many is not None:
             ranges=[(off,n) for _,_,off,n in spans]
+            if phase is not None:tick=perf_counter_ns()
             packed=read_many(fd,ranges)
+            if phase is not None:phase['bodies']+=perf_counter_ns()-tick
             if not isinstance(packed,bytes) or len(packed)!=len(ids)*size:
                 raise ValueError('incomplete selected-range payload')
             reads.extend(ranges)
         result = {}
         for j,end,offset,count in spans:
             data=read(offset,count) if read_many is None else memoryview(packed)[j*size:end*size]
+            if phase is not None:tick=perf_counter_ns()
             for off,k in enumerate(ids[j:end]):
                 part = bytes(data[off*size:(off+1)*size])
                 if CAT.unpack_from(cat,k*CAT.size)!=(sha256(part).digest(),checksum(part)):
                     raise ValueError('incorrect selected band bytes')
                 result[k] = part
+            if phase is not None:phase['verify']+=perf_counter_ns()-tick
         return result,reads
     finally:
         os.close(fd)

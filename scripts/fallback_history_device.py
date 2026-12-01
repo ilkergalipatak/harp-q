@@ -34,6 +34,7 @@ from qcompact_oracle import setup
 from qualify_down_fallback import TABLE,GPU
 
 KERNEL='132bca150bd6b01eb4b2dac862a9963d73d970a9212ccb8e6ba694cb9c19a7f7'
+RING='116e2afd504abe317d17b13b9ed04b68e99d29a7478741b697ad0f7e11c56c3e'
 
 
 class Streaming(Packed):
@@ -53,7 +54,13 @@ class Streaming(Packed):
             d=depth(n)
             if (self.headers[n]['depth']!=d+1 or (a.packs/f'{wire_name(n)}.{d}').exists() or
                 any(not (a.packs/f'{wire_name(n)}.{j}').is_file() for j in range(d))):raise ValueError('upper visible or parent missing')
-        self.joint=a.mode_name=='learned-prompt-union';self.groups=[]
+        self.trial=a.mode_name in ('decode-serial','decode-queue')
+        self.joint=a.mode_name=='learned-prompt-union' or self.trial;self.groups=[]
+        self.ring=None;self.phases=[]
+        if a.mode_name=='decode-queue':
+            from harpq.mc1_band_uring import Ring
+            if sha256_file(a.down_ring)!=RING:raise ValueError('unqualified ring')
+            self.ring=Ring(a.down_ring,64)
         t=bound_bytes(a.table,TABLE,4096) if self.joint or a.mode_name=='learned' else wire({d:geometry(d)[0] for d in (2,3)})
         unwire(t);self.table_hash=sha256(t).hexdigest()
         src=torch.empty(4096,dtype=torch.uint8,pin_memory=True);src.numpy()[:]=np.frombuffer(t,'u1')
@@ -92,22 +99,33 @@ class Streaming(Packed):
         if d!=depth(n) or any((n,j,m['sha'][j]) not in self.base.reader.receipts for j in range(d)):
             raise ValueError('unverified down prefix')
         spec=(n,4096,14336,d+1,m['sha'][:d+1]);ys=[]
-        if self.joint:return self.grouped(n,x,p,spec,i,d)
+        if self.joint and x.shape[1]==16:return self.grouped(n,x,p,spec,i,d)
         for j,v in enumerate(x[0]):
             rank=v.double().square().reshape(224,64).sum(-1).argsort(descending=True,stable=True)[:112]
-            ids=rank.cpu().tolist();bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,checksum=self.crc)
+            ids=rank.cpu().tolist();phase={} if self.trial else None
+            bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,
+                               checksum=self.crc,phase=phase,read_many=self.ring.read if self.ring else None)
             if reads!=extents(ids) or set(bodies)!=set(ids):raise ValueError('unexpected down-body read')
+            if self.trial:pack_start=time.monotonic_ns()
             b=leaf_wire(bodies,4096,14336)
             if len(b)!=self.staging.numel():raise ValueError('wrong packed upload')
             if self.live:self.fence.synchronize()
-            self.staging.numpy()[:]=np.frombuffer(b,'u1');self.buf.copy_(self.staging,non_blocking=True)
+            self.staging.numpy()[:]=np.frombuffer(b,'u1');dst=self.buf[:len(b)]
+            if self.trial:
+                phase['packing']=time.monotonic_ns()-pack_start
+                ev=[torch.cuda.Event(enable_timing=True) for _ in range(4)];ev[0].record()
+            dst.copy_(self.staging,non_blocking=True)
             self.fence.record();self.live=True
-            ys.append(self.band(p,self.buf,v.contiguous(),4096,14336,d+1))
+            if self.trial:ev[1].record();ev[2].record()
+            ys.append(self.band(p,dst,v.contiguous(),4096,14336,d+1))
+            if self.trial:
+                ev[3].record();self.phases.append((i,phase,ev,self.ring.last if self.ring else None))
             self.calls.append((i,j,ids,len(reads),sum(z for _,z in reads),len(b)))
         return torch.stack(ys)[None]
 
     def close(self):
         if self.live:self.fence.synchronize()
+        if self.ring:self.ring.close()
         super().close()
 
 
@@ -131,18 +149,19 @@ class FullUpper(Packed):
 @torch.inference_mode()
 def run(a):
     a.micro=True;a.mode='scan';a.budget='small';a.placement='row';a.host_gib=2
-    full=a.mode_name=='full';kernel=FUSED if full else KERNEL
+    full=a.mode_name in ('full','decode-full');kernel=FUSED if full else KERNEL
+    trial=a.mode_name.startswith('decode-');begin=time.monotonic_ns()
     if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[kernel,LIB,QUEUE]:raise ValueError('kernels')
     ids=list(map(int,sys.stdin.read(512).split()))
     joint=a.mode_name=='learned-prompt-union'
-    if len(ids)!=(16 if joint else 64) or min(ids)<0 or max(ids)>=32000:raise ValueError('input count or ID')
+    if len(ids)!=(24 if trial else 16 if joint else 64) or min(ids)<0 or max(ids)>=32000:raise ValueError('input count or ID')
     idle,layers,idx,maps=setup(a);cg=cgroup(2);cap=admission_limits(2)[2]
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     e=(FullUpper if full else Streaming)(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     try:
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
-        for start in ([0] if joint else [0,*range(16,68)]):
+        for start in ([0] if joint else [0,*range(16,24 if trial else 68)]):
             count=16 if not start else 1;tokens=ids[:16] if not start else [ids[start] if start<64 else pred[-1]]
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
             state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
@@ -166,10 +185,14 @@ def run(a):
             else:
                 if [(i,j) for i,j,*_ in e.calls]!=[(i,j) for i in range(32) for j in range(count)]:raise ValueError('down order')
                 down.append(np.array([z[2] for z in e.calls],'<u2').reshape(32,count,112).transpose(1,0,2))
+            grouped=joint or (trial and not full and not start)
             steps.append(dict(start=start,count=count,kv=start+count,ns=elapsed,guest=read_bytes()-io0,
                 row=rows.bytes-before,base=e.base.history.copy(),sources=e.base.sources.copy(),up=e.queue_bills,
-                down=[] if joint else [z[3:] for z in e.calls]))
-            if joint:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
+                down=[] if grouped else [z[3:] for z in e.calls]))
+            if grouped:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
+            if trial and not full and start:
+                steps[-1]['phases']=[[i,phase,ev[0].elapsed_time(ev[1]),ev[2].elapsed_time(ev[3]),receipt]
+                                     for i,phase,ev,receipt in e.phases];e.phases.clear()
             fed.extend(tokens);pred.extend(logits.argmax(1).tolist());logs.append(logits.copy());ranks.append(up)
             if not start or start%8==0:print('positions',start+count,flush=True)
         data=a.out/'outputs.npz'
@@ -181,13 +204,14 @@ def run(a):
             pool={k:v.numel() for k,v in e.base.pools.items()},shared_file=shfile,shared_device=shdevice,
             table=e.table_hash,table_h2d=0 if full else 4096,catalog=None if full else a.catalog,kernel=kernel,slots=e.base.slots)
         if record['peak']>cap or record['host_peak']>2<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
+        if trial:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if a.mode_name=='decode-queue' else None)
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full'))
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
-    p.add_argument('catalog');a=p.parse_args()
+    p.add_argument('catalog');p.add_argument('--down-ring',type=Path);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

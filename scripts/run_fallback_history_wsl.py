@@ -26,7 +26,7 @@ def launch(a):
     if any(sha256_file(a.leaves/(n+'.mbl1'))!=catalog[n]['sha'] for n in catalog):raise ValueError('changed sidecar')
     src=Path(__file__).resolve().parents[1];locks=Path.home()/'.cache/harpq-gpu-locks'
     for arm in a.arms:
-        full=arm=='full'
+        full=arm in ('full','decode-full')
         out=a.work/arm;out.mkdir(mode=0o700);(out/'tmp').mkdir()
         cmd=['systemd-run','--user','--quiet','--scope','-p','MemoryMax=2G','-p','MemorySwapMax=0','--',
              'bwrap','--ro-bind','/','/','--dev-bind','/dev','/dev','--proc','/proc','--tmpfs',a.root,'--unshare-net']
@@ -34,7 +34,8 @@ def launch(a):
         for f in [src,Path(sys.prefix),a.root/'lib',a.original/'manifest.json',a.shared,a.maps,a.probe,a.group,
                   a.rows,a.queue,a.crc,a.kernel,a.band]:bind(f)
         if not full:bind(a.leaves/'catalog.json')
-        if arm in ('learned','learned-prompt-union'):bind(a.table)
+        if arm in ('learned','learned-prompt-union','decode-serial','decode-queue'):bind(a.table)
+        if arm=='decode-queue':bind(a.down_ring)
         bind(a.mc1/'manifest.json',a.original/'mc1.json')
         for n in names:
             dw=n in DOWNS
@@ -45,9 +46,10 @@ def launch(a):
         cmd+=['--bind',out,out,'--bind',locks,locks,'--chdir',src,'--',sys.executable,'-u',
               'scripts/fallback_history_device.py',arm,a.original,a.shared,a.maps,a.probe,a.group,a.rows,a.queue,
               a.crc,a.kernel,a.band,a.leaves,a.table,out,CAT]
+        if arm=='decode-queue':cmd+=['--down-ring',a.down_ring]
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
-            count=16 if arm=='learned-prompt-union' else 64
+            count=24 if arm.startswith('decode-') else 16 if arm=='learned-prompt-union' else 64
             ret=subprocess.run(cmd,input=' '.join(map(str,panel[0,:count])).encode(),stdout=f,stderr=subprocess.STDOUT,
                                env=dict(os.environ,TMPDIR=str(out/'tmp'))).returncode
         if ret:raise RuntimeError((out/'worker.log').read_text()[-2400:])
@@ -57,5 +59,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('work','root','original','mc1','shared','maps','probe','group','rows','queue','crc','kernel',
               'band','leaves','table','panel'):p.add_argument(k,type=Path)
-    p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full','learned-prompt-union'),default=['ordinary','learned'])
+    p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full'),default=['ordinary','learned'])
+    p.add_argument('--down-ring',type=Path)
     launch(p.parse_args())
