@@ -26,6 +26,10 @@ def model_ids(path,pin):
     return x.astype(np.int64)
 
 
+def q4_schedule():
+    return [*range(64),63,0]
+
+
 def decision(fit,original,q4):
     scores=[np.asarray(x,dtype='f8') for x in (fit,original,q4)]
     if any(x.shape!=(64,64) or not np.isfinite(x).all() or x.min()<0 for x in scores):

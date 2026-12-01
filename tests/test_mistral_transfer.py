@@ -1,6 +1,9 @@
 import unittest
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import numpy as np
-from harpq.mistral_transfer import split_ids, decision
+from harpq.mistral_transfer import split_ids, decision, model_ids, q4_schedule
 
 
 class Transfer(unittest.TestCase):
@@ -12,6 +15,12 @@ class Transfer(unittest.TestCase):
         self.assertFalse((x==31999).any())
         self.assertTrue((labels[:,-1]==31999).all())
         self.assertEqual(labels.shape,(64,64))
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp)/'worker.i32';p.write_bytes(wire)
+            np.testing.assert_array_equal(model_ids(p,sha256(wire).hexdigest()),x)
+            with self.assertRaises(ValueError):model_ids(p,'f'*64)
+            surplus=wire+b'\x00'*4;p.write_bytes(surplus)
+            with self.assertRaises(ValueError):model_ids(p,sha256(surplus).hexdigest())
         rows[-1][0]=rows[0][0]
         with self.assertRaises(ValueError):split_ids(rows)
 
@@ -29,3 +38,6 @@ class Transfer(unittest.TestCase):
         with self.assertRaises(ValueError):decision(fit[:63],losses,losses)
         fit[1,24]=np.nan
         with self.assertRaises(ValueError):decision(fit,losses,losses)
+
+    def test_q4_visits_screen_once_then_repeats_both_endpoints(self):
+        self.assertEqual(q4_schedule(),[*range(64),63,0])

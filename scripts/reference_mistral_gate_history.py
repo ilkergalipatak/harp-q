@@ -18,6 +18,7 @@ from harpq.mistral_cell_pack import wire_name
 from harpq.mistral_cells import decode as decode_mc1
 from harpq.mistral_gate_history import FIT,apply_catalog,catalog,spans
 from harpq.mistral_gate_scale import GATES
+from harpq.mistral_transfer import model_ids
 from harpq.mistral_packing import native_checksum
 from harpq.physical_cohort import PROMPT_DEV
 from harpq.qlang import depth,layout
@@ -46,8 +47,12 @@ def run(a):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
-    ids=np.load(BytesIO(bound_bytes(a.panel,PROMPT_DEV,65536)),allow_pickle=False)
-    require(ids.shape==(64,65) and ids.dtype==np.int64 and sha256_file(a.crc)==CRC)
+    if a.screen_inputs:
+        ids=model_ids(a.panel,a.screen_inputs);need_rows=range(64)
+    else:
+        ids=np.load(BytesIO(bound_bytes(a.panel,PROMPT_DEV,65536)),allow_pickle=False)
+        require(ids.shape==(64,65) and ids.dtype==np.int64);need_rows=(0,63)
+    require(sha256_file(a.crc)==CRC)
     idx=json.loads(bound_bytes(a.packs/'manifest.json',MANIFEST,1<<20))['matrices']
     down=checked_down(idx,json.loads(bound_bytes(a.down/'manifest.json',PACK,65536))['matrices'])
     fit=a.arm=='fit'
@@ -59,7 +64,7 @@ def run(a):
             layout(p,s,14336,924);e.maps[i]=(p,s)
     net,state,order,_,_=attach_shared(a.shared,idx,e)
     layers=list(net.model.layers);norm=net.model.norm
-    need_rows=(0,63);hidden={j:net.model.embed_tokens(torch.from_numpy(ids[j:j+1,:64].copy()).cuda()) for j in need_rows}
+    hidden={j:net.model.embed_tokens(torch.from_numpy(ids[j:j+1,:64].copy()).cuda()) for j in need_rows}
     ranks={j:np.empty((64,32,472),'<u2') for j in need_rows};kv=[]
     net.model.config.num_hidden_layers=1;net.model.norm=torch.nn.Identity()
     state.prefix='micro'
@@ -94,7 +99,7 @@ def run(a):
         file=a.out/f'r{j:02}.npz'
         with file.open('xb') as f:np.savez_compressed(f,logits=x,choices=ranks[j])
         archives[str(j)]=sha256_file(file)
-    write(a.out/'result.json',dict(gpu=GPU,idle=idle,arm=a.arm,pack=FIT if fit else MANIFEST,mc1=PACK,panel=PROMPT_DEV,
+    write(a.out/'result.json',dict(gpu=GPU,idle=idle,arm=a.arm,pack=FIT if fit else MANIFEST,mc1=PACK,panel=a.screen_inputs or PROMPT_DEV,
           map=MAP,kv=kv,archives=archives,scope=cg.name,host_peak=int((cg/'memory.peak').read_text())))
 
 
@@ -102,4 +107,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('arm',choices=('control','fit'))
     for k in ('panel','packs','down','shared','maps','crc','out'):p.add_argument(k,type=Path)
     p.add_argument('--fit',type=Path)
+    p.add_argument('--screen-inputs',metavar='SHA256',help='64 documents, 64 inputs each; no final labels')
     with wsl.gpu_lock(GPU):run(p.parse_args())
