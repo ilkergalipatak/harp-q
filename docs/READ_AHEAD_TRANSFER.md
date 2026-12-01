@@ -42,3 +42,25 @@ the registered two-text 10% gate failed. The alternative selected-only
 QD64 path read 86.8% fewer residual bytes yet was slower than the
 lookahead scan. These are separate placement/codec experiments, not
 latency evidence for the later quality-qualified dense policy.
+
+### Classical result: about 2% matched headroom, not a GPU speedup
+
+We reproduced the four-period primary report before pairing each original
+file call with its own base interval. Each row below has 959 continuation
+positions and 2,429 band misses on the **same 16 segments** of the 256-segment
+WMT24++ cohort; the two orders are not different test sets.
+
+| Fenced order | Decoder (ms) | In preadv (ms) | Base on misses (ms) | Sum of per-miss minima (ms) | Ideal matched share |
+|---|---:|---:|---:|---:|---:|
+| Forward | 6,643.12 | 403.64 | 132.12 | 132.12 | 1.989% |
+| Reverse | 6,695.44 | 398.98 | 132.87 | 132.77 | 1.983% |
+
+Although 5.96–6.08% of the measured time was inside preadv, only about
+2% can be paired with this independent work if the original durations
+are held fixed. Neither order reaches the prospective 5% criterion.
+No Marian kernel, translation, weights, GPU timing or quality score was
+produced by this analysis. This does not rule out a different pipeline.
+Replay with `PYTHONPATH=src:scripts python scripts/screen_marian_single_ahead.py WMT_STUDY`.
+The [source fetch receipts](evidence/marian-fetch-split.sha256) pin the
+primary report; output SHA-256 is
+`13d3b040de1935be71683477245a6583c657102252cb5ce207d47ad355e09b43`.
