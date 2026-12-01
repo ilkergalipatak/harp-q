@@ -15,6 +15,12 @@ fixed passed 8/8 ordered-reference gates and dynamic 3/8. Time only the
 three qualified prompt pairs per budget. Keep the other five in the
 fidelity denominator and in untimed traffic analyses.
 
+The [matched-width physical Q4 pilot](MISTRAL_MC1_PHYSICAL_PROMPT_Q4.md)
+used all eight natural traces. The short Shakespeare panel was materially
+worse than Q4 despite tight streamed-vs-own-reference scores. Prioritize
+the frozen 32-row/source actual-stream replication over further tuning
+on the single Shakespeare boundary swap; defer external latency claims.
+
 At 64 positions the [expanded Granite verification](GRANITE_FULL64_AHEAD.md)
 found that correct generated IDs can conceal wrong full logits and expert
 routes. The original four workers failed and were never timed. The first

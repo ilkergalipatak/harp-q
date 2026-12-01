@@ -178,6 +178,14 @@ toplam üretimi artırıyor mu?
   aktivasyonda farklı sıralamadan değil, sıralamadan önce oluşan
   sayısal farktan kaynaklandı. Dört kopyalı tampon tasarımı her
   istemde %5 aktarım tasarrufu koşulunu karşılamadı; hız deneyi açılmadı.
+  Tek bir [tanı müdahalesi](MISTRAL_MC1_LAYER20_INTERVENTION.md) ile
+  20. katmanın son bandını 81 yerine 172 yapınca 21. katman kendiliğinden
+  referansa döndü. Bu, önceden doğru bandı bilmeyen bir seçici değildir.
+  [Gerçek akış ile aynı genişlikte Q4 karşılaştırmasında](MISTRAL_MC1_PHYSICAL_PROMPT_Q4.md)
+  müdahalesiz dinamik yolun göreli PPL'si WikiText'te −%1,15,
+  Shakespeare'de +%12,37 oldu (her birinde dört istem × 16 hedef).
+  Bu kısa panel genelleme için küçük; tam pencere kalite sonucuyla
+  karıştırılmayacak. Sonraki 32 istem/kaynak önceden sabitlendi.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

@@ -84,7 +84,8 @@ static int cohort_run(llama_context *ctx, const std::vector<llama_token>& ids, i
 
 int main(int argc, char **argv) {
     const bool short_quality = argc==4 && std::string(argv[3])=="quality64";
-    const bool quality = short_quality || (argc==4 && std::string(argv[3])=="quality");
+    const bool prompt_quality = argc==4 && std::string(argv[3])=="quality16";
+    const bool quality = prompt_quality || short_quality || (argc==4 && std::string(argv[3])=="quality");
     const bool incremental = argc==4 && std::string(argv[3])=="quality-stream32";
     const bool common_wire=argc==6 && std::string(argv[5])=="--wire-common";
     const bool wire=common_wire || (argc==6 && std::string(argv[5])=="--wire-own");
@@ -133,7 +134,7 @@ int main(int argc, char **argv) {
     auto *ctx = llama_init_from_model(model, cp);
     if (!ctx) return 3;
     if (quality) {
-        int result = score(ctx,short_quality ? 32 : 8,short_quality ? 64 : 128);
+        int result = score(ctx,short_quality ? 32 : 8,prompt_quality ? 16 : short_quality ? 64 : 128);
         llama_free(ctx); llama_model_free(model); llama_backend_free();
         return result;
     }

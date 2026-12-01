@@ -76,12 +76,18 @@ budget: at 4 GiB dynamic was faster on two of three.
 `cutoff-probe-v1`: identical gates gave identical GPU ranks/energies;
 natural activation changes exchanged 172/81 then 398/75 at position 8.
 Do not promote the four-span partial-slot design: only 4/16 modeled cells
-passed. There are no pending quarter-study GPU jobs. Next, if pursuing
-the source of the second exchange, test a **single layer-20 intervention**
-on the already rejected development request, against the original
-uninstrumented physical and issued outputs. Keep that intervention out
-of quality or timing claims; broader actual-stream quality and matched
-external-engine latency are still open.
+passed. The [single-band intervention](MISTRAL_MC1_LAYER20_INTERVENTION.md)
+in `layer20-intervention-v1` restored all 607 unforced ranks on the
+rejected request. It is a diagnosis; it uses the known answer.
+The [actual physical vs Q4 prompt pilot](MISTRAL_MC1_PHYSICAL_PROMPT_Q4.md)
+in `physical-q4-prompt-v1` included all eight original requests and
+excluded that intervention. Natural dynamic relative PPL: −1.15% on
+WikiText, +12.37% on Shakespeare (four short prompts each). Two independent
+Q4 processes agreed bitwise. No matched-memory or speed inference.
+Both studies finished on WSL GPU 0; no jobs left from these runs.
+Next: qualify a prompt-only physical worker on an existing sentinel,
+then run the preregistered 32 rows/source, using the exact tape hashes
+and decision rule in the pilot report. No fit or new assets.
 [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
