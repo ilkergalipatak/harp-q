@@ -91,7 +91,13 @@ and actual prefill receipts before admitting any of the new prompts.
 All 64 streamed prompts and both orders of Q4 are sealed on Windows/WSL.
 WikiText/Shakespeare relative PPL −4.075%/−2.448%; upper bounds
 −1.365%/+1.562%. Do not claim the joint short-prompt margin or a speed
-win. The same-text long-position control is in `long-reference-v1`.
+win. All 16 same-text reference workers in `long-reference-v1`
+completed. For the original adverse four Shakespeare prompts the dense
+first-16 comparison gave +12.366%, vs +12.368% streamed; for all 512
+dense Shakespeare windows the first-16 estimate was −2.147%. Position
+and sample choice matter; streaming numerics do not explain the reversal
+in this panel. Mac reproduced the position report. Next: qualify physical
+teacher-forced decode after the prefill, not another prompt-only retune.
 [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O

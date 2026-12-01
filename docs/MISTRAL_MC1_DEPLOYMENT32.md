@@ -29,7 +29,8 @@ The Q4 control reuses the verified `quality16` executable and model, 33/33
 layers on GPU. Eight batches of eight independent requests, then all 64
 in reverse group and request order in eight more fresh processes. Check
 every FP32 bit after reversing. Score the same 1,024 true next-token
-targets. Q4 is fully GPU-resident: not a matched-memory comparison.
+targets. Q4 is fully GPU-resident: this does not match memory placement,
+establish equal effective bits per weight, or measure an external speedup.
 
 **Replay:** `scripts/audit_mc1_deployment32.py WORK QUAL MIDROOT CONFIRM SENTINEL_LEDGER_SHA`.
 `scripts/score_mc1_deployment32.py audit WORK QUAL MIDROOT CONFIRM
@@ -103,3 +104,55 @@ and before inspecting the new 64-wide position losses: on each source
 compare short vs long **at each identical target**, separately for
 HARP-Q and Q4. Report mean absolute and worst absolute NLL differences
 alongside signed mean. This guards against cancellation; no new gate.
+
+### Position result: which targets were scored matters more here than execution shape
+
+All 16 fresh GPU-0 dense workers reproduced their archived 64 window
+means, ordered selection hashes, counts and down depths exactly. WSL
+rehash/re-score checked 8,388,608,000 raw Q4 logit bytes, including
+the model placement and each window mean. No missing or replaced row.
+Mac replayed the position report exactly from verified compact losses.
+Relative PPL below is computed separately from each slice's mean NLL;
+the 1:3 identity is in **NLL**, not percentage space.
+
+| Source and rows | Positions 1–16 | Positions 17–64 | All 64 |
+|---|---:|---:|---:|
+| WikiText, all 512 | −4.086% | +0.910% | −0.363% |
+| WikiText, selected 32 | −4.075% | +1.585% | +0.139% |
+| Shakespeare, all 512 | −2.147% | −0.395% | −0.836% |
+| Shakespeare, selected 32 | −2.448% | +0.077% | −0.561% |
+
+On the 32 same-text prefixes per source, short streamed HARP minus
+long dense HARP averaged −0.000001505 nat/target (WikiText) and
++0.000001453 (Shakespeare); mean absolute differences 0.00000756
+and 0.00000988. Worst absolute target differences were 0.000349
+(source row 471, position 15) and 0.000805 (151, position 10).
+The width-16 vs width-64 Q4 target losses were equal on WSL; the
+independent Mac calculation differed by at most 8.89e−16. This is
+loss agreement at the observed targets, not bit equality between
+HARP executions, an autoregressive trajectory test, or a new quality gate.
+
+A post-hoc reconciliation of the original **four** rows (64, 192,
+320, 448) also distinguishes sampling from execution: on Shakespeare
+the same 16 targets gave **+12.366%** in the dense reference and
+**+12.368%** in the prior real stream. WikiText: −1.152% in both.
+The bad Shakespeare pilot was real for those texts, not typical of the
+larger observed panel and not explained by streaming numerical error.
+The 512-row short prefix numbers above are dense evidence, **not 512
+new physical deployments per source**.
+
+Before testing more quantizers, the next diagnostic is to run a real
+16-input prefill followed by teacher-forced, one-token-at-a-time decode
+with retained KV on fixed histories. Check the true position-17+
+targets, actual selected reads and H2D against matched-history Q4,
+separately from the prefill. Qualify the first 16 outputs against the
+existing sentinel before expanding. No conclusion yet about this decode
+path or latency at equal client memory.
+
+Portable replay: `audit_mc1_long_positions.py gate LONG DOWN/external-v1`,
+`raw CONFIRM` on the raw-logit host, and `compare LONG DOWN/external-v1
+PHYSICAL/verified.json PHYSICAL_SHA WORKER_LEDGER_SHA Q4_LOSSES_SHA`.
+`profile_mc1_shape_residuals.py PHYSICAL LONG DOWN/external-v1 CONFIRM
+LONG_REPORT_SHA` checks individual differences without running a model.
+Both hosts ran the 1,416-test Python suite at `513e3a9` with no
+failures (Mac: 33 explicit skips; WSL: one). Mac native CPU checks passed.
