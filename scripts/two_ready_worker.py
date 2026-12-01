@@ -10,7 +10,7 @@ from harpq.anchor_residency import expected_step
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.qresident import DirectRow,NAME,INDEX,ROWS,capacity
-from harpq.two_ready import decode_pair,Lanes
+from harpq.two_ready import decode_pair,Lanes,per_lane
 from qcompact_oracle import setup,save
 from qswap_wire import MANIFEST,MAP,PACKAGE,GPU,PROBE,write
 from two_ready_model import LaneKV,ReadyProjector,mistral,split_attention
@@ -27,9 +27,20 @@ def run(a,Packed):
     try:
         proj=ReadyProjector(e);net,state,order,_,shared=attach_shared(a.shared,idx,proj,stream_input=True)
         state.prefix=e.baseplan;caches=[DynamicCache(),DynamicCache()]
-        head=net.lm_head.forward;logits=[[],[]];choices=[[],[]];steps=[]
+        head=net.lm_head.forward;logits=[[],[]];choices=[[],[]];steps=[];norm_probe=[]
+        names={id(m):n for n,m in net.named_modules() if isinstance(m,mistral.MistralRMSNorm)}
+        if len(names)!=65:raise ValueError('wrong trained norm inventory')
+        original=mistral.MistralRMSNorm.forward
+        def lane_norm(module,x):
+            out=per_lane(x,lambda v:original(module,v),torch.cat)
+            if a.pair_norm_probe and len(x)==2 and all(len(t)==1 for t in requests.tokens):
+                other=original(module,x)
+                norm_probe.append([names[id(module)],int((out.view(torch.int32)!=other.view(torch.int32)).sum()),
+                                   float((out-other).abs().max())])
+            return out
         if net.config._attn_implementation!='eager':raise ValueError('unregistered attention path')
         with patch.object(mistral,'eager_attention_forward',split_attention(mistral.eager_attention_forward)), \
+             patch.object(mistral.MistralRMSNorm,'forward',lane_norm), \
              patch.object(net.lm_head,'forward',lambda h:torch.cat([head(a) for a in h.split(1)])):
             torch.cuda.synchronize();print('READY',time.monotonic_ns(),flush=True)
             while active:=requests.next(a.two_ready):
@@ -67,5 +78,6 @@ def run(a,Packed):
               package=PACKAGE,kernel=sha256_file(a.kernel),leaf=sha256_file(a.leaf_queue),index=INDEX,
               threads=torch.get_num_threads(),shared=shared,pool={k:v.numel() for k,v in e.base.pools.items()},
               tokens=requests.tokens,archives=archives,steps=steps,gpu_cap=cap,torch_peak=torch.cuda.max_memory_reserved(),
+              lane_rms=True,norm_probe=norm_probe,
               host_peak=int((cg/'memory.peak').read_text()),scope=cg.name))
     finally:rows.close();e.close()

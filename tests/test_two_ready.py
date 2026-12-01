@@ -42,3 +42,26 @@ class TwoReady(unittest.TestCase):
         warm,sources=mandatory_tables(cold,10,10)
         self.assertEqual(warm,[['b',2,0,10],['a',3,0,0],['c',4,21,10]])
         self.assertEqual(sources,['ram','gpu','disk'])
+
+    def test_reductions_preserve_original_batch_one_geometry(self):
+        import numpy as np
+        from harpq.two_ready import per_lane
+        a=np.arange(16).reshape(2,1,8)
+        def original(x):
+            self.assertEqual(x.shape,(1,1,8));return x.sum(-1,keepdims=True)
+        z=per_lane(a,original,np.concatenate)
+        np.testing.assert_array_equal(z,a.sum(-1,keepdims=True))
+
+    def test_clock_uses_queue_wait_and_total_tokens_over_total_time(self):
+        from harpq.two_ready_stats import compare_clock
+        cells={}
+        for j,(g,p,rev) in enumerate(schedule(True)):
+            span=60 if p=='serial' else (36 if rev else 24)
+            cells[f'g{g}-p{j}-{p}']=dict(tokens=32,order=['b','a'] if rev else ['a','b'],
+                file_h2d=[100,120] if p=='serial' else [60,65],timing=dict(makespan_ns=span,
+                ttft_ns=[2,32] if p=='serial' else [4,4],completion_ns=[30,60] if p=='serial' else [span,span],
+                itl_ns=[[1]*15,[2]*15]))
+        v=compare_clock(cells)['2']
+        self.assertEqual(v['throughput_ratio'],2)
+        for got,want in zip(v['order_ratios'],[2.5,60/36],strict=True):self.assertAlmostEqual(got,want)
+        self.assertEqual(v['arms']['serial']['mean_ttft_s'],17/1e9)

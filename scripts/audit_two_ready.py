@@ -14,7 +14,7 @@ FREE='749f7c255d253e6c6af7070c9b77b224572849f5fe8ac41153ad73a22447b349'
 
 def report(root,study,pin,gate=None):
     clock=gate is not None
-    if clock:require_qualification(read(root/'two-ready-v1/result.json',gate))
+    if clock:require_qualification(read(root/'two-ready-v2/result.json',gate))
     old=root/'free16-v1';ref=read(old/'verified.json',FREE);prior=ledger(old/'receipts.sha256',ref['ledger'])
     receipts=ledger(study/'receipts.sha256',pin);jobs=schedule(clock)
     tags=[f'g{g}-p{j}-{p}' for j,(g,p,_) in enumerate(jobs)]
@@ -68,12 +68,22 @@ def report(root,study,pin,gate=None):
             guest+=step['guest'];optional+=p;embedding+=step['row']
             for i in range(2):base_sum[i]+=b[i];total[i]+=b[i]+p+step['row']
         require(not m.next(policy) and m.tokens==r['tokens'])
+        probes=r.get('norm_probe',[]);first=None
+        if r.get('lane_rms') and not clock and policy=='paired':
+            names=[f'model.layers.{i}.{n}' for i in range(32) for n in ('input_layernorm','post_attention_layernorm')]
+            require([v[0] for v in probes]==names+['model.norm'] and all(0<=v[1]<=8192 and v[2]>=0 for v in probes))
+            first=next((v for v in probes if v[1]),None)
+        else:require(probes==[])
+        if clock:require(r.get('lane_rms') is True)
         periods[tag]=dict(order=order,tokens=sum(map(len,m.tokens)),exact=exact,errors=errors,
+            first_norm_difference=first,changed_norms=sum(v[1]>0 for v in probes),
             traversals=len(r['steps']),file_h2d=total,mandatory=base_sum,optional=optional,embedding=embedding,
             guest=guest,torch_peak=r['torch_peak'],host_peak=stop['peak'],
             timing={k:v for k,v in tm.items() if k!='tokens'} if clock else None)
-    return dict(ledger=pin,prior=FREE,gate=gate,clock=clock,periods=periods,
-                passed=all(all(v['exact']) for v in periods.values()))
+    passed=all(all(v['exact']) for v in periods.values())
+    from harpq.two_ready_stats import compare_clock
+    return dict(ledger=pin,prior=FREE,gate=gate,clock=clock,periods=periods,passed=passed,
+                comparison=compare_clock(periods) if clock and passed else None)
 
 
 if __name__=='__main__':

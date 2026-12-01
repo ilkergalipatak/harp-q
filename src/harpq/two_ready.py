@@ -77,3 +77,9 @@ def mandatory_tables(cold,gpu,ram):
     sources=[tiers.get(n,'disk') for n,_,_,_ in cold]
     return [[n,d,f if t=='disk' else 0,h if t!='gpu' else 0]
             for (n,d,f,h),t in zip(cold,sources,strict=True)],sources
+
+
+def per_lane(x,fn,join):
+    if len(x)==1:return fn(x)
+    if len(x)!=2:raise ValueError('one or two ready lanes required')
+    return join([fn(x[i:i+1]) for i in range(2)])

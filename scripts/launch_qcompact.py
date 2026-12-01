@@ -207,6 +207,7 @@ def launch(a):
         stream={"stdin":subprocess.DEVNULL}
         if pair:
             arm=tag.rsplit('-',1)[1];cmd+=['--two-ready',arm];argv+=['--two-ready',arm]
+            if pair=='qualify' and arm=='paired':argv+=['--pair-norm-probe']
             stream={'input':encode_pair(pair_prompts[::-1] if j else pair_prompts).encode('ascii')}
         elif teacher:
             from harpq.micro_teacher import panel_row
