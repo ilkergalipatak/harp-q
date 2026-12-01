@@ -8,7 +8,10 @@ def cohort(panel,extended):
     rows=warm+scored
     if (len(warm)!=2 or len(scored)!=16 or any(len(r)!=16 for r in rows) or
             len(set(map(tuple,rows)))!=18):raise ValueError("invalid or repeated 16-ID prompt")
-    indices=[0,1,*range(4,12)] if extended else [2,3]
+    if extended is False:indices=[2,3]
+    elif extended is True:indices=[0,1,*range(4,12)]
+    elif extended=="confirmation":indices=[0,1,2,3,*range(12,18)]
+    else:raise ValueError("unknown 64-position roster")
     return indices,[rows[i] for i in indices]
 
 

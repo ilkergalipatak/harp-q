@@ -39,6 +39,23 @@ class LongAheadTest(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):workload(*args,positions=64,prompt_only=True,long_panel=True)
 
+    def test_confirmation_roster_only_reuses_four_full_length_controls(self):
+        rows=[[i]*16 for i in range(18)]
+        panel=dict(warmups=rows[:2],prompts=rows[2:])
+        indices,items=cohort(panel,"confirmation")
+        self.assertEqual(indices,[0,1,2,3,12,13,14,15,16,17])
+        self.assertEqual(items,[rows[i] for i in indices])
+        with self.assertRaises(ValueError):cohort(panel,"typo")
+
+    def test_confirmation_rejects_even_one_changed_control_witness(self):
+        from audit_granite_full64 import confirm_controls
+        new=list(range(10))
+        confirm_controls(new,[0,1,100,101,102,103,104,105,106,107],[2,3])
+        for j in range(4):
+            with self.subTest(j=j), self.assertRaises(ValueError):
+                confirm_controls([99 if i==j else i for i in new],
+                                 [0,1,100,101,102,103,104,105,106,107],[2,3])
+
     def test_gate_uses_all_eight_prompts_and_both_adjacent_pairs(self):
         a=np.ones((8,48))*100
         r=clock_metrics([a,.8*a,.8*a,a],"tight")

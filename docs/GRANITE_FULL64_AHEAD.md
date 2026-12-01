@@ -87,3 +87,12 @@ separate regression check. Before making a generalization or timing claim
 require the remaining six scored prompts (indices 10–15, not yet observed
 at 64 positions) to qualify as well. No latency clocks on a failed gate.
 The eight-prompt clock contrasts and thresholds above remain unchanged.
+
+Confirmation order, fixed before the new reference run: the same two
+warmups, original scored prompts 0 and 1 (their complete 64-position oracle
+must reproduce the independent pilot), then scored prompts 10–15. All six
+are previously unobserved at 64, but not new at 32. Repeat the same four
+admissions without clocks; additionally require the two repeated warmup
+oracle histories to match their original 64-position captures. Use the
+same compiled executables as the ten-request regression run. A passing
+confirmation does not change the roster for the separately registered clocks.

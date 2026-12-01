@@ -26,7 +26,8 @@ def numerical_gate(arms,require_pass):
     return passed
 
 
-def audit(d,common_pin,qual_pin,clock_pin=None):
+def audit(d,common_pin,qual_pin,clock_pin=None,*,confirmation=False):
+    require(not (confirmation and clock_pin),"confirmation roster is not the clock roster")
     def roster(name,pin,expected):
         p=d/(name+".sha256");require(sha256_file(p)==pin,"changed "+name+" roster")
         seals=ledger(p);require(set(seals)==expected,"wrong "+name+" roster")
@@ -35,7 +36,7 @@ def audit(d,common_pin,qual_pin,clock_pin=None):
                      *(b+"/build/native/cuda/harpq_granite_full" for b in ("tight","wide"))})
     for k,h in common.items():require(sha256_file(d/k)==h,"changed "+k)
     verify_admission(GPU,read(d/"oracle-idle.json",common["oracle-idle.json"]))
-    inputs=reference_inputs(d,common,True)
+    inputs=reference_inputs(d,common,"confirmation" if confirmation else True)
     arms={};identity={};groups=set();boot=None;stop=0;times={b:[] for b in ("tight","wide")}
     phases=[(False,"qual",qual_pin)]
     if clock_pin:phases.append((True,"clock",clock_pin))
@@ -62,6 +63,7 @@ def audit(d,common_pin,qual_pin,clock_pin=None):
             "different model outputs across caps")
     passed=numerical_gate([x for label,x in arms.items() if "/q-" in label],bool(clock_pin))
     result=dict(exact=passed,boot=boot,common=common_pin,qualification=qual_pin,workers=arms)
+    if confirmation:result["roster"]="four-controls-six-new"
     if clock_pin:
         budgets={b:clock_metrics(ts,b) for b,ts in times.items()}
         result.update(clock=clock_pin,budgets=budgets,passes=all(v["passes"] for v in budgets.values()))
@@ -76,5 +78,5 @@ def read_scope(d,r):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("study",type=Path)
     for k in ("common","qualification"):p.add_argument(k)
-    p.add_argument("--clock");a=p.parse_args()
-    print(json.dumps(audit(a.study,a.common,a.qualification,a.clock),sort_keys=True,allow_nan=False))
+    p.add_argument("--clock");p.add_argument("--confirmation",action="store_true");a=p.parse_args()
+    print(json.dumps(audit(a.study,a.common,a.qualification,a.clock,confirmation=a.confirmation),sort_keys=True,allow_nan=False))

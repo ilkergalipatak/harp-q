@@ -21,11 +21,21 @@ OLD="ef78ce309ea9776cfd54170c2ac09cdeb65d88cebdaa6033a46825f35b5fc336"
 CERT="c9ca197ff0466c68a4aaf4d40142b8867a1418017041a9e3b2b89700c9fc76d3"
 
 
+def confirm_controls(rows,extended,pilot):
+    require((len(rows),len(extended),len(pilot))==(10,10,2) and
+            rows[:4]==extended[:2]+pilot,"different full-length regression control")
+
+
 def reference_inputs(d,pins,extended=False):
     indices,prompts=cohort(read(d/"evidence/prompts.json",CONTEXT32),extended);n=len(indices)
     order=read(d/"evidence/ranks.json",SLOTS)["frequency"]
     old=read(d/"evidence/oracle32.json",OLD);o=read(d/"oracle/oracle.json",pins["oracle/oracle.json"])
     data=(d/"input/prompts.txt").read_bytes()
+    if extended=="confirmation":
+        confirm_controls(o["rows"],read(d/"evidence/oracle64-extended.json",
+            "ec822d56ea2b14f5264df509924dffdc5bb1b2e14498f318773acf0c0caa1cf0")["rows"],
+            read(d/"evidence/oracle64-pilot.json",
+            "34c9a596568f4fa57bc189ad531289aadce596bc155be3bc9b2dac69496213da")["rows"])
     require(data=="".join(" ".join(map(str,row))+"\n" for row in prompts).encode() and
         (o["prompts"],o["policy"],o["panel"],o["old"])==(prompts,"dynamic",CONTEXT32,OLD) and len(o["rows"])==n
         and o["masks"]==sha256(bytes([3])*(2*n*64*24)).hexdigest(),"prompt, oracle or dynamic depth masks")

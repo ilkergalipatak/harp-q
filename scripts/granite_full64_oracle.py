@@ -48,4 +48,6 @@ def oracle(ctx,d,*,extended=False):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("ctx",type=Path);p.add_argument("study",type=Path)
-    p.add_argument("--extended",action="store_true");a=p.parse_args();oracle(a.ctx,a.study,extended=a.extended)
+    roster=p.add_mutually_exclusive_group()
+    roster.add_argument("--extended",action="store_true");roster.add_argument("--confirmation",action="store_true")
+    a=p.parse_args();oracle(a.ctx,a.study,extended="confirmation" if a.confirmation else a.extended)
