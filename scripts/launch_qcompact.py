@@ -60,6 +60,8 @@ def launch(a):
     quarters=getattr(a,'mc1_quarters',False)
     quarter_clock=getattr(a,'mc1_quarter_clock',None)
     quarter_probe=getattr(a,'mc1_quarter_probe',False)
+    layer20=getattr(a,'mc1_layer20',False)
+    if layer20 and not quarter_probe:raise ValueError('requires the registered quarter probe')
     if quarter_probe and (not quarters or quarter_clock):
         raise ValueError('quarter capture cannot run as a clock')
     if quarter_clock and not quarters:raise ValueError('quarter clocks require the registered eight prompts')
@@ -84,6 +86,12 @@ def launch(a):
             if old['periods'][PHYSICAL]['oracle']['flips']!=[[8,20,8],[8,21,8]]:
                 raise ValueError('wrong quarter set-exchange witness parent')
             quarter_jobs={t:quarter_jobs[t] for t in (DENSE,PHYSICAL)}
+            if layer20:
+                from harpq.mc1_layer20_intervention import ARMS,PARENT
+                proof=json.loads(bound_bytes(external/'physical-v1/quarters-v1/cutoff-probe-v1/gpu-report.json',PARENT,1<<20))
+                if proof['sites']['t8l20']['bands_dense_physical']!=[172,81]:
+                    raise ValueError('wrong natural intervention parent')
+                quarter_jobs={f'g2-{arm}-play':quarter_jobs[PHYSICAL] for arm in ARMS}
         if quarter_clock:
             from audit_mc1_quarter import audit
             from harpq.mc1_quarter_clock import schedule as quarter_schedule
@@ -400,6 +408,7 @@ def launch(a):
                     argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
                     if downrank:argv+=['--mc1-rank-witness']
                     if quarter_probe:argv+=['--mc1-quarter-probe']
+                    if layer20:argv+=['--mc1-layer20',tag.split('-')[1]]
                     if live or ((mid or quarters) and b is None):argv+=['--mc1-live-rows']
                     if selector:argv+=['--mc1-selector',selector]
                 else:
@@ -439,6 +448,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--mc1-midpoint",action='store_true')
     p.add_argument("--mc1-quarters",action='store_true',help='separate eight-prompt selector qualification, no clocks')
+    p.add_argument("--mc1-layer20",action='store_true',help='two untimed physical quarter-probe interventions')
     p.add_argument("--mc1-quarter-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--mc1-quarter-probe",action='store_true',help='observation-only replay of Shakespeare row 64')
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))

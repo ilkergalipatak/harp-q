@@ -190,9 +190,12 @@ class Packed:
             if getattr(self,'clamp',None):
                 applied=self.clamp.choose(pos,i,bands.cpu().numpy())
                 bands=torch.from_numpy(applied.astype('i8')).cuda()
+            observed=bands
+            if getattr(self,'boundary',None) and (pos,i)==(8,20):
+                bands=torch.from_numpy(self.boundary.apply(pos,i,bands.cpu().numpy())).cuda()
             ix=(bands[:,None]*8+self.offset[:8]).reshape(K)
             if getattr(self,'witness',None) and (pos,i) in self.witness.sites:
-                self.witness.add(pos,i,g,self.maps[i][0],energy.cpu().numpy(),bands.cpu().numpy())
+                self.witness.add(pos,i,g,self.maps[i][0],energy.cpu().numpy(),observed.cpu().numpy())
         else:ix=ordered.reshape(3584,4).sum(-1).argsort(descending=True,stable=True)[:K]
         ranked=ix.cpu().numpy().astype("<u2");ids=np.sort(ranked).astype("int64")
         slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
@@ -317,6 +320,11 @@ def run(a):
             if a.mc1_selector!='dynamic-retain' or e.cellop is None or admission!=2 or not a.layer_prefill:
                 raise ValueError('quarter capture requires the original dynamic streamed configuration')
             e.witness=Capture('quarter-play64',16)
+        if getattr(a,'mc1_layer20',None):
+            from harpq.mc1_layer20_intervention import Boundary
+            if not (a.mc1_quarter_probe and a.own_wire and not teacher):
+                raise ValueError('one-site intervention requires the observed physical request')
+            e.boundary=Boundary(a.mc1_layer20,wire.inputs,wire.horizon)
         host_down=None
         if getattr(a,"host_down",None):
             from qhost_full import HostDown
@@ -428,6 +436,7 @@ def run(a):
         if e.micro:result["up_band_pages"]=8
         if getattr(e,'witness',None):
             result['quarter_capture' if getattr(a,'mc1_quarter_probe',False) else 'selector']=e.witness.save(a.out)
+        if getattr(e,'boundary',None):result['boundary']=e.boundary.receipt()
         if getattr(e,'clamp',None):
             arm,key,plan=a.page_clamp;dest=a.out/'natural.bands'
             with dest.open('xb') as f:f.write(e.clamp.finish())
@@ -454,6 +463,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-quarter-probe",action='store_true')
+    p.add_argument("--mc1-layer20",choices=('sham','exchange'))
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
     p.add_argument("--page-probe",action="store_true")
