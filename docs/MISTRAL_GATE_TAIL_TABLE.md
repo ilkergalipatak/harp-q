@@ -84,3 +84,45 @@ the ordinary HQRA reader rejected all 448 incompatible upper frames.
 The compact receipt, manifest and 4 KiB sidecar are [hash-pinned](evidence/mistral-gate-reach.sha256).
 This qualifies the wire inputs, **not** the table-aware GPU operator,
 runtime fallback, or model quality.
+
+### Result: on-demand GPU operator and real missing-file fallbacks
+
+On WSL2/ext4, RTX 4090 GPU 0 (driver 610.88; CUDA 12.9 build, SM89,
+G++ 12, PyTorch 2.7.1+cu126), all 917,504 scalar comparisons passed:
+16 full-size projection requests across the two gates, four activation
+rows per request. Worst absolute output error 9.14e−7; worst nonzero-row
+relative L2 2.16e−7 (rounded up). The FP64 reference expanded the real
+packets separately. The service path used aligned O_DIRECT reads, verified
+the bytes, copied compact bodies to pinned RAM and then GPU, and computed
+without allocating a dense weight matrix. No clocks or full-model loss.
+
+All eight real W8 fallback calls produced the bitwise output of the normal
+available prefix. Missing table / W4 / W6 / W8 returned W4 / W2 / W4 / W6,
+respectively. Across all cases, stages cost 559,677,440 file and 543,162,368
+H2D bytes. The sidecar cost 4,096 file and 320 H2D bytes on the first use
+of an available tail; cache hits needed neither. The cold missing-W6 view
+read the sidecar before discovering the hole but uploaded **zero** table
+bytes. Including that read, sidecars totaled 12,288 file and 640 H2D bytes.
+Mac replayed the 16 ordered file-open lists, geometry, charges and fallback
+output hashes. WSL evidence: `gate-scale-v1/table-operator-v1/run/out/verified.json`.
+
+## Next: full Mistral W6 development test (registered before scoring)
+
+Freeze all 32 MLP gate projections at W6 for three separate full-model
+forwards: original HQRA scales/digits, calibrated W4 scales with ordinary
+HQRA tails, and those same calibrated anchors with the single frozen HQGT
+table. No new table fitting. Keep attention, up, MC1 down, the 59/448 live
+up selector, activation dtype and accumulation operator identical. Require
+224 ordered projections and identical stage-file bills. Account separately
+for the candidate's one extra 4 KiB sidecar. This is **not** equal traffic
+to a W4 run. Use the same FP32 dense-per-projection arithmetic across all
+arms to isolate quantization from reduction order, not to measure deployment.
+
+Use only `PROMPT_DEV`, the existing 64 x 65 development ID array; include
+all 4,096 targets. Primary: candidate minus each W6 comparator in the
+last 48 predictions of each window, paired whole-window one-sided 95%
+bootstrap (PCG64 620476; 10,000 resamples). Both upper bounds must be
+strictly below zero; both full-history mean deltas must be nonpositive.
+Show prefill separately. Do not change gates or select W8 using this panel.
+A pass warrants a matched-history check, **not** an external quality,
+memory, or speed claim. No WMT or reserve files, no downloads.

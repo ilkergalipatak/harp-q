@@ -1,5 +1,10 @@
 find_package(CUDAToolkit REQUIRED)
 
+add_library(harpq_gate_table SHARED EXCLUDE_FROM_ALL ../src/gate_table.cu)
+target_compile_features(harpq_gate_table PRIVATE cuda_std_17)
+set_target_properties(harpq_gate_table PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+target_link_libraries(harpq_gate_table PRIVATE CUDA::cudart)
+
 add_library(harpq_mask_project SHARED EXCLUDE_FROM_ALL ../src/anchor_fused.cu)
 target_compile_definitions(harpq_mask_project PRIVATE HARPQ_MB1=1)
 target_compile_features(harpq_mask_project PRIVATE cuda_std_17)
