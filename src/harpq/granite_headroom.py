@@ -4,6 +4,12 @@ import numpy as np
 
 PAIRS=np.array(list(combinations(range(8),2)),dtype=int)
 
+def bf16_values(words):
+    if words.dtype!=np.dtype("<u2"):raise ValueError("wrong bfloat16 storage")
+    x=(words.astype("<u4")<<16).view("<f4")
+    if not np.isfinite(x).all():raise ValueError("nonfinite bfloat16 capture")
+    return x
+
 def counterfactuals(gates,ref,low,high):
     ref,low,high=(np.asarray(t,dtype=np.float64) for t in (ref,low,high))
     gates=np.asarray(gates,dtype=np.float64)

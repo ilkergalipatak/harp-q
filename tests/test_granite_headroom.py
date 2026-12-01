@@ -4,6 +4,12 @@ import numpy as np
 
 
 class Headroom(unittest.TestCase):
+    def test_capture_words_recover_bfloat_precision_and_reject_nonfinite(self):
+        from harpq.granite_headroom import bf16_values
+        np.testing.assert_array_equal(bf16_values(np.array([0x3f80,0xc020,0],dtype="<u2")),[1,-2.5,0])
+        for x in (np.array([0x7fc0],"<u2"),np.array([1],"<i4")):
+            with self.assertRaises(ValueError):bf16_values(x)
+
     def test_pairs_match_direct_mixtures_including_cancellation(self):
         from harpq.granite_headroom import counterfactuals
         rng=np.random.default_rng(314)
