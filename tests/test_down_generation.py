@@ -4,6 +4,16 @@ from harpq.down_generation import checked_down, dispatch_name, verify_calls
 
 
 class DownWire(unittest.TestCase):
+    def test_transfer_floor_counts_compact_bytes_once_and_only_weight_slots(self):
+        from harpq.down_generation import transfer_floor
+        history=[['a',2,128,90],['b',3,128,50]]
+        self.assertEqual(transfer_floor(history,10,2,35,120),
+                         dict(unique_demand=152,weight_slots=35,floor=117,
+                              actual=120,placement_headroom=3))
+        for changed,pages,row,slots,actual in ((history*2,10,2,35,120),
+                (history,10,2,35,116),(history,10,2,35,153),(history,-1,2,35,120)):
+            with self.assertRaises(ValueError):transfer_floor(changed,pages,row,slots,actual)
+
     def test_midpoint_pair_never_reads_the_suffix_or_reuses_the_probe(self):
         import numpy as np
         from harpq.down_generation import midpoint

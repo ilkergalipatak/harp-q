@@ -15,7 +15,13 @@ expand the physical panel. The follow-ups reproduced the parent outputs:
 the WikiText rank change occurs inside the dense oracle at width 19;
 against first-issued dense decisions both physical sources matched all
 1,216 ordered decisions. See `rank-v1` and `issued-v1`, then register
-any prospective independent replication separately.
+any prospective independent replication separately. The
+[registered row-256 replication](MISTRAL_MC1_REPLICATION.md) reproduced
+the distinction: physical matched the first-issued oracle 1,216/1,216,
+but the final-history oracle reordered WikiText bands at (13,24).
+Joint gate failed; no clocks. Same-packet placement can save at most
+0.0138% of observed warm H2D. See the separate down-wire feasibility
+screen before investing in a GPU codec.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

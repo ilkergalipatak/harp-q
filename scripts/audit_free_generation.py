@@ -52,7 +52,8 @@ def physical(r,prior,end,g,ids,x,c):
     return dict(prefill_file_h2d=pre,decode_file_h2d=post,torch_reserved=r['peak_reserved'])
 
 
-def audit(root,pin,parent,manifest,*,replicate=False,down=False):
+def audit(root,pin,parent,manifest,*,replicate=False,down=False,midpoint=False):
+    require(not midpoint or (down and not replicate))
     pins=ledger(root/'receipts.sha256',pin);old=parent/'teacher64-v1'
     prior=ledger(old/'receipts.sha256',PRIOR);bill=dense_bytes(manifest)
     keys=('scope-start','scope-end','result','stream')
@@ -66,6 +67,15 @@ def audit(root,pin,parent,manifest,*,replicate=False,down=False):
         q=read(root.parent/'external-v1/verified.json',QUALITY)
         op=read(root.parent/'fused-v1/verified.json','211aba92d9d74ca18d00804e0b8245893d74fc4c810f425c92e23f43998cd8f4')
         require(not replicate and q['advance'] and q['pack']==op['pack']==PACK)
+        if midpoint:
+            from audit_down_issued import compare
+            from harpq.down_generation import midpoint_files,transfer_floor
+            from harpq.qsmall import admission_limits
+            previous_issued=read(root.parent/'full-free4-v1/issued-v1/verified.json',
+                                 'e92552eeab91f4884001164c542178ddf74c1a9bf97e780a1eddbb2c589850ca')
+            require(previous_issued['primary_passed'] is False)
+            new_pair=midpoint_files(parent/'panels/ids.npy',parent/'second-source-score-v1/panels/ids.npy')
+            issued={}
     if replicate:
         from harpq.micro_generation import load_systems_pair
         new_pair=load_systems_pair(parent/'panels/ids.npy',parent/'second-source-score-v1/panels/ids.npy')
@@ -78,7 +88,7 @@ def audit(root,pin,parent,manifest,*,replicate=False,down=False):
         require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT))
         panel=parent if key=='wiki' else parent/'second-source-score-v1'
         prompt=registered_prompt(panel/'panels/ids.npy',key) if new_pair is None else new_pair[key]
-        if down:prompt=first_row(panel/'panels/ids.npy',key)[:16]
+        if down and not midpoint:prompt=first_row(panel/'panels/ids.npy',key)[:16]
         req=encode_request(prompt,horizon,'own')
         require(wire['rc']==0 and wire['request']==req and
                 a['begin']<=wire['launch']<wire['events'][-1][1]<=b['end'])
@@ -99,6 +109,12 @@ def audit(root,pin,parent,manifest,*,replicate=False,down=False):
                 s['dense_weight_file_bytes']=bill*len(tokens)
             else:s['dense_weight_file_bytes']=verify_rolling(r['rolling_calls'],len(tokens),bill)
             dense[key]=(tokens,x,c)
+            if midpoint:
+                xi,ci=archive(path/'issued.npz',r['issued'],n)
+                require(xi[15:].argmax(1).tolist()==tokens and np.array_equal(ci,micro_pages(ci[...,::8]//8))
+                        and np.array_equal(xi[-1].view('u4'),x[-1].view('u4')) and np.array_equal(ci[-1],c[-1]))
+                issued[key]=(xi,ci)
+                s.update(issued_archive=r['issued'],issued_vs_final=compare(xi,ci,x,c))
             continue
         ref=read(old/tag/'result.json',prior[f'{tag}/result.json'])
         s.update(physical(r,ref,b,g,ids,x,c))
@@ -115,6 +131,14 @@ def audit(root,pin,parent,manifest,*,replicate=False,down=False):
                      warm_file_h2d=[list(warm_traffic(v)) for v in steps],
                      ordered_differences=[[t,i] for t in range(k) for i in range(32)
                                           if not np.array_equal(c[t,i],p[t,i])])
+            if midpoint:
+                yi,pi=issued[key]
+                mi=aligned(ref_tokens,tokens,yi,x,horizon=horizon);ki=mi['compared_positions']
+                proof_i=compare(x[:ki],c[:ki],yi[:ki],pi[:ki])
+                s.update(issued_common=proof_i,issued_match=mi,issued_pass=trajectory_pass(mi,proof_i,ordered=True))
+                s['h2d_bounds']=[transfer_floor(pf['base_history'],v['pages'][1],v['embedding'][1],
+                    admission_limits(g)[0],warm_traffic(v)[1]) for v in steps]
+                require(all(h['unique_demand']-h['actual']==r['pool']['gpu'] for h in s['h2d_bounds']))
         if key not in first:first[key]=(tokens,x,c)
         else:
             before,z,choices=first[key]
@@ -124,6 +148,11 @@ def audit(root,pin,parent,manifest,*,replicate=False,down=False):
                 and all(s['full_pass'] for tag,s in periods.items() if '-physical-' in tag))
     if replicate:result["systems_replication"]={"wiki":1,"play":2}
     if down:result.update(pack=PACK,fused=FUSED,horizon=4,prompt_row=0)
+    if midpoint:
+        phys=[s for tag,s in periods.items() if '-physical-' in tag]
+        final_ok=all(s['full_pass'] for s in phys);issued_ok=all(s['issued_pass'] for s in phys)
+        result.update(prompt_row=256,vs_final_passed=final_ok,vs_issued_passed=issued_ok,
+                      passed=result['passed'] and issued_ok)
     return result
 
 
@@ -133,5 +162,7 @@ if __name__=='__main__':
     p.add_argument('confirmation',type=Path);p.add_argument('manifest',type=Path)
     p.add_argument('--systems-replication',action='store_true')
     p.add_argument('--mc1-down',action='store_true')
+    p.add_argument('--mc1-midpoint',action='store_true')
     a=p.parse_args()
-    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest,replicate=a.systems_replication,down=a.mc1_down),sort_keys=True,allow_nan=False))
+    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest,replicate=a.systems_replication,
+                           down=a.mc1_down,midpoint=a.mc1_midpoint),sort_keys=True,allow_nan=False))

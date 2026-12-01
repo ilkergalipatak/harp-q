@@ -27,6 +27,19 @@ def midpoint_files(wiki,play):
     return midpoint(panel(wiki,'wiki'),panel(play,'play'))
 
 
+def transfer_floor(history,pages,row,slots,actual):
+    """Optimistic single-token byte floor; allow ideal cache placement even for leaves."""
+    if (not history or len({r[0] for r in history})!=len(history) or
+            any(type(r[3]) is not int or r[3]<=0 for r in history) or
+            any(type(n) is not int or n<0 for n in (pages,row,slots,actual))):
+        raise ValueError('need distinct projection payloads and nonnegative byte counts')
+    demand=sum(r[3] for r in history)+pages+row
+    floor=max(0,demand-slots)
+    if not floor<=actual<=demand:raise ValueError('observed bytes contradict the one-pass workload')
+    return dict(unique_demand=demand,weight_slots=slots,floor=floor,actual=actual,
+                placement_headroom=actual-floor)
+
+
 def checked_down(original,candidate):
     if set(candidate)!=DOWNS or not DOWNS<=original.keys() or any(
             m['shape']!=SHAPE or m['shape']!=original[n]['shape'] or

@@ -28,3 +28,55 @@ no retained weights outside slots). Compare actual H2D to this optimistic
 floor; identify the greatest possible placement-only saving. Do not
 interpret it as a bound for new encodings, new bits, batches, alternate
 compute placement, or physically different budgets.
+
+### WSL2 GPU 0 result: first-issued pass; joint qualification failed
+
+All six isolated Mistral-7B-v0.1 workers completed the four emissions,
+batch one, without swap. At both host caps WikiText emitted
+`28723,13,13,1064`; Shakespeare emitted `315,511,28725,304`.
+All 19 FP32 score rows and page choices were bit-identical between caps
+within each source. Reference comparisons are tolerance-based:
+
+| Source | Reference | Max abs logit error | Max row-relative L2 | Changed greedy / sets / ordered decisions (of 608 layer-positions for choices) |
+|---|---|---:|---:|---:|
+| WikiText | First-issued | 3.77e−5 | 2.50e−6 | 0 / 0 / 0 |
+| WikiText | Final history | 8.15e−5 | 5.06e−6 | 0 / 0 / 1 |
+| Shakespeare | First-issued | 1.34e−4 | 1.03e−5 | 0 / 0 / 0 |
+| Shakespeare | Final history | 1.64e−4 | 1.24e−5 | 0 / 0 / 0 |
+
+The dense oracle itself exchanged bands 179 and 176 at ranks 26/27
+when recomputing WikiText position 13, layer 24 (zero-based). The
+physical ranking matched the first-issued order. No file selection
+changed. This reproduces the *kind* of the earlier row-zero difference,
+not its location. Neither failed joint gate is a latency admission.
+
+All 12 warm decode observations (3 × 2 sources × 2 caps) had the same
+4,860,157,952 unique payload bytes and 1,056,964,608-byte GPU weight
+budget. The optimistic H2D floor is 3,803,193,344 bytes; measured
+3,803,717,632, only 524,288 bytes (0.0138%) above it. Retained bytes
+reconcile exactly to the 1,056,440,320-byte occupied pool. WSL guest
+file reads were 3,475,251,200 / 1,697,128,448 bytes per decode step at
+2/4 GiB host caps. These are neither physical NAND counters nor a hard
+cap on total VRAM. Reordering these same unmodified packets at this
+budget is not a material dense single-request H2D optimization.
+
+Use `scripts/launch_qcompact.py down-free4 … --mc1-midpoint` with the
+two original quality panels. Replay with `scripts/audit_free_generation.py
+STUDY RECEIPTS_SHA CONFIRMATION ANCHOR_MANIFEST --mc1-down --mc1-midpoint`.
+WSL and Mac produced byte-identical summaries; see the
+[artifact pins](evidence/mistral-mc1-replication.sha256).
+
+### Separate feasibility screen, registered before reading compressed sizes
+
+Change only candidate **transfer representation**, not the quantizer.
+Use all 32 genuine down matrices at the measured depth (28 W6, 4 W8).
+For each compact stage independently, split into contiguous 64-KiB
+blocks; compare raw bytes with zlib level 1 (no dictionary), send the
+shorter body and charge a 4-byte mode/length header per block. Decode
+every record back to the original bytes. Reconstruct actual resident
+sets with the existing placement algorithm and authenticate both caps'
+observed warm projected bytes. Only down bytes that would cross H2D
+count; other payloads are unchanged. Advance this codec toward GPU
+implementation only if its modeled savings are at least **5% of total
+warm H2D at both caps**. This is an engineering screen, not an entropy
+bound, new serving format, measured H2D, latency or quality result.
