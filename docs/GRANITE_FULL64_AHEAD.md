@@ -131,3 +131,33 @@ resident shared bank and device KV, **not** lower PPL, an external-runtime
 comparison, or a latency measurement. [Repair pins](evidence/granite-gate8-repair.sha256).
 Independent Mac replay checked every archived file hash and reproduced the
 WSL four-arm qualification JSON byte-for-byte; it did not execute the model.
+
+## Independent six-long-request confirmation: all four admissions pass
+
+WSL `context32-v1/full64-gate8-confirm-v1`, roster `563be30`, same
+executables as above (no rebuild). The publisher replay matched every
+position of the four earlier full-length controls and every available
+32-position prefix for the remaining six. Each of the four new native
+workers again passed **640/640** full score rows, fed IDs and greedy choices,
+**15,360/15,360** ordered layer decisions, and the per-step selected-packet
+and memory checks. Counting each unique prompt once across the two studies:
+**18 distinct 64-position requests** (two warmups + all 16 scored prompts),
+1,152 full score rows and 27,648 ordered layer routes *per cap and mode*,
+not 80 independent requests. No active KV on disk or new model download.
+
+| Host / tracked GPU cap (MiB) | Paired reads, scored continuation | Expert file / H2D bytes, identical S/A | A staged = consumed | Host peak S / A (B) | Tracked GPU peak S = A (B) |
+|---|---:|---:|---:|---:|---:|
+| 224 / 288 | 64,080 | 95,490,146,304 / 94,093,541,376 | 55,957 | 234,881,024 / 234,881,024 | 292,184,176 |
+| 384 / 320 | 56,456 | 80,669,343,744 / 87,904,419,840 | 49,261 | 388,325,376 / 388,984,832 | 322,855,024 |
+
+These are independent numerical/traffic admissions, not measured latency
+contrasts. The clock preflight replays both receipts and verifies the two
+executable hashes across panels. With [confirmation pins](evidence/granite-gate8-confirm.sha256):
+`scripts/admit_granite_gate8_clock.py REGRESSION RESULT_MANIFEST_SHA CONFIRMATION RESULT_MANIFEST_SHA`.
+
+Full WSL regression: the first harness kept an outer GPU lock during the
+suite and 14 device tests correctly refused to run. No clock was admitted.
+The rerun released the idle-check lock before invoking the unchanged tests
+(which keep their own GPU guards): **1,245/1,245 passed**, no skips. The
+two-cohort admission reproduced both reports; eight separate clocks started
+in WSL unit `harpq-granite-gate8-clock-r2`. No timing verdict at admission.

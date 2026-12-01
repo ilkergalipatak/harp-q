@@ -9,14 +9,20 @@ isolate a one-word expert gate at layer 5. Repair `77d45fc`, original
 roster rerun `full64-gate8-repair-v1` passed all four arms (640/640 full
 score rows, 15,360/15,360 ordered routes, actual I/O replay in each);
 Mac independently reproduced its report. Six unseen-at-64 prompts + four
-controls registered in `563be30`, WSL `full64-gate8-confirm-v1`. Both
-cohorts must independently pass before clocks. [Marian first-band](MARIAN_SENTENCE_BAND.md)
+controls registered in `563be30`, WSL `full64-gate8-confirm-v1`, then
+passed all four arms. Across both cohorts 18 unique 64-position requests
+(1,152 full scores, 27,648 ordered layer routes) exact per cap/mode.
+[Marian first-band](MARIAN_SENTENCE_BAND.md)
 failed its development screen; do not open WMT or a GPU trial for that rule.
-GPU-0 services for this checkpoint: `harpq-granite-gate8-confirm` runs the
-independent panel, `harpq-granite-gate8-archive2b` archives then runs the
-1,245 tests, and `harpq-granite-gate8-conditional-clock` attempts the
-eight registered clocks only after both replays, clean Linux tests, and an
-unchanged boot. Do not treat a queued clock as latency evidence. Inspect
+The first test wrapper took a lock also required by 14 tests and was
+rejected without starting clocks. With each test retaining its own GPU
+guard, WSL 1,245/1,245 passed; Mac has 30 explicit Python skips and 15/35
+native tests executed. `harpq-granite-gate8-clock-r2` **started** the
+eight registered GPU-0 clocks only after independently replaying both
+qualifications and checking the boot. Do not report timing until the final
+audit. Do not run competing WSL workloads or copy raw archives during the
+clocks. After the final period, transfer the confirmation and clock evidence
+and replay on Mac; the original repair qualification already replayed. Inspect
 `result.sha256` in each study and `clock-result.sha256` in the repair
 directory; do not restart completed or partially completed periods in place.
 
