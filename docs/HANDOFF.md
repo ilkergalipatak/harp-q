@@ -1,6 +1,11 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [Granite flat control](GRANITE_FLAT_CONTROL.md) qualified all 768
+selected projection outputs against two no-retention controls on GPU 0.
+Original framed file / single W8 / dual flat W6-W8: 291 / 306 / 252 MiB
+per position; banks 1,416 / 1,224 / 2,160 MiB. Same expert arithmetic.
+Use `progressive-1/flat-control-v1`; no external-engine or timing win.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**

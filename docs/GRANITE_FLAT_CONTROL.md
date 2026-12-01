@@ -51,3 +51,60 @@ These are direction comparisons on fixed geometry, not sampled latency.
 Do not call this a full model run, actual cache hit rate, NAND measurement,
 latency improvement, or an external-engine win. For a serving claim,
 qualification under real cache budgets and full-model clocks are still needed.
+
+## Result: three-way storage/traffic trade-off
+
+WSL2/ext4, RTX 4090 GPU 0, driver 610.88, PyTorch 2.7.1+cu126, one
+selected position at a time, 4 GiB host with zero swap. All **1,207,959,552**
+publisher expert scalars passed the independent W6/W8 FP32 round-trips;
+the W8 bank masked to W6 also matched on every scalar. All 768 BF16
+GPU projection digests matched in all three workers. The two arrays
+of selected IDs were distinct. Each row below is the same geometry
+on each position, not 768 independent performance samples.
+
+| Selected-only representation | Expert files, whole model (MiB) | File read / position (MiB) | H2D / position (MiB) | Direct reads / position |
+|---|---:|---:|---:|---:|
+| Progressive HQRG3201 original stripe frames | 1,416 | 291 | 252 | 1,248 |
+| Flat W8, truncate on device when needed | 1,224 | 306 | 306 | 384 |
+| Two standalone flat W6/W8 banks | 2,160 | 252 | 252 | 384 |
+
+Actual guest kernel read bytes equalled the submitted extent bytes in all
+six arm/position cells. The 1,248 calls belong to this registered
+per-projection/stage reader, **not** to the separate optimized native
+[expert-paired reader](GRANITE_EXPERT_PAIR.md). The latter also retains
+the same framed bytes on disk. Index sizes are separate: HQRG3201
+560,833 B, shared control index 308,038 B. Totals are logical payload
+file lengths, not filesystem metadata, physical blocks or NAND traffic.
+
+Compared with flat W8, progressive reads 4.90% fewer file bytes and
+uploads 17.65% fewer bytes, but occupies 15.69% more expert file space.
+Compared with flat W6/W8, progressive saves 34.44% disk space but reads
+15.48% more and uploads the same bytes. **Neither joint claim passed.**
+Mac reproduced the exact WSL numeric report from the [sealed small
+records](evidence/granite-flat-control.sha256). No new inference quality
+or speed measurement; the external Q8 decision remains unchanged.
+
+## Follow-up registration: compact four-stage paired files
+
+The 39 MiB/position difference between progressive file and compact H2D
+provides a concrete target without altering quantization. Derive a
+separately versioned **experimental** image per expert; do not modify
+HQRG3201 or the live native binary. Write the original authenticated
+compact stage bodies, input then output per stage, across all stripes.
+Here each component is naturally 4096-byte aligned. Move identity, exact
+length, parent link, SHA-256 and CRC32C to a separately sealed sidecar.
+Accept only a contiguous prefix: a file deliberately ending on a stage
+boundary can execute that prefix; missing base, broken chain, interior
+gap, wrong length, or corruption must fail. The base remains 2-bit; no
+loss of the 2/4-bit options is permitted.
+
+Build all 768 files from the certified original pack, not from language
+examples. Reopen before sealing. On the same two previously fixed
+positions, issue one direct read per selected expert for the exact W6/W8
+prefix, expose only this representation to GPU 0, and compare all 768
+BF16 projection digests to the prior worker. Require exact compact byte
+counts and compare the expert bank *and sidecar* to the previous three
+controls. Additionally qualify all four precision levels on boundary
+experts (layer/expert 0/0 and 23/31) versus the old decoder, independent
+of these positions. Only then consider adapting the budgeted native
+reader. This is a pack/reader admission, not a latency gate.
