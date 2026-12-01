@@ -68,3 +68,9 @@ def prompt_union(down):
     return dict(union_bands=n,layer_bands=counts,modeled_file=32*12288+n*65536,
                 modeled_h2d=rows*4096+n*65536,actual_separate_file=rows*(12288+112*65536),
                 actual_separate_h2d=rows*(4096+112*65536))
+
+
+def union_copies(n):
+    """Contiguous body offsets/lengths; row maps are separate from these DMA calls."""
+    if type(n)!=int or not 112<=n<=224:raise ValueError('invalid joint band count')
+    return [(i*65536,min(112,n-i)*65536) for i in range(0,n,112)]

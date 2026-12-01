@@ -16,11 +16,13 @@ from harpq import mixtral_wsl as wsl
 from harpq.anchor_residency import sizes
 from harpq.down_fallback import geometry,wire,unwire
 from harpq.down_generation import MixedReader,load_down,PACK,FUSED
-from harpq.fallback_history import depth,extents
+from harpq.fallback_history import depth,extents,union_copies
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mc1_band_device import leaf_wire
 from harpq.mc1_band_file import fetch
+from harpq.mc1_band_queue_receipts import ranges
+from harpq.mc1_prefill_union import group_wire,union_ids
 from harpq.micro_prefill import position_queue
 from harpq.mistral_cell_pack import wire_name
 from harpq.qresident import DirectRow,INDEX,NAME,ROWS
@@ -51,11 +53,37 @@ class Streaming(Packed):
             d=depth(n)
             if (self.headers[n]['depth']!=d+1 or (a.packs/f'{wire_name(n)}.{d}').exists() or
                 any(not (a.packs/f'{wire_name(n)}.{j}').is_file() for j in range(d))):raise ValueError('upper visible or parent missing')
-        t=bound_bytes(a.table,TABLE,4096) if a.mode_name=='learned' else wire({d:geometry(d)[0] for d in (2,3)})
+        self.joint=a.mode_name=='learned-prompt-union';self.groups=[]
+        t=bound_bytes(a.table,TABLE,4096) if self.joint or a.mode_name=='learned' else wire({d:geometry(d)[0] for d in (2,3)})
         unwire(t);self.table_hash=sha256(t).hexdigest()
         src=torch.empty(4096,dtype=torch.uint8,pin_memory=True);src.numpy()[:]=np.frombuffer(t,'u1')
         self.band=BandGEMV(a.band,src.cuda());self.staging=torch.empty(4096+112*65536,dtype=torch.uint8,pin_memory=True)
-        self.buf=torch.empty_like(self.staging,device='cuda');self.fence=torch.cuda.Event();self.live=False
+        self.buf=torch.empty(4096+(224 if self.joint else 112)*65536,dtype=torch.uint8,device='cuda')
+        self.fence=torch.cuda.Event();self.live=False
+
+    def grouped(self,n,x,p,spec,i,d):
+        if x.shape!=(1,16,14336):raise ValueError('only co-ready prompt positions')
+        ranks=[v.double().square().reshape(224,64).sum(-1).argsort(descending=True,stable=True)[:112].cpu().tolist()
+               for v in x[0]]
+        ordered=[sorted(r) for r in ranks];ids=union_ids(ordered,224)
+        bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,checksum=self.crc)
+        if set(bodies)!=set(ids) or reads!=[(0,12288),*map(tuple,ranges(ids))]:raise ValueError('group I/O')
+        wire=memoryview(group_wire(bodies,ordered,4096,14336));del bodies
+        if len(wire)!=16*4096+len(ids)*65536:raise ValueError('group wire')
+        used=self.buf[:4096+len(ids)*65536];copies=[]
+        def copy(src,dst,size):
+            if self.live:self.fence.synchronize()
+            self.staging[:size].numpy()[:]=np.frombuffer(wire[src:src+size],'u1')
+            used[dst:dst+size].copy_(self.staging[:size],non_blocking=True)
+            self.fence.record();self.live=True;copies.append([src,dst,size])
+        for off,size in union_copies(len(ids)):copy(16*4096+off,4096+off,size)
+        ys=[]
+        for j,v in enumerate(x[0]):
+            # One stream: replacing the map cannot overtake the preceding row's GEMV.
+            copy(j*4096,0,4096);ys.append(self.band(p,used,v.contiguous(),4096,14336,d+1))
+            self.calls.append((i,j,ranks[j]))
+        self.groups.append(dict(layer=i,reads=reads,copies=copies))
+        return torch.stack(ys)[None]
 
     def linear(self,n,x,prefix):
         if n not in self.cells:return super().linear(n,x,prefix)
@@ -64,6 +92,7 @@ class Streaming(Packed):
         if d!=depth(n) or any((n,j,m['sha'][j]) not in self.base.reader.receipts for j in range(d)):
             raise ValueError('unverified down prefix')
         spec=(n,4096,14336,d+1,m['sha'][:d+1]);ys=[]
+        if self.joint:return self.grouped(n,x,p,spec,i,d)
         for j,v in enumerate(x[0]):
             rank=v.double().square().reshape(224,64).sum(-1).argsort(descending=True,stable=True)[:112]
             ids=rank.cpu().tolist();bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,checksum=self.crc)
@@ -105,14 +134,15 @@ def run(a):
     full=a.mode_name=='full';kernel=FUSED if full else KERNEL
     if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[kernel,LIB,QUEUE]:raise ValueError('kernels')
     ids=list(map(int,sys.stdin.read(512).split()))
-    if len(ids)!=64 or min(ids)<0 or max(ids)>=32000:raise ValueError('64 inputs, no labels')
+    joint=a.mode_name=='learned-prompt-union'
+    if len(ids)!=(16 if joint else 64) or min(ids)<0 or max(ids)>=32000:raise ValueError('input count or ID')
     idle,layers,idx,maps=setup(a);cg=cgroup(2);cap=admission_limits(2)[2]
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     e=(FullUpper if full else Streaming)(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     try:
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
-        for start in [0,*range(16,68)]:
+        for start in ([0] if joint else [0,*range(16,68)]):
             count=16 if not start else 1;tokens=ids[:16] if not start else [ids[start] if start<64 else pred[-1]]
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
             state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
@@ -138,7 +168,8 @@ def run(a):
                 down.append(np.array([z[2] for z in e.calls],'<u2').reshape(32,count,112).transpose(1,0,2))
             steps.append(dict(start=start,count=count,kv=start+count,ns=elapsed,guest=read_bytes()-io0,
                 row=rows.bytes-before,base=e.base.history.copy(),sources=e.base.sources.copy(),up=e.queue_bills,
-                down=[z[3:] for z in e.calls]))
+                down=[] if joint else [z[3:] for z in e.calls]))
+            if joint:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
             fed.extend(tokens);pred.extend(logits.argmax(1).tolist());logs.append(logits.copy());ranks.append(up)
             if not start or start%8==0:print('positions',start+count,flush=True)
         data=a.out/'outputs.npz'
@@ -155,7 +186,7 @@ def run(a):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union'))
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
     p.add_argument('catalog');a=p.parse_args()

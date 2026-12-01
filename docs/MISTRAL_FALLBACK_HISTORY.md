@@ -121,6 +121,55 @@ and costs; measure I/O, authentication, copies and compute separately
 before a counterbalanced independent wall comparison. Do not use any
 future token's mask or the 67-document reserve for either optimization.
 
+Prospective first GPU gate: learned arm, same 16 known prompt IDs only,
+32 layers and 64 CUDA KV tensors through length 16. Upload the union's
+bodies in at most two chunks of 112 bands through the unchanged pinned
+lane, then one 4 KiB row map per token on the same CUDA stream. Permit a
+7 MiB larger device staging allocation, **no change** to either weight
+pool or to the host and CUDA allocator limits. Require all 512,000
+FP32 logits bitwise identical to the previous learned prompt, identical
+natural ranks (both up and down), exact distinct file ranges, per-copy
+source/destination/size, and equality to the projected bills. No timing
+threshold, no future IDs, no new decode or quality claim from this test.
+
+### Joint prompt GPU result
+
+Passed on the same WSL GPU 0 and boot, in a fresh network-isolated
+2 GiB/no-swap scope. Only the 16 prompt IDs were supplied. Against the
+prior learned prompt, all 512,000 FP32 logits, all 512 up routes and all
+512 down routes were **byte-identical**. Selected bodies were actually
+read by O_DIRECT, authenticated and transferred, not merely counted from
+a trace. The 32 layers needed 7,159 distinct bodies out of 7,168. There
+were 73 direct down ranges (including catalogs), 64 body copies through
+the 7,344,128 B pinned lane, and 512 distinct 4 KiB map uploads. The
+device staging buffer was 14,684,160 B (+7 MiB); neither weight pool
+changed. Host peak 2,036,064,256 B, CUDA reserved peak 1,709,178,880 B
+in this prompt-only process; do not compare that peak to 68-step maxima.
+
+| 16-position prefill | Serial learned | Shared learned | Full down upper |
+|---|---:|---:|---:|
+| Down optional file / H2D (B, sidecar paths) | 3,764,387,840 / 3,760,193,536 | 469,565,440 / 471,269,376 | — (part of full prefix) |
+| All counted file bytes | 9,676,914,688 | 6,382,092,288 | 6,386,483,200 |
+| All weight+embedding H2D bytes | 9,548,464,128 | 6,259,539,968 | 6,258,032,640 |
+| Single forward wall (s) | 22.697 | 10.951 | 10.643 |
+
+The two projected down bills were recovered exactly. Whole prompt file
+bytes fell **34.05%** and H2D **34.44%** against serial selection. Relative
+to full upper the new prompt used 0.069% fewer file bytes but 0.024% more
+H2D: reuse removes duplicate reads, it does not halve a whole prompt's
+weights. The single wall observation is close to full, not a replicated
+timing superiority result. No decode was run in the joint arm. Do not
+splice this prompt time to another process's decode time as an observed
+end-to-end run.
+
+WSL `prompt-union-v1/verified.json` and the independent Mac replay were
+byte-identical. Run `scripts/audit_fallback_prompt_union.py HISTORY_ROOT
+UNION_RUN UNION_RECEIPT_SHA`. Unit inventory at this point: 1,515 in
+both OS environments, 35/26 platform skips (Mac/WSL), no failures. Next
+is **width-one decode**: test whether queued contiguous ranges can reduce
+the serial-path overhead at fixed masks and byte bills, separate from this
+prefill result; retain an all-upper and a serial selected control.
+
 ### Recovery
 
 Under WSL `deployment32-v1/down-fallback-v1/full-history-v1`,

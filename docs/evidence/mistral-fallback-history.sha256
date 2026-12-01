@@ -18,3 +18,8 @@ bf8d2863c42e14380960fd97cf4c70c2797d29703396b5b59c0a38a2b1b58999  down-fallback-
 85a137b23779a6897b11257370d450e0263c439a403e1314fc12d17048e5028d  down-fallback-v1/full-history-v1/ref-ordinary/logits.npy
 803dd1d0a31f28eed958c78c8d00401ab3e609ffec0f2973114e37170e9610a3  down-fallback-v1/full-history-v1/ref-learned/result.json
 d8bb8e992b3862bdc35a23f97013101b3b92b6e162e39072d566d13cffd60b8d  down-fallback-v1/full-history-v1/ref-learned/logits.npy
+37fa87c33e86b840d538ea2909f121088d79d1295d8d8249c94c621fa658507f  down-fallback-v1/full-history-v1/prompt-union-v1/device.tgz
+f9f0ed52b96cb2d944b104a0f4a9173f0bdc3af3468924a6f921734a49f60343  down-fallback-v1/full-history-v1/prompt-union-v1/portable.py
+258295193ceb858a47771a018c432375e66b20d1f4b13ce531de34bf956a1787  down-fallback-v1/full-history-v1/prompt-union-v1/runs/learned-prompt-union/result.json
+9c0f067bece78f8b4f3266455b8769c637b3c774768ce32b07f4c6fa0f8ed45a  down-fallback-v1/full-history-v1/prompt-union-v1/runs/learned-prompt-union/outputs.npz
+122f34381cb8f18e27203a5df88a73e1456597a4b662037272a8754bfbe3e92f  down-fallback-v1/full-history-v1/prompt-union-v1/verified.json

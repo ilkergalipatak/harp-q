@@ -73,9 +73,13 @@ file/H2D bytes fell 6.00%/5.48%, but mean decode was 3.12 s learned
 versus 2.07 s full (descriptive only), and prompt file bytes rose 51.52%.
 Mac independently reproduced three reports byte-identically. Use
 `down-fallback-v1/full-history-v1/{matched,reference-replay,full-comparison}.json`.
-Next: qualify coalesced prompt bodies with per-position masks and bounded
-staging; isolate fragmented decode I/O versus compute before any speed
-claim. Keep the 67-document reserve unmounted. No new downloads.
+The [coalesced learned prompt](MISTRAL_FALLBACK_HISTORY.md#joint-prompt-gpu-result)
+then passed on WSL GPU 0. Against serial selection: all 512,000 logits
+bitwise exact, file −34.05%, H2D −34.44%, 10.95 vs 22.70 s in one run
+(full upper: 10.64 s). Prompt-only, not a decode optimization. Use
+`full-history-v1/prompt-union-v1/verified.json`; Mac replay is exact.
+Next: isolate fragmented width-one decode I/O versus compute, then
+counterbalance timings. Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

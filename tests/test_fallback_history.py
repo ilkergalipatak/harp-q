@@ -2,6 +2,17 @@ import unittest
 from harpq.fallback_history import depth,extents
 
 class CompactHistory(unittest.TestCase):
+    def test_union_dma_once_per_body_within_original_pinned_lane(self):
+        from harpq.fallback_history import union_copies
+        for n in (112,113,223,224):
+            chunks=union_copies(n)
+            self.assertEqual(chunks[0][0],0)
+            self.assertEqual(sum(k for _,k in chunks),n*65536)
+            self.assertTrue(all(0<k<=112*65536 and k%65536==0 for _,k in chunks))
+            self.assertEqual([p+k for p,k in chunks[:-1]],[p for p,_ in chunks[1:]])
+        for n in (0,111,225):
+            with self.assertRaises(ValueError):union_copies(n)
+
     def test_conditional_logits_are_checked_at_each_position_including_last_four(self):
         from harpq.fallback_history import compare_logits
         import numpy as np

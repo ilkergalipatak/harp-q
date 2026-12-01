@@ -34,7 +34,7 @@ def launch(a):
         for f in [src,Path(sys.prefix),a.root/'lib',a.original/'manifest.json',a.shared,a.maps,a.probe,a.group,
                   a.rows,a.queue,a.crc,a.kernel,a.band]:bind(f)
         if not full:bind(a.leaves/'catalog.json')
-        if arm=='learned':bind(a.table)
+        if arm in ('learned','learned-prompt-union'):bind(a.table)
         bind(a.mc1/'manifest.json',a.original/'mc1.json')
         for n in names:
             dw=n in DOWNS
@@ -47,7 +47,8 @@ def launch(a):
               a.crc,a.kernel,a.band,a.leaves,a.table,out,CAT]
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
-            ret=subprocess.run(cmd,input=' '.join(map(str,panel[0,:64])).encode(),stdout=f,stderr=subprocess.STDOUT,
+            count=16 if arm=='learned-prompt-union' else 64
+            ret=subprocess.run(cmd,input=' '.join(map(str,panel[0,:count])).encode(),stdout=f,stderr=subprocess.STDOUT,
                                env=dict(os.environ,TMPDIR=str(out/'tmp'))).returncode
         if ret:raise RuntimeError((out/'worker.log').read_text()[-2400:])
         print('sealed',arm,sha256_file(out/'result.json'),flush=True)
@@ -56,5 +57,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('work','root','original','mc1','shared','maps','probe','group','rows','queue','crc','kernel',
               'band','leaves','table','panel'):p.add_argument(k,type=Path)
-    p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full'),default=['ordinary','learned'])
+    p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full','learned-prompt-union'),default=['ordinary','learned'])
     launch(p.parse_args())
