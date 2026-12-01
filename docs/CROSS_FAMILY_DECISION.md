@@ -142,6 +142,13 @@ toplam üretimi artırıyor mu?
   Zaman farkının %98,2 / %96,4'ü ilk istemin ikinci ve üçüncü tokenı
   arasındaydı. Bu, toplam hizmet süresi ile tek istemin gecikmesinin
   neden ayrı raporlanması gerektiğine ilişkin aynı-sürüm kanıtıdır.
+  Farklı uzunluktaki iki isteği dolgusuz işleyen yeni MC1 yolunda
+  8 doğrulama ve 8 bağımsız zamanlama koşusunda skorlar ve paketler
+  seri referansla birebir eşleşti. Toplam süre %13,92 / %11,33 azaldı;
+  ilk istek %13,05 / %17,30 gecikti, dolayısıyla aynı %10 sınırı yine
+  geçilemedi. Ağırlık paylaşımından doğan kazancı, dinamik kuantizasyonun
+  statik seçiciye üstünlüğü olarak raporlamayın. [Aynı MC1 ile sabit
+  seçici kontrolü](MISTRAL_MC1_STATIC_CONTROL.md) bu ikinci iddiayı sınar.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

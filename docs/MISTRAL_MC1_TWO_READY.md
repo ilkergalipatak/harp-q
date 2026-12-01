@@ -211,7 +211,54 @@ embedding bytes per pair. Predicted file bytes (2/4 GiB) remain
 No extra I/O saving over catch-up is predicted: the proposed change is
 *when* the shared weight is used. `scripts/screen_mc1_mixed_position.py
 PANEL_ROOT CLOCK_DIR DOWN` also re-audits the parent clock before
-pricing. The current GPU worker requires equal query lengths and equal
-KV positions; it **did not** execute these mixed steps. Next: qualify
-that new path physically at both caps; keep the old arithmetic and
-private attention masks, positions, normalizations and page selections.
+pricing. The original equal-position worker did not execute these
+steps. The following separate run tests them physically.
+
+### Mixed positions: physical equivalence passed; first-client clock still failed
+
+Eight qualifying and eight fresh timing scopes on the same WSL2/ext4
+RTX 4090 GPU 0 (driver 610.88, PyTorch 2.7.1+cu126, Transformers 4.51.3).
+Same 16-ID prompts, four emitted tokens each, real late arrival, eight
+CPU threads, zero swap, READY start, cold packet slots on first use,
+1,728 MiB Torch ceiling and counterbalanced orders as above. No new
+model, external Q4 run or extra weight cache. Each active lane uses
+its own attention mask, RoPE positions, trained norms and KV tensors.
+The worker acquires each mandatory projection once and executes it at
+each lane's real query width; it never pads the 1-token query to 16.
+
+All 16 scopes matched the serial reference in every one of 1,216,000
+score words, 1,216 ordered layer selections and eight emitted IDs per
+scope. Every paired run witnessed the same two private query/past/key
+lengths at **all 32 layers**: (1,17,18) with (16,0,16), then (1,18,19)
+with (1,16,17). Mandatory traversals 8→6. File bytes fell 21.91% /
+17.48% (2/4 GiB), H2D 22.44% at both caps, exactly as predicted.
+Guest read counters equalled requested bytes in all eight clocks; no
+claim about physical NAND reads. Torch peak reserved: 1,723,858,944 B
+serial and 1,728,053,248 B mixed (+4 MiB, **not** whole-device VRAM).
+
+Seconds; serial → mixed; means of the two orders:
+
+| Host cap | Both finished | First finished | Second finished, from arrival | First / second TTFT | First token 2→3 interval |
+|---|---:|---:|---:|---:|---:|
+| 2 GiB | 24.643 → 21.214 | 15.488 → 17.508 | 12.759 → 9.513 | 9.803 → 9.668 / 7.306 → 3.861 | 1.798 → 3.861 |
+| 4 GiB | 22.710 → 20.137 | 14.524 → 17.036 | 11.210 → 8.552 | 9.813 → 9.860 / 6.634 → 3.738 | 1.507 → 3.738 |
+
+Both prompt orders improved makespan at each cap; mean −13.92% /
+−11.33%. First-client completion **regressed 13.05% / 17.30%**: both
+miss the 10% ceiling. First-client token 2→3 still incurs 2.063 /
+2.231 extra seconds while the arriving prompt is processed. Do not
+promote the policy on the joint gate. The earlier catch-up run's
++38.80% / +36.77% first-client cost is context, not a randomized
+head-to-head speedup against mixed positions. These two prompts do
+not establish a latency distribution or that adaptive selection was
+necessary for the sharing benefit.
+
+WSL `two-ready-mid-v1/mixed-qual-v1`, then its child `clock-v1`.
+Append `--mixed-position` to the delayed launch, with the new physical
+qualification pin as the clock gate. In each fresh study seal the 32
+receipts, both lane archives per scope and `mixed-screen.json`.
+Append `--mixed` to the delayed auditor, then run
+`scripts/mc1_late_service.py` on the new clock. Mac and WSL reproduced
+all three reports byte-for-byte. [Evidence hashes](evidence/mistral-mc1-two-ready.sha256).
+The [same-pack static control](MISTRAL_MC1_STATIC_CONTROL.md) separates
+the next precision-policy question from this scheduling result.

@@ -26,3 +26,13 @@ b4da5f5ee0ac3ec0d14197a59e65a51bb2fc7e04d2f05b1d7ee9596d6b097c05  clock-late-v1/
 c0df20c10c7f4af17cafe6b0cd755d50d123d8c706d54cd7f11c0eb5d20ac827  clock-late-v1/mixed-screen.tgz
 0604795d3556db24e612b8aafeb3f3b8f8622cc9de43858cae2b6e70f60b8947  clock-late-v1/mixed-screen.json
 da4641819770b08af6055d7cea1bb67ed523bafb343a71377e3bf49dc23d5def  clock-late-v1/mixed-linux.log
+# Unpadded physical qualification abfd23f; independent service clock c0490db
+64be077c7f95ab3603e179b74ade90c2734b7dc209dfcd6cbcdf65beb8e7fc3b  mixed-qual-v1/source.tgz
+846ebcb45808ca3b0b423ee1e73b39df853c11eb69a1ae2fbd8ed73d54c85fbc  mixed-qual-v1/receipts.sha256
+bae3e13240a0163c011e9f7dcb608b36ba54dbbe6c6f1d5147b5fb905ddfbd8c  mixed-qual-v1/verified.json
+0253835f47c81965716705458c4311716c36c1e90471aed14f21275e0ecdffd5  mixed-qual-v1/replay.tgz
+f3b96e71b3c42462f949e8395600fdc6d9957dac9806ab084b12741d7133ba6e  mixed-qual-v1/clock-v1/source.tgz
+e071ba520998113e5585c7b497e276f947fc0cc1c5e83d90bfdb6468bf6141d9  mixed-qual-v1/clock-v1/receipts.sha256
+9d724c1ba567d5e0f4371c4c2fa3d89e4611c95b4bc214a7c2684f52c79e0d9f  mixed-qual-v1/clock-v1/verified.json
+4c0c21d49f6aa174af8aa313d7ef24ffc82d251aaad683ed0d21b2c50db90b2d  mixed-qual-v1/clock-v1/service.json
+e3abcd5044e7eb0fab88380b53dfb76da1421c3dba4e4138e5be0feb35b968be  mixed-qual-v1/clock-v1/replay.tgz

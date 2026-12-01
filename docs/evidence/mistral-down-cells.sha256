@@ -47,3 +47,7 @@ f7eb88b8768ee915a9646b12713a9bfff7ffa9c2a15c5d2407df0de4fd0ef6cc  full-free4-v1/
 54eaaab6d4830d62dde4bf2618ffe2185952c17db90875c2e181eab3558c6822  full-free4-v1/issued-v1/receipts.sha256
 e92552eeab91f4884001164c542178ddf74c1a9bf97e780a1eddbb2c589850ca  full-free4-v1/issued-v1/verified.json
 66b9319bbe191d9ea23abdc7a0b9c2f904646c4fd0a8c7ee0faeed73a52a746f  full-free4-v1/issued-v1/replay.tgz
+# Same MC1 weights, paired dynamic/fixed selector development replay; not an external quality test
+5b8468f1a1b1a6b3d1278f794c2c129f3ea3021853ae8a9742f924806841ebaf  static-mc1-v1/development.tgz
+70a05329450c5091d4665f63bff6d065c79bbd6e0d8563d79f5639c2063e5da6  static-mc1-v1/development.json
+8996f599fead1bb808c022b084769b49220f6aeae23cc86219d668a54e616cf0  static-mc1-v1/linux-tests.log

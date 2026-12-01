@@ -32,10 +32,14 @@ both B placements failed the absolute BF16 gate. No held-out or clock.
 Six sealed GPU arms, independent Mac replay, 1,368 green WSL tests.
 The [delayed Mistral MC1 clock](MISTRAL_MC1_TWO_READY.md) finished: aggregate
 time −13.31% / −12.47%, first-client completion +38.80% / +36.77%.
-Keep the failure. Mixed-position regrouping on all eight clock tapes
-preserves the conditional file/H2D bill and private work exactly; WSL
-and Mac agree. Next: unpadded, independent-position physical GPU
-qualification, **not** another clock. No new assets.
+Keep the failure. Unpadded mixed-position MC1 passed eight physical
+qualifications and eight independent clocks' equivalence checks (every
+score bit, ordered page, KV length and forecast byte). Makespan −13.92% /
+−11.33%, first-client completion +13.05% / +17.30%: the joint gate
+still failed. Mac replayed all three reports. Next: the [same-pack fixed
+selector control](MISTRAL_MC1_STATIC_CONTROL.md), not another scheduling
+threshold. Development PPL 18.0697 dynamic vs 18.2406 fixed;
+the fixed MC1 comparator has not yet scored the two full external panels.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
