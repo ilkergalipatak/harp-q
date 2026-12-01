@@ -22,3 +22,7 @@ b4da5f5ee0ac3ec0d14197a59e65a51bb2fc7e04d2f05b1d7ee9596d6b097c05  clock-late-v1/
 5c5ffd5015a857c92759a9008b856972fbb630529a2f91383ad44d4e7b4e4211  clock-late-v1/service.json
 98ec52f6c6d5b4f8e189c907967e41ef9e5eecbd5463e2c9035d55348e3aba19  clock-late-v1/replay.tgz
 74ea4ddd3e326b02d05aa17dd3e7c99ea283dbb7024dc52d5b9329cc786def25  clock-late-v1/linux.log
+# Fixed-trajectory mixed-position forecast, not physical execution.
+c0df20c10c7f4af17cafe6b0cd755d50d123d8c706d54cd7f11c0eb5d20ac827  clock-late-v1/mixed-screen.tgz
+0604795d3556db24e612b8aafeb3f3b8f8622cc9de43858cae2b6e70f60b8947  clock-late-v1/mixed-screen.json
+da4641819770b08af6055d7cea1bb67ed523bafb343a71377e3bf49dc23d5def  clock-late-v1/mixed-linux.log

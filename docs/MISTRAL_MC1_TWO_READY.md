@@ -199,3 +199,19 @@ each original serial score bit and ordered selection; the two shared
 steps have query lengths (1,16), then (1,1) with different KV offsets.
 Only a fully qualified path may have fresh clocks with the unchanged
 10% makespan and 10% first-client completion gates.
+
+**Conditional traffic screen passed** on all eight sealed parent tapes.
+Mac and WSL produced identical replay JSON. Mixed step 3 consumes a
+1-token query with 17 old KV entries in lane 0 and 16 input IDs with
+empty KV in lane 1. Step 4 has one query each and past lengths 18 and
+16. Both finish with 19 KV entries. Keeping the two serial trajectories
+unchanged costs 2,350,907,392 private refinement bytes and 311,296
+embedding bytes per pair. Predicted file bytes (2/4 GiB) remain
+24,330,158,080 / 15,439,544,320; H2D remains 25,858,719,744 at both.
+No extra I/O saving over catch-up is predicted: the proposed change is
+*when* the shared weight is used. `scripts/screen_mc1_mixed_position.py
+PANEL_ROOT CLOCK_DIR DOWN` also re-audits the parent clock before
+pricing. The current GPU worker requires equal query lengths and equal
+KV positions; it **did not** execute these mixed steps. Next: qualify
+that new path physically at both caps; keep the old arithmetic and
+private attention masks, positions, normalizations and page selections.
