@@ -75,6 +75,9 @@ def run(a):
     if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
     if a.positions==32 and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
     cert=getattr(a,'frame_cert',None);pre=time.monotonic_ns()
+    ahead=getattr(a,'read_ahead',False)
+    if ahead and (not cert or not a.prompt_only or a.layout!="paired"):
+        raise ValueError("read-ahead requires the certified prompt-only worker")
     if cert and (not a.prompt_only or a.layout!='paired' or
                  digest(cert)!='c9ca197ff0466c68a4aaf4d40142b8867a1418017041a9e3b2b89700c9fc76d3'):
         raise ValueError("uncertified paired input")
@@ -96,6 +99,7 @@ def run(a):
         if a.slots:
             if a.prompt_only:mode="--generate-certified" if cert else "--generate-"+a.layout
             else:mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
+            if ahead:mode="--generate-certified-ahead"
             slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
             if cert:cmd.append(cert)
             rows=data.splitlines(keepends=True)
@@ -138,6 +142,7 @@ def run(a):
                           inputs=actual.decode().splitlines(),history_sha=hashlib.sha256(actual).hexdigest())
         if a.layout:result["layout"]=a.layout
         if cert:result['frame_certificate_sha256']=digest(cert)
+        if ahead:result['read_ahead']=True
         if a.positions==32:result["positions"]=32
     path=a.out/"period.json"
     with path.open("x") as f:json.dump(result,f,sort_keys=True)
@@ -152,6 +157,7 @@ if __name__=="__main__":
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--prompt-only",action="store_true")
     p.add_argument("--frame-cert",type=Path)
+    p.add_argument("--read-ahead",action="store_true")
     p.add_argument("--boundary-cert",type=Path)
     p.add_argument("--observe-start",action="store_true")
     p.add_argument("--layout",choices=("stages","extents","paired"))

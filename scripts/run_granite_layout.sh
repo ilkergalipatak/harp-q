@@ -11,6 +11,10 @@ case "$budget" in
 esac
 posargs=(); extra_mount=()
 case "$phase" in
+  selected-ahead32) [[ $# == 9 && ($7 == ahead || $7 == serial) && $8 == 0 && $9 =~ ^(q|p[0-3])$ ]] || exit 2
+    ww="$gn/context32-v1"; d="$ww/selected-read-ahead-v1/$budget"; cert="$ww/frame-cert-v1/frames.hqgf1"
+    posargs=(--positions 32 --prompt-only --frame-cert "$cert"); extra_mount=(--ro-bind "$cert" "$cert")
+    if [[ $7 == ahead ]]; then posargs+=(--read-ahead); fi;;
   fresh-clock32) [[ $# == 9 && ($7 == A || $7 == B) && ($8 == 0 || $8 == 1) && $9 =~ ^(q|p[0-3])$ ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/frame-cert-v1/$budget"; posargs=(--positions 32 --prompt-only --observe-start)
     if [[ $7 == B ]]; then cert="$ww/frame-cert-v1/frames.hqgf1"; extra_mount=(--ro-bind "$cert" "$cert")
@@ -48,11 +52,12 @@ wave() {
   local layout=$1 tag=$2 k=$3 rev=$4 pack out ids idpin
   if [[ $layout == stages ]]; then pack="$gn/../rtn-wire-v1/pack"; else pack="$ce/bundle"; fi
   pack=$(realpath "$pack"); ids="$ww/oracle/ids-$k-$rev.txt"; out="$d/$tag-$k"
-  if [[ $phase == free32 || $phase == paired32 || $phase == phase32 || $phase == cert32 || $phase == cert-phase32 ]]; then
+  if [[ $phase == free32 || $phase == paired32 || $phase == phase32 || $phase == cert32 || $phase == cert-phase32 || $phase == selected-ahead32 ]]; then
     ids="$ww/self-feed-v1/prompts-$k.txt";out="$d/w$k"
     if [[ $phase != free32 ]]; then pack="$ww/paired-native-v1/bundle"; fi
     local pins=(360a1c823ce923457190011b9ef7d599e80519c1e8a99290c6e8244d346ef7e8 db923a556ba1823ac29a5eb93985d6ccfba978193e3781d5ca3e604a3125d3ec)
     idpin=${pins[$k]}; [[ $(sha256sum "$ids" | cut -c1-64) == "$idpin" ]]
+    if [[ $phase == selected-ahead32 ]]; then out="$d/$tag"; fi
   elif [[ $phase == fresh-clock32 ]]; then
     local clock="$ww/cert-clock-v1"; ids="$clock/views/$k-$rev.txt"; out="$clock/$budget/$tag-$k"
     pack="$ww/paired-native-v1/bundle"; idpin=$(sha256sum "$ids" | cut -c1-64)
@@ -73,6 +78,7 @@ wave() {
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
     --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
+if [[ $phase == selected-ahead32 ]]; then wave paired "$9-$7" 0 0; exit 0; fi
 if [[ $phase == fresh-clock32 ]]; then
   if [[ $9 == q ]]; then wave paired "q$7" "$8" 0; else wave paired "$9" "$8" "$(( ${9#p}%2 ))"; fi; exit 0
 fi
