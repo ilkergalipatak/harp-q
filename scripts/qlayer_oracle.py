@@ -16,14 +16,20 @@ def own_control(a,e,net,state,order,idle,idx):
     from harpq.anchor_wire import decode_request
     if a.wiki.exists() or a.play.exists():raise ValueError("panel visible to oracle")
     horizon,ids,_=decode_request(sys.stdin.read(2048),"own");emitted=[]
+    calls=[];bills=[]
+    if getattr(a,'mc1_down',False) and horizon!=4:raise ValueError('four emissions required')
     print("READY",time.monotonic_ns(),flush=True)
     for j in range(horizon):
         state.names.clear();e.capture.clear();before=e.read
+        if getattr(a,'mc1_down',False):e.down_seen={}
         y=net(input_ids=torch.tensor([ids],device="cuda"),use_cache=False)
         if (state.names!=order or len(order)!=224 or len(e.capture)!=32 or e.gate is not None
                 or e.read-before!=sum(sum(idx[n]["size"][:e.depths[n]]) for n in order)):
             raise ValueError("incomplete independent dense forward")
         pred=int(y.logits[0,-1].argmax());emitted.append(pred)
+        if getattr(a,'mc1_down',False):
+            calls.extend([int(n.split('.')[2]),d] for n,d in e.down_seen.items())
+            bills.append([len(ids),e.read-before])
         print("TOKEN",j,ids[-1],pred,time.monotonic_ns(),flush=True)
         if pred==2 or j+1==horizon:break
         ids.append(pred)
@@ -31,13 +37,23 @@ def own_control(a,e,net,state,order,idle,idx):
     if list(scores[15:].argmax(-1))!=emitted:raise ValueError("dense causal prefix changed its own continuation")
     choices=np.stack([e.capture[i][0] for i in range(32)],axis=1)
     pin=save(a.out,"own",scores,choices)
+    extra={}
+    if getattr(a,'mc1_down',False):
+        from harpq.down_generation import PACK,verify_calls
+        verify_calls(calls,len(emitted));extra['mc1']=dict(pack=PACK,calls=calls,forwards=bills)
     write(a.out/"result.json",dict(gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,probe=PROBE,
-                                   archive=pin,inputs=ids,emitted=emitted))
+                                   archive=pin,inputs=ids,emitted=emitted,**extra))
 
 
 @torch.inference_mode()
 def run(a):
-    idle,_,idx,maps=setup(a);e=BandEngine(a.packs,idx,native_checksum(a.crc))
+    idle,_,idx,maps=setup(a)
+    if getattr(a,'mc1_down',False):
+        from score_mistral_cells import Cells
+        from harpq.down_generation import load_down
+        if not a.own_wire or a.rolling_own or a.teacher64:raise ValueError('full-history MC1 only')
+        e=Cells(a.packs,idx,native_checksum(a.crc));e.new=load_down(a.packs,idx);e.cellroot=a.packs
+    else:e=BandEngine(a.packs,idx,native_checksum(a.crc))
     e.capture={};e.maps=maps;e.depths={};e.sizes=[472]*32
     net,state,order,_,_=attach_shared(a.shared,idx,e);state.prefix="micro"
     if getattr(a,"teacher64",False):
@@ -77,6 +93,7 @@ if __name__=="__main__":
     for k in ("packs","shared","maps","fit","crc","wiki","play","out"):p.add_argument(k,type=Path)
     p.add_argument("--own-wire",action="store_true")
     p.add_argument("--rolling-own",action="store_true")
+    p.add_argument("--mc1-down",action="store_true")
     p.add_argument("--free-rank-witness",action="store_true")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--prefix-only",action="store_true")

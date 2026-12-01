@@ -53,8 +53,19 @@ class Packed:
             from harpq.qsmall import admission_limits
             gc,rc,_=admission_limits(a.host_gib)
         replay=getattr(a,'layer_replay',False)
+        self.cellop=None
+        reader_args={}
+        if getattr(a,'mc1_down_kernel',None):
+            from anchor_device import CellFused
+            from harpq.down_generation import FUSED,MixedReader,load_down
+            if (sha256_file(a.mc1_down_kernel)!=FUSED or not a.own_wire or not a.layer_prefill or
+                    not self.micro or a.host_gib not in (2,4) or replay):
+                raise ValueError('expected the qualified MC1 decode worker')
+            self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
+            self.cellop=CellFused(a.mc1_down_kernel);self.down_calls=[]
+            reader_args['reader_type']=MixedReader
         self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=0 if replay else gc,ram_bytes=0 if replay else rc,
-                               auth_workers=4,fenced_upload=True)
+                               auth_workers=4,fenced_upload=True,**reader_args)
         if replay:
             from harpq.layer_replay import arenas
             from harpq.anchor_residency import sizes
@@ -207,6 +218,10 @@ class Packed:
             page,self.bills[i]=self.pages(n,i,ids)
             return self.op(buf,page,slot,x,14336).index_select(-1,self.inv[i])
         if self.gate is not None:raise ValueError("stale gate")
+        if self.cellop is not None and n in self.cells:
+            buf,d=self.base.acquire(n,x,self.baseplan)
+            y=self.cellop(buf,x,*self.cells[n]['shape'],d);self.down_calls.append([i,d])
+            return y
         y=self.base.linear(n,x,self.baseplan)
         if n.endswith(".gate_proj"):self.gate=(i,silu(y))
         return y
@@ -375,6 +390,10 @@ def run(a):
             budget=a.budget,rep=a.rep,kernel=sha256_file(a.kernel),init_ns=init,panels=rec,
             shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
             peak_reserved=torch.cuda.max_memory_reserved())
+        if e.cellop is not None:
+            from harpq.down_generation import FUSED,PACK,verify_calls
+            verify_calls(e.down_calls,1+len(rec['own']['steps']))
+            result['mc1']=dict(pack=PACK,kernel=FUSED,calls=e.down_calls)
         if block:result['causal_block']=64
         if replay:result['layer_replay']=[16,48]
         if fixed:result['fixed_bands']=dict(policy=fixed,slot_bytes=e.tmp.numel())
@@ -412,6 +431,7 @@ if __name__=="__main__":
     for k in ("packs","shared","maps","fit","crc","wiki","play","out","group","kernel"):p.add_argument(k,type=Path)
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
+    p.add_argument("--mc1-down-kernel",type=Path)
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
     p.add_argument("--page-probe",action="store_true")

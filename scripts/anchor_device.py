@@ -61,8 +61,8 @@ class CellFused(Fused):
 
 class DirectEngine:
     def __init__(self,root,index,lib,crc,*,plan=None,gpu_bytes=0,ram_bytes=0,auth_workers=1,
-                 fenced_upload=False,observe_fence=False):
-        self.index=index;self.reader=CompactReader(root,index,direct=True,checksum=crc,auth_workers=auth_workers)
+                 fenced_upload=False,observe_fence=False,reader_type=CompactReader):
+        self.index=index;self.reader=reader_type(root,index,direct=True,checksum=crc,auth_workers=auth_workers)
         self.op=Fused(lib);self.stream=torch.cuda.current_stream()
         self.host=torch.empty(self.reader.max_payload,dtype=torch.uint8,pin_memory=True)
         self.device=torch.empty_like(self.host,device=self.stream.device)

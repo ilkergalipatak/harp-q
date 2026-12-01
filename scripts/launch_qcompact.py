@@ -49,7 +49,20 @@ def launch(a):
     if clamp and (not teacher or prefix_only or witness):raise ValueError("isolated teacher64 clamp only")
     if witness and not teacher:raise ValueError("selector diagnostic requires teacher64")
     if prefix_only and not teacher:raise ValueError("prefix-only is a teacher64 oracle diagnostic")
-    free=a.mode=="free16"
+    down=a.mode=="down-free4"
+    free=a.mode in ("free16","down-free4")
+    downroot=getattr(a,'down_study',None)
+    if down!=bool(downroot):raise ValueError('down-free4 requires its qualified study')
+    if down:
+        from harpq.down_generation import PACK,FUSED,DOWNS,dispatch_name
+        from audit_down_cell_fused import QUALITY
+        gate='211aba92d9d74ca18d00804e0b8245893d74fc4c810f425c92e23f43998cd8f4'
+        downlib=downroot/'fused-v1/build/native/cuda/libharpq_mistral_cell_fused.so'
+        if (not json.loads(bound_bytes(downroot/'external-v1/verified.json',QUALITY,65536))['advance']
+                or json.loads(bound_bytes(downroot/'fused-v1/verified.json',gate,65536))['pack']!=PACK
+                or sha256_file(downlib)!=FUSED or sha256_file(downroot/'pack/manifest.json')!=PACK
+                or any((a.two_ready,a.systems_replication,a.free_rank_witness,a.cold_fixture))):
+            raise ValueError('incorrect qualification for down-only physical generation')
     pair=getattr(a,'two_ready',None)
     systems_history=getattr(a,'systems_history',None)
     if systems_history is not None and not pair:raise ValueError('systems history is for two-ready only')
@@ -157,6 +170,9 @@ def launch(a):
             _,arm,key=tag.split('-');plan=a.study/(key+'.bands');paths.append(plan)
         if not wire:paths.extend(panels)
         opts=[]
+        if down:
+            opts.extend(('--ro-bind',downroot/'pack/manifest.json',a.packs/'mc1.json'))
+            if b is not None:paths.append(downlib)
         if b is not None:
             paths.extend([a.kernel,group])
         for n in mats:
@@ -164,7 +180,10 @@ def launch(a):
             if n.endswith(".down_proj") and int(n.split(".")[2]) in (1,24,29,30):steps=4
             for s in range(steps):
                 dst=a.packs/(n+"."+str(s))
-                if up and b is not None:opts.extend(("--ro-bind",group/dst.name,dst))
+                if down and n in DOWNS:
+                    leaf=dispatch_name(n)+'.'+str(s)
+                    opts.extend(('--ro-bind',downroot/'pack'/leaf,a.packs/leaf))
+                elif up and b is not None:opts.extend(("--ro-bind",group/dst.name,dst))
                 else:paths.append(dst)
         admission=a.mode=="host-admission" or wire and b is not None
         host_gib=int(tag[1]) if admission or wire else 4
@@ -247,15 +266,20 @@ def launch(a):
             if free:
                 if rank_witness:argv+=['--free-rank-witness']
                 from harpq.micro_generation import registered_prompt
-                prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
-                        if new_pair is None else new_pair[key])
-                if b is None:argv+=["--rolling-own"]
-                else:argv+=["--layer-prefill"]
+                if down:
+                    from harpq.micro_teacher import first_row
+                    prompt=first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
+                    argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
+                else:
+                    prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
+                            if new_pair is None else new_pair[key])
+                    if b is None:argv+=["--rolling-own"]
+                    else:argv+=["--layer-prefill"]
             else:
                 panel=a.swap/"panels"/(key+".npy")
                 data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
                 prompt=data[0,:16].tolist()
-            stream={"input":encode_request(prompt,16 if free else 4,"own").encode("ascii")}
+            stream={"input":encode_request(prompt,16 if free and not down else 4,"own").encode("ascii")}
             if client:
                 client_mode=a.mode.rsplit("-",1)[1]
                 if paired_native:cmd+=["--native-cold-client",client_mode,a.client_library,a.client_sha256,
@@ -277,7 +301,8 @@ def launch(a):
         print(tag,sha256_file(out/"result.json"),flush=True)
 
 if __name__=="__main__":
-    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16"))
+    p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16","down-free4"))
+    p.add_argument("--down-study",type=Path)
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
     p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")

@@ -1,0 +1,27 @@
+import unittest
+
+from harpq.down_generation import checked_down, dispatch_name, verify_calls
+
+
+class DownWire(unittest.TestCase):
+    def setUp(self):
+        self.names=[f'model.layers.{i}.mlp.down_proj' for i in range(32)]
+        self.old={n:dict(shape=[4096,14336],size=[1,2,3,4],sha=['0'*64]*4) for n in self.names}
+        self.new={n:dict(m,sha=['1'*64]*4) for n,m in self.old.items()}
+
+    def test_only_down_changes_without_changing_geometry_or_budget(self):
+        self.assertEqual(checked_down(self.old,self.new),self.new)
+        self.assertEqual(dispatch_name(self.names[31]),'MC1-'+self.names[31])
+        self.assertEqual(dispatch_name('model.layers.1.mlp.up_proj'),'model.layers.1.mlp.up_proj')
+        for change in (dict(shape=[14336,4096]),dict(size=[1,2,4,3])):
+            with self.assertRaises(ValueError):
+                checked_down(self.old,{**self.new,self.names[2]:dict(self.new[self.names[2]],**change)})
+        with self.assertRaises(ValueError):
+            checked_down(self.old,dict(list(self.new.items())[:-1]))
+
+    def test_every_forward_proves_32_ordered_down_depths(self):
+        calls=[[i,4 if i in (1,24,29,30) else 3] for i in range(32)]
+        self.assertEqual(verify_calls(calls*4,4),128)
+        for bad in (calls[:-1],calls[::-1],[[0,2]]+calls[1:]):
+            with self.assertRaises(ValueError):
+                verify_calls(bad,1)

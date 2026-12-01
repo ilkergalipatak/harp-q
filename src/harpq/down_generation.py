@@ -1,0 +1,39 @@
+"""Qualified down-only MC1 wire, at the unchanged physical packet budgets."""
+import json
+from .anchor_native import CompactReader
+from .lazy_experts import bound_bytes
+from .mistral_cell_pack import projection_scope, wire_name
+
+PACK='3a5d5ba9f8701b33a0b59f5533edcf98b478d33354818a5581914e34371f7143'
+FUSED='d9d8c6c812ab274145f5ea67de01600cc4f3fb4f982e0d010c17ef9abc0a8461'
+DOWNS,SHAPE=projection_scope('down')
+
+
+def checked_down(original,candidate):
+    if set(candidate)!=DOWNS or not DOWNS<=original.keys() or any(
+            m['shape']!=SHAPE or m['shape']!=original[n]['shape'] or
+            m['size']!=original[n]['size'] for n,m in candidate.items()):
+        raise ValueError('down-only substitution changed tensor set, shape or byte budget')
+    return candidate
+
+
+def load_down(packs,original):
+    m=json.loads(bound_bytes(packs/'mc1.json',PACK,65536))
+    if m['format']!='MC1' or any((packs/(n+'.0')).exists() for n in DOWNS):
+        raise ValueError('MC1-only scope with no original down weights required')
+    return checked_down(original,m['matrices'])
+
+
+def dispatch_name(logical):
+    return wire_name(logical) if logical in DOWNS else logical
+
+
+class MixedReader(CompactReader):
+    frame_name=staticmethod(dispatch_name)
+
+
+def verify_calls(calls,forwards):
+    ordered=[[i,4 if i in (1,24,29,30) else 3] for i in range(32)]
+    if type(forwards)!=int or not 1<=forwards<=4 or calls!=ordered*forwards:
+        raise ValueError('missing or changed down acquisition')
+    return len(calls)
