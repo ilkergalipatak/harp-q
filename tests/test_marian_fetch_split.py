@@ -2,6 +2,13 @@ import unittest
 
 
 class FetchSplitTests(unittest.TestCase):
+    def test_control_counts_real_misses_without_any_timer_or_first_position(self):
+        from harpq.marian_fetch import continuation_misses
+        self.assertEqual(continuation_misses(bytes([0]*6+[0,0,1,2,0,1]+[2]*6)),3)
+        self.assertEqual(continuation_misses(bytes([0]*6)),0)
+        for tiers in (b'',bytes([0]*11),bytes([0]*7+[3]+[1]*4)):
+            with self.assertRaises(ValueError):continuation_misses(tiers)
+
     def test_miss_witnesses_follow_the_six_layers_and_exclude_first_position(self):
         from harpq.marian_fetch import sentence_cost
         sample=[1,2,9,79,80,81,52,1,1]

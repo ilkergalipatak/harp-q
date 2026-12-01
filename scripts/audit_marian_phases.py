@@ -7,7 +7,7 @@ from audit_marian_clock import check_entry,ledger,parts,unique_periods
 from audit_marian_policy_clock import EVIDENCE
 from harpq.integrity import sha256_file
 from harpq.marian_phase import account,phase_view,target,PHASES,NESTED
-from harpq.marian_fetch import sentence_cost,nominate,REGIONS
+from harpq.marian_fetch import continuation_misses,sentence_cost,nominate,REGIONS
 from harpq.mixtral_wsl import verify_admission
 
 
@@ -36,12 +36,13 @@ def period(folder,m,ref,records,i,split=False):
         if j>=2:
             clocks.extend(ns)
             bill=[x+y for x,y in zip(bill,old['file_h2d'],strict=True)]
+            if split:misses+=continuation_misses(tiers)
         if fenced:
             if split:
-                n,ns=sentence_cost(tiers,bytes.fromhex(old['bands']),new['phase'],new['fetch_records'])
+                n,split_costs=sentence_cost(tiers,bytes.fromhex(old['bands']),new['phase'],new['fetch_records'])
+                require(n==continuation_misses(tiers),'missing measured file call')
                 if j>=2:
-                    misses+=n
-                    split_ns=[a+b for a,b in zip(split_ns,ns)]
+                    split_ns=[a+b for a,b in zip(split_ns,split_costs)]
             for pos,(call,samples) in enumerate(zip(new['clock']['calls'],new['phase'],strict=True)):
                 v,w=account(call,tiers[6*pos:6*pos+6],samples)
                 if j>=2 and pos>0:
@@ -79,7 +80,8 @@ def report(study,d,pin,split=False):
     ratios=[a/b for a,b in zip(f,c)]
     extra={}
     if split:
-        require(cells[1]['continuation_file_misses']==cells[2]['continuation_file_misses']>0,'unmatched misses')
+        require(all(v['continuation_file_misses']==cells[0]['continuation_file_misses']>0 for v in cells),
+                'unmatched misses')
         times=[cells[i]['fetch_ns'] for i in (1,2)]
         extra=dict(fetch_regions=REGIONS,fetch_target=nominate(times,ratios),
                    fetch_shares=[[t/sum(row) for t in row] for row in times],

@@ -1,7 +1,7 @@
 """Diagnostic hooks only; the original read and both frame checks still execute."""
 from time import perf_counter_ns
 
-from .marian_band_cache import FRAME_PAIR, BANDS, FILE, LAYERS
+from .marian_band_cache import FRAME_PAIR, BANDS, FILE, GPU, LAYERS
 
 REGIONS = ('preadv', 'validate_unframe', 'other_fetch')
 
@@ -52,6 +52,13 @@ def split_cost(band, bounds, ns, record):
         raise ValueError('wrong physical extent, frames, ordering, or fetch duration')
     syscall, checks = s-r, c-a+e-d
     return syscall, checks, ns-syscall-checks
+
+
+def continuation_misses(tiers):
+    """Source evidence is independent of the presence of diagnostic timers."""
+    if not tiers or len(tiers)%LAYERS or any(t>GPU or t<FILE for t in tiers):
+        raise ValueError('incomplete or missing trained band')
+    return tiers[LAYERS:].count(FILE)
 
 
 def sentence_cost(tiers, bands, phases, by_layer):
