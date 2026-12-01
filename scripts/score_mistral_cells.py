@@ -11,7 +11,7 @@ from harpq.anchor_packets import read_matrix
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_cell_device import expand
-from harpq.mistral_cell_pack import wire_name
+from harpq.mistral_cell_pack import wire_name,projection_scope,down_levels
 from harpq.mistral_cells import decode
 from harpq.mistral_packing import native_checksum
 from harpq.mistral_spec import SHARDS,names
@@ -44,6 +44,9 @@ def route_tape(a):
 
 class Cells(BandEngine):
     def apply(self,n,x,levels):
+        if hasattr(self,'down_seen') and n.endswith('.down_proj'):
+            if n in self.down_seen or len(levels)!=1:raise ValueError('unexpected down acquisition')
+            self.down_seen[n]=levels[0]
         if n not in self.new:return super().apply(n,x,levels)
         m=self.new[n];r,c=m['shape']
         ws={d:torch.empty((r,c),device='cuda') for d in levels}
@@ -73,28 +76,34 @@ def score(a):
         m=json.loads(bound_bytes(a.cellroot/'manifest.json',a.cellpin,65536))
         e.new=m['matrices'];e.cellroot=a.cellroot
         if ((m['format'],m['original'],m['shards'])!=('MC1',MANIFEST,{k:list(v) for k,v in SHARDS.items()})
-                or set(e.new)!={n for n in idx if n.endswith('.up_proj')}):raise ValueError('wrong candidate identity')
+                or set(e.new)!=projection_scope(a.role)[0]):raise ValueError('wrong candidate identity')
         for n,v in e.new.items():
-            if v['size']!=idx[n]['size'] or v['shape']!=idx[n]['shape']:raise ValueError('changed stage budget')
-            # Walk full ancestry on disk, including W8 never requested by this policy.
+            if (v['size']!=idx[n]['size'] or v['shape']!=idx[n]['shape'] or v['shape']!=projection_scope(a.role)[1]):
+                raise ValueError('changed stage budget or geometry')
+            cols=v['shape'][1]
+            # Qualify all depths, even when a particular layer does not request W8.
             for row,parts,_ in read_matrix(a.cellroot,wire_name(n),v,4,e.crc):
                 if len(parts)!=4:raise ValueError('incomplete sealed candidate')
                 if row==0:
                     for d in range(1,5):
-                        if not np.array_equal(expand(parts[:d],4096,e.shifts).cpu().numpy(),decode(parts[:d],4096)):
+                        if not np.array_equal(expand(parts[:d],cols,e.shifts).cpu().numpy(),decode(parts[:d],cols)):
                             raise ValueError('full-prefix device witness')
-    net,state,order,_,_=attach_model(a.model,idx,e);batches=[];windows={}
+    net,state,order,_,_=attach_model(a.model,idx,e);batches=[];windows={};down_plan={}
+    if a.role=='down' and a.route_source:raise ValueError('up-only tape cannot be applied to down experiment')
     if a.route_source:e.route_tape=route_tape(a)
     for arm in (('micro',) if a.route_source else ('staticmicro','micro')):
         e.reset();e.depths={};state.prefix=arm;state.names.clear()
+        if a.role=='down':e.down_seen={}
         y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
         if (state.names!=order or len(order)!=224 or e.gate is not None or y.past_key_values is not None or
                 y.logits.shape!=(64,64,32000) or e.read!=sum(sum(idx[n]['size'][:e.depths[n]]) for n in order)):
             raise ValueError('incomplete graph or unmatched bytes')
         windows[arm]=score_windows(y.logits,ids);del y
+        if a.role=='down':down_plan[arm]=down_levels(e.down_seen)
         batches.append(dict(arm=arm,calls=len(order),dense_file_bytes=e.read,selections=e.selections))
         print('completed',arm,flush=True)
     extra=dict(route_source=a.route_source,natural=CELL_SCORES[a.route_source]) if a.route_source else {}
+    if a.role=='down':extra.update(role='down',down_depths=down_plan)
     write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))
@@ -104,6 +113,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('control','cells'))
     for k in ('panel','model','packs','crc','maps','cellroot','out'):p.add_argument(k,type=Path)
     p.add_argument('cellpin')
+    p.add_argument('--role',choices=('up','down'),default='up')
     p.add_argument('--route-source',choices=('control','cells'));p.add_argument('--tapes',type=Path)
     p.add_argument('--natural',type=Path)
     with wsl.gpu_lock(GPU):score(p.parse_args())
