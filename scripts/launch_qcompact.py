@@ -21,6 +21,8 @@ def launch(a):
     replay=getattr(a,'layer_replay',False)
     qual=getattr(a,'qualified_layer_replay',None)
     cohort=getattr(a,'quality_first_slice',None)
+    fixed=getattr(a,'physical_fixed_bands',None)
+    if fixed and not cohort:raise ValueError('fixed controls require the registered first slice')
     if cohort:
         if not teacher or not replay or any((sentinels,block,qual,clamp,witness,prefix_only)):
             raise ValueError('registered physical slice only; cannot combine controls')
@@ -31,6 +33,10 @@ def launch(a):
         if not eight['online_exact'] or len(eight['periods'])!=8:raise ValueError('unqualified scorer')
         cohort_ids={k:panel(path,k) for k,path in zip(('wiki','play'),a.quality_panels,strict=True)}
         identities(cohort_ids)
+        if fixed:
+            from harpq.fixed_band_slot import DYNAMIC,cases
+            dynamic=json.loads(bound_bytes(cohort.parent.parent/'quality-slice-v1/result.json',DYNAMIC,1<<16))
+            if not dynamic['pilot_fidelity']:raise ValueError('unqualified dynamic comparator')
     if bool(qual)!=(replay and sentinels):raise ValueError('eight replay histories require the qualified six-scope report')
     if qual:
         from harpq.layer_replay import require_exact_qualification,verify_replication_env
@@ -81,7 +87,8 @@ def launch(a):
     elif client:
         jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
     elif cohort:
-        jobs=[(f'g{g}-slice{i:03d}-{k}',"small","scan",0,"row") for g,k,i in slice_jobs()]
+        jobs=[(f'g{g}-{fixed or "slice"}{i:03d}-{k}',"small","scan",0,"row")
+              for g,k,i in (cases(fixed) if fixed else slice_jobs())]
     elif replay and sentinels:
         from harpq.layer_replay import replication_jobs
         jobs=[(f'g4-replay{row:03d}-{key}',"small","scan",0,"row") for key,row in replication_jobs()]
@@ -186,6 +193,7 @@ def launch(a):
             row=int(tag.split('-')[1][-3:]) if sentinels or cohort else 0
             if cohort:
                 ids=input_view(cohort_ids,host_gib,key,row);argv+=['--layer-replay']
+                if fixed:argv+=['--physical-fixed-bands',fixed]
             else:ids=panel_row(a.quality_panels[("wiki","play").index(key)],key,row)
             if (block or replay) and not cohort:
                 from harpq.micro_teacher import block_history
@@ -241,6 +249,7 @@ if __name__=="__main__":
     p.add_argument("--sentinel-rows",action="store_true",help="eight autonomous teacher64 physical histories with dense controls")
     p.add_argument("--causal-block64",action="store_true",help="one causal physical scoring block, known history only")
     p.add_argument("--layer-replay",action="store_true",help="original online shapes with one layer of compressed residence")
+    p.add_argument("--physical-fixed-bands",choices=('reload','retain'))
     p.add_argument("--quality-first-slice",type=Path,metavar='EIGHT_RESULT',
                    help="only the registered 16 quality scopes, prior pinned eight-history result required")
     p.add_argument("--qualified-layer-replay",nargs=2,metavar=('RESULT','SHA256'),

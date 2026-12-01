@@ -27,6 +27,9 @@ class Packed:
     def __init__(self,a,idx,layers,maps):
         self.mode=a.mode;self.maps=maps;self.crc=native_checksum(a.crc)
         self.micro=getattr(a,"micro",False)
+        self.fixed_policy=getattr(a,'physical_fixed_bands',None)
+        from harpq.fixed_band_slot import OneBundle,calibrated_pages
+        self.bundle=OneBundle() if self.fixed_policy=='retain' else None
         if self.micro and not getattr(a,"leaf_queue",None):raise ValueError("band clock requires exact queued reads")
         self.baseplan={n:(2 if n.endswith(".up_proj") else 4 if n.endswith(".down_proj") and
                        int(n.split(".")[2]) in layers else depth(n,"full")) for n in idx}
@@ -87,13 +90,15 @@ class Packed:
         self.offset=torch.arange(K,dtype=torch.int32,device="cuda")
         for i,(p,s) in maps.items():
             self.perm[i]=torch.from_numpy(p.astype("int64")).cuda();self.inv[i]=torch.from_numpy(np.argsort(p)).cuda()
-            ranked=s[:K].copy();ids=np.sort(ranked).astype("int64")
+            ranked=calibrated_pages(s) if self.fixed_policy else s[:K].copy()
+            ids=np.sort(ranked).astype("int64")
             self.fixed[i]=(ranked,ids)
             slot=torch.full((3584,),-1,dtype=torch.int32,device="cuda")
             slot.scatter_(0,torch.from_numpy(ids).cuda(),self.offset);self.staticmap[i]=slot
         self.reset()
 
     def reset(self):
+        if self.bundle:self.bundle.clear()
         if self.pending:self.event.synchronize();self.pending=False
         self.base.release_host();self.base.filled.clear();self.base.reader.receipts.clear()
         self.pgfilled=set();self.gate=None
@@ -109,6 +114,11 @@ class Packed:
     def pages(self,n,i,ids):
         if self.probe:t0=time.perf_counter_ns()
         parents=self.base.reader.receipts[(n,1,self.mats[n]["sha"][1])]
+        if self.bundle:
+            tag=(n,tuple(parents),ids.tobytes())
+            if self.bundle.lookup(tag):
+                self.queue_bills.append([i,0,0,0,0,0])
+                return self.tmp,(0,0,0)
         if self.mode=="static" and i in self.pgfilled:return self.pool[i],(0,0,0)
         if self.pending:self.event.synchronize();self.pending=False
         if self.probe:t1=time.perf_counter_ns()
@@ -147,12 +157,13 @@ class Packed:
         dev.copy_(self.host,non_blocking=True)
         if self.probe:self.dma_events[i][1].record()
         self.event.record();self.pending=True
+        if self.bundle:self.bundle.publish(tag)
         if self.probe:self.spans.append([i,t1-t0,t2-t1,t3-t2,t4-t3,t5-t4,time.perf_counter_ns()-t5])
         if self.mode=="static":self.pgfilled.add(i)
         return dev,(nr,out.size,calls)
 
     def decision(self,i,g,pos=None):
-        if self.mode=="static":
+        if self.mode=="static" or self.fixed_policy:
             ranked,ids=self.fixed[i];return ranked,ids,self.staticmap[i]
         ordered=g.double().square().index_select(-1,self.perm[i])
         if self.micro:
@@ -214,6 +225,10 @@ def run(a):
     teacher=getattr(a,"teacher64",False)
     block=getattr(a,"causal_block64",False)
     replay=getattr(a,'layer_replay',False)
+    fixed=getattr(a,'physical_fixed_bands',None)
+    if fixed and not (teacher and replay and a.mode=='scan' and a.micro and a.leaf_queue and
+                      a.host_gib in ((4,) if fixed=='reload' else (2,4))):
+        raise ValueError('fixed bands require the registered physical teacher worker')
     if block and replay:raise ValueError('two exclusive teacher schedules')
     if (block or replay) and (not teacher or getattr(a,'page_clamp',None) or getattr(a,'selector_panel',None)):
         raise ValueError("64-position blocks require unaided teacher forcing")
@@ -354,6 +369,7 @@ def run(a):
             peak_reserved=torch.cuda.max_memory_reserved())
         if block:result['causal_block']=64
         if replay:result['layer_replay']=[16,48]
+        if fixed:result['fixed_bands']=dict(policy=fixed,slot_bytes=e.tmp.numel())
         if placement:
             result.update(placement=placement,index=INDEX if rows is not None else None,
                 gpu_allocator_cap=cap,gpu_allocated_peak=torch.cuda.max_memory_allocated(),
@@ -399,6 +415,7 @@ if __name__=="__main__":
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--causal-block64",action="store_true")
     p.add_argument("--layer-replay",action="store_true")
+    p.add_argument("--physical-fixed-bands",choices=('reload','retain'))
     p.add_argument("--selector-panel",choices=('wiki','play'))
     p.add_argument("--page-clamp",nargs=3,metavar=('PHASE','PANEL','PLAN'))
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
