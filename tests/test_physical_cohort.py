@@ -4,6 +4,17 @@ import numpy as np
 
 
 class PhysicalCohortTests(unittest.TestCase):
+    def test_pilot_never_returns_a_quality_verdict_or_silently_drops_a_failure(self):
+        from harpq.physical_cohort import pilot_summary
+        four=[[1.01,1.00999,1.0]]*4
+        v=pilot_summary(four)
+        self.assertEqual((v['windows'],v['targets'],v['faithful']),(4,256,True))
+        self.assertAlmostEqual(v['relative_ppl_pct'],100*math.expm1(.01))
+        self.assertNotIn('upper95',v)
+        self.assertFalse(pilot_summary([*four[:3],[1.0102,1.01,1.0]])['faithful'])
+        for bad in (four[:3],[*four[:3],[np.nan,1,1]],[*four[:3],[1,-1,1]]):
+            with self.assertRaises(ValueError):pilot_summary(bad)
+
     def test_outcome_blind_strata_and_physical_budget(self):
         from harpq.physical_cohort import draw, jobs, bill
         for k in ('wiki','play'):

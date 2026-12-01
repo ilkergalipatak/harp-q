@@ -15,6 +15,34 @@ def same_bits(pair,other):
     return np.array_equal(pair[0].view('u4'),other[0].view('u4')) and np.array_equal(pair[1],other[1])
 
 
+def verified_row(d,r,a,g,stop,ids,layer_replay):
+    require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT)
+            and all(r[k]==a[k] for k in ('kernel','index','package','static_gpu','shared_gpu',
+                'host_cap','swap_cap','host_study','host_kernel','leaf_queue_kernel','gpu_allocator_cap'))
+            and r['host_admission']==dict(gib=g,scope=stop['scope'],total_gpu_cap_verified=False)
+            and 0<r['host_peak']<=stop['peak'] and 0<r['gpu_allocated_peak']<=r['peak_reserved']<=r['gpu_allocator_cap']
+            and set(r['panels'])=={'teacher'} and not {'page_clamp','selector'}&r.keys())
+    if layer_replay:
+        require(r['layer_replay']==[16,48] and 'causal_block' not in r
+                and r['pool']=={'gpu':162791424,'ram':0})
+    else:require(r['causal_block']==64 and 'layer_replay' not in r and r['pool']==a['pool'])
+    panel=r['panels']['teacher'];f=panel['prefill'];x,c=archive(d/'teacher.npz',panel['archive'],64)
+    ar=a['panels']['teacher'];cold=ar['prefill']['base_history']
+    if layer_replay:
+        require(len(f['visits'])==32 and f['kv']==[[64,64]]*32 and len(cold)==224)
+        layer_bills=[verify_visits(v,cold[i*7:i*7+7]) for i,v in enumerate(f['visits'])]
+        base=list(map(sum,zip(*layer_bills)))
+        require(max(b[1] for b in layer_bills)==r['pool']['gpu'])
+    else:base=verified_base(f['base_history'],f['sources'],cold)
+    require(panel['steps']==[] and f['inputs']==ids and f['predictions']==x.argmax(axis=1).tolist()
+            and f['embedding']==[64*8192]*2 and len(f['pages'])==64)
+    for j,paid in enumerate(f['pages']):require(check_queue(c[j],position_queue(f['leaf_queue'],32,64,j))==paid)
+    bill=[base[i]+f['embedding'][i]+sum(t[i] for t in f['pages']) for i in (0,1)]
+    require(bill==[8872001536,8758231040] and f['guest_read_bytes']>=bill[0])
+    info=dict(file_h2d=bill,host_peak=stop['peak'],torch_peak=r['peak_reserved'])
+    return x,c,info
+
+
 def report(root,pin,confirmation,*,layer_replay=False,sentinel_qualification=None):
     replication=sentinel_qualification is not None
     if replication and not layer_replay:raise ValueError('replication uses online-shape replay only')
@@ -35,32 +63,10 @@ def report(root,pin,confirmation,*,layer_replay=False,sentinel_qualification=Non
         seen.add(stop['scope']);end=stop['end'];check_policy(r);verify_admission(GPU,r['idle'])
         pt=f'g{g}-physical{row_i:03d}-{key}' if replication else f'g{g}-physical-{key}'
         a=read(old/pt/'result.json',prev_pins[f'{pt}/result.json'])
-        require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT)
-                and all(r[k]==a[k] for k in ('kernel','index','package','static_gpu','shared_gpu',
-                    'host_cap','swap_cap','host_study','host_kernel','leaf_queue_kernel','gpu_allocator_cap'))
-                and r['host_admission']==dict(gib=g,scope=stop['scope'],total_gpu_cap_verified=False)
-                and 0<r['host_peak']<=stop['peak'] and 0<r['gpu_allocated_peak']<=r['peak_reserved']<=r['gpu_allocator_cap']
-                and set(r['panels'])=={'teacher'} and not {'page_clamp','selector'}&r.keys())
-        if layer_replay:
-            require(r['layer_replay']==[16,48] and 'causal_block' not in r
-                    and r['pool']=={'gpu':162791424,'ram':0})
-        else:require(r['causal_block']==64 and 'layer_replay' not in r and r['pool']==a['pool'])
         folder=confirmation if key=='wiki' else confirmation/'second-source-score-v1'
         row=panel_row(folder/'panels/ids.npy',key,row_i);ids=block_history(row,rev)
-        panel=r['panels']['teacher'];f=panel['prefill'];x,c=archive(d/'teacher.npz',panel['archive'],64)
-        ar=a['panels']['teacher'];cold=ar['prefill']['base_history']
-        if layer_replay:
-            require(len(f['visits'])==32 and f['kv']==[[64,64]]*32 and len(cold)==224)
-            layer_bills=[verify_visits(v,cold[i*7:i*7+7]) for i,v in enumerate(f['visits'])]
-            base=list(map(sum,zip(*layer_bills)))
-            require(max(b[1] for b in layer_bills)==r['pool']['gpu'])
-        else:base=verified_base(f['base_history'],f['sources'],cold)
-        require(panel['steps']==[] and f['inputs']==ids and f['predictions']==x.argmax(axis=1).tolist()
-                and f['embedding']==[64*8192]*2 and len(f['pages'])==64)
-        for j,paid in enumerate(f['pages']):require(check_queue(c[j],position_queue(f['leaf_queue'],32,64,j))==paid)
-        bill=[base[i]+f['embedding'][i]+sum(t[i] for t in f['pages']) for i in (0,1)]
-        require(bill==[8872001536,8758231040] and f['guest_read_bytes']>=bill[0])
-        info=dict(file_h2d=bill,host_peak=stop['peak'],torch_peak=r['peak_reserved'])
+        x,c,info=verified_row(d,r,a,g,stop,ids,layer_replay)
+        ar=a['panels']['teacher']
         if rev:
             ref=baseline[4,key]
             require(ids[16:]!=row[16:64] and ids[:16]==row[:16])

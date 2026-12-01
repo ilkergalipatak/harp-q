@@ -68,3 +68,13 @@ def forecast(delta):
                 physical_upper_pct_range=[100*math.expm1(v) for v in interval],
                 decision='incompatible' if interval[0]>limit else
                          'within_if_faithful' if interval[1]<=limit else 'indeterminate')
+
+
+def pilot_summary(rows):
+    a=np.asarray(rows,dtype='f8')
+    if a.shape!=(4,3) or not np.isfinite(a).all() or a.min()<0:
+        raise ValueError('need four complete physical, dense and external losses')
+    physical,dense,external=a.T
+    delta=float((physical-external).mean());error=float(abs(physical-dense).max())
+    return dict(windows=4,targets=256,physical_nll=float(physical.mean()),external_nll=float(external.mean()),
+                delta_nll=delta,relative_ppl_pct=100*math.expm1(delta),max_dense_drift=error,faithful=error<=1e-4)
