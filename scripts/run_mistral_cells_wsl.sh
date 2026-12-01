@@ -25,9 +25,14 @@ if [[ ${10:-} == down ]]; then
     src="$study/external-v1/src"; out="$study/external-v1/$key-$chunk-$mode"
     if [[ $# == 13 ]]; then
       tag=${13}
+      if [[ "$tag" == targets && "$mode" == cells ]]; then
+        sub="$study/static-mc1-v1/external-v1/physical-v1/quarters-v1/deployment32-v1/long-reference-v1"
+        src="$sub/src"; out="$sub/$key-$chunk-targets"; extra+=(--external-targets)
+      else
       [[ "$mode" == cells && ( "$tag" == fixed || ( "$chunk" == 0 && ( "$tag" == dynamic || "$tag" == repeat ) ) ) ]] || exit 2
       sub="$study/static-mc1-v1/external-v1"; src="$sub/src"; out="$sub/$key-$chunk-$tag"
       extra+=(--selector-check "$tag")
+      fi
     fi
     seal="$(dirname "$panel")/seal.json"; mounts+=("$seal" "$study/verified.json")
     extra+=(--external "$key" --chunk "$chunk" --seal "$seal" --admission "$study/verified.json")

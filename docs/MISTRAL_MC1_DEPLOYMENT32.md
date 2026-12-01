@@ -37,3 +37,22 @@ PHYSICAL_LEDGER_SHA Q4_RECORD_SHA SCORER_SHA` reconstructs the final
 paired decision from raw archives without a GPU or weights. The study
 directory is `quarters-v1/deployment32-v1`. Measured scores and weights
 remain outside Git; [evidence pins](evidence/mistral-mc1-deployment32.sha256).
+
+### Position control (registered before opening the 64 new physical losses)
+
+Keep the model, pack, natural selector, source tapes, 64-window batch and
+64-input width of the historical dense quality reference fixed. Disclose
+the 64 target losses per window; before expanding past chunk zero on
+either source, require the two new workers to reproduce every archived
+window mean, ordered selector hash, page/extent count, call and depth.
+Stop on mismatch. Re-score the existing raw 64-wide Q4 logits against
+their original IDs and verify all previously archived window means and
+placement records. No new model, text, tuning, or latency gate.
+
+Report mean paired NLL separately over positions 1–16 and 17–64 for
+all 512 windows per source and for the preselected 32. Check that the
+1:3 weighted means reproduce the full-window delta. On those same 32
+windows decompose streamed short-minus-Q4-short as dense prefix delta
++ (streamed short HARP minus dense prefix HARP) + (dense prefix Q4
+minus short Q4). This describes position, sampling and execution-shape
+differences; none alone establishes a causal context-length effect.

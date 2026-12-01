@@ -80,6 +80,9 @@ def score(a):
         if a.phase_policy=='prompt16':
             prior=json.loads(bound_bytes(a.phase_parent,'62ac6b59c5d38a38029295049479f8873eaf41ebfbaa8c9c0d6b89d2ba19ab4f',65536))
             if prior['passed'] is not False or prior['pack']!=a.cellpin:raise ValueError('wrong failed primary')
+    if a.external_targets and (not a.external or a.role!='down' or a.mode!='cells' or
+                               a.phase_policy or a.selector_check or a.route_source):
+        raise ValueError('only natural external down MC1 may disclose targets')
     if a.external:
         qualified=json.loads(bound_bytes(a.admission,'ea40796c07756509ad7050829a7edba84661cd1a8668af14fc0ab66efcfd2d06',65536))
         if (a.role!='down' or a.route_source or (a.external=='play')!=bool(a.second_seal)
@@ -123,7 +126,7 @@ def score(a):
         if (state.names!=order or len(order)!=224 or e.gate is not None or y.past_key_values is not None or
                 y.logits.shape!=(64,64,32000) or e.read!=sum(sum(idx[n]['size'][:e.depths[n]]) for n in order)):
             raise ValueError('incomplete graph or unmatched bytes')
-        if a.phase_policy:
+        if a.phase_policy or a.external_targets:
             target=score_windows(y.logits,ids,per_target=True)
             windows[arm]=np.asarray(target,dtype='f8').mean(1).tolist()
         else:windows[arm]=score_windows(y.logits,ids)
@@ -137,6 +140,7 @@ def score(a):
     if a.role=='down':extra.update(role='down',down_depths=down_plan)
     if a.external:extra.update(external=a.external,chunk=a.chunk)
     if a.selector_check:extra['selector_check']=a.selector_check
+    if a.external_targets:extra['target_losses']=target
     if a.phase_policy:extra.update(phase_policy=a.phase_policy,target_losses=target,phase_hashes=e.phase_hashes)
     write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
@@ -149,6 +153,7 @@ if __name__=='__main__':
     p.add_argument('cellpin')
     p.add_argument('--role',choices=('up','down'),default='up')
     p.add_argument('--external',choices=('wiki','play'));p.add_argument('--chunk',type=int,choices=range(8))
+    p.add_argument('--external-targets',action='store_true')
     p.add_argument('--seal',type=Path);p.add_argument('--second-seal')
     p.add_argument('--admission',type=Path)
     p.add_argument('--selector-check',choices=('dynamic','fixed','repeat'))
