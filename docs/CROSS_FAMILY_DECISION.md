@@ -99,8 +99,13 @@ toplam üretimi artırıyor mu?
   kaynağında doğrulandı: 17.464 tokenın tam skorları ve 104.784 paket seçimi
   aynı, tepe PyTorch GPU tahsisi 358,92 → 286,77 MiB (−%20,10). Kaynak
   başına 72,16 MiB ek encoder okuması, hedef üretiminde sıfır encoder okuması.
-  Bu bir FP32 encoder yerleşim sonucu; genel hızlanma, FP32 kalite denkliği
-  veya cihaz genelinde kullanılan toplam VRAM iddiası değil.
+  [Ayrı dört gecikme koşusunda](MARIAN_STREAMED_ENCODER.md#clock-result-the-ram-to-gpu-pipeline-does-not-make-this-encoder-faster)
+  ilk token ortalaması 10,77 → 63,44 ms; sonraki token aralığı
+  5,816 → 5,911 ms; cümle başına toplam süre %14,71 arttı.
+  İki sırada da aynı yön görüldü. [Zorlanan 336 MiB PyTorch sınırında](MARIAN_STREAMED_ENCODER.md#capacity-result-one-placement-finished-the-panel-at-336-mib)
+  yerleşik encoder ilk kaynakta durdu; akışlı yol 256/256 kaynağı bitirdi.
+  448 MiB sınırında ikisi de 256/256 bitirdi. Bu bir bellek–gecikme
+  takasıdır; FP32 kalite denkliği veya cihaz genelinde VRAM iddiası değildir.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir

@@ -50,8 +50,14 @@ active GPU KV preserved. The [full 256-source WMT gate](MARIAN_STREAMED_ENCODER.
 also passed: 17,464 complete FP32 score rows and 104,784 ordered bands
 matched. Peak allocated 358.92 → 286.77 MiB, at 72.16 MiB of extra
 encoder file reads per source; none in target decode. WSL + Mac also
-confirmed IDs and receipts against the older qualified decoder. Next:
-registered TTFT/continuation timing, **not** measured by this run.
+confirmed IDs and receipts against the older qualified decoder. The
+separate four-period clock passed replay: TTFT 10.77 → 63.44 ms,
+continuation 5.816 → 5.911 ms, total ms/source +14.71%. This buys
+space, not speed. Under the explicit 336 MiB torch cap, resident failed
+on its first source, stream completed all 256 exactly; both completed at
+448 MiB. CPU replay on both hosts matched. Next: the registered physical
+zero/three-LRU/three-fixed host-tier gate at 336 MiB. Replay forecasts
+1,536/1,536/771 encoder file reads; no physical RAM-tier speed claim.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

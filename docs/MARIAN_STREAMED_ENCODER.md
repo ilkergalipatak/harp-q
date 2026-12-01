@@ -258,6 +258,38 @@ reserved within the respective cap. Report negative results as such.
 This is a PyTorch allocation budget, not a hard cap on the 4090, a sweep
 for the minimum required memory, or a speed comparison.
 
+### Capacity result: one placement finished the panel at 336 MiB
+
+**All four registered controls behaved as required.** Each process
+demonstrated a successful 1 MiB request, a rejected cap+1 MiB request
+and a second successful 1 MiB request before setup. The following are
+model-run outcomes, excluding those probe allocations:
+
+| PyTorch cap | Encoder | Sources finished | Verified target IDs and full score rows | Peak allocated / reserved (MiB) |
+|---|---|---:|---:|---:|
+| 336 MiB | Resident | 0/256 | 0 | 310.03 / 312 |
+| 336 MiB | Streamed | 256/256 | 17,464 | 286.77 / 314 |
+| 448 MiB | Streamed | 256/256 | 17,464 | 286.77 / 314 |
+| 448 MiB | Resident | 256/256 | 17,464 | 358.92 / 384 |
+
+Narrow resident setup succeeded; its **first source encoding** reported
+one additional native allocator OOM, with 23,672,651,776 B of device
+memory still free afterwards. A refused allocation does not contribute
+to peak allocated or reserved. No host OOM or swap. This is a stopped
+run, **not** 256 independent rejections. All three complete processes
+verified the same unrestricted per-source hidden/output score hashes,
+IDs, stop flags, band choices, residency and byte receipts. No partial
+result was substituted. Same environment as the clock, no warm-ups;
+no timings compared within these cap processes. The benefit demonstrated
+here is the ability to finish under a tighter engine budget, not proof
+that a full-sized external model can run on a physical 336 MiB GPU.
+
+Append `--capacity` to the WMT launcher; optionally point
+`HARPQ_ME1_EXISTING_CORE` at the qualified WMT fixture to reuse its
+checksum-verified stripped core instead of creating another copy. Replay:
+`scripts/audit_marian_capacity.py CAP_OUT QUALIFIED_WMT_OUT PERIODS_SHA`.
+The WSL and Mac decision files matched byte for byte. [Run digests](evidence/marian-full-placement.sha256).
+
 ### Prospective host-tier screen
 
 Can a bounded RAM tier avoid repeated encoder reads without adding a
