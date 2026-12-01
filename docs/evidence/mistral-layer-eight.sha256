@@ -1,0 +1,7 @@
+# Relative to WSL qconfirm.935ocF. Only layer-eight-v2 was admitted.
+d63c9167b25c455ac881862baccfaf9bbfab484b9dba062585edb4d67c62caf6  layer-eight-v2/receipts.sha256
+1cf43f30d4c5a8e903deb7b50203ec0d49532e4a644854c1aee33fa3cc123df9  layer-eight-v2/result.json
+5e0cd75c9879e71e8368901ca2e7335e4a05b3b95741706e9a432463893f60e7  layer-eight-v2/replay.tgz
+458ff0fc9be5f49482b210f8ab175fd2edbb04004911f69189d271159d446a3a  layer-eight-v2/linux-regression.log
+2b875755cd3e2da4ef93369b9bd730a330ef383e9c4858979769b2df3dc998c6  layer-eight-v1/g4-replay064-wiki/log
+d173dd394b853afaeae445d282306d8f7146179808f11cd22f60c3c352dac6cc  layer-eight-v1/g4-replay064-wiki/scope-end.json

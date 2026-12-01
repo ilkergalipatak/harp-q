@@ -109,3 +109,48 @@ WikiText / Shakespeare. The affordable scorer reproduces the online
 behavior, including the known counterexample. The Mac auditor independently
 regenerated the exact WSL JSON. All 1,146 WSL tests passed after the run.
 Registration `4bba74a`, worker `db3c9e4`; [raw evidence pins](evidence/mistral-layer-replay.sha256).
+
+### Replication: eight additional histories, eight exact online matches
+
+All eight fixed 4 GiB histories passed: 512 scored positions,
+**16,384,000 FP32 logits** and **16,384 ordered page lists** matched
+their original online executions bit-for-bit; all eight loss differences
+were exactly zero. Against the same-shape dense64 reference, all eight
+passed the registered tolerance, with zero changed greedy IDs or page
+sets, 15 within-set order changes and maximum absolute / relative
+errors 0.00053144 / 0.00002598. None of these rows is the separate
+WikiText row-zero counterexample. Comparing against both references
+does not make them interchangeable.
+
+For the eight admitted histories, file payload was **70,976,012,288 B**
+(the original online workers requested 698,913,652,736 B); H2D was
+**70,065,848,320 B** (originally 1,506,933,735,424 B). The eight host
+peaks were 1,616,568,320–1,642,520,576 B, Torch reserved 843,055,104 B.
+Hardware, caps, inputs, fixed arithmetic shapes, selection rule and
+authentication remained as above. No throughput comparison was made.
+
+The [previous external comparison](MISTRAL_PHYSICAL_SENTINELS.md) for
+these exact windows therefore still applies: WikiText **−0.761%**
+relative PPL vs Q4_K_M and Shakespeare **+2.506%** (positive is
+worse; four windows/256 targets per source). The latter exceeds +1%
+descriptively. This is not new external-engine execution, a full quality
+cohort or evidence for unrestricted free generation.
+
+An initial run (`layer-eight-v1`) inherited the Marian two-thread
+setting; it wrote a score archive but the original worker rejected the
+thread count and emitted **no accepted result**. Its scope/log are
+retained and excluded, including its traffic. Fix `e4d482f` requires
+OMP/MKL=8, OpenBLAS=1 and the registered cuBLAS setting before
+launch; no model arithmetic, panel or threshold changed. All eight
+scopes ran in fresh `layer-eight-v2`; 1,151 WSL tests then passed,
+without skips. The independent Mac audit of the complete raw bundle
+matched the WSL JSON byte for byte. [Checksums](evidence/mistral-layer-eight.sha256).
+
+**Next decision:** before a costly two-source cohort, register the
+physical sample, per-source uncertainty calculation and byte ceiling
+against pinned Q4_K_M. At this measured payload, just 64 histories per
+source under both budgets would request **2.27 TB** (256 would request
+**9.08 TB**), before overhead. These are projections, not executed reads.
+The [existing sampling diagnostic](MISTRAL_PHYSICAL_SENTINELS.md) shows
+why 64 rows per source need not settle the quality margin. Keep the
+separate external online latency and total-client-VRAM requirements.

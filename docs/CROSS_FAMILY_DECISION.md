@@ -192,3 +192,10 @@ ve sıralı sayfalar eşleşti. 64 girdi için istenen dosya verisi iki
 bütçede de 8,872 GB; eski yol 172,714 / 87,364 GB istiyordu. Gelecek
 girdilerin bilindiği puanlamadır. WikiText'teki yoğun referans farkı
 (11 seçili küme) aynen sürüyor. Serbest üretimde hız kanıtı değildir.
+
+Ek sekiz geçmişte (4 GiB) 512 konumun tamamı aynı sonucu verdi:
+16.384.000 skor ve 16.384 sıralı sayfa listesi çevrimiçi yol ile
+birebir eşleşti. İstenen dosya verisi 698,91 → 70,98 GB.
+Aynı dört WikiText / dört Shakespeare penceresinde eski Q4_K_M
+karşılaştırması bu yüzden değişmiyor: göreli PPL sırasıyla −%0,76
+ve +%2,51. Her metin kaynağı kendi belirsizliğiyle daha geniş ölçülmeli.

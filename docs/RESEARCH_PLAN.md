@@ -27,6 +27,10 @@ current layer](MISTRAL_LAYER_REPLAY.md) did match all online scores and
 ranked selections on those same rows at 2 / 4 GiB. It retained the known
 WikiText discrepancy against dense64 while requesting 8.872 GB per row;
 this is known-history scoring only, not a faster free decoder.
+The gated eight-history 4 GiB replication also passed all 16,384,000
+online score values and 16,384 ordered page lists bit-for-bit. It
+does not expand the archived Q4_K_M quality panel or fix the initial
+WikiText dense discrepancy. Budget a physical quality cohort separately.
 Evaluate it separately as a known-history scorer; retain the token-by-token
 worker for generation and the externally matched latency test. The [offset
 screen](MISTRAL_PHYSICAL_SENTINELS.md#design-diagnostic-before-allocating-a-larger-physical-run)
