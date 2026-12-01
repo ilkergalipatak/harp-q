@@ -48,3 +48,34 @@ bypass an incoming record. Validate on small traces by exhaustive
 state search; check the bound never exceeds feasible policies' per-request
 file bytes. Publish it only as an unattainable byte floor. If the causal
 rule fails, stop it; the oracle cannot license a GPU speed test.
+
+## Results: fixed selective RAM is stronger here; do not promote protected LRU
+
+Both independent 64-position tapes reproduced the measured serial
+read-count/file/H2D triplet on **every** one of 640 positions per
+roster and budget, including warm-ups and prefill. File savings below
+are on the eight scored requests × 48 continuations only. Positive means
+the named policy used fewer file bytes than its comparator. All policy
+replays had unchanged H2D per position, not just in aggregate.
+
+| Roster / budget | Physical fixed file GB | LRU estimated GB | Fixed saving vs LRU | Protected saving vs fixed | Unattainable oracle saving vs fixed |
+|---|---:|---:|---:|---:|---:|
+| Regression / tight | 95.639 | 107.303 | 10.87% | −3.60% | 10.05% |
+| Regression / wide | 80.585 | 96.107 | 16.15% | −1.06% | 21.19% |
+| Confirmation / tight | 95.490 | 107.321 | 11.02% | −3.31% | 10.43% |
+| Confirmation / wide | 80.669 | 95.422 | 15.46% | +1.53% | 23.32% |
+
+Decimal GB of guest expert extents; host/tracked GPU MiB 224/288 tight
+and 384/320 wide. The existing fixed map beat naive LRU in 8/8 requests
+in each cell. Protecting a pending expert improved LRU's own file bill
+by 7.66–16.75%, **but passed none** of the four ≥5% gates vs the fixed
+map. No GPU clock for this rule. The oracle uses future expert IDs and
+free initialization at position 16; it is not a deployment candidate.
+Only fixed was physically executed; neither the LRU traffic differences
+nor oracle headroom imply changes to latency, model quality or total VRAM.
+
+Reproduce with `scripts/screen_granite_host_admission.py
+FULL64_GATE8_REPAIR FULL64_GATE8_CONFIRM`, adding `--followup` for
+protection and the byte floor. The exhaustive unit test checks the
+oracle against all cache/bypass choices on short traces. No papers,
+weights, new prompts or calibration parameters were introduced.
