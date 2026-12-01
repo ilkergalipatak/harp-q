@@ -25,11 +25,18 @@ toplam üretimi artırıyor mu?
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun
   %94,5 / %92,8'i W6 önekinden. Tek isteğin token aralığı uzuyor.
   Bunlar BF16 kalite eşdeğerliği veya dış motor üstünlüğü değil.
+  [İkinci istek ilk tokendan sonra geldiğinde](GRANITE_STAGGERED.md)
+  ayrı tutulan gerçek pilot çiftte dosya ve GPU aktarımı yine azaldı.
+  Dar bütçede toplam üretim iki sırada da arttı; geniş bütçede ters sırada
+  %2,00 düştü. İlk isteğin tamamlanması uzadı. Yedi çiftin gecikmeli
+  trafik tahmini, bu yedi çiftte ölçülmüş hızlanma anlamına gelmiyor.
 - [Klasik encoder–decoder Marian](MARIAN_TWO_READY.md): 256 çevirinin
   doğrulanmış izlerinde aynı bandı istemek tek başına yetmedi.
   Sıcak seri önbelleğe karşı dört senaryonun hiçbiri iki yönlü %10
   trafik eşiğini geçmedi. Bu yerleşim için çift-istek GPU hız deneyi
   açılmadı. Bu, çeviri kalitesi hakkında yeni bir ölçüm değil.
+  [Tek gerçek GPU yuvasında](MARIAN_CACHE_HEADROOM.md) her band değişiminde
+  kopyalama zorunlu; aynı sıra ve bütçede silme kuralı bu sınırı düzeltemez.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir
