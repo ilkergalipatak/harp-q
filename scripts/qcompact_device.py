@@ -49,8 +49,15 @@ class Packed:
         if getattr(a,"host_gib",None) is not None:
             from harpq.qsmall import admission_limits
             gc,rc,_=admission_limits(a.host_gib)
-        self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=gc,ram_bytes=rc,
+        replay=getattr(a,'layer_replay',False)
+        self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=0 if replay else gc,ram_bytes=0 if replay else rc,
                                auth_workers=4,fenced_upload=True)
+        if replay:
+            from harpq.layer_replay import arenas
+            from harpq.anchor_residency import sizes
+            self.layer_slots,count=arenas({n:sizes(m,self.baseplan[n])[1] for n,m in self.mats.items()})
+            if not 0<count<=gc:raise ValueError('layer exceeds old GPU packet budget')
+            self.base.pools['gpu']=torch.empty(count,dtype=torch.uint8,device='cuda')
         self.op=Mixed(a.kernel);self.gate=None
         self.host_alloc=torch.empty(K*4096+4095,pin_memory=True,dtype=torch.uint8)
         o=(-self.host_alloc.data_ptr())%4096;self.host=self.host_alloc[o:o+K*4096]
@@ -206,14 +213,16 @@ def run(a):
     wire=None
     teacher=getattr(a,"teacher64",False)
     block=getattr(a,"causal_block64",False)
-    if block and (not teacher or getattr(a,'page_clamp',None) or getattr(a,'selector_panel',None)):
+    replay=getattr(a,'layer_replay',False)
+    if block and replay:raise ValueError('two exclusive teacher schedules')
+    if (block or replay) and (not teacher or getattr(a,'page_clamp',None) or getattr(a,'selector_panel',None)):
         raise ValueError("64-position blocks require unaided teacher forcing")
     if teacher:
         import sys
         from harpq.micro_teacher import Teacher64,parse_inputs
         if (a.own_wire or not a.layer_prefill or a.host_gib not in (2,4) or
                 a.wiki.exists() or a.play.exists()):raise ValueError("invalid matched-history worker")
-        wire=Teacher64(parse_inputs(sys.stdin.read(2048)),block=block)
+        wire=Teacher64(parse_inputs(sys.stdin.read(2048)),block=block or replay)
     if getattr(a,"own_wire",False):
         import sys
         from harpq.micro_wire import OwnStream
@@ -275,7 +284,11 @@ def run(a):
             if wire:wire.ready()
             prefill=None
             sequence=enumerate(wire.inputs if wire else tokens(a,key))
-            if getattr(a,"layer_prefill",False):
+            if replay:
+                from micro_replay_forward import forward
+                prefill,x,c=forward(wire,net,e,rows,state,order,cache)
+                logits.extend(x);choices.extend(c);sequence=()
+            elif getattr(a,"layer_prefill",False):
                 from itertools import islice
                 from micro_layer_forward import forward
                 if not wire:raise ValueError("layerwise prefill requires the prompt-only wire")
@@ -327,7 +340,7 @@ def run(a):
                 if host_down:items[-1].update(host_dot_io=extra,repack_ns=host_down.repack_ns)
                 logits.append(y.logits[0,0].cpu().numpy().copy());choices.append(np.stack([e.ranked[i] for i in range(32)]))
             rec[key]=dict(archive=save(a.out,key,logits,choices),steps=items)
-            if teacher and (wire.pos!=64 or len(items)!=(0 if block else 48)):raise ValueError("short teacher run")
+            if teacher and (wire.pos!=64 or len(items)!=(0 if block or replay else 48)):raise ValueError("short teacher run")
             if prefill is not None:rec[key]["prefill"]=prefill
             if getattr(a,"capture_down",False):
                 e.base.linear=linear
@@ -340,6 +353,7 @@ def run(a):
             shared_gpu=shared,pool={k:v.numel() for k,v in e.base.pools.items()},static_gpu=0 if e.pool is None else e.pool.numel(),
             peak_reserved=torch.cuda.max_memory_reserved())
         if block:result['causal_block']=64
+        if replay:result['layer_replay']=[16,48]
         if placement:
             result.update(placement=placement,index=INDEX if rows is not None else None,
                 gpu_allocator_cap=cap,gpu_allocated_peak=torch.cuda.max_memory_allocated(),
@@ -384,6 +398,7 @@ if __name__=="__main__":
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--causal-block64",action="store_true")
+    p.add_argument("--layer-replay",action="store_true")
     p.add_argument("--selector-panel",choices=('wiki','play'))
     p.add_argument("--page-clamp",nargs=3,metavar=('PHASE','PANEL','PLAN'))
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")

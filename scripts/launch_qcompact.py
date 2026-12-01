@@ -18,7 +18,9 @@ def launch(a):
     clamp=getattr(a,"page_clamp",False)
     sentinels=getattr(a,"sentinel_rows",False)
     block=getattr(a,'causal_block64',False)
-    if block and (not teacher or prefix_only or witness or clamp or sentinels):
+    replay=getattr(a,'layer_replay',False)
+    if replay and block:raise ValueError('exclusive teacher schedules')
+    if (block or replay) and (not teacher or prefix_only or witness or clamp or sentinels):
         raise ValueError('block64 is a separate unaided teacher study')
     if sentinels and (not teacher or clamp or prefix_only or witness):raise ValueError("autonomous sentinels only")
     if clamp and (not teacher or prefix_only or witness):raise ValueError("isolated teacher64 clamp only")
@@ -61,7 +63,7 @@ def launch(a):
         jobs=[(f"g{g}-r{rep}-{arm}-{key}","small","scan",rep,"row") for rep,g,arm,key in clock_jobs()]
     elif client:
         jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
-    elif block:
+    elif block or replay:
         from harpq.micro_teacher import block_jobs
         jobs=[(f'g{g}-{"reverse" if rev else "block"}-{k}',"small","scan",0,"row") for g,k,rev in block_jobs()]
     elif sentinels:
@@ -161,9 +163,9 @@ def launch(a):
             key=tag.rsplit("-",1)[1]
             row=int(tag.split('-')[1][-3:]) if sentinels else 0
             ids=panel_row(a.quality_panels[("wiki","play").index(key)],key,row)
-            if block:
+            if block or replay:
                 from harpq.micro_teacher import block_history
-                ids=block_history(ids,'-reverse-' in tag);argv+=['--causal-block64']
+                ids=block_history(ids,'-reverse-' in tag);argv+=['--layer-replay' if replay else '--causal-block64']
             stream={"input":" ".join(map(str,ids[:64])).encode("ascii")}
             cmd+=["--teacher64"];argv+=["--teacher64"]
             if witness:argv+=["--selector-panel",key]
@@ -214,6 +216,7 @@ if __name__=="__main__":
     p.add_argument("--page-clamp",action="store_true",help="oracle-aided control, not autonomous inference")
     p.add_argument("--sentinel-rows",action="store_true",help="eight autonomous teacher64 physical histories with dense controls")
     p.add_argument("--causal-block64",action="store_true",help="one causal physical scoring block, known history only")
+    p.add_argument("--layer-replay",action="store_true",help="original online shapes with one layer of compressed residence")
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
     p.add_argument("--cold-fixture",type=Path);p.add_argument("--cold-seal")
