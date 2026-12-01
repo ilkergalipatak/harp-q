@@ -77,6 +77,9 @@ def score(a):
         if a.selector_check or a.route_source or a.role!='down' or a.mode!='cells' or a.external:
             raise ValueError('isolated development phase arm only')
         selected=(a.phase_policy,)
+        if a.phase_policy=='prompt16':
+            prior=json.loads(bound_bytes(a.phase_parent,'62ac6b59c5d38a38029295049479f8873eaf41ebfbaa8c9c0d6b89d2ba19ab4f',65536))
+            if prior['passed'] is not False or prior['pack']!=a.cellpin:raise ValueError('wrong failed primary')
     if a.external:
         qualified=json.loads(bound_bytes(a.admission,'ea40796c07756509ad7050829a7edba84661cd1a8668af14fc0ab66efcfd2d06',65536))
         if (a.role!='down' or a.route_source or (a.external=='play')!=bool(a.second_seal)
@@ -149,7 +152,8 @@ if __name__=='__main__':
     p.add_argument('--seal',type=Path);p.add_argument('--second-seal')
     p.add_argument('--admission',type=Path)
     p.add_argument('--selector-check',choices=('dynamic','fixed','repeat'))
-    p.add_argument('--phase-policy',choices=('staticmicro','micro','phase16'))
+    p.add_argument('--phase-policy',choices=('staticmicro','micro','phase16','prompt16'))
+    p.add_argument('--phase-parent',type=Path)
     p.add_argument('--route-source',choices=('control','cells'));p.add_argument('--tapes',type=Path)
     p.add_argument('--natural',type=Path)
     with wsl.gpu_lock(GPU):score(p.parse_args())

@@ -37,7 +37,7 @@ def verify_arm(r,arm,panel,ref,seen,cal,old_batch=None,old_windows=None):
     for i,v in b['selections'].items():
         require(v['pages']==4096*472 and 4096<=v['ranges']<=4096*59 and len(h[i])==2 and
                 all(re.fullmatch('[0-9a-f]{64}',u) for u in (v['hash'],*h[i])))
-        if arm!='micro':require(h[i][0]==cal[i])
+        if arm in ('staticmicro','phase16'):require(h[i][0]==cal[i])
     t=np.asarray(r['target_losses'],dtype='f8')
     require(t.shape==(64,64) and np.isfinite(t).all() and t.min()>=0 and r['windows']=={arm:t.mean(1).tolist()})
     if old_batch is not None:require(b==old_batch and old_windows==r['windows'][arm])

@@ -12,13 +12,29 @@ def require_prompt(h,f):
         raise ValueError('hybrid prompt target losses differ from the pure fixed forward')
 
 
-def bands(fixed,suffix_energy):
-    f=np.asarray(fixed);s=np.asarray(suffix_energy)
+def bands(fixed,live_energy,*,dynamic_prompt=False):
+    f=np.asarray(fixed);s=np.asarray(live_energy);width=16 if dynamic_prompt else 48
     if (f.shape!=(59,) or f.dtype.kind not in 'iu' or f.min()<0 or f.max()>=448 or
-            len(np.unique(f))!=59 or s.ndim!=3 or s.shape[1:]!=(48,448) or not len(s)):
-        raise ValueError('expected 59 fixed bands and 48 live suffix positions')
+            len(np.unique(f))!=59 or s.ndim!=3 or s.shape[1:]!=(width,448) or not len(s)):
+        raise ValueError('wrong fixed bands or live phase geometry')
     dynamic,_=micro_choices(s)
-    return np.concatenate([np.broadcast_to(f,(len(s),16,59)),dynamic],axis=1)
+    static=np.broadcast_to(f,(len(s),64-width,59))
+    return np.concatenate((dynamic,static) if dynamic_prompt else (static,dynamic),axis=1)
+
+
+def factorial(ff,fd,df,dd):
+    cells=[np.asarray(x,dtype='f8') for x in (ff,fd,df,dd)]
+    if any(x.shape!=(64,64) or not np.isfinite(x).all() or x.min()<0 for x in cells):
+        raise ValueError('need four complete development runs')
+    ff,fd,df,dd=[x[:,16:].mean(1) for x in cells]
+    draw=np.random.default_rng(620472).integers(0,64,(10000,64))
+    def effect(v):
+        lo,hi=np.quantile(v[draw].mean(1),[.025,.975])
+        return dict(mean_nll=float(v.mean()),lower=float(lo),upper=float(hi),window_wins=int((v<0).sum()))
+    return dict(dynamic_suffix_given_fixed_prompt=effect(fd-ff),dynamic_suffix_given_dynamic_prompt=effect(dd-df),
+                dynamic_prompt_given_fixed_suffix=effect(df-ff),dynamic_prompt_given_dynamic_suffix=effect(dd-fd),
+                interaction=effect((dd-df)-(fd-ff)),whole_ppl={k:math.exp(x.mean()) for k,x in zip(
+                    ('ff','fd','df','dd'),cells,strict=True)})
 
 
 def compare(hybrid,dynamic,fixed,q4=None):

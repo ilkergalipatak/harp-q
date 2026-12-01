@@ -370,3 +370,48 @@ differences DD−DF−FD+FF with a descriptive paired two-sided 95% window
 bootstrap (10,000 draws, seed 620472). Keep whole-window PPLs visible.
 No performance gate, promotion, held-out expansion, retuning or speed
 claim from this post-primary diagnosis.
+
+### Crossed development diagnostic: the measurable gap is in the prompt
+
+The fourth independent WSL2 GPU-0 worker completed the same full-model
+forward. DF reproduced all 1,024 DD prompt target losses bit for bit and
+the ordered prompt ranks at every layer. Its 3,072 continuation positions
+used the same fixed bands as FF and the independently reconstructed
+calibration at all 32 layers. Whole-window PPL (lower is better): DD
+18.069725, DF 18.076831, FD 18.234488, FF 18.240602. Here the first
+letter denotes prompt selection, the second continuation selection.
+
+| Contrast on continuation only (dynamic minus fixed) | Mean Δ NLL, nat/target | Paired two-sided 95% interval |
+|---|---:|---:|
+| Change continuation, fixed prompt (FD−FF) | −0.000447 | [−0.003594, +0.002617] |
+| Change continuation, dynamic prompt (DD−DF) | −0.000524 | [−0.003716, +0.002573] |
+| Change prompt, fixed continuation (DF−FF) | −0.000483 | [−0.001451, +0.000508] |
+| Change prompt, dynamic continuation (DD−FD) | −0.000561 | [−0.001463, +0.000385] |
+| Interaction (DD−DF−FD+FF) | −0.000077 | [−0.000359, +0.000208] |
+
+All intervals span zero. This does not establish equivalence of the
+continuations, accuracy on generated text, or end-to-end speed for
+either hybrid. No external score or clock was opened for them. The
+64-window paired draws, all cells and original failed gate were replayed
+on Mac, producing byte-identical JSON. Replay:
+`scripts/audit_mc1_phase_cross.py CROSS PHASE DOWN LANG CROSS_RECEIPTS_SHA`.
+The [ledger](evidence/mistral-mc1-phase.sha256) also pins the portable
+replay and Linux regression run (1,393 tests, no skips; Mac: 33 platform
+skips, separate native CPU checks passed).
+
+**Next systems replication (pure selectors only, not timed yet).** Ask
+whether the *fixed-retain vs dynamic-retain* time-to-first-token finding
+on row 256 replicates elsewhere. Freeze zero-based rows 64, 192, 320 and
+448 of **each** of the same two sealed 512-row panels (first 16 input IDs,
+four-token horizon, no replacing early EOS). Each of these eight 16-ID
+prefixes occurs exactly once across the 1,024 rows. These are previously
+studied texts, not quality holdouts; none is a row-256 clock prompt.
+Keep identical MC1 pack, quota, slots, hard 2/4 GiB host caps and no
+swap. Before timing, qualify both policies against their own rank,
+emission and score reference and verify file/H2D and ring counts; report
+any failure without substituting prompts. For qualified cells, use two
+fresh cold-slot passes in opposite arm/global order; keep initialization
+outside READY→token. Compare paired TTFT, subsequent token intervals
+when present, and READY→last token, plus prefill/decode bytes separately.
+Report every row and wins per source and cap (four prompts each), not a
+pooled p95 or a claim that the two policies have the same quality.

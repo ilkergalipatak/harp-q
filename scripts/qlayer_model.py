@@ -44,18 +44,20 @@ class BandEngine(Engine):
         self.depths[n]=max(stages)
         if len(stages)==1:return self.apply(n,x,stages)[stages[0]]
         fixed=arm.startswith("static")
-        if arm in ("micro","staticmicro","phase16"):
+        mixed=arm in ('phase16','prompt16')
+        if arm in ("micro","staticmicro") or mixed:
             p,s=self.maps[i];perm=torch.from_numpy(p.astype("i8")).cuda()
-            if fixed or arm=='phase16':
+            if fixed or mixed:
                 votes=np.zeros(3584);votes[s]=np.arange(len(s),0,-1)
                 ix,nr=micro_choices(votes.reshape(448,8).sum(1))
                 choices=np.broadcast_to(ix,(*g.shape[:2],59))
                 ranges=int(nr)*g.shape[0]*g.shape[1]
-            if arm=='phase16':
+            if mixed:
                 from harpq.mc1_phase_policy import bands
-                energy=torch.stack([w[16:].index_select(-1,perm).double().square().reshape(48,448,32)
+                sl=slice(0,16) if arm=='prompt16' else slice(16,None)
+                energy=torch.stack([w[sl].index_select(-1,perm).double().square().reshape(-1,448,32)
                                     .sum(-1) for w in g]).cpu().numpy()
-                choices=bands(ix,energy)
+                choices=bands(ix,energy,dynamic_prompt=arm=='prompt16')
                 ranges=int(np.prod(choices.shape[:-1])+np.count_nonzero(np.diff(np.sort(choices,axis=-1))!=1))
             elif not fixed:
                 energy=torch.stack([w.index_select(-1,perm).double().square().reshape(len(w),448,32)
@@ -79,6 +81,9 @@ class BandEngine(Engine):
                 live_rows=np.sort(p.reshape(448,32)[ranked].ravel())
                 if not np.array_equal(live_rows,np.flatnonzero(mask[0,16].cpu().numpy())):
                     raise ValueError('first adaptive position did not consume the live gate')
+            if arm=='prompt16' and not np.array_equal(np.sort(p.reshape(448,32)[ix].ravel()),
+                                                       np.flatnonzero(mask[0,16].cpu().numpy())):
+                raise ValueError('first fixed continuation did not use calibration')
             if not fixed and getattr(self,'route_tape',None) is not None:
                 forced=self.route_tape(i,choices)
                 if forced is not None:

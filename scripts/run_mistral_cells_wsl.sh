@@ -12,9 +12,13 @@ if [[ ${10:-} == down ]]; then
   extra+=(--role down)
   if [[ $# == 12 && ${11} == phase ]]; then
     arm=${12}
-    [[ "$mode" == cells && ( "$arm" == staticmicro || "$arm" == micro || "$arm" == phase16 ) ]] || exit 2
+    [[ "$mode" == cells && ( "$arm" == staticmicro || "$arm" == micro || "$arm" == phase16 || "$arm" == prompt16 ) ]] || exit 2
     sub="$study/static-mc1-v1/phase16-v1"; src="$sub/src"; out="$sub/$arm"
     extra+=(--phase-policy "$arm")
+    if [[ "$arm" == prompt16 ]]; then
+      src="$sub/cross-v1/src"; out="$sub/cross-v1/$arm"; mounts+=("$sub/verified.json")
+      extra+=(--phase-parent "$sub/verified.json")
+    fi
   elif [[ $# == 12 || $# == 13 ]]; then
     key=${11}; chunk=${12}
     [[ "$key" == wiki || "$key" == play ]] && [[ "$chunk" =~ ^[0-7]$ ]] || exit 2

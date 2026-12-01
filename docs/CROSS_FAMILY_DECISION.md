@@ -158,6 +158,12 @@ toplam üretimi artırıyor mu?
   885 MiB kazandı; sonraki tokenlarda bayt eşitken ortalama aralık
   %7,99 / %0,41 kısaldı. Bu bir kalite–gecikme ödünleşimidir;
   iki istemden bütün modellere hız üstünlüğü çıkarılamaz.
+  İlk 16 konumu sabit, devamını dinamik seçmek de iki kalite şartını
+  karşılamadı: 4.096 geliştirme hedefinde sürekli dinamiğe göre PPL
+  +%0,912 (üst sınır +%1,403), sürekli sabite göre −%0,034 (üst
+  sınır +%0,159). Ters sıranın da çalıştırıldığı dört karşılaştırmada
+  devam konumlarındaki etkiler sıfırdan ayırt edilemedi. Hibritler için
+  eşdeğerlik, dış veri sonucu veya hız kazanımı iddia edilmiyor.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

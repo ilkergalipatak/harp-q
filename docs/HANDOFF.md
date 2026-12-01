@@ -52,8 +52,17 @@ scopes passed and Mac exactly replayed the report. Both caps measured
 All 16 fresh counterbalanced clocks also passed score/page/traffic
 replay. Fixed vs dynamic: TTFT −17.91% / −16.59%, mean subsequent
 interval −7.99% / −0.41%, READY-to-completion −14.34% / −11.94%.
-Both reports identical on Mac. Next: the registered 16-fixed-prompt /
-adaptive-decode development quality gate, not an unmeasured hybrid win.
+Both reports identical on Mac. The registered fixed-prompt/adaptive-
+continuation hybrid subsequently failed both development quality gates:
+whole-window PPL +0.912% vs dynamic (upper +1.403%), −0.034% vs fixed
+(upper +0.159%). No external hybrid scoring/timing. A fourth GPU-0
+forward (dynamic prompt / fixed continuation) completed the development
+factorial; all paired continuation intervals include zero, not evidence
+of equivalence. Mac replayed both reports bit for bit. See the
+[phase receipts](evidence/mistral-mc1-phase.sha256); WSL child directories
+`static-mc1-v1/phase16-v1` and `cross-v1` inside it. Next: qualify
+the two **pure** selectors on eight predeclared clock prompts at 2/4 GiB
+before timing; no hybrid cutoff search.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
