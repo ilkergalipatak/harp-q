@@ -46,6 +46,30 @@ inline uint32_t crc(const Byte* p,int n){
 }
 using Parents=std::array<Hash,8>;
 struct Projection {int depth=0;size_t file=0;std::vector<Byte> body;Parents w6{};};
+// Indexed in authenticated (layer,expert,stage) order; contains no expert weights.
+struct CompactCatalog {
+    static constexpr size_t size=40+24*32*4*68;
+    std::vector<Byte> bytes;
+    void open(const std::string& path){
+        bytes=small(path,size,"e3dfb953698fa4e9d248fc7c14ffb6e526995ebba515174b5e32a52e8558a63b");
+        need(bytes.size()==size && !memcmp(bytes.data(),"HQGI0001",8),"compact catalog");
+    }
+    static constexpr int component(int p,int s){return 8*(p?512:1024)*(s?32:40);}
+    static constexpr int boundary(int d){return d?8*1536*(40+(d-1)*32):0;}
+    const Byte* row(int l,int e,int s)const{return bytes.data()+40+68*((l*32+e)*4+s);}
+    Parents token(int l,int e,int p)const{
+        Parents t{};std::memcpy(t[0].data(),row(l,e,2)+36,32);t[1][0]=Byte(p+1);return t;
+    }
+    void verify(const Byte* data,int l,int e,int start,int stop)const{
+        for(int s=start;s<stop;++s){
+            int n=component(0,s)+component(1,s);const Byte* rec=row(l,e,s);
+            need(sha(data,n)==hash_at(rec+4) && crc(data,n)==u32(rec),"compact stage authenticity");
+            data+=n;
+        }
+    }
+private:
+    static Hash hash_at(const Byte* p){Hash h{};std::memcpy(h.data(),p,32);return h;}
+};
 struct Reader {
     static constexpr int hdr=120;
     struct Calls {size_t opens=0,reads=0,bytes=0,offsets=0;} calls;
@@ -59,6 +83,7 @@ struct Reader {
     std::string root;
 private:
     std::vector<Byte> trained_frames;
+    CompactCatalog compact;
 public:
     void use_trained_frames(const std::string& path){
         constexpr size_t bytes=40+24*32*2*4*8*32;
@@ -82,8 +107,13 @@ private:
 public:
     Reader(const Reader&)=delete;
     Reader& operator=(const Reader&)=delete;
-    Reader(const std::string& idx,const std::string& pack,bool joined=false,bool pair=false):root(pack),extents(joined),paired(pair){
+    Reader(const std::string& idx,const std::string& pack,bool joined=false,bool pair=false,bool compact_pair=false):root(pack),extents(joined),paired(pair){
         need(!(extents&&paired),"ambiguous layout");
+        if(compact_pair){
+            need(paired,"compact mode needs paired reads");compact.open(idx);void* ptr=nullptr;
+            need(!posix_memalign(&ptr,4096,CompactCatalog::boundary(4)),"compact buffer");
+            raw.reset(static_cast<Byte*>(ptr));return;
+        }
         auto v=small(idx,600000,"9666edfb9cb5d49f72fe625547fe69d09432165c1d02a1df6641c01a1622951d");
         std::istringstream in(std::string(v.begin(),v.end()));std::string name,extra;
         for(int l=0;l<24;++l)for(int e=0;e<32;++e)for(int p=0;p<2;++p){
@@ -119,6 +149,10 @@ public:
             worker->finish();raw.swap(spare);active_stop=staged_stop;++consumed;
             calls.opens+=staged_calls.opens;calls.reads+=staged_calls.reads;
             calls.bytes+=staged_calls.bytes;calls.offsets+=staged_calls.offsets;
+        }else if(!compact.bytes.empty()){
+            const auto key=matrix(l,e,0).substr(0,7);
+            active_stop=read_extent(root+"/"+key,0,start,want,raw.get(),calls,true);
+            compact.verify(raw.get(),l,e,start,active_stop);
         }else active_stop=read_extent(root+"/"+matrix(l,e,0)+".hqgp1",0,start,want,raw.get(),calls);
         active_l=l;active_e=e;active_start=start;active_want=want;
     }
@@ -134,7 +168,7 @@ private:
         if(pread(fd,dst,n,offset)!=n)return false;
         ++bill.reads;bill.bytes+=n;bill.offsets+=offset;return true;
     }
-    static int read_extent(const std::string& path,int cols,int start,int depth,Byte* dst,Calls& bill){
+    static int read_extent(const std::string& path,int cols,int start,int depth,Byte* dst,Calls& bill,bool small_pair=false){
         GN_SPAN(file);
         int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
         // Only a held, already-authenticated prefix can survive a missing backing file.
@@ -142,7 +176,7 @@ private:
         need(fd>=0,"extent open "+path);++bill.opens;
         struct stat st{};int available=1;
         bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode);
-        auto boundary=[&](int d){return cols?end(cols,d):pair_end(d);};
+        auto boundary=[&](int d){return small_pair?CompactCatalog::boundary(d):(cols?end(cols,d):pair_end(d));};
         while(available<=4 && boundary(available)!=st.st_size)++available;
         ok=ok && available<=4;
         int stop=std::min(depth,available),offset=boundary(start);
@@ -157,6 +191,18 @@ private:
         if(paired){
             need(l==active_l && e==active_e && start==active_start && depth==active_want,"pair identity");
             depth=active_stop;
+            if(!compact.bytes.empty()){
+                const auto w6=compact.token(l,e,p);
+                if(start==3)need(parent==w6,"wrong compact W6 parent");
+                for(int s=start;s<depth;++s){
+                    int n=CompactCatalog::component(p,s);
+                    auto component=raw.get()+CompactCatalog::boundary(s)-CompactCatalog::boundary(start)
+                        +(p?CompactCatalog::component(0,s):0);
+                    r.body.insert(r.body.end(),component,component+n);
+                    r.file+=n;++r.depth;if(s==2)r.w6=w6;
+                }
+                return r;
+            }
         }else if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth,raw.get(),calls);}
         for(int s=start;s<depth;++s){
             auto path=extents?joined:prefix+std::to_string(s);

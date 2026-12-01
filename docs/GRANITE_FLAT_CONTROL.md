@@ -159,3 +159,36 @@ checks do not supply NVIDIA timing. Reproduce with
 `scripts/audit_granite_flat_control.py FLAT_DIR HQ_MANIFEST WORKERS_SHA`
 and `scripts/audit_granite_compact_pair.py COMPACT_DIR --root FLAT_DIR
 --workers COMPACT_WORKERS_SHA`.
+
+## Next latency decision (fixed before any compact latency comparison)
+
+The relevant baseline at this length is **certified framed pairs with one
+selected-expert read ahead**, not the superseded serial path. See the
+[64-position overlap experiment](GRANITE_FULL64_AHEAD.md). Do not compare
+elapsed times from the non-counterbalanced serial qualifications above.
+
+1. Require the compact serial full-model gate on both original cohorts and
+   both caps. Then enable one read ahead on compact files: read only the
+   next already-selected expert, authenticate its requested range before
+   either projection is used, and preserve verified-parent fallback. No
+   speculative expert, larger resident cache, alternate quantizer, quality
+   policy, or new input. Repeat physical fault tests including a corrupt
+   staged suffix and a staged whole-stage truncation.
+2. Qualify compact-ahead on all four cohort/cap combinations before opening
+   clocks. Compare scores/choices/routes/tier ownership to the same independent
+   oracle, compact physical extents/H2D to compact serial, and completed
+   staged reads per position to the chronological eligibility calculation.
+   Retain zero host swap, the same memory caps, and no rise in tracked GPU
+   peak. Fail closed on any mismatch; no timing or weaker baseline substitution.
+3. If qualified, use the original regression timing roster, fresh processes
+   in one boot and one physical GPU. F = framed-ahead; C = compact-ahead.
+   Tight FCCF, wide CFFC, otherwise identical batch-one worker, verification
+   enabled, cache cleared per request. Exclude two warmup requests, then
+   time positions 16–63 in eight requests per period. Preserve all raw
+   receipts; recheck every clock worker. Report paired mean/p95 host-step
+   C/F ratios, both adjacent-order mean ratios, prompt wins, and a paired
+   prompt-cluster bootstrap upper bound (5,000 draws, seed 620458).
+   Pass only if at **each** cap mean and p95 ratios ≤0.95, both adjacent
+   mean ratios <1 and ≥6/8 prompt means improve. A negative result retains
+   the byte saving, not a latency claim. No TTFT, external-engine, total
+   WDDM VRAM, NAND, or general model-quality claim follows from this test.

@@ -48,11 +48,24 @@ def reference_inputs(d,pins,extended=False):
     return data,order,o,ref
 
 
-def worker(d,b,tag,pins,inputs,*,ahead=False):
+def validate_compact_pairs(old,raw,obs):
+    expect=old.copy()
+    for part,cols in enumerate((1024,512)):
+        projection=expect[:,:,:,part]
+        depth,prior=projection[...,3],projection[...,7]
+        require(np.isin(depth,[3,4]).all() and np.isin(prior,[0,1,2]).all()
+                and np.array_equal(depth,projection[...,4]),"invalid reference depth or tier")
+        projection[...,5]=8*cols*np.where(prior==0,40+(depth-1)*32,(depth-3)*32)
+    return validate_pairs(expect,raw,obs,parent_offset=1277952)
+
+
+def worker(d,b,tag,pins,inputs,*,ahead=False,compact=False):
     data,order,o,ref=inputs;n=len(ref);width=1 if b=="tight" else 2
     directory=d/b/tag;r=read(directory/"period.json",pins[f"{b}/{tag}/period.json"])
-    require(r["positions"]==64 and r["layout"]=="paired" and r["input_mode"]=="prompt-only-native"
-            and r["prompt_sha"]==pins["input/prompts.txt"] and r["frame_certificate_sha256"]==CERT
+    seal=(r.get("compact_catalog_sha256")=="e3dfb953698fa4e9d248fc7c14ffb6e526995ebba515174b5e32a52e8558a63b"
+          and "frame_certificate_sha256" not in r) if compact else r.get("frame_certificate_sha256")==CERT
+    require(r["positions"]==64 and r["layout"]==("compact" if compact else "paired") and r["input_mode"]=="prompt-only-native"
+            and r["prompt_sha"]==pins["input/prompts.txt"] and seal
             and r.get("read_ahead",False)==ahead,"wrong service")
     table=slot_map(order,True,width=width);log,peak,total=scope(directory,r,table,n//2,
         pins[b+"/build/native/cuda/harpq_granite_full"],tight=b=="tight")
@@ -73,7 +86,8 @@ def worker(d,b,tag,pins,inputs,*,ahead=False):
     for rout in routes:
         tr,_,sz=reference(dict(ordered=rout),order,np.frombuffer(table,"u1").reshape(24,32),True,width=width,archived=False)
         expected.append(tr);owned.append(sz)
-    actual=validate_pairs(np.asarray(expected),raw,rows("GNRANGE").reshape(n,64,7))
+    check=validate_compact_pairs if compact else validate_pairs
+    actual=check(np.asarray(expected),raw,rows("GNRANGE").reshape(n,64,7))
     base=258711664+(64-7)*24*2*512*2
     require(np.array_equal(steps[:,:,3:5],owned) and np.all(steps[:,:,2]>=actual[:,:,1]) and
         np.all(steps[:,:,0]==np.arange(n)[:,None]) and np.all(steps[:,:,1]==np.arange(64)) and
@@ -95,6 +109,9 @@ def worker(d,b,tag,pins,inputs,*,ahead=False):
         require((steps[:,:,5]>0).all(),"invalid wall time")
         summary.update(staged=int(eligible[2:,16:].sum()) if ahead else 0,
                        decode_reads_file_h2d=actual[2:,16:].sum(axis=(0,1)).tolist())
+        if compact:
+            decode=raw[2:,16:,:,: ,0,:]
+            summary["decode_w8_tails_by_gpu_ram"]=[int(((decode[...,3]==4)&(decode[...,7]==tier)).sum()) for tier in (1,2)]
     return summary,r,steps[2:,16:,5]
 
 

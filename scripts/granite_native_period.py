@@ -78,6 +78,13 @@ def run(a):
     if a.positions in (32,64) and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
     cert=getattr(a,'frame_cert',None);pre=time.monotonic_ns()
     ahead=getattr(a,'read_ahead',False)
+    compact=a.layout=='compact'
+    if compact:
+        path=a.capture/'compact.idx'
+        if (not a.prompt_only or a.positions!=64 or not getattr(a,'long_panel',False) or cert or ahead or
+                digest(path)!='e3dfb953698fa4e9d248fc7c14ffb6e526995ebba515174b5e32a52e8558a63b'):
+            raise ValueError('unsupported compact service or catalog')
+        cmd[1]=path
     if ahead and (not cert or not a.prompt_only or a.layout!="paired"):
         raise ValueError("read-ahead requires the certified prompt-only worker")
     if cert and (not a.prompt_only or a.layout!='paired' or
@@ -87,9 +94,9 @@ def run(a):
     if a.layout=="paired" and not a.prompt_only:raise ValueError("paired layout requires prompt-only mode")
     long_panel=getattr(a,"long_panel",False)
     if long_panel and a.positions!=64:raise ValueError("unsupported long panel")
-    if a.positions==64 and (not a.prompt_only or not cert or (ahead and not long_panel) or
+    if a.positions==64 and (not a.prompt_only or not (cert or compact) or (ahead and not long_panel) or
                             a.pairs!=(5 if long_panel else 1)):raise ValueError("unsupported pilot")
-    if a.prompt_only and ((a.positions,a.pairs) not in ((32,5),(64,1),(64,5)) or a.layout not in ("extents","paired") or not a.histories):
+    if a.prompt_only and ((a.positions,a.pairs) not in ((32,5),(64,1),(64,5)) or a.layout not in ("extents","paired","compact") or not a.histories):
         raise ValueError("unsupported prompt-only gate")
     if a.prompt_only:
         ctx=a.histories.parent.parent
@@ -148,6 +155,7 @@ def run(a):
                           inputs=actual.decode().splitlines(),history_sha=hashlib.sha256(actual).hexdigest())
         if a.layout:result["layout"]=a.layout
         if cert:result['frame_certificate_sha256']=digest(cert)
+        if compact:result['compact_catalog_sha256']=digest(a.capture/'compact.idx')
         if ahead:result['read_ahead']=True
         if a.positions in (32,64):result["positions"]=a.positions
     path=a.out/"period.json"
@@ -167,6 +175,6 @@ if __name__=="__main__":
     p.add_argument("--read-ahead",action="store_true")
     p.add_argument("--boundary-cert",type=Path)
     p.add_argument("--observe-start",action="store_true")
-    p.add_argument("--layout",choices=("stages","extents","paired"))
+    p.add_argument("--layout",choices=("stages","extents","paired","compact"))
     p.add_argument("--positions",type=int,choices=(7,32,64),default=7)
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())

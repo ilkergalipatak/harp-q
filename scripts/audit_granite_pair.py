@@ -25,11 +25,11 @@ def ledger(path):
     return pins
 
 
-def validate_pairs(old,raw,obs):
+def validate_pairs(old,raw,obs,*,parent_offset=W6_FILE):
     require(np.array_equal(old,raw.swapaxes(3,4)),"expert projection output order, depth, tier or byte mismatch")
     file=old[...,5].sum(axis=3);h2d=old[...,6].sum(axis=(2,3,4))
     calls=np.count_nonzero(file,axis=(2,3));n=file.sum(axis=(2,3))
-    offsets=((old[:,:,:,0,:,7]!=0)&(file!=0)).sum(axis=(2,3))*W6_FILE
+    offsets=((old[:,:,:,0,:,7]!=0)&(file!=0)).sum(axis=(2,3))*parent_offset
     i,t=np.indices(calls.shape)
     expect=np.stack((i,t,np.full_like(i,2),calls,calls,n,offsets),axis=-1)
     require(np.array_equal(obs,expect),"observed paired open/read count, coverage, bytes or offsets differ")

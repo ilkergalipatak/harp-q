@@ -125,18 +125,20 @@ int main(int argc,char** argv)try {
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
     bool ahead=argc==10 && std::string(argv[5])=="--generate-certified-ahead";
     bool certified=ahead || (argc==10 && std::string(argv[5])=="--generate-certified");
-    bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");
+    bool compact=argc==9 && std::string(argv[5])=="--generate-compact";
+    bool paired=certified || compact || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32 && C!=64)return 2;
-    if(C==64 && (!certified || (ahead && std::string(argv[8])!="5")))return 2;
+    if(C==64 && ((!certified && !compact) || (ahead && std::string(argv[8])!="5")))return 2;
     bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
     bool observe=extents || (argc==9 && std::string(argv[5])=="--stage-io");
     bool cached=observe || (argc==9 && std::string(argv[5])=="--prefix-cache");
     if(argc!=5 && !reset_only && !cached)return 2;
     int pairs=1;
     if(cached){std::string n=argv[8];need(n=="1" || n=="5","cache periods");pairs=n=="5"?5:1;}
-    gn::Reader reader(argv[1],argv[2],extents&&!paired,paired);
+    gn::Reader reader(argv[1],argv[2],extents&&!paired,paired,compact);
     if(certified){reader.use_trained_frames(argv[9]);std::fprintf(stderr,"GNCERT HQGF0001 1572904\n");}
+    if(compact)std::fprintf(stderr,"GNCERT HQGI0001 %zu\n",gn::CompactCatalog::size);
     if(ahead)reader.enable_ahead();
     need(gx_probe(),"GPU allocation probe");
     struct End{~End(){gx_report();}} report;

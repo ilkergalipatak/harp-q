@@ -5,17 +5,22 @@ set -euo pipefail
 src=$1; d=$2; debs=$3; cmake=$4; phase=${HARPQ_GRANITE_PHASES:-OFF}
 [[ $phase == ON || $phase == OFF ]] || exit 2
 long=${HARPQ_GRANITE_CONTEXT64:-OFF}; [[ $long == ON || $long == OFF ]] || exit 2
+compact=${HARPQ_GRANITE_COMPACT_CONTROL:-OFF}; [[ $compact == ON || $compact == OFF ]] || exit 2
 target=${HARPQ_GRANITE_BUILD_TARGET:-harpq_granite_full}
 [[ $target == harpq_granite_full || $target == harpq_granite_compact_witness ]] || exit 2
 image=sha256:ee4aa7089fa71510297b404e13e026c7adfffea997be05a34accfd0cdad9fd9b
 mkdir "$d/tight" "$d/wide" "$d/tight/build" "$d/wide/build"
 docker run --rm --network=none --pull=never --entrypoint /bin/sh \
-  -e "PHASE=$phase" -e "TARGET=$target" -e "LONG=$long" \
+  -e "PHASE=$phase" -e "TARGET=$target" -e "LONG=$long" -e "COMPACT=$compact" \
   -v "$src:/src:ro" -v "$debs:/debs:ro" -v "$cmake:/cmake:ro" \
   -v "$d/tight/build:/tight" -v "$d/wide/build:/wide" "$image" -ec '
     dpkg -i /debs/*.deb
     g++-12 -std=c++17 -O2 -msse4.2 -I/src/native/src /src/scripts/granite_pair_control.cpp \
       -Wl,-l:libcrypto.so.3 -o /tight/pair-control
+    if test "$COMPACT" = ON; then
+      g++-12 -std=c++17 -O2 -msse4.2 -I/src/native/src /src/scripts/granite_compact_control.cpp \
+        -Wl,-l:libcrypto.so.3 -o /tight/compact-control
+    fi
     for budget in tight wide; do
       tight=OFF; if test "$budget" = tight; then tight=ON; fi
       /cmake/bin/cmake -S /src -B "/$budget" -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=OFF \
