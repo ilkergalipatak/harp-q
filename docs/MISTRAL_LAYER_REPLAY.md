@@ -33,3 +33,36 @@ reads; parent-visible scope evidence and actual GPU peaks required.
 Six rows (53.232 GB of requested payload), no full cohort or speed claim.
 This trial runs **after** the separate Marian clock and regression, not
 beside it. It does not change online serving or qualify total WSL client VRAM.
+
+### Reproduce without exposing the comparison to the worker
+
+Use the [teacher64 launcher](MISTRAL_TEACHER64.md#reproduction) with
+`--layer-replay` and a fresh study. The per-layer decoder call relies on
+the pinned [Transformers 4.51.3 Mistral implementation](https://github.com/huggingface/transformers/blob/v4.51.3/src/transformers/models/mistral/modeling_mistral.py):
+capture the real prefill/decode arguments from layer zero, then apply them
+to the original decoder layers while their own KV grows. The supervisor
+supplies only 64 IDs. The 65th ID, archived score tensors and ranked
+page plans are visible only to the **offline** auditor. After extracting
+the study alongside the original `teacher64-v1` records:
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_mistral_block64.py \
+  STUDY RECEIPTS_SHA WIKI_CONFIRMATION --layer-replay
+```
+
+`online_exact` is the registered decision, not `dense_quality_pass`.
+Preserving the original online WikiText discrepancy would be a successful
+mechanism reproduction and a **continued failure against dense64** on
+that row. Neither result measures free decoding latency.
+
+### Next decision, specified before the six results
+
+Only if exact on both original histories and both controls, try the same
+scorer on **all eight** [already streamed sentinel histories](MISTRAL_PHYSICAL_SENTINELS.md)
+at the original 4 GiB cap. Check all logits and ordered pages against
+each archived online execution, not just row loss; no fresh dense oracle
+or external-engine run is necessary. These are additional histories for
+this scorer, not fresh, unseen test data. This would request 70,976,012,288
+file bytes in total, excluding admission/metadata. If the first test
+fails, locate the first differing layer/position before sending new
+histories. Neither outcome alone authorizes a full-panel run.

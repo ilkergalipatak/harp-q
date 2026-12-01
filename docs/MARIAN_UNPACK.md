@@ -56,3 +56,28 @@ both round effects and the entire 95% interval agree and both groups
 meet support. This compares full decoder intervals on observed groups,
 not isolated kernel or causal storage effects; it cannot rescue the
 primary gate. No additional GPU workload.
+
+### Reproduction
+
+Use the same model, WMT panel, two warm-ups and sealed `cache-v1`,
+`static-physical-v1`, `free-v1` and `fetch-split-v1` studies as the
+[previous physical clock](MARIAN_POLICY_CLOCK.md). In the existing WSL
+GPU 0 environment use an explicit SM89 CUDA build and a fresh `OUT`.
+Do not run another inference or regression concurrently with a clock.
+
+```sh
+export PYTHONPATH=src:scripts
+python scripts/verify_marian_unpack.py "$UNPACK_SO" > "$OUT/operator.json"
+python scripts/run_marian_unpack_clock.py "$ROOT" "$SRC" "$MAR" "$OUT" "$CRC_SO" "$UNPACK_SO"
+python scripts/audit_marian_unpack_clock.py "$MAR/wmt-study" "$OUT" "$LEDGER_SHA" > "$OUT/result.json"
+python scripts/audit_marian_unpack_tiers.py "$MAR/wmt-study" "$OUT" "$RESULT_SHA"
+```
+
+The last two commands also run without CUDA on an independent machine.
+The primary auditor takes the SHA of the **ledger**, the secondary auditor
+the SHA of the **primary JSON**. Both need the original qualified traces
+from the parent study; neither can reconstruct a missing GPU timing from
+aggregates. The source bins were fixed from those older receipts:
+57 GPU-only, 850 RAM/no-file, 13,056 with 1–3 reads and 3,996 with 4–6
+reads (17,959 distinct continuation positions). GPU-only is below the
+registered support threshold.
