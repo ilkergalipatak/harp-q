@@ -32,3 +32,22 @@ file bill, not a deployable policy or a bound for arbitrary layouts.
 Require the causal exchange to save ≥5% of fixed baseline file bytes,
 unchanged H2D and a strict file win in ≥6/8 requests in **every** cell
 before a physical experiment. Archive losses and stop if the gate fails.
+
+## Fixed exchange result: fewer reads, more bytes
+
+Across all four roster/budget cells, actual fixed triplets matched at
+every step. The exchange lost on file bytes in **8/8** scored requests
+in every cell. Even the free-initialized best pair for the same donor
+could not match fixed. Do not implement this uniform exchange.
+
+| Roster/budget | Physical fixed file GB | Exchanged file GB | Exchange change | Best-case change | Paired reads, fixed → exchange |
+|---|---:|---:|---:|---:|---:|
+| Regression/tight | 95.639 | 100.328 | +4.90% | +4.88% | 64,042 → 63,441 |
+| Regression/wide | 80.585 | 83.819 | +4.01% | +3.12% | 56,315 → 55,409 |
+| Confirmation/tight | 95.490 | 99.838 | +4.55% | +4.53% | 64,080 → 63,166 |
+| Confirmation/wide | 80.669 | 83.811 | +3.89% | +3.00% | 56,456 → 55,379 |
+
+Positive change here means **more** file bytes. H2D identical per step
+for both feasible layouts. The extra misses for a full W6 prefix cost
+more than the smaller W8 reads avoided. This rules out this donor/pair
+exchange, not skipping some layers or a global allocation across layers.
