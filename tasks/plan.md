@@ -1,5 +1,13 @@
 # HARP-Q implementation plans
 
+## Physical Mistral quality cohort (2026-12-01)
+
+Continue the existing cross-family evidence plan: freeze a source-stratified
+draw and paired Q4 endpoint; use sealed dense scores to check the joint
+gate's feasibility; execute only the registered two-budget first slice
+and audit raw GPU choices, loss and bytes. [Protocol](../docs/MISTRAL_PHYSICAL_COHORT.md).
+The full 2.27 TB expansion is separate. No change to the external latency gate.
+
 ## Dense Mistral decision before cross-family replication (2026-11-29)
 
 Use the [frozen representation screen](../docs/DENSE_GRAM_SCREEN.md) before
