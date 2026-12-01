@@ -5,6 +5,32 @@ from harpq.marian_encoder_device import DeviceBlock, mixed_trace
 
 
 class OneGpuBlock(unittest.TestCase):
+    def test_clock_rejects_alias_switch_or_phantom_device_hit(self):
+        from harpq.marian_encoder_device import clock_witness
+        from harpq.marian_encoder_host import visit_pattern
+        for kept in (False,True):
+            for j in (0,1):
+                e,blocks=mixed_trace(j,3,4) if kept else (
+                    visit_pattern('bypass',j,4),[[i,f,3] for i,f,_ in visit_pattern('bypass',j,4)])
+                row={'host':e,'blocks':blocks}
+                if kept:row['device_after_decode']=[4096,3]
+                addr,last=clock_witness(row,j,kept,None,3,4)
+                self.assertEqual((addr,last),(4096 if kept else None,blocks))
+                with self.assertRaises(ValueError):
+                    clock_witness({**row,'device_after_decode':[8192,3]},j,kept,4096,3,4)
+                with self.assertRaises(ValueError):
+                    clock_witness({**row,'blocks':[[i,4,0] for i in range(6)]},j,kept,None,3,4)
+
+    def test_clock_balances_cap_policy_and_source_direction(self):
+        from harpq.marian_encoder_device import clock_schedule
+        arms=[clock_schedule(i,4) for i in range(8)]
+        forward=[(320,False),(320,True),(336,True),(336,False)]
+        self.assertEqual([(c,g) for c,g,_ in arms],forward+forward[::-1])
+        self.assertTrue(all(o==[0,1,0,1,2,3] for _,_,o in arms[:4]))
+        self.assertTrue(all(o==[0,1,3,2,1,0] for _,_,o in arms[4:]))
+        for p,n in [(8,4),(-1,4),(True,4),(2,1)]:
+            with self.assertRaises(ValueError):clock_schedule(p,n)
+
     def test_lower_cap_uses_host_only_then_device_with_no_extra_capacity(self):
         from harpq.marian_encoder_device import lower_schedule,summarize_rows
         self.assertEqual([lower_schedule(i) for i in range(2)],[(320,False),(320,True)])

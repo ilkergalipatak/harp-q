@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Whole-model Marian ME1 isolated arms. A fresh output, no network or downloads.
 set -euo pipefail
-case "$#:${9:-}" in 7:|8:|9:--clock|9:--capacity|9:--host-tier|9:--host-clock|9:--one-gpu|9:--lower-pair) ;;
-  *) echo 'ROOT SRC SIX ME1_FIXTURE FRESH_OUT CRC_SO UNPACK_SO [WMT_FREE_VIEW [--clock|--capacity|--host-tier|--host-clock|--one-gpu|--lower-pair]]' >&2; exit 2;; esac
+case "$#:${9:-}" in 7:|8:|9:--clock|9:--capacity|9:--host-tier|9:--host-clock|9:--one-gpu|9:--lower-pair|9:--device-clock) ;;
+  *) echo 'ROOT SRC SIX ME1_FIXTURE FRESH_OUT CRC_SO UNPACK_SO [WMT_FREE_VIEW [--clock|--capacity|--host-tier|--host-clock|--one-gpu|--lower-pair|--device-clock]]' >&2; exit 2;; esac
 r=$(realpath -e "$1"); src=$(realpath -e "$2"); six=$(realpath -e "$3"); me=$(realpath -e "$4")
 v=$(realpath -m "$5"); lib=$(realpath -e "$6"); unpack=$(realpath -e "$7")
 for p in "$src" "$six" "$me" "$v" "$lib" "$unpack"; do [[ "$p" == "$r/"* ]]; done
@@ -13,7 +13,7 @@ export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$src/src:$src/scripts" LD_LIBRARY_P
 scope=(systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 --)
 locks="$(getent passwd "$(id -u)" | cut -d: -f6)/.cache/harpq-gpu-locks"; [[ -d "$locks" ]]
 args=("$six" "$me" "$fix" "$lib" "$unpack")
-if [[ ( ${9:-} == --capacity || ${9:-} == --host-* || ${9:-} == --one-gpu || ${9:-} == --lower-pair ) && -n ${HARPQ_ME1_EXISTING_CORE:-} ]]; then
+if [[ ( ${9:-} == --capacity || ${9:-} == --host-* || ${9:-} == --one-gpu || ${9:-} == --lower-pair || ${9:-} == --device-clock ) && -n ${HARPQ_ME1_EXISTING_CORE:-} ]]; then
   fix=$(realpath -e "$HARPQ_ME1_EXISTING_CORE"); [[ "$fix" == "$r/"* ]]
   args=("$six" "$me" "$fix" "$lib" "$unpack"); cp "$fix/meta.json" "$v/meta.json"
 else
@@ -32,6 +32,7 @@ if [[ ${9:-} == --host-tier ]]; then modes=(stream stream stream); fi
 if [[ ${9:-} == --host-clock ]]; then modes=(stream stream stream stream stream stream); fi
 if [[ ${9:-} == --one-gpu ]]; then modes=(stream); fi
 if [[ ${9:-} == --lower-pair ]]; then modes=(stream stream); fi
+if [[ ${9:-} == --device-clock ]]; then modes=(stream stream stream stream stream stream stream stream); fi
 for period in "${!modes[@]}"; do
   mode=${modes[period]}
   paths=("$src/src" "$src/scripts" "$r/model-venv" "$r/lib" "$unpack" "$lib" "$me/config.json"
@@ -51,6 +52,7 @@ for period in "${!modes[@]}"; do
     if [[ $9 == --host-* ]]; then cmd+=(--host-tier); fi
     if [[ $9 == --one-gpu ]]; then cmd+=(--one-gpu); fi
     if [[ $9 == --lower-pair ]]; then cmd+=(--lower-pair); fi
+    if [[ $9 == --device-clock ]]; then cmd+=(--device-clock); fi
   fi
   "${scope[@]}" bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
     "${mounts[@]}" --bind "$locks" "$locks" --tmpfs /tmp --setenv TMPDIR /tmp --chdir "$src" -- \

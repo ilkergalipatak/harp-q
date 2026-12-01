@@ -20,14 +20,15 @@ def manifests(study,pin,count):
     return [read(study/name,h) for h,name in lines]
 
 
-def validate_host(w,policy,visits,idx,q,meta):
+def validate_host(w,policy,visits,idx,q,meta,*,mib=336,max_peak=None):
     _,n,b=layout(shapes());verify_admission(GPU,w['idle'])
     require((w['mode'],w['policy'],w['period'],w['gpu'],w['view'],w['meta'],w['me1'],w['vocab'],w['torch'],w['cuda'])==
             ('stream',policy,idx,GPU,WMT_VIEW,q['meta'],ME1,meta['vocab'],q['torch'],q['cuda'])
             and w['cap']==4<<30 and w['swap']==0 and 0<w['host_peak']<=w['cap']
             and w['scope'].startswith('run-'),'inadmissible worker')
-    validate_admission(w['proof'],336<<20,visits,visits)
-    require(w['proof']['peak']<=q['arms']['stream']['allocated'] and w['arenas']==[[b+4095,n]]*visits
+    validate_admission(w['proof'],mib<<20,visits,visits)
+    limit=q['arms']['stream']['allocated'] if max_peak is None else max_peak
+    require(w['proof']['peak']<=limit and w['arenas']==[[b+4095,n]]*visits
             and w['retained']==(0 if policy=='zero' else 3*b+4095),'wrong host or GPU arena')
 
 
