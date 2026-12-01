@@ -6,6 +6,9 @@ comparison (suffix relative PPL −0.669%, upper −0.223% versus MC1).
 Versus same-panel Q4_K_M the suffix was +0.813% (upper +1.652%).
 Do not substitute this for an independent or incremental external result,
 or silently reuse the fit at W6/W8. WSL: `deployment32-v1/gate-scale-v1`.
+The same gates passed 40 O_DIRECT→pinned→fused GPU requests (including
+two real W2 fallbacks). Next: full-model incremental development history
+with these exact gates; no new model or corpus assets are required for it.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

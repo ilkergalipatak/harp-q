@@ -79,3 +79,36 @@ for both. Compare every output with the stripe-wise FP64 reference:
 allclose rtol 2e-5, atol 3e-5; nonzero row norm relative error ≤1e-5.
 Reconcile every file/H2D byte and require W2 fallback without later reads.
 This is an operator qualification, not a full-model history or a clock.
+
+**Result: passed on GPU 0.** The existing fused kernel matched all
+2,293,760 output scalars across 40 requests. Worst absolute error
+3.43e−7; worst nonzero-row relative L2 error 1.29e−7 (rounded upward).
+The 32 W4 requests read 998,244,352 framed file bytes and copied
+968,884,224 payload bytes H2D. Each missing-stage request attempted
+only stages 0 and 1; the returned base-only output had the same SHA
+as its explicit W2 request. Stages 2 and 3 existed in those views.
+Mac independently checked the WSL ledger, per-request byte geometry,
+fallback/output hashes and the numerical acceptance summary, not CUDA
+execution. No resident-cache hit rate or elapsed time was measured.
+
+### Reproduction and next decision
+
+Use the pinned builder/scorer sources and manifests in the ledger.
+`build_mistral_gate_scale.py` writes to a new pack folder;
+`run_mistral_gate_scale_wsl.sh` runs the two numerical GPU arms.
+`audit_mistral_gate_scale.py q4` derives portable targets from the
+two previously recorded Q4 raw files. Its `audit` command needs the
+score folder, the pinned archived control, Q4 report directory and
+portable Q4 targets. `qualify_mistral_gate_scale.py PACK HOLE LIB CRC`
+runs in a 4 GiB/no-swap scope; HOLE is a read-only view of the pack
+containing exactly gate layers 0 and 31, stages 0/2/3 for each.
+The raw physical record is `gate-scale-v1/physical/raw.json`.
+Last regression: 1,450 Python tests per OS, 35 explicit skips on Mac
+and 26 on WSL. Mac CPU CTest: 15 passed, 20 platform skips.
+
+Next: replace only these 32 W4 gates in the complete physical MC1
+reader with manifest-bound precedence, then replay original vs calibrated
+on the same predeclared development histories with GPU-resident KV. Require
+identical cache budgets, requested precision, per-token file/H2D billing
+(record extent counts separately), and an independent incremental reference.
+Do not treat the disclosed external histories as fresh confirmation.
