@@ -29,3 +29,21 @@ layer percentages). If the oracle is worse than original SSE, merely
 changing which existing tail bits are emitted **cannot** recover original
 weight fidelity at that depth and frozen W4. Neither inequality predicts
 perplexity, speed or improvement from a different codec.
+
+## Separate weight-only candidate, fixed before its pack is built
+
+Test exactly two existing complete HQRA paths per 128-weight group: the
+original and the W4 fit. Select the fit only if its W4 SSE is strictly
+lower **and** its W2, W6 and W8 SSE are each no higher than original for
+that same group. Otherwise keep original. Copy the complete scale and
+four digit groups together; no serving-time choice, side table, extra bit
+or new CUDA operator. Explicitly mark the new offline manifest; never
+replace or mount it in the running WMT screen.
+
+Read all encoded prefixes back, bind both input packs and BF16 shards,
+verify all output stage sizes and confirm both old SSE sets. Only advance
+this candidate to language development if it retains at least **25% of
+the unrestricted fit's W4 SSE reduction** while not increasing any
+prefix's SSE. This threshold is an engineering triage rule, not a test
+of statistical significance. A pass does not establish language quality;
+a failure does not open the 67-document reserve.
