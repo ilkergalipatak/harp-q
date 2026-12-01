@@ -27,8 +27,12 @@ The [second Mistral autonomous pair](MISTRAL_FREE16_REPLICATION.md) reproduced
 all 16 emitted IDs per source and all selected page sets at both RAM caps.
 One internal Shakespeare ranking changed, at the same position/layer in
 both workers, with no different file extent. The registered strict gate
-therefore blocks replication clocks on this pair. Compare the two band
-energies on the same captured activation before changing the selector.
+therefore blocks replication clocks on this pair. With the same captured
+activation both rankers reproduced every energy and rank on GPU 0: the
+discrepancy is upstream of the selector. The independent [whole-window
+quality bound and causal development screen](MISTRAL_WINDOW_POLICY_FLOOR.md)
+address the harder external question without treating this permutation
+as a language-quality loss.
 
 At [post-first-token arrival](GRANITE_STAGGERED.md) Granite saved real
 file/H2D bytes in both budgets, but wide throughput lost in one order

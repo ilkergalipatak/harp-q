@@ -112,3 +112,35 @@ rankers on the same recorded activation and channel permutation to
 distinguish an incoming activation difference from a reduction/tie-order
 difference. Do not change the selector or open new evaluation rows on
 the strength of one permutation.
+
+### Same-input RTX 4090 result: the change precedes the ranker
+
+Worker `8bfead7`: two fresh, network-isolated WSL GPU-0 processes on
+the registered Shakespeare prompt (4 GiB rolling dense, 2 GiB physical;
+both have zero swap). The probe reproduced each path's own 16 emitted
+IDs, 31 × 32,000 FP32 scores bit-for-bit, all 992 ranked layer decisions,
+and its original logical I/O. The physical and dense paths are **not**
+being claimed score-bit-identical to each other. The growing KV stayed on GPU.
+
+| Position (zero-based), layer 28 | Dense energy(338) minus energy(390) | Streamed difference | Effect |
+|---|---:|---:|---|
+| 28 (neighbor) | +0.707812592 | +0.707810884 | Same order; both outside the 59 selected |
+| 29 (failure) | +0.000006020185 | −0.000007955590 | Ranks 41/42 exchanged; both still selected |
+
+With **either** captured FP32 gate and its same channel permutation, the
+dense width-one GPU reduction + stable CPU sort and the streamed GPU
+reduction + stable GPU sort reproduced **all 448 FP64 energies exactly**
+and the same 59 ranked bands. All four site/input combinations passed.
+At position 29 the natural incoming gates differed in 12,774/14,336
+channels; RMS difference 3.78e−7, maximum 3.10e−6. The 59th–60th energy
+gap was ~0.0130 in both, far from the exchanged ranks. The swap is
+explained by a change in the incoming activation, not by a tie, the two
+sorts, a different on-disk packet, or a different RAM cap. This does
+**not** identify the first upstream operation producing different gates.
+No selector patch, threshold relaxation or promotion of the rejected pair.
+
+Mac verified the portable archive and reproduced the WSL non-GPU report
+byte-for-byte. Reproduce from [these pins](evidence/mistral-rank-witness.sha256)
+with `scripts/audit_free_rank_witness.py STUDY ISOLATED_PARENT RECEIPTS_SHA`;
+add `--cross-on-gpu` only on admitted WSL GPU 0. WSL
+`free16-systems-v1/rank-witness-v1`. No performance clock.
