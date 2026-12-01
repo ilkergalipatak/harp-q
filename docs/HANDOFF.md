@@ -91,6 +91,13 @@ both development criteria on 64 disjoint-from-fit windows: suffix PPL
 reconciled. WSL `down-fallback-v1/dev-transfer-v1/verified.json`, Mac
 replay byte-identical. Do not treat this numerical oracle as real KV
 serving or an independent test. Do not retune on these windows.
+The [zero-fit Marian transfer](MARIAN_FROZEN_FALLBACK.md) of the *same*
+Mistral W4 table failed: on 6,291,456 trained fc2 weights the mean-of-band-
+scenarios pooled SSE was −4.726%, only 32/48 improved, layers 1 and 2
+worsened. Do not advance that table to a translation test. Mac replay
+is exact; WSL `six-fc2/frozen-mistral-parent-v1/out/verified.json`.
+For a new Marian candidate calibrate locally and hold out complete scale
+groups. Do not plug Mistral's cells into the Granite group-32 runtime.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /
