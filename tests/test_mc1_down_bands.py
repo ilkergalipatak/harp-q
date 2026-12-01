@@ -1,9 +1,20 @@
 import unittest
 import numpy as np
 from harpq.mc1_down_bands import masks, errors, replacement, verdict
+from harpq.mc1_down_bands import development
 
 
 class DownBands(unittest.TestCase):
+    def test_development_uses_paired_windows_not_pooled_tokens(self):
+        x=np.linspace(1.,3.,64)
+        self.assertTrue(development(x,x)['advance'])
+        self.assertFalse(development(x+.011,x)['advance'])
+        # One failing window is correlated within its own 64-token history.
+        y=x.copy();y[4]+=.48
+        self.assertLess(development(y,x)['delta_nll'],np.log1p(.01))
+        self.assertFalse(development(y,x)['advance'])
+        with self.assertRaises(ValueError):development(x[1:],x[1:])
+
     def test_top_energy_and_independent_fixed_fit(self):
         a=np.array([[0,0,0,0,2,1,0,0],[0,0,0,0,0,0,0,0]],dtype='f4')
         b=np.array([[0,0,0,4,0,0,0,5]],dtype='f4')

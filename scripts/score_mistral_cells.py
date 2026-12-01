@@ -62,7 +62,7 @@ class Cells(BandEngine):
 
 
 @torch.inference_mode()
-def score(a):
+def score(a,engine_type=Cells):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
@@ -94,7 +94,7 @@ def score(a):
     original=json.loads(bound_bytes(a.packs/'manifest.json',MANIFEST,1<<20));idx=original['matrices']
     if ids.shape!=(64,65) or ids.dtype!=np.int64 or set(idx)!=names(True)[0] or sha256_file(a.crc)!=CRC:
         raise ValueError('wrong development inputs')
-    e=Cells(a.packs,idx,native_checksum(a.crc));e.new={};e.sizes=[472]*32
+    e=engine_type(a.packs,idx,native_checksum(a.crc));e.new={};e.sizes=[472]*32
     with np.load(BytesIO(bound_bytes(a.maps,MAP,2<<20)),allow_pickle=False) as z:
         for i,(p,s) in enumerate(zip(z['p'],z['s'],strict=True)):layout(p,s,14336,924);e.maps[i]=(p,s)
     if a.selector_check:
@@ -142,6 +142,7 @@ def score(a):
     if a.selector_check:extra['selector_check']=a.selector_check
     if a.external_targets:extra['target_losses']=target
     if a.phase_policy:extra.update(phase_policy=a.phase_policy,target_losses=target,phase_hashes=e.phase_hashes)
+    if hasattr(e,'down_leaves'):extra['down_leaves']=e.down_leaves
     write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))

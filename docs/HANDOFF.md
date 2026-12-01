@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [MC1 down-band screen](MISTRAL_MC1_DOWN_BANDS.md) passed on 768
+saved operator inputs; this is not a language-quality result. A 112/224
+dynamic final-stage selection had 50.4%/54.1% of equal-quota static SSE
+(WikiText/Shakespeare). WSL/ext4 actually read 7,352,320 bytes per
+matrix on 96 isolated requests, with all selected bytes and eight full
+output replays verified. Whole-token savings (file −6.87%/−14.06%;
+H2D −6.17% both) remain modeled. Keep both independent experiments:
+`deployment32-v1/history64-panel-v2` (unchanged long GPU panel) and
+`deployment32-v1/down-band-screen-v1` (CPU screen, `files-v1` storage
+qualification). Only run the registered development quality candidate
+after the first job seals and the archived MC1 development control
+reproduces. No new models, new corpus, or clock.
 The [Granite flat control](GRANITE_FLAT_CONTROL.md) qualified all 768
 selected projection outputs against two no-retention controls on GPU 0.
 Original framed file / single W8 / dual flat W6-W8: 291 / 306 / 252 MiB

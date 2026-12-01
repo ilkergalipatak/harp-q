@@ -98,3 +98,16 @@ seed 620475, 10,000 draws, linear quantile. No fit, retry, external
 scoring, or clock on failure. This is a development gate against
 MC1, not evidence against deployment Q4. The independent 3,072-target
 matched-history panel on GPU 0 uses the unchanged MC1 worker.
+
+**Physical result:** on the Windows/WSL2 ext4 filesystem all 96 requests
+matched exactly. Each read 12,288 bytes of identity/directory and 112 ×
+65,536 bytes of data, total 7,352,320 bytes per matrix. The actual data
+reads ranged from 52–66 for layer 0 and 47–65 for layer 1, plus one
+metadata read. All eight 4,096-output hybrid-weight checks matched the
+registered SSE. The two files and raw extent lists remain on WSL in
+`down-band-screen-v1/files-v1`; `probe_mc1_band_file.py PACK CAPTURE CRC
+SCREEN_DIR FRESH_OUTPUT` reproduces them. These are actual guest direct
+reads for the **two tested leaf files only**, not whole-model I/O, H2D or
+physical NAND counters. The next GPU quality-only oracle loads one projection
+at a time; it does not benchmark this file format or claim to read only half
+a stage across the 64-window batch.

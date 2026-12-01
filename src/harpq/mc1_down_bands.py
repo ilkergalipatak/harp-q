@@ -41,3 +41,16 @@ def verdict(rows):
     base,dynamic,fixed=a.sum(0)
     if min(base,fixed)<=0:raise ValueError('undefined comparison')
     return bool(dynamic<=.5*base and dynamic<=.90*fixed)
+
+
+def development(candidate,control):
+    """Decision on the fixed 64-window development set, not an external quality gate."""
+    a,b = (np.asarray(v,dtype='f8') for v in (candidate,control))
+    if any(v.shape!=(64,) or not np.isfinite(v).all() or np.min(v)<0 for v in (a,b)):
+        raise ValueError('64 paired finite window losses required')
+    d=a-b
+    index=np.random.default_rng(620475).integers(0,64,(10000,64))
+    upper=float(np.quantile(d[index].mean(1),.95,method='linear'))
+    return dict(targets=4096,delta_nll=float(d.mean()),upper_nll=upper,
+                relative_ppl_pct=float(100*np.expm1(d.mean())),upper_pct=float(100*np.expm1(upper)),
+                advance=bool(upper<=np.log1p(.01)))
