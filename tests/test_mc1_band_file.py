@@ -1,4 +1,5 @@
 import hashlib
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,20 @@ from harpq.mc1_band_file import publish, fetch
 
 
 class BandFile(unittest.TestCase):
+    def test_batch_receives_only_selected_extents_after_catalog_authentication(self):
+        calls=[]
+        def read_many(fd,ranges):
+            calls.append(list(ranges))
+            return b''.join(os.pread(fd,n,offset) for offset,n in ranges)
+        baseline=fetch(self.path,self.spec,self.pin,[3,0,1])
+        self.assertEqual(fetch(self.path,self.spec,self.pin,[3,0,1],read_many=read_many),baseline)
+        self.assertEqual(calls,[[(12288,8192),(24576,4096)]])
+        with self.assertRaises(ValueError):
+            fetch(self.path,self.spec,'0'*64,[1],read_many=read_many)
+        self.assertEqual(len(calls),1)
+        for bad in (lambda fd,ranges:b'bad',lambda fd,ranges:bytes(4096)):
+            with self.assertRaises(ValueError):fetch(self.path,self.spec,self.pin,[1],read_many=bad)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

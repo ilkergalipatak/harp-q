@@ -41,7 +41,7 @@ def publish(path,spec,last_codes,checksum=crc32c):
     return sha256(head).hexdigest()
 
 
-def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c):
+def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c,read_many=None):
     """Return authenticated final-stage bodies by band; missing means use the full lower prefix."""
     ident = identity(spec)
     _, rows, cols, _, _ = spec
@@ -81,18 +81,27 @@ def fetch(path,spec,header_pin,selected,*,direct=False,checksum=crc32c):
         if (sha256(head).hexdigest()!=header_pin or head!=(ident+sha256(cat).digest()).ljust(HEADER,b'\0')
                 or any(cat[cols//64*CAT.size:])):
             raise ValueError('wrong band identity, directory or ancestry')
-        result = {}
+        spans = []
         j = 0
         while j<len(ids):
             end = j+1
             while end<len(ids) and ids[end]==ids[end-1]+1:end+=1
-            data = read(START+ids[j]*size,(end-j)*size)
+            spans.append((j,end,START+ids[j]*size,(end-j)*size))
+            j = end
+        if read_many is not None:
+            ranges=[(off,n) for _,_,off,n in spans]
+            packed=read_many(fd,ranges)
+            if not isinstance(packed,bytes) or len(packed)!=len(ids)*size:
+                raise ValueError('incomplete selected-range payload')
+            reads.extend(ranges)
+        result = {}
+        for j,end,offset,count in spans:
+            data=read(offset,count) if read_many is None else memoryview(packed)[j*size:end*size]
             for off,k in enumerate(ids[j:end]):
-                part = data[off*size:(off+1)*size]
+                part = bytes(data[off*size:(off+1)*size])
                 if CAT.unpack_from(cat,k*CAT.size)!=(sha256(part).digest(),checksum(part)):
                     raise ValueError('incorrect selected band bytes')
                 result[k] = part
-            j = end
         return result,reads
     finally:
         os.close(fd)
