@@ -78,3 +78,13 @@ def pilot_summary(rows):
     delta=float((physical-external).mean());error=float(abs(physical-dense).max())
     return dict(windows=4,targets=256,physical_nll=float(physical.mean()),external_nll=float(external.mean()),
                 delta_nll=delta,relative_ppl_pct=100*math.expm1(delta),max_dense_drift=error,faithful=error<=1e-4)
+
+
+def token_detail(delta,same):
+    d=np.asarray(delta,dtype='f8');s=np.asarray(same)
+    if d.shape!=(256,) or not np.isfinite(d).all() or s.shape!=d.shape or s.dtype!=bool:
+        raise ValueError('four once-counted histories per source required')
+    harm=np.sort(d[d>0]);gross=float(harm.sum())
+    return dict(wins=int((d<0).sum()),ties=int((d==0).sum()),losses=len(harm),top1_agree=int(s.sum()),
+                mean_delta_nll=float(d.mean()),gross_excess_nats=gross,
+                worst_five_share=None if not gross else float(harm[-5:].sum()/gross))

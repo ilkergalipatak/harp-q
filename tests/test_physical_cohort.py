@@ -4,6 +4,16 @@ import numpy as np
 
 
 class PhysicalCohortTests(unittest.TestCase):
+    def test_bad_tail_share_uses_gross_excess_and_does_not_remove_losses(self):
+        from harpq.physical_cohort import token_detail
+        v=np.zeros(256);v[:7]=[10,5,4,3,2,1,-40];same=np.ones(256,dtype=bool);same[0]=False
+        r=token_detail(v,same)
+        self.assertEqual([r[k] for k in ('wins','ties','losses','top1_agree')],[1,249,6,255])
+        self.assertAlmostEqual(r['worst_five_share'],24/25)
+        self.assertEqual(r['mean_delta_nll'],-15/256)
+        self.assertIsNone(token_detail(-abs(v),same)['worst_five_share'])
+        with self.assertRaises(ValueError):token_detail(v[:64],same[:64])
+
     def test_pilot_never_returns_a_quality_verdict_or_silently_drops_a_failure(self):
         from harpq.physical_cohort import pilot_summary
         four=[[1.01,1.00999,1.0]]*4
