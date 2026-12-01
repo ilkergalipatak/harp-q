@@ -26,3 +26,12 @@ class FixedDown(unittest.TestCase):
         self.assertEqual(headroom(c,c+.01)['suffix']['direction'],'harm')
         self.assertEqual(headroom(c,c)['suffix']['direction'],'unresolved')
         with self.assertRaises(ValueError):headroom(c,c[:,:63])
+
+    def test_split_is_additive_in_nats_and_compares_contributions_directly(self):
+        from harpq.down_fixed_headroom import split
+        a=np.full((32,64),3.)
+        z=split(a,a-.01,a-.03,a-.05)['suffix']
+        self.assertAlmostEqual(z['selected_mnat'][0],-15)
+        self.assertAlmostEqual(z['omitted_mnat'][0],-35)
+        self.assertAlmostEqual(z['selected_minus_omitted_mnat'][0],20)
+        self.assertAlmostEqual(z['interaction_mnat'][0],-10)

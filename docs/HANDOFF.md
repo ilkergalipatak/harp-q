@@ -48,9 +48,13 @@ relative PPL rose 0.054% (one-sided upper +0.131%); joint gate failed.
 Layer 31 supplied 90.88% of SSE improvement; two crossed model forwards
 did not establish a dominant suffix language contribution. Old control
 replay exact; do not rerun, or promote the selector or either hybrid.
-Next: on the nonoverlapping qleaf fit, test whether restoring BF16 down
-outputs at fixed upstream requests buys language headroom at all. This
-is a diagnostic, not a new deployment, external result or latency claim.
+The [fixed-request down intervention](MISTRAL_DOWN_FIXED_HEADROOM.md) is
+complete: all 2,048 donor losses reproduced exactly. On suffix targets,
+restoring omitted columns alone lowered PPL 0.799% [0.529%, 1.084%];
+selected-only was unresolved; all MC1 upper levels lowered it 0.697%
+but would cost 224 MiB extra optional bodies/position before reuse.
+Do not rerun these or treat them as serving results. Next test changing
+which four-channel groups share a physical leaf at unchanged leaf quota.
 Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:

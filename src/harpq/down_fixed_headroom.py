@@ -41,3 +41,11 @@ def headroom(control,intervention):
         out[phase]=dict(relative_ppl_pct=(100*np.expm1([d.mean(),lo,hi])).tolist(),
                         wins=int((d<0).sum()),direction='benefit' if hi<0 else 'harm' if lo>0 else 'unresolved')
     return out
+
+
+def split(control,selected,omitted,exact):
+    from .down_leaf_gain import attribution
+    z=attribution(control,selected,omitted,exact)
+    labels=dict(early_mnat='selected_mnat',last_mnat='omitted_mnat',
+                difference_mnat='selected_minus_omitted_mnat')
+    return {p:{labels.get(k,k):v for k,v in row.items()} for p,row in z.items()}

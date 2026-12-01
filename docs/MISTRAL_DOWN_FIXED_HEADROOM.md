@@ -36,3 +36,36 @@ additional diagnostic BF16 tensor bytes. Require authenticated inputs,
 workers and independent explicit hybrid weight × input witnesses. No
 external evaluation, reserve access, new model family or latency claim
 from this test.
+
+## WSL GPU 0 result
+
+All six full-model forwards passed in separate 4 GiB/no-swap scopes on
+the same boot. Replay reproduced every target loss and the complete
+ordered packet tapes bit-for-bit. The verifier also inspected all 64
+binary tapes, rejecting duplicate/out-of-bounds addresses. The Mac
+recomputed all report fields from authenticated records; largest numeric
+difference from WSL: 1.78e-15 (absolute PPL).
+
+| Down intervention, all 32 layers | Suffix PPL | Relative to 11.36043 control (paired 95% interval) | Better windows |
+|---|---:|---:|---:|
+| All columns BF16 | 11.26432 | −0.846% [−1.201%, −0.524%] | 27/32 |
+| Selected columns only BF16 | 11.35504 | −0.047% [−0.203%, +0.105%] | 12/32 |
+| Omitted columns only BF16 | 11.26964 | −0.799% [−1.084%, −0.529%] | 25/32 |
+| All columns at existing MC1 upper precision | 11.28130 | −0.697% [−0.961%, −0.437%] | 25/32 |
+
+“Omitted” means the optional residual was not selected: the parent
+weight was still used. Its restoration provided a larger suffix NLL
+reduction than the selected side by 7.549 millinats/target [4.685,
+10.301]. Interaction: +0.002 [−0.330, +0.269] millinats. None of the
+first-16 contrasts resolved. This identifies where to look on these
+training windows, not a deployable improvement. The MC1 all-upper arm
+would require **224 MiB more optional bodies per position** without reuse;
+the diagnostic actually performed dense arithmetic. The three BF16 arms
+each consulted an additional 3.5 GiB of checkpoint tensors per forward.
+Neither number is observed SSD traffic.
+
+WSL recovery: `deployment32-v1/down-fixed-headroom-v1`; use the
+[receipt hashes](evidence/mistral-down-fixed-headroom.sha256) with
+`scripts/audit_down_fixed_headroom.py` (roster, then capture, replay,
+exact, selected, omitted, full_upper; add `--files` on WSL). No reserve
+access or evidence of superiority to an external system.
