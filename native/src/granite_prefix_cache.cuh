@@ -21,11 +21,15 @@ struct PrefixCache {
     }
     void clear(){slots.clear();owned[0]=owned[1]=0;}
     struct Fetch {U* body;int actual,prior;size_t file,h2d;};
-    void begin_pair(gn::Reader& reader,int l,int e,int depth){
+    int held_depth(int l,int e)const{
         int key=2*(32*l+e);
         bool held=slots.count(key)!=0;
         need(held==(slots.count(key+1)!=0),"unmatched resident projection pair");
-        if(!held||depth==4)reader.begin_pair(l,e,held?3:0,depth);
+        return held?3:0;
+    }
+    void begin_pair(gn::Reader& reader,int l,int e,int depth){
+        int start=held_depth(l,e);
+        if(start<depth)reader.begin_pair(l,e,start,depth);
     }
     Fetch fetch(gn::Reader& reader,int l,int e,int p,int depth,U* staging){
         need(depth==3||depth==4,"cache supports only W6/W8 requests");

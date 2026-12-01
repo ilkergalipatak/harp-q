@@ -137,7 +137,8 @@ int main(int argc,char** argv)try {
     if(argc==10 && (std::string(argv[5])=="--ready-full" || std::string(argv[5])=="--ready-clock"))
         return live_ready(argv);
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
-    bool certified=argc==10 && std::string(argv[5])=="--generate-certified";
+    bool ahead=argc==10 && std::string(argv[5])=="--generate-certified-ahead";
+    bool certified=ahead || (argc==10 && std::string(argv[5])=="--generate-certified");
     bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32)return 2;
@@ -149,6 +150,7 @@ int main(int argc,char** argv)try {
     if(cached){std::string n=argv[8];need(n=="1" || n=="5","cache periods");pairs=n=="5"?5:1;}
     gn::Reader reader(argv[1],argv[2],extents&&!paired,paired);
     if(certified){reader.use_trained_frames(argv[9]);std::fprintf(stderr,"GNCERT HQGF0001 1572904\n");}
+    if(ahead)reader.enable_ahead();
     need(gx_probe(),"GPU allocation probe");
     struct End{~End(){gx_report();}} report;
     Engine g;Shared shared(argv[3]);State s;
@@ -163,6 +165,7 @@ int main(int argc,char** argv)try {
         else need(bool(std::cin>>token)&&token>=0&&token<V,"token");
         auto step_before=(reset_only||cached)?read_bytes():0;
         auto prior=reader.calls;
+        auto submitted=reader.issued,finished=reader.consumed;
 #ifdef HARPQ_GRANITE_PHASES
         need(paired&&cached&&generate,"phase diagnostics require a paired prompt-only worker");
         gnphase::counters={};
@@ -188,6 +191,7 @@ int main(int argc,char** argv)try {
         }else dump(scores,s.scores,V);
         if(cached){
             auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
+            if(ahead)std::fprintf(stderr,"GNAHEAD %d %d %zu %zu\n",request,pos,reader.issued-submitted,reader.consumed-finished);
 #ifdef HARPQ_GRANITE_PHASES
             // The synchronous score D2H above already completed every recorded event.
             const auto& h=gnphase::counters;

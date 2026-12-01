@@ -7,18 +7,25 @@ template<class F> void rejects(F f,const char* message){
     throw std::runtime_error("unexpected acceptance");
 }
 int main(int argc,char** argv)try{
-    if(argc!=5 && argc!=6)return 2;
+    if(argc<5 || argc>7 || (argc==7 && std::string(argv[6])!="ahead"))return 2;
     fs::path fixture=argv[4];gn::need(fs::create_directory(fixture),"fixture exists");
     auto file=gn::matrix(0,0,0)+".hqgp1";auto path=fixture/file;
     gn::Reader old(argv[1],argv[2]),r(argv[1],fixture.string(),false,true);
-    bool certified=argc==6;
+    bool certified=argc>=6,ahead=argc==7;
     if(certified){
         auto bad=fixture/"wrong-table";fs::copy_file(argv[5],bad);
         std::fstream f(bad,std::ios::binary|std::ios::in|std::ios::out);f.put('!');f.close();
         rejects([&]{r.use_trained_frames(bad.string());},"unsealed");
         r.use_trained_frames(argv[5]);
     }
-    auto start=[&](int have,int want){r.begin_pair(0,0,have,want);};
+    if(ahead)r.enable_ahead();
+    auto start=[&](int have,int want){
+        if(ahead){
+            r.stage_pair(0,0,have,want);
+            rejects([&]{r.begin_pair(0,1,have,want);},"staged identity");
+        }
+        r.begin_pair(0,0,have,want);
+    };
     rejects([&]{start(0,1);},"extent open");
     fs::copy_file(fs::path(argv[3])/file,path);
     gn::Parents held[2];size_t ends[5]{};
@@ -71,6 +78,7 @@ int main(int argc,char** argv)try{
     fs::rename(path,fixture/"parked");before=r.calls;start(3,4);
     gn::need(r.extend_w6(0,0,0,held[0]).depth==3 && r.calls.reads==before.reads,"missing suffix");
     fs::create_symlink("parked",path);rejects([&]{start(3,4);},"extent open");
+    if(ahead)gn::need(r.issued>0 && r.consumed+3==r.issued,"completed/error read accounting");
     std::puts("PASS trained W2/W4/W6/W8, suffix, missing, corrupt-parent/data, identity and direct call counts");
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 3;}

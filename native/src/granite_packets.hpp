@@ -20,6 +20,7 @@
 #include <vector>
 #include <nmmintrin.h>
 #include "granite_phase.hpp"
+#include "one_read.hpp"
 
 namespace gn {
 using Byte=unsigned char;
@@ -69,6 +70,18 @@ public:
     bool extents,paired;
     int active_l=-1,active_e=-1,active_start=0,active_want=0,active_stop=0;
     std::unique_ptr<Byte,decltype(&std::free)> raw{nullptr,&std::free};
+    size_t issued=0,consumed=0;
+private:
+    decltype(raw) spare{nullptr,&std::free};
+    bool pending=false;
+    std::array<int,4> staged{};
+    Calls staged_calls{};
+    int staged_stop=0;
+    // Destroy/join before freeing anything the worker captures.
+    std::unique_ptr<OneRead> worker;
+public:
+    Reader(const Reader&)=delete;
+    Reader& operator=(const Reader&)=delete;
     Reader(const std::string& idx,const std::string& pack,bool joined=false,bool pair=false):root(pack),extents(joined),paired(pair){
         need(!(extents&&paired),"ambiguous layout");
         auto v=small(idx,600000,"9666edfb9cb5d49f72fe625547fe69d09432165c1d02a1df6641c01a1622951d");
@@ -79,11 +92,34 @@ public:
         void* ptr=nullptr;need(!posix_memalign(&ptr,4096,paired?pair_end(4):end(1024,extents?4:1)),"stage buffer");raw.reset(static_cast<Byte*>(ptr));
     }
     static constexpr int pair_end(int depth){return end(1024,depth)+end(512,depth);}
+    void enable_ahead(){
+#ifdef HARPQ_GRANITE_PHASES
+        throw std::logic_error("phase counters require serial input");
+#endif
+        need(paired && !trained_frames.empty() && !worker,"read-ahead requires certified pairs");
+        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,pair_end(4)),"read-ahead slot");spare.reset(static_cast<Byte*>(ptr));
+        worker=std::make_unique<OneRead>();
+    }
+    bool ahead()const{return bool(worker);}
+    void stage_pair(int l,int e,int start,int want){
+        need(worker && !pending && (start==0||start==3) && start<want && want<=4,"staging request");
+        auto path=root+"/"+matrix(l,e,0)+".hqgp1";
+        staged={l,e,start,want};
+        worker->submit([this,path=std::move(path),start,want]{
+            staged_calls={};staged_stop=read_extent(path,0,start,want,spare.get(),staged_calls);
+        });
+        pending=true;++issued;
+    }
     // The second projection authenticates its view of the same direct-read window.
     void begin_pair(int l,int e,int start,int want){
         need(paired && (start==0||start==3) && start<want && want<=4,"pair request");
         active_l=-1;
-        active_stop=read_extent(root+"/"+matrix(l,e,0)+".hqgp1",0,start,want);
+        if(pending){
+            need(staged==std::array<int,4>{l,e,start,want},"staged identity");pending=false;
+            worker->finish();raw.swap(spare);active_stop=staged_stop;++consumed;
+            calls.opens+=staged_calls.opens;calls.reads+=staged_calls.reads;
+            calls.bytes+=staged_calls.bytes;calls.offsets+=staged_calls.offsets;
+        }else active_stop=read_extent(root+"/"+matrix(l,e,0)+".hqgp1",0,start,want,raw.get(),calls);
         active_l=l;active_e=e;active_start=start;active_want=want;
     }
     Projection load(int l,int e,int p,int depth){
@@ -93,24 +129,24 @@ public:
         return range(l,e,p,3,4,w6);
     }
 private:
-    bool read_image(int fd,int n,int offset){
+    static bool read_image(int fd,int n,int offset,Byte* dst,Calls& bill){
         GN_SPAN(read);
-        if(pread(fd,raw.get(),n,offset)!=n)return false;
-        ++calls.reads;calls.bytes+=n;calls.offsets+=offset;return true;
+        if(pread(fd,dst,n,offset)!=n)return false;
+        ++bill.reads;bill.bytes+=n;bill.offsets+=offset;return true;
     }
-    int read_extent(const std::string& path,int cols,int start,int depth){
+    static int read_extent(const std::string& path,int cols,int start,int depth,Byte* dst,Calls& bill){
         GN_SPAN(file);
         int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
         // Only a held, already-authenticated prefix can survive a missing backing file.
         if(fd<0 && errno==ENOENT && start>0)return start;
-        need(fd>=0,"extent open "+path);++calls.opens;
+        need(fd>=0,"extent open "+path);++bill.opens;
         struct stat st{};int available=1;
         bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode);
         auto boundary=[&](int d){return cols?end(cols,d):pair_end(d);};
         while(available<=4 && boundary(available)!=st.st_size)++available;
         ok=ok && available<=4;
         int stop=std::min(depth,available),offset=boundary(start);
-        if(ok && stop>start)ok=read_image(fd,boundary(stop)-offset,offset);
+        if(ok && stop>start)ok=read_image(fd,boundary(stop)-offset,offset,dst,bill);
         int rc=close(fd);need(ok&&!rc,"extent length/read "+path);return stop;
     }
     Projection range(int l,int e,int p,int start,int depth,Parents parent){
@@ -121,7 +157,7 @@ private:
         if(paired){
             need(l==active_l && e==active_e && start==active_start && depth==active_want,"pair identity");
             depth=active_stop;
-        }else if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth);}
+        }else if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth,raw.get(),calls);}
         for(int s=start;s<depth;++s){
             auto path=extents?joined:prefix+std::to_string(s);
             int b=cols*(s?32:40),f=frame_size(cols,s),n=8*f;
@@ -132,7 +168,7 @@ private:
                 int fd=open(path.c_str(),O_RDONLY|O_DIRECT|O_NOFOLLOW|O_CLOEXEC);
                 if(fd<0 && errno==ENOENT && s>0)break;
                 need(fd>=0,"stage open "+path);++calls.opens;struct stat st{};
-                bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_size==n&&read_image(fd,n,0);
+                bool ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_size==n&&read_image(fd,n,0,raw.get(),calls);
                 int rc=close(fd);need(ok&&!rc,"stage length/read "+path);
             }
             GN_SPAN(stage);
