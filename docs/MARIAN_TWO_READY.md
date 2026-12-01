@@ -25,3 +25,30 @@ Consider a physical joint-cache traffic trial only if **both** byte sums drop
 by >=10% in **each** order, on **both** history types at **both** budgets.
 Otherwise keep this policy closed for this configuration. A failed forecast
 does not rule out batching shared dense computation or another cache policy.
+
+## Result: the predefined traffic gate failed
+
+All single-sentence tier sequences, ranges and bills reconciled with the
+previous physical qualification. The 128 adjacent pairs were all across
+documents; both lane orders used the same pairs. In free generation 5,661
+of 32,658 co-active layer/steps selected a common band (17.33%), with 39,468
+additional solo layer/steps. In matched teacher forcing the counts were
+6,307 / 35,610 (17.71%), with 38,070 solo. The 256 segments represent
+170 documents; the two lane orders are not independent samples.
+
+| History / slots GPU,host | File bytes, paired change vs warm serial, forward / reverse | H2D change, forward / reverse | Pairs saving both in both orders |
+|---|---:|---:|---:|
+| Free, 1/2 | +0.50% / +0.51% | +2.84% / +2.89% | 22/128 |
+| Teacher, 1/2 | −0.003% / +0.021% | +1.99% / +1.96% | 12/128 |
+| Free, 2/4 | +0.28% / +0.44% | +0.50% / +0.51% | 26/128 |
+| Teacher, 2/4 | −0.109% / +0.289% | −0.003% / +0.021% | 24/128 |
+
+These are simulated **optional-band** bytes, not measured joint latency.
+One shared acquisition can remove a duplicate, but alternating requests
+also changes which codes remain in a tiny cache. There is no consistent
+net traffic saving at fixed capacity. Do not port this specific traffic
+optimization to Marian or claim transfer from the MoE result. No Marian
+GPU rerun. Reproduce with `PYTHONPATH=src:scripts python scripts/screen_marian_two_ready.py
+WMT_STUDY`, using the [immutable prior receipts](evidence/marian-cache.sha256).
+Registration `e574e63`; canonical JSON SHA-256
+`9d1afda191453f743a742c53c5403a954a75e0420789c67cea9197c673137235`.
