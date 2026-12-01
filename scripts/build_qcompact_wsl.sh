@@ -5,7 +5,7 @@ study=$1
 debs=$2
 cmakedir=$3
 target=${4:-harpq_anchor_fused}
-case "$target" in harpq_anchor_fused|harpq_marian_unpack) ;; *) exit 2;; esac
+case "$target" in harpq_anchor_fused|harpq_marian_unpack|harpq_mistral_cell_fused) ;; *) exit 2;; esac
 mkdir "$study/build"
 docker run --rm --pull=never --network=none --entrypoint /bin/sh \
   -e "TARGET=$target" -v "$study/src:/src:ro" -v "$study/build:/build" -v "$debs:/debs:ro" -v "$cmakedir:/cmake:ro" \

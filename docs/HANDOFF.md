@@ -1,6 +1,15 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [down-only MC1 Mistral candidate](MISTRAL_DOWN_CELLS.md) passed both
+development arms and both external 512-window panels, at unchanged aligned
+packet budgets; external Q4 upper limits +0.030% / −0.353%. Mac reproduced
+`qlayer.cxf0UF/down-cell-dev-v1/external-v1/verified.json` byte for byte.
+Its fused CUDA down projection passed 16 trained-matrix cases at **each**
+of 2/4 GiB, with identical output bits and guest file/H2D bills between
+caps. Use `fused-v1/verified.json`; portable pins are in the study.
+Next: two sources × four greedy emissions using all 32 blocks on this
+same physical candidate, with scores and ranked pages checked **before** clocks.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
@@ -47,8 +56,8 @@ representation gain on either token-dependent schedule, not a route gain.
 Keep the serving representation; don't open external data for this variant.
 Root `qlayer.cxf0UF/magnitude-cell-dev-v1`, including `cross-v1`; portable
 [SHA-256 pins](evidence/mistral-residual-cells.sha256). WSL 1,272/1,272
-tests; Mac 31 Python and 20 native platform skips. Next separate control:
-original up weights, same-byte down refinement only, development first.
+tests; Mac 31 Python and 20 native platform skips. The independent
+down-only control is now reported above; the up-only external gate stays shut.
 No open GPU clock or download. Do not
 redirect to native Ubuntu or restart completed periods in place.
 

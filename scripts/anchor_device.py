@@ -33,9 +33,11 @@ def attach_shared(root,index,engine,*,stream_input=False):
 
 
 class Fused:
+    entrypoint='hq_anchor_project'
+
     def __init__(self,library):
         self.lib=ct.CDLL(str(library.resolve()))
-        self.call=self.lib.hq_anchor_project
+        self.call=getattr(self.lib,self.entrypoint)
         self.call.argtypes=[ct.c_void_p,ct.c_size_t,ct.c_void_p,ct.c_void_p,
                             ct.c_int,ct.c_int,ct.c_int,ct.c_int,ct.c_void_p]
         self.call.restype=ct.c_int
@@ -50,6 +52,11 @@ class Fused:
                      x.shape[0]*x.shape[1],torch.cuda.current_stream(x.device).cuda_stream)
         if rc:raise RuntimeError(f'HQRA CUDA projection failed: {rc}')
         return y
+
+
+class CellFused(Fused):
+    """MC1 authenticated payloads only; no signed-digit fallback."""
+    entrypoint='hq_mc1_project'
 
 
 class DirectEngine:

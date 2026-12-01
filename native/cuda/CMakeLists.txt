@@ -58,6 +58,12 @@ add_library(harpq_anchor_fused SHARED ../src/anchor_fused.cu)
 target_compile_features(harpq_anchor_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_anchor_fused PRIVATE CUDA::cudart)
 
+# MC1 refinements are unsigned subcell indices, not HQRA signed digits.
+add_library(harpq_mistral_cell_fused SHARED ../src/anchor_fused.cu)
+target_compile_definitions(harpq_mistral_cell_fused PRIVATE HARPQ_MC1_ONLY=1)
+target_compile_features(harpq_mistral_cell_fused PRIVATE cuda_std_17)
+target_link_libraries(harpq_mistral_cell_fused PRIVATE CUDA::cudart)
+
 add_library(harpq_k_fused SHARED ../src/k_fused.cu)
 target_compile_features(harpq_k_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_k_fused PRIVATE CUDA::cudart)

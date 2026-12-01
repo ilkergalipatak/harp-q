@@ -11,7 +11,15 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 | Sisteme faydası var mı? | Kaliteyi geçen **aynı** sürümle gerçek SSD→RAM→GPU üretimi, iki bütçede aynı dış kontrole karşı ölçüm. | Farklı sürümlerin en iyi hız ve kalite değerlerini birleştirmek |
 | Aktarılabiliyor mu? | Klasik yoğun Transformer ve farklı eğitilmiş MoE'de tam model deneyleri; ikinci GPU/depolama yapılandırması. | Aynı mimariyi başka hosta kurmak veya sentetik iz oynatmak |
 
-**Son dış kontrol:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
+**Son dış kontrol:** Mistral’de yalnız 32 aşağı projeksiyonun W6/W8
+iyileştirme paketlerinin kodlaması değişti; bayt bütçesi aynı kaldı.
+[Bu aday](MISTRAL_DOWN_CELLS.md) 65.536 hedef tokenda hem eski HARP-Q'ya
+karşı iyileşme hem de Q4_K_M'ye karşı %1 kalite marjı koşulunu geçti.
+Q4'e göre tek yönlü üst sınırlar WikiText'te +%0,030, Shakespeare'de
+−%0,353. WikiText'te Q4'ten üstünlük kanıtlanmadı. Aynı adayın tam
+modelde eş-bütçeli gecikmesi henüz ölçülmedi.
+
+**Önceki aday:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
 geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü
 üst sınır WikiText'te +%1,116, Shakespeare'de +%0,769; sürekli dinamiğe
 göre iki ortalama da kötüleşti. [Kural ve tüm sonuçlar](MISTRAL_WINDOW_POLICY_FLOOR.md).

@@ -87,7 +87,31 @@ weight scan, and `scripts/check_down_cell_direct.py PACK SCRATCH CRC_LIB`
 for direct reads on the same filesystem. None of these file checks proves
 low SSD bytes/token or measured inference latency.
 
-### Conditional physical continuation (not a measured result)
+### External result: the down-only candidate passed both sources
+
+The sealed 18-process GPU-0 run comprised 16 new candidate chunks and
+two fresh chunk-zero controls. Each source has 512 windows × 64 targets;
+the WSL audit rechecked 8,388,608,000 bytes of archived external FP32
+logits, not a new timed llama.cpp run. Mac reproduced the final report
+byte for byte from the sealed loss records. Lower perplexity is better;
+limits below are one-sided 95% upper **relative PPL changes**, computed
+by resampling the 32 contiguous strata within each source.
+
+| Source | PPL: new / original / Q4_K_M | vs original (upper) | vs Q4_K_M (upper) |
+|---|---|---:|---:|
+| WikiText | 18.4893 / 18.5410 / 18.5567 | −0.2784% (−0.1571%) | −0.3629% (+0.0296%) |
+| Shakespeare | 20.7155 / 20.9012 / 20.8902 | −0.8887% (−0.7757%) | −0.8363% (−0.3529%) |
+
+Against original/Q4 respectively: WikiText won 299/252 of 512 windows
+and 22/22 of 32 strata; Shakespeare won 370/286 windows and 32/24 strata.
+Both sources pass the registered +1% external noninferiority margin;
+WikiText does **not** establish superiority to Q4. These panels were
+held out from fitting this candidate, not new independent corpora.
+No serving speed or hard GPU memory bound follows from teacher forcing.
+Recompute with `scripts/audit_down_cell_external.py report` and the
+[source, raw-reference and receipt pins](evidence/mistral-down-cells.sha256).
+
+### Physical continuation
 
 Only if the **external** decision passes on both sources, qualify a
 separately identified fused MC1 down projection. Never pass MC1 W6/W8
@@ -97,6 +121,47 @@ with the independent NumPy decode on zero, edge and trained data, GEMV
 and multi-position input. Exercise absent optional files at the actual
 depth returned by the direct reader. No dense weight expansion in the
 fused path and no hidden fallback to BF16 checkpoint weights.
+
+Operator witness fixed before the trained GPU test: layers 0 and 1,
+input seed 620475, FP32 inputs (random, zero, first/last impulses and
+random), one and four positions, real files with contiguous W2/W4/W6/W8
+present but W8 requested. Use pinned staging and copy only the returned
+bytes. Compare each result to an independent stripe-wise FP64 host dot
+of the NumPy-decoded weights: elementwise atol 3e−5, rtol 2e−5,
+max row-relative L2 ≤1e−5, and exact zeros for zero input. Repeat at
+2/4-GiB host caps without swap; output hashes and byte bills must match.
+These are trained matrices with synthetic activations, not decode clocks.
+
+**Operator result (Windows/WSL2 ext4, physical RTX 4090 GPU 0).**
+The separate `hq_mc1_project` CUDA 12.9 / SM89 entry point passed all
+16 cases at each of the two host limits. The workers read authenticated
+frames via O_DIRECT, transferred only the available compact payload from
+pinned RAM and accumulated the dot product on the GPU. The separately
+counted oracle used a CPU stripe decoder and FP64 dot product; it did
+not supply weights or results to the CUDA operator. The guest file/H2D
+bills per invocation are the two columns in the file-layer table above
+(one upload serves both input shapes in this check). All full output
+digests and counters were identical between caps. The largest absolute
+error was 3.95e−7; maximum row-relative L2 was 2.08e−7. Host peaks were
+503,275,520 / 503,238,656 bytes, no OOM or swap. PyTorch's peak allocated
+GPU memory for this operator test was 59,932,672 bytes under either cap;
+this is **not** total process VRAM or a full-model memory measurement.
+
+For reproduction build the separate `harpq_mistral_cell_fused` CMake
+target (`HARPQ_ENABLE_CUDA=ON`, GCC/G++ 12, architecture 89). Use
+`scripts/check_down_cell_fused.py views PACK VIEWS` on the pack's filesystem;
+in each fresh no-swap, network-isolated WSL user scope run its `run PACK
+VIEWS CRC_LIB MC1_LIB {2,4}` command with those paths read-only. Retain
+the full JSON. On either machine, `scripts/audit_down_cell_fused.py STUDY
+CAP2_SHA CAP4_SHA` rechecks both workers against the earlier pinned direct
+reads and external-quality gate. It does not rerun CUDA on the Mac.
+
+Regression: 1,279/1,279 Python tests passed on WSL (no skips), including
+with the legacy HQRA target rebuilt from the shared CUDA source. Its
+W2/W4/W6/W8 output bits on the seeded four-position control matched the
+archived HQRA binary; both agreed with the FP64 oracle within tolerance.
+Mac performed 1,279 Python cases with 32 explicit platform skips and
+15/35 native tests executed (20 explicit platform skips, CUDA disabled).
 
 Then, at each existing 2/4-GiB no-swap host limit on WSL GPU 0, take
 **row zero in each existing source**, its first 16 IDs only and four

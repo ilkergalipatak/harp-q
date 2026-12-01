@@ -12,7 +12,7 @@ __device__ float sum_warp(float v) {
 }
 __device__ int signed_digit(unsigned v) { return (v&2u) ? int(v)-4 : int(v); }
 
-template<int D>
+template<int D, bool cells=false>
 __global__ void project(const unsigned char* data,const float* x,float* y,int rows,int cols,
                         const unsigned char* pages=nullptr,const int* slots=nullptr,int page_count=0) {
   const int row=blockIdx.x, token=blockIdx.y, stripe=row/128, subrow=row%128, words=cols/4;
@@ -40,8 +40,18 @@ __global__ void project(const unsigned char* data,const float* x,float* y,int ro
     for(int j=0;j<4;++j) {
       const unsigned shift=2*j, top=(hi>>shift)&3;
       float magnitude=float((top&1)*4 + (D==1 ? 1 : ((lo>>shift)&3)));
-      if constexpr (D>=3) magnitude+=0.25f*signed_digit((fine>>shift)&3);
-      if constexpr (D==4) magnitude+=0.0625f*signed_digit((finer>>shift)&3);
+      if constexpr (cells && D>=3) {
+        constexpr int bins=D==3 ? 4 : 16;
+        const int digit=(fine>>shift)&3;
+        const int index=D==3 ? digit : 4*digit+int((finer>>shift)&3);
+        const float left=fmaxf(0.f,magnitude-.5f), right=fminf(7.f,magnitude+.5f);
+        if (magnitude==0.f && index==0) magnitude=0.f;
+        else if (magnitude==7.f && index==bins-1) magnitude=7.f;
+        else magnitude=left+(index+.5f)*((right-left)/bins);
+      } else {
+        if constexpr (D>=3) magnitude+=0.25f*signed_digit((fine>>shift)&3);
+        if constexpr (D==4) magnitude+=0.0625f*signed_digit((finer>>shift)&3);
+      }
       sum=fmaf(a[j],((top&2) ? -magnitude : magnitude)*scale,sum);
     }
   }
@@ -57,6 +67,7 @@ __global__ void project(const unsigned char* data,const float* x,float* y,int ro
 
 }  // namespace
 
+#ifndef HARPQ_MC1_ONLY
 extern "C" int hq_anchor_mixed_pages(const unsigned char* base,size_t bytes,
                                       const unsigned char* pages,size_t nbytes,const int* slots,
                                       const float* x,float* y,int rows,int cols,cudaStream_t stream) {
@@ -69,7 +80,14 @@ extern "C" int hq_anchor_mixed_pages(const unsigned char* base,size_t bytes,
   return int(cudaGetLastError());
 }
 
-extern "C" int hq_anchor_project(const unsigned char* compact,size_t bytes,const float* x,float* y,
+#define HARPQ_PROJECTION hq_anchor_project
+constexpr bool cell_wire=false;
+#else
+#define HARPQ_PROJECTION hq_mc1_project
+constexpr bool cell_wire=true;
+#endif
+
+extern "C" int HARPQ_PROJECTION(const unsigned char* compact,size_t bytes,const float* x,float* y,
                                  int rows,int cols,int depth,int tokens,cudaStream_t stream) {
   if(!compact || !x || !y || rows<=0 || cols<=0 || rows>65536 || cols>65536 ||
      rows%128 || cols%128 || depth<1 || depth>4 || tokens<1 || tokens>1024 ||
@@ -77,10 +95,10 @@ extern "C" int hq_anchor_project(const unsigned char* compact,size_t bytes,const
      bytes!=size_t(rows/128)*cols*(34+32*(depth-1))) return int(cudaErrorInvalidValue);
   const dim3 grid(rows,tokens);
   switch(depth) {
-    case 1: project<1><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
-    case 2: project<2><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
-    case 3: project<3><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
-    case 4: project<4><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 1: project<1,cell_wire><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 2: project<2,cell_wire><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 3: project<3,cell_wire><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
+    case 4: project<4,cell_wire><<<grid,threads,0,stream>>>(compact,x,y,rows,cols);break;
   }
   return int(cudaGetLastError());
 }

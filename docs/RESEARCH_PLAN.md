@@ -38,9 +38,14 @@ chunks. The [same-byte up residual](MISTRAL_RESIDUAL_CELLS.md) halved W6
 weight MSE and improved natural dynamic development PPL by 0.278%, but
 worsened fixed-page PPL by 0.128%; do not open its external test. Crossed
 GPU forwards attribute the dynamic improvement to the representation on
-either token-dependent page schedule. A separate next development control
-can change only the **always-used down** refinement with original up weights;
-preserve bytes, check every prefix, and retain both language gates.
+either token-dependent page schedule. The [always-used down-only candidate](MISTRAL_DOWN_CELLS.md)
+subsequently passed fixed and dynamic development at unchanged packet sizes,
+and both 512-window external panels against original and Q4_K_M. The external
+upper relative PPL limits vs Q4 were +0.030% and −0.353% (margin +1%).
+Its direct-file/pinned-RAM/fused-GPU down projection now matches the CPU
+oracle on two trained layers at every prefix and on both host caps.
+Next qualify the **whole model** in constrained physical inference; do
+not transfer another representation's speed to it.
 For MoE, the new [per-request coverage ledger](GRANITE_REQUEST_COVERAGE.md)
 separates the token's sparse selection from a 64-position request's
 broad expert working set; the latter does not imply simultaneous residency.
