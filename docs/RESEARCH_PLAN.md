@@ -22,6 +22,11 @@ and file/H2D bytes, but still cost **1.72× / 1.70×** folded static.
 Retain it for dynamic-policy research; do not claim a static speed win. The
 [physical Mistral block scorer](MISTRAL_BLOCK64.md) passed dense fidelity
 and suffix controls on both rows but failed online equivalence on WikiText.
+Keeping the online arithmetic shapes while [replaying within each
+current layer](MISTRAL_LAYER_REPLAY.md) did match all online scores and
+ranked selections on those same rows at 2 / 4 GiB. It retained the known
+WikiText discrepancy against dense64 while requesting 8.872 GB per row;
+this is known-history scoring only, not a faster free decoder.
 Evaluate it separately as a known-history scorer; retain the token-by-token
 worker for generation and the externally matched latency test. The [offset
 screen](MISTRAL_PHYSICAL_SENTINELS.md#design-diagnostic-before-allocating-a-larger-physical-run)

@@ -76,3 +76,36 @@ PRIMARY_SHA` to the same auditor (the primary JSON must be present at
 `WIKI_CONFIRMATION/layer-replay-v1/result.json`). Two different SHAs are
 involved here: the **new eight-worker ledger** and the **previous six-worker
 result**. This replication measures fidelity and logical bytes, not speed.
+
+### Six-scope result: exact online scoring with less repeated weight traffic
+
+All six WSL2/ext4 RTX 4090 GPU 0 workers finished (driver 610.88, 2 / 4
+GiB cgroup RAM, zero swap, batch one). The four original runs reproduced
+**every FP32 score bit and every ordered page list** of the corresponding
+online worker: 64 × 32,000 scores and 64 × 32 lists of 472 pages per
+original row and cap. No change in argmax or loss relative to online.
+Both sources matched across budgets, and reversing the last 48 IDs left
+the first 16 scores and rankings unchanged at 4 GiB. These are two original
+histories with repeated controls, not six independent texts.
+
+| Host cap | Previously observed online file B per 64 IDs | Layer-major file B | Reduction | Online → layer-major H2D B |
+| --- | ---: | ---: | ---: | ---: |
+| 2 GiB | 172,714,098,688 | 8,872,001,536 | 94.86% | 188,366,716,928 → 8,758,231,040 |
+| 4 GiB | 87,364,206,592 | 8,872,001,536 | 89.84% | 188,366,716,928 → 8,758,231,040 |
+
+Each row paid 224 cold mandatory acquisitions plus 10,752 compressed GPU
+hits, no RAM hits. All 2,048 position/layer optional queues were physically
+checked. Measured host peaks 1,616,343,040–1,632,845,824 B; Torch peak
+reservation 843,055,104 B; current mandatory layer arena 162,791,424 B.
+These are different measurements, none is whole-device VRAM. File amounts
+are requested guest payload, not physical NAND. No online speed claim.
+
+Against the *dense64* HARP reference the Shakespeare row passed
+(max abs 0.00007534, relative 0.00000295, no changed sets). WikiText
+again **failed**: max abs 0.03036833, relative 0.00159228, 11 changed
+sets / 88 replaced pages, no changed greedy ID; first difference at
+position 8, layer 3. Per-row NLL was 2.17060127 / 3.57895541 on
+WikiText / Shakespeare. The affordable scorer reproduces the online
+behavior, including the known counterexample. The Mac auditor independently
+regenerated the exact WSL JSON. All 1,146 WSL tests passed after the run.
+Registration `4bba74a`, worker `db3c9e4`; [raw evidence pins](evidence/mistral-layer-replay.sha256).

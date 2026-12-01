@@ -137,6 +137,6 @@ observed file-miss positions.
 
 Primary registration `a2eafb8`, worker/auditor `7bc0fe2`; secondary
 registration `f30ffce`, analyzer `34a8496`. The independent Mac replay
-of raw GPU periods matched the WSL primary JSON byte for byte. The
+of raw GPU periods matched the WSL primary and secondary JSON byte for byte. The
 post-clock WSL suite passed all 1,144 tests with no skips.
 [Evidence pins](evidence/marian-unpack.sha256).

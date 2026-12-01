@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-The [Marian file-miss follow-up](MARIAN_FETCH_SPLIT.md) subsequently
+The [Marian selected-band clock](MARIAN_UNPACK.md) completed all 12
+scopes: 12.41% / 11.08% lower mean vs eager at identical outputs/traffic,
+still 1.72× / 1.70× the static latency. WSL `classic-marian.wPmFHU/wmt-study/unpack-v1`,
+worker `7bc0fe2`; primary and source-tier Mac replays matched WSL exactly.
+The [Mistral online-shape layer replay](MISTRAL_LAYER_REPLAY.md) completed
+all six scopes: exact online logits/ranked pages on both source rows at both
+RAM caps. WikiText's dense discrepancy remains. WSL `qconfirm.935ocF/layer-replay-v1`,
+worker `db3c9e4`; Mac replay identical. WSL regressions: 1,144 / 1,146.
+The gated eight-history replication uses `qconfirm.935ocF/layer-eight-v2`,
+admission fix `e4d482f`. Preserve the failed `layer-eight-v1` attempt
+(Marian OMP=2 carried over, Mistral requires OMP/MKL=8); it is not a scored row.
+
+The earlier [Marian file-miss follow-up](MARIAN_FETCH_SPLIT.md)
 closed on four fresh traversals. Use `wmt-study/fetch-split-v1/audited-v2.json`:
 the same 2,429 continuation misses in all arms, ~56% of fetch in preadv,
 but only ~6% of the full decoder. Worker `8147996`, offline auditor

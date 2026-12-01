@@ -184,3 +184,11 @@ yavaş. Dosya okunan / okunmayan konumlar arasında tasarruf farkının
 %95 aralığı −0,043 ile +0,070 ms; bu gruplar ayrı bir nedensel disk
 deneyi değildir. Klasik Transformer için mekanizma ve iç hız kazanımı
 var, dış rakibe karşı ortak kalite–bellek–hız üstünlüğü yok.
+
+[Mistral katman sıralı puanlayıcı](MISTRAL_LAYER_REPLAY.md) ilk 16 ve
+sonraki 48 konumu eski çevrimiçi yolla aynı işlem şekillerinde tuttu.
+İki özgün geçmişte hem 2 hem 4 GiB RAM bütçesinde **bütün** skor bitleri
+ve sıralı sayfalar eşleşti. 64 girdi için istenen dosya verisi iki
+bütçede de 8,872 GB; eski yol 172,714 / 87,364 GB istiyordu. Gelecek
+girdilerin bilindiği puanlamadır. WikiText'teki yoğun referans farkı
+(11 seçili küme) aynen sürüyor. Serbest üretimde hız kanıtı değildir.
