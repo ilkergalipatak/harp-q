@@ -9,20 +9,30 @@ from harpq.qsmall import admission_limits
 from harpq.two_ready import Lanes,encode_pair,event_clock,mandatory_tables,pair_reference,require_qualification,schedule
 
 
+def admit_delayed_clock(root,down,path,pin):
+    from harpq.mc1_late_clock import QUAL,RECEIPTS
+    expected=down/'two-ready-mid-v1/late-v1'
+    require(path==expected/'verified.json' and pin==QUAL)
+    prior=read(path,QUAL)
+    require(prior['advance'] and prior==report(root,expected,RECEIPTS,mc1_down=down,delayed=True))
+
+
 def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=False):
     clock=gate is not None
     horizon=4 if mc1_down else 16
     if delayed:
         from harpq.mc1_delayed import LateLanes,SCREEN,compare_bills,verify
-        require(mc1_down and not clock)
+        require(mc1_down)
         forecast=read(mc1_down/'two-ready-mid-v1/delay-screen.json',SCREEN)
         require(forecast['advance'])
     if mc1_down:
         from harpq.down_generation import FUSED,PACK,check_lane_calls,paired_controls,reuse_result
-        require(not clock and systems_history is None)
+        require((not clock or delayed) and systems_history is None)
         old,ref,inputs,history=paired_controls(root,mc1_down)
     else:old,ref,inputs,history=pair_reference(root,systems_history)
-    if clock:
+    if clock and delayed:
+        admit_delayed_clock(root,mc1_down,mc1_down/'two-ready-mid-v1/late-v1/verified.json',gate)
+    elif clock:
         qual=root/('two-ready-systems-v1' if systems_history else 'two-ready-v2')
         require_qualification(read(qual/'result.json',gate),prior=history)
     prior=ledger(old/'receipts.sha256',ref['ledger'])
@@ -39,6 +49,9 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
         previous=stop['end'];seen.add(stop['scope'])
         tm=verify(w,wire,policy) if delayed else event_clock(wire,w['events'],policy,w['launch'],horizon=horizon)
         require(w['scores']==tm and w['rc']==0 and w['request']==wire)
+        if delayed and clock:
+            from harpq.mc1_late_clock import timing
+            tm=dict(tm,**timing(w,wire,policy))
         r=json.loads(bound_bytes(d/'result.json',receipts[tag+'/result.json'],3<<20));verify_admission(GPU,r['idle'])
         require((r['gpu'],r['manifest'],r['map'],r['fit'],r['policy'],r['threads'])==(GPU,MANIFEST,MAP,FIT,policy,8)
                 and r['scope']==stop['scope'] and 0<r['host_peak']<=stop['peak'] and
@@ -98,6 +111,22 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
             timing={k:v for k,v in tm.items() if k!='tokens'} if clock else None)
         if mc1_down:periods[tag]['mc1_projections']=calls
     passed=all(all(v['exact']) for v in periods.values())
+    if delayed and clock:
+        from harpq.mc1_late_clock import gate as clock_gate
+        caps={}
+        for g in (2,4):
+            pairs=[];traffic=[]
+            for order in (keys,keys[::-1]):
+                rows=[next(v for k,v in periods.items() if k.startswith(f'g{g}-') and
+                           k.endswith('-'+p) and v['order']==order) for p in ('serial','paired')]
+                traffic.append(compare_bills(*rows,forecast['caps'][str(g)]['offsets']))
+                s,p=[v['timing'] for v in rows]
+                pairs.append((s['makespan_ns'],p['makespan_ns'],s['completion_ns'][0],p['completion_ns'][0]))
+            caps[str(g)]=dict(traffic=traffic,clock=clock_gate(pairs))
+        exact=passed and all(v['advance'] for c in caps.values() for v in c['traffic'])
+        return dict(ledger=pin,qualification=gate,prior=history,pack=PACK,fused=FUSED,horizon=4,
+                    release_after=2,clock=True,physical_exact=exact,periods=periods,caps=caps,
+                    advance=exact and all(c['clock']['passes'] for c in caps.values()))
     if mc1_down:
         reuse={}
         for g in ('2','4'):

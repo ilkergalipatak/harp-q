@@ -56,8 +56,8 @@ def launch(a):
     live=getattr(a,'mc1_live_rows',False)
     mid=getattr(a,'mc1_midpoint',False)
     delayed=getattr(a,'delay_second',False)
-    if delayed and not (down and mid and a.two_ready=='qualify'):
-        raise ValueError('delayed release is only registered for MC1 midpoint qualification')
+    if delayed and not (down and mid and a.two_ready in ('qualify','clock')):
+        raise ValueError('delayed release requires the registered MC1 midpoint pair')
     if mid and (not down or live or downrank or not a.quality_panels):
         raise ValueError('midpoint replication requires unmixed down-free4 mode')
     if live and (not down or downrank):raise ValueError('time-aligned MC1 diagnostic is separate from capture')
@@ -83,8 +83,9 @@ def launch(a):
                 '2a3da8b48fceda6650d750ac4fde7a6746353ec7f65cd787732722ccc3ee6a4c',65536))
             if original['passed'] or original['periods']['g2-physical-wiki']['ordered_differences']!=[[0,20]]:
                 raise ValueError('wrong MC1 rank diagnostic parent')
-        if a.two_ready and (a.two_ready!='qualify' or not mid or a.systems_history or a.pair_gate):
-            raise ValueError('MC1 sharing only qualifies the frozen midpoint physical pair; no clock')
+        if a.two_ready and (not mid or a.systems_history or
+                (a.two_ready=='clock' and not delayed) or bool(a.pair_gate)!=(a.two_ready=='clock')):
+            raise ValueError('MC1 clock requires its qualified delayed midpoint experiment')
         if (not json.loads(bound_bytes(downroot/'external-v1/verified.json',QUALITY,65536))['advance']
                 or json.loads(bound_bytes(downroot/'fused-v1/verified.json',gate,65536))['pack']!=PACK
                 or sha256_file(downlib)!=FUSED or sha256_file(downroot/'pack/manifest.json')!=PACK
@@ -122,8 +123,12 @@ def launch(a):
         if pair=='clock':
             if not a.pair_gate:raise ValueError('two-ready clock requires qualified result')
             path,pin=a.pair_gate
-            from harpq.two_ready import require_qualification
-            require_qualification(json.loads(bound_bytes(Path(path),pin,1<<20)),prior=prior)
+            if down:
+                from audit_two_ready import admit_delayed_clock
+                admit_delayed_clock(root,downroot,Path(path),pin)
+            else:
+                from harpq.two_ready import require_qualification
+                require_qualification(json.loads(bound_bytes(Path(path),pin,1<<20)),prior=prior)
     if (teacher or free)!=bool(getattr(a,"quality_panels",None)):raise ValueError("sealed panels required for teacher64/free16 only")
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
