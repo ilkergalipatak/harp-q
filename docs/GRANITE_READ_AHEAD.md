@@ -130,3 +130,47 @@ not just the lower caps. For this comparison there are two periods per
 arm but all tight periods precede wide; this is not a counterbalanced
 cross-budget causal test, a universal Pareto frontier, or a change to
 the registered within-cap gates. Wave 0 is exploratory for this question.
+
+### Result: disjoint second set of eight prompts
+
+The repeat runner (`fef5f4d`) replayed the pilot and verified that none
+of the scored prompts occurred in wave 0. Same binaries, maps, precision,
+warm-ups, order and gates. Both qualifications and all eight new clocks
+matched the full score, route, traffic and resource controls for certified
+wave 1. No downloads. The WSL user could not hard-link the original
+root-owned executables; regular executable copies were byte-compared and
+SHA-verified instead, before any repeat worker ran.
+
+| Host / tracked GPU cap, MiB | Serial → ahead mean ms | Serial → ahead p95 ms | Mean / p95 reduction | Prompt wins | Adjacent mean ratios |
+|---|---:|---:|---:|---:|---:|
+| 224 / 288 | 252.88 → 189.77 | 273.18 → 203.21 | 24.96% / 25.61% | 8/8 | 0.7530 / 0.7479 |
+| 384 / 320 | 219.94 → 173.54 | 246.94 → 187.38 | 21.10% / 24.12% | 8/8 | 0.7907 / 0.7874 |
+
+One-sided bootstrap upper mean ratios: 0.7532 / 0.7914. Leave-one-prompt-out
+ranges: 0.7496–0.7515 / 0.7881–0.7897. Per 128 continuation steps,
+tight had 21,276 file reads (18,553 staged in the ahead arm),
+31,870,353,408 expert file B and 31,348,752,384 expert H2D B. Wide had
+18,777 reads (16,347 staged), 26,999,881,728 file B and 29,367,926,784
+H2D B. Bytes were identical **within each budget**. Zero swap/OOM.
+Tight reached 224 MiB (121/121 serial max events, 132/136 ahead);
+wide peaks were 318,132,224–321,339,392 B with zero max events. Tracked
+GPU peaks remained 277.15 / 306.40 MiB, not total GPU-client allocation.
+
+**Smaller-ahead vs larger-serial.** On wave 0 (exploratory), tight/ahead
+used less measured host/device memory and took 14.60% less mean time,
+20.11% less p95, despite 19.65% more expert file bytes. On the disjoint
+wave: **13.72% less mean time, 17.71% less p95**, 18.04% more file bytes;
+all eight prompt means improved. Scores/routes were identical across
+these budgets. Tight periods always preceded wide. Interleave budgets
+in a dedicated run before attributing this crossover causally. The
+*within*-budget counterbalanced result passed on 16/16 distinct prompts
+at each cap. Two panels on one machine are not two hardware replications.
+
+For wave 1 add `--pilot PRIMARY_FINAL_SHA` to both audit commands above.
+For either wave use `scripts/compare_granite_ahead_caps.py CTX STUDY FINAL_SHA`
+for the separate crossover. Mac independently reproduced qualification,
+final, robustness and crossover digests. WSL post-study suite: 1,214
+tests, no skips; Mac: 1,214 Python cases with 30 skips, 15 native cases
+executed and 20 platform skips. [Repeat/post-study evidence](evidence/granite-read-ahead-repeat.sha256).
+This is not proof of external-engine superiority, long-context or
+held-out language quality, or [universality across families](READ_AHEAD_TRANSFER.md).

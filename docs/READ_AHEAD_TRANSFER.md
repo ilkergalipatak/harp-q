@@ -64,3 +64,4 @@ Replay with `PYTHONPATH=src:scripts python scripts/screen_marian_single_ahead.py
 The [source fetch receipts](evidence/marian-fetch-split.sha256) pin the
 primary report; output SHA-256 is
 `13d3b040de1935be71683477245a6583c657102252cb5ce207d47ad355e09b43`.
+Mac and WSL produced that same digest [independently](evidence/granite-read-ahead-repeat.sha256).

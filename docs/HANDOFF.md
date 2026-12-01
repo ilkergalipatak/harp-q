@@ -51,14 +51,21 @@ eight clocks passed. Pilot throughput vs serial +7.41% / +1.54% overall,
 but wide reversed order −2.00%; pooled mean and p95 ITL worsened at both
 caps. Seven other pairs are traffic forecasts only for this schedule.
 All reports reproduced on Mac. WSL `context32-v1/staggered.SwSajB`.
-The [single-request certified profile](GRANITE_CERT_PHASES.md) passed
-the opportunity screen: pread was 28.40% / 26.99% of wall time. Next:
-trial one raw read ahead *within the current layer's known router set*;
-preserve physical reads, output bits, no-swap admission and fallback.
-Tight peak hit the host cap. Do not claim overlap or assume a buffer fits.
-WSL `context32-v1/certified-phases-v1`. No GPU job pending.
-Latest WSL suite 1,207/1,207; Mac 1,207 cases, 30 platform skips, native
-14 executed / 20 explicit skips. No model download or active KV on disk.
+The [single-request certified profile](GRANITE_CERT_PHASES.md) found
+pread at 28.40% / 26.99% of wall time. [Staging one already selected
+expert](GRANITE_READ_AHEAD.md) passed the first eight prompt pilot at both
+caps: mean continuation time −25.78% / −21.84%, p95 −27.48% / −26.25%.
+Audited identical scores, routes, guest file reads and H2D; no additional
+tracked device allocation. The independent eight-prompt repeat also passed
+(mean −24.96% / −21.10%, p95 −25.61% / −24.12%). WSL
+`context32-v1/selected-read-ahead-v1` and `selected-read-ahead-repeat-v1`;
+Mac replay exact. Next: counterbalance the smaller-ahead vs larger-serial
+crossover across caps, then verify transfer beyond this short context.
+No WSL GPU job outstanding. WSL 1,214/1,214 tests; Mac 30 Python and
+20 native platform skips. The [Marian same-layer screen](READ_AHEAD_TRANSFER.md)
+has only 1.99% / 1.98% ideal matched headroom on existing profile orders;
+do not implement that particular overlap on this evidence.
+No new model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
 8 forced reloads and 16 resident runs, all bit-exact across policies of

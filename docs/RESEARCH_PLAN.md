@@ -12,10 +12,17 @@ At [post-first-token arrival](GRANITE_STAGGERED.md) Granite saved real
 file/H2D bytes in both budgets, but wide throughput lost in one order
 and mean/p95 ongoing ITL rose. For a single request, [certified-reader
 profiling](GRANITE_CERT_PHASES.md) puts direct pread at 28.40% / 26.99%
-of continuation time. Next, trial one same-layer **already selected**
-expert's raw read in parallel with current-expert work, with the existing
-integrity, fallback and memory gates. Do not count this time share as
-realized speedup or change the quality decoder.
+of continuation time. The [physical single-request trial](GRANITE_READ_AHEAD.md)
+staged just the next **already selected** expert on a host thread. Its
+first eight prompts passed at both caps with identical numerical output
+and physical expert traffic (mean −25.78% / −21.84%). Eight disjoint
+prompts replicated this (−24.96% / −21.10%). All 16 prompt means improved
+at both caps. The smaller-ahead vs larger-serial crossover is descriptive
+until the *cross-cap* ordering is counterbalanced. This is an internal
+latency comparison, not improved perplexity or external speed parity.
+[Cross-family transfer](READ_AHEAD_TRANSFER.md) depends on when the next
+required data becomes known: on Marian's existing measured miss windows
+the current W4 base offers only ~2% matched overlap, below the 5% screen.
 
 Latest WSL2 wave, one RTX 4090 only: the [Granite decode clock](GRANITE_CERT_CLOCK.md)
 passed both budgets (~46% lower mean at unchanged precision, scores and
