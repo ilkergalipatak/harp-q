@@ -3,6 +3,12 @@ from harpq.granite_live_ready import ticks,projection_rows
 
 
 class FullLiveReady(unittest.TestCase):
+    def test_second_response_and_completion_use_its_arrival_not_process_start(self):
+        from harpq.granite_live_ready import arrival_latencies
+        self.assertEqual(arrival_latencies([100,410],[320,640]),
+                         {"ttft_ns":[100,310],"completion_ns":[320,540]})
+        with self.assertRaises(ValueError):arrival_latencies([100,90],[320,640])
+
     def test_second_arrives_after_first_emission_even_if_first_ends_at_release(self):
         from harpq.granite_live_ready import clock_job
         normal=[1]*31;early=normal.copy();early[15]=0

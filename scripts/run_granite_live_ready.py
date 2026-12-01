@@ -29,6 +29,9 @@ def paths(a):
             gn/MAPS[a.budget][1],gn/"context32-v1/frame-cert-v1/frames.hqgf1")
 
 def execute(a):
+    if ((a.staggered and (a.lockstep or a.pair_index or a.arm not in ("serial","staggered")))
+            or (not a.staggered and a.arm=="staggered")):
+        raise ValueError("invalid event-triggered cohort")
     if a.lockstep and (a.pair_index or a.arm=="serial") or (not a.lockstep and a.arm=="separate"):
         raise ValueError("invalid lockstep control")
     exe,inv,pack,shared,slots,cert=paths(a)
@@ -46,7 +49,7 @@ def execute(a):
         with (out/"native.log").open("xb") as f:
             rc=subprocess.run([exe,inv,pack,shared,out,"--ready-full" if a.period is None else "--ready-clock",a.arm,slots,pin,cert],
                               stdout=f,stderr=f,timeout=420).returncode
-        interval={"interval":[start,time.monotonic_ns()]} if a.pair_index or a.lockstep else {}
+        interval={"interval":[start,time.monotonic_ns()]} if a.pair_index or a.lockstep or a.staggered else {}
         save(out/"scope.json",dict(**interval,group=cg.name,cap=cap<<20,swap=0,peak=int((cg/"memory.peak").read_text()),
              events=(cg/"memory.events").read_text(),rc=rc,exe=a.exe,map=pin,cert=CERT,
              files={p.name:digest(p) for p in out.iterdir() if p.is_file()}))
@@ -64,12 +67,15 @@ def execute(a):
     if a.period is not None:
         from harpq.granite_live_ready import clock_job
         from audit_granite_live_ready import audit
-        arm,reverse=clock_job(a.budget,a.period,lockstep=a.lockstep)
+        arm,reverse=clock_job(a.budget,a.period,lockstep=a.lockstep,staggered=a.staggered)
         if a.pair_index:
             from audit_granite_seven import admitted
             admitted(a.study,a.qual)
         else:
-            qual=read_qualified(a.study,a.qual,lambda s,p:audit(s,p,lockstep=a.lockstep))
+            if a.staggered:
+                from audit_granite_staggered import qualify as verify
+            else:verify=lambda s,p:audit(s,p,lockstep=a.lockstep)
+            qual=read_qualified(a.study,a.qual,verify)
             if qual["workers"][a.budget+"/"+arm]["exe"]!=a.exe:raise ValueError("wrong clock binary")
         if arm!=a.arm:raise ValueError("wrong clock arm")
         if reverse:prompts.reverse()
@@ -95,8 +101,9 @@ def read_qualified(study,pin,audit):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("root","study"):p.add_argument(name,type=Path)
-    p.add_argument("budget",choices=MAPS);p.add_argument("arm",choices=("serial","paired","separate"))
+    p.add_argument("budget",choices=MAPS);p.add_argument("arm",choices=("serial","paired","separate","staggered"))
     p.add_argument("exe");p.add_argument("--child",action="store_true")
     p.add_argument("--pair-index",type=int,choices=range(1,8))
     p.add_argument("--lockstep",action="store_true")
+    p.add_argument("--staggered",action="store_true")
     p.add_argument("--period",type=int,choices=range(4));p.add_argument("--qual");execute(p.parse_args())

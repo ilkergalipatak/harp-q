@@ -2,6 +2,11 @@
 from functools import lru_cache
 from .granite_extent import span
 
+def arrival_latencies(first,last):
+    if len(first)!=2 or len(last)!=2 or not 0<first[0]<first[1] or any(a>b for a,b in zip(first,last)):
+        raise ValueError("invalid arrival/emission timestamps")
+    return dict(ttft_ns=[first[0],first[1]-first[0]],completion_ns=[last[0],last[1]-first[0]])
+
 
 def clock_job(budget,period,*,lockstep=False,staggered=False):
     if (budget not in ("tight","wide") or type(period)!=int or period not in range(4)
