@@ -517,3 +517,22 @@ This is post-hoc, with no effect on the locked gate, denominator or
 clock eligibility. Run `scripts/finish_mc1_quarter_probe_wsl.sh` only
 after the previous pipeline exits. The numerical auditor has an
 independent CPU replay and a separate real `--cross-on-gpu` report.
+
+**Why the choice of reference matters (retrospective half-panel replay).**
+The dense worker archives both its decisions **when issued** and the
+last full-history recomputation of those positions. On Shakespeare row
+64 the dense final state selected exactly the physical page *set* at
+all 608 sites. That is not what dense selected when the prompt first
+ran: at 19 sites the physical order matched final but not issued,
+including both true set exchanges. At one more site only the final
+order differed. Physical vs final max absolute logit error 0.00003290,
+versus 0.02207565 for physical vs issued; dense issued vs dense final
+itself differed by 0.02207947. All three histories emitted the same
+four IDs. Thus the final-history comparison would conceal both true
+page discrepancies, **not** rescue the issued-reference gate. On row
+192 the Shakespeare order-only difference also disappeared vs final;
+the WikiText order-only difference persisted. Recompute all 24 scopes
+with `scripts/contrast_mc1_quarter_histories.py ROOT MIDROOT CONFIRM
+LANG QUALIFICATION_SHA --through 24`. This groups each site only once
+and compares only common input histories. Mac and WSL reproduced the
+report byte-for-byte. It is not a third timed policy.
