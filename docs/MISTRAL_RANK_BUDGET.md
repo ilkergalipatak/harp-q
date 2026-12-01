@@ -1,0 +1,86 @@
+# Rank scheduling at two host memory limits
+
+Prospective WSL2 GPU 0 study. No new weights, panels or software dependencies.
+First run early selected down (E), then full upper (F), at 4 GiB on the
+previous 24-position qlang fit input. Before proceeding, require the prior
+2-GiB same-arm scores/ranks bit-for-bit, per-layer cache placement and all
+warm byte totals predicted in MISTRAL_RANK_OVERLAP.md. A change in cgroup
+RAM is not a change in VRAM.
+
+Then test two existing development prompts (rows 0 and 32), passing **only**
+their first 16 IDs into the isolated worker. Feed its own preceding argmax
+for 48 more width-one forwards. Fixed horizon even after EOS; report first
+EOS separately. Do not use labels or a reference suffix. For row 0 run
+2Q, 2E, 4E, 4Q; for row 32 run 4Q, 4E, 2E, 2Q (Q = unchanged queue).
+Require identical complete scores, ranks, inputs and predictions across
+the four cells of each prompt, and prompt logits/ranks identical to its
+pinned earlier learned control. Verify the direct-file and weight-H2D bills
+and every native body receipt. Report prompt time, omit the first two
+width-one forwards from the primary clock; report the mean and linear p95
+of all remaining 46 in each process. E advances only if both improve by
+at least 5% in all four within-row/budget pairs. Results are descriptive:
+two prompts, one GPU, no external quality, NAND, or general p95 claim.
+
+Secondary timing check (not a gate): independently recalculate means from
+integer nanoseconds and Type-7 p95 from the sorted raw step clocks. Also
+report how many of the 46 matched steps were faster in E, and the sign of
+the mean change in the first and second 23-step halves. Positions in a
+single continuation are not independent replications. No new thresholds
+or exclusions based on these descriptive diagnostics.
+
+### Separate engineering screen: could a RAM cache of upper down leaves pay?
+
+Before pricing it, fix the recorded GPU placement and usable RAM pool;
+leave the up queue, representation, prefix depths and number of selected
+leaves unchanged. Would changing only RAM residency of base matrices and
+down leaves warrant another physical file-byte experiment? Screen at a
+5% whole-token warm file-byte target in each envelope. Give an oracle
+perfect foresight, free admission, arbitrary fractions of every eligible
+base matrix at its average file/compact rate, all currently demanded
+upper leaves at one file byte saved per RAM byte, and every down header
+free. Compare with the original recorded placement, not a zero-cache
+baseline. Failure rules out this narrow mechanism at that byte threshold;
+it does not bound latency, other formats, or distributed caches.
+
+On the sealed fit trace the upper bound is only 4,320,027 extra file
+bytes/token at 2 GiB (0.116%) and 22,945,544 at 4 GiB (1.172%).
+The respective RAM pools already avoid 402,456,576 and 2,181,955,584
+file bytes/token. Size padding generally makes a RAM byte of a mandatory
+base at least as valuable for file traffic as a byte of an optional
+down leaf. Even granting free selection, no fill traffic and free headers
+does not reach 5% in either envelope. Do not start a latency benchmark
+on the premise of a 5% file-byte saving from just this reallocation.
+Replay `scripts/screen_rank_ram_ceiling.py ORIGINAL_MANIFEST DECODE_QUEUE_ROOT`.
+This is a bound on a fixed-format storage policy, not measured cache speed.
+
+### Reproduce a scope
+
+Use canonical WSL/ext4 paths, the previously authenticated Mistral packs,
+the qualified libraries and the GPU UUID from the rank-handoff study.
+Make a fresh empty output parent for every cell. Keep the model, donors,
+panels and sibling results behind the mount namespace; do not run another
+GPU workload during the timed trials. For example, for row 0, 4 GiB, E:
+
+```sh
+PYTHONPATH="$SRC/src:$SRC/scripts" "$PY" "$SRC/scripts/run_fallback_history_wsl.py" \
+  "$STUDY/r0-4E" "$ROOT" "$ORIGINAL" "$MC1" "$SHARED" "$MAPS" "$PROBE" "$GROUP" \
+  "$ROW_INDEX" "$UP_QUEUE" "$CRC" "$BASE_KERNEL" "$COMPACT_DOWN_KERNEL" "$LEAVES" \
+  "$TABLE" "$DEV_PANEL" --arms free-learned --dev-row 0 --down-ring "$DOWN_RING" \
+  --host-gib 4 --early-down-rank
+```
+
+For Q, omit only `--early-down-rank`; vary row, cap and fresh directory
+in the order above. For the fit check use the fit panel, no `--dev-row`,
+`decode-queue` with the flag (E) or `decode-full` with the full CUDA
+operator and without the flag (F). GPU scopes require Linux; replay does
+not. Authenticate the chronological result hashes, then run:
+
+```sh
+python scripts/audit_rank_budget.py "$STUDY" "$OLD_QUEUE" "$ORIGINAL/manifest.json" E_SHA F_SHA
+python scripts/audit_rank_budget.py --free "$STUDY" "$OLD_STREAM" "$ORIGINAL/manifest.json" EIGHT_ORDERED_SHAS
+```
+
+The last argument in the second command stands for eight separate hashes.
+For the free histories the numerical anchor is the corresponding learned
+development worker's **prompt**; scoring its teacher-forced suffix as if it
+were generated by this experiment would not be valid.

@@ -19,6 +19,7 @@ from harpq.down_generation import MixedReader,load_down,PACK,FUSED
 from harpq.fallback_history import depth,extents,union_copies
 from harpq.stream_transfer import ARMS as DEV_ARMS
 from harpq.rank_overlap_clock import validate_mode
+from harpq.rank_budget import FREE,validate_budget,step_ids
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mc1_band_device import leaf_wire
@@ -43,7 +44,7 @@ class Streaming(Packed):
     def configure_reader(self,a,idx,gc,rc,reader_args):
         self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
         self.baseplan={n:depth(n) for n in idx};reader_args['reader_type']=MixedReader
-        if (gc,rc)!=admission_limits(2)[:2]:raise ValueError('wrong slot cap')
+        if (gc,rc)!=admission_limits(a.host_gib)[:2]:raise ValueError('wrong slot cap')
         return gc-(8<<20),rc-(8<<20)
 
     def __init__(self,a,idx,layers,maps):
@@ -61,7 +62,7 @@ class Streaming(Packed):
             if (self.headers[n]['depth']!=d+1 or (a.packs/f'{wire_name(n)}.{d}').exists() or
                 any(not (a.packs/f'{wire_name(n)}.{j}').is_file() for j in range(d))):raise ValueError('upper visible or parent missing')
         self.trial=a.mode_name in ('decode-serial','decode-queue')
-        self.spot=a.mode_name in DEV_ARMS;self.native=[]
+        self.spot=a.mode_name in (*DEV_ARMS,FREE);self.native=[]
         self.joint=a.mode_name=='learned-prompt-union' or self.trial or self.spot;self.groups=[]
         self.ring=None;self.phases=[]
         if a.mode_name=='decode-queue' or self.spot:
@@ -159,7 +160,7 @@ class FullUpper(Packed):
     def configure_reader(self,a,idx,gc,rc,reader_args):
         self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
         self.baseplan={n:depth(n,full=True) for n in idx};reader_args['reader_type']=MixedReader
-        if (gc,rc)!=admission_limits(2)[:2] or a.table.exists() or (a.leaves/'catalog.json').exists():
+        if (gc,rc)!=admission_limits(a.host_gib)[:2] or a.table.exists() or (a.leaves/'catalog.json').exists():
             raise ValueError('full baseline must not see fallback data')
         self.fullop=CellFused(a.band);self.table_hash=None
         return gc-(8<<20),rc-(8<<20)
@@ -174,15 +175,16 @@ class FullUpper(Packed):
 @torch.inference_mode()
 def run(a):
     validate_mode(a.early_down_rank,[a.mode_name],a.projection_clock)
-    a.micro=True;a.mode='scan';a.budget='small';a.placement='row';a.host_gib=2
+    validate_budget(a.host_gib,[a.mode_name])
+    a.micro=True;a.mode='scan';a.budget='small';a.placement='row'
     full=a.mode_name in ('full','decode-full');kernel=FUSED if full else KERNEL
     trial=a.mode_name.startswith('decode-');begin=time.monotonic_ns()
-    spot=a.mode_name in DEV_ARMS
+    spot=a.mode_name in (*DEV_ARMS,FREE)
     if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[kernel,LIB,QUEUE]:raise ValueError('kernels')
     ids=list(map(int,sys.stdin.read(512).split()))
     joint=a.mode_name=='learned-prompt-union'
-    if len(ids)!=(24 if trial else 16 if joint else 64) or min(ids)<0 or max(ids)>=32000:raise ValueError('input count or ID')
-    idle,layers,idx,maps=setup(a);cg=cgroup(2);cap=admission_limits(2)[2]
+    if len(ids)!=(24 if trial else 16 if joint or a.mode_name==FREE else 64) or min(ids)<0 or max(ids)>=32000:raise ValueError('input count or ID')
+    idle,layers,idx,maps=setup(a);cg=cgroup(a.host_gib);cap=admission_limits(a.host_gib)[2]
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     e=(FullUpper if full else Streaming)(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     try:
@@ -194,7 +196,7 @@ def run(a):
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
         for start in ([0] if joint else [0,*range(16,24 if trial else 64 if spot else 68)]):
-            count=16 if not start else 1;tokens=ids[:16] if not start else [ids[start] if start<64 else pred[-1]]
+            count=16 if not start else 1;tokens=step_ids(a.mode_name,ids,pred,start)
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
             if clocks is not None:clocks.clear()
             state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
@@ -238,10 +240,11 @@ def run(a):
         events=dict(z.split() for z in (cg/'memory.events').read_text().splitlines())
         record=dict(arm=a.mode_name,steps=steps,inputs=fed,predictions=pred,out=sha256_file(data),
             gpu=GPU,idle=idle,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),scope=cg.name,
-            host_peak=int((cg/'memory.peak').read_text()),events=events,peak=torch.cuda.max_memory_reserved(),
+            host_limit=int((cg/'memory.max').read_text()),swap_limit=int((cg/'memory.swap.max').read_text()),
+            allocator_limit=cap,host_peak=int((cg/'memory.peak').read_text()),events=events,peak=torch.cuda.max_memory_reserved(),
             pool={k:v.numel() for k,v in e.base.pools.items()},shared_file=shfile,shared_device=shdevice,
             table=e.table_hash,table_h2d=0 if full else 4096,catalog=None if full else a.catalog,kernel=kernel,slots=e.base.slots)
-        if record['peak']>cap or record['host_peak']>2<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
+        if record['peak']>cap or record['host_peak']>a.host_gib<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
         if trial or spot:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if spot or a.mode_name=='decode-queue' else None)
         if a.early_down_rank:
             record.update(rank_schedule='same-input-before-base',rank_pinned_bytes=e.rank_host.numel()*e.rank_host.element_size())
@@ -250,7 +253,8 @@ def run(a):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS,FREE))
+    p.add_argument('--host-gib',type=int,choices=(2,4),default=2)
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
     p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')

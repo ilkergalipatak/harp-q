@@ -1,11 +1,12 @@
 """Measured receipt shape for a single-slot decode rank handoff."""
 from math import isfinite
+from .rank_budget import FREE
 
 ORDER=(('queue','early','full'),('early','full','queue'),('full','queue','early'))
 
 def validate_mode(enabled,arms,projection_clock):
     if enabled and (not arms or projection_clock or
-                    not set(arms)<={'decode-queue','dev-ordinary','dev-learned'}):
+                    not set(arms)<={'decode-queue','dev-ordinary','dev-learned',FREE}):
         raise ValueError('early rank requires the unprofiled selected width-one queue')
 
 def decision(blocks):
