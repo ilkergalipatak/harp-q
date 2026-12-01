@@ -153,5 +153,16 @@ iki bütçede de en büyük host maliyetini paket doğrulamasında buldu
 (%65,54 / %61,94). [Sertifikalı çerçeve okuyucu](GRANITE_FRAME_CERT.md#result-certified-lookup-preserved-the-full-native-execution-in-both-budgets)
 aynı ağırlıklarda seçilen uzmanları ve her iki bütçede 256/256 serbest
 üretilen tokenı korudu. Ek host tablosu 1.572.904 bayt; dosya/H2D baytları
-değişmedi. Yeni, ayrı 16 istem için [bağımsız süre kapısı](GRANITE_CERT_CLOCK.md)
-henüz açık; bu doğrulamalar dış rakibe karşı hız veya kalite kazancı değildir.
+değişmedi. Yeni, ayrı 16 istemde [bağımsız süre deneyi](GRANITE_CERT_CLOCK.md)
+iki bütçede de geçti: aynı HARP-Q okuyucusunun önceki doğrulamasına
+kıyasla ortalama devam gecikmesi %45,94 / %45,76, p95 %43,04 / %44,11
+azaldı. Her bütçede 16/16 istemde ortalama düştü. Eşit dosya/H2D
+baytlarıyla elde edilen bu sonuç dış rakibe karşı hız veya kalite
+kazancı değildir.
+
+Klasik Marian'da [iki sıralı faz ölçümü](MARIAN_PHASES.md), aynı
+959 devam konumunda, altı fc2 projeksiyonunun zamanının %34,98 /
+%34,52'sinin seçilen paketli kodları almaya gittiğini gösterdi.
+Bu, ölçülen tüm decoder süresinin yaklaşık %15'i. Dosya okuma ve
+doğrulama bu bölgede birlikte ölçüldü. Henüz yeni bir hız kazancı
+yok; sabit ağırlıkları önceden birleştiren kontrol hâlâ daha hızlı.

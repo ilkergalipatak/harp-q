@@ -163,3 +163,10 @@ LANG_STUDY MISTRAL_ANCHOR` with `PYTHONPATH=src:scripts`; second panel
 is under `WIKI_STUDY/second-source-score-v1`. Registered `d8041e8`,
 analysis `c3c2a2c`. Uses previously sealed per-window loss records and
 input IDs; does not reconstruct external float logits for this screen.
+
+Independent WSL and Mac arithmetic yielded the same decisions for every
+offset and the same reported bounds. The JSON files are **not** byte
+identical: four floating-point values differ by at most 4.45e−16
+percentage points. For the WSL report in `causal-block64-v1/design.json`
+the SHA-256 is `ecad543e32a52459e164260cb846b55a8514dcd144d090c8d35e25b4f9f78f54`;
+for the Mac report it is `63be8ca47e2d5db0084f28e9ea3457888e09e7d716213c8e8d19ada34867b598`.

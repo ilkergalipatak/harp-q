@@ -118,3 +118,51 @@ certificate. This is a guest file-traffic result, not a NAND measurement.
 See the [qualification receipts](evidence/granite-cert-clock.sha256).
 No speed conclusion from these admissions. The independent clock opened
 only after comparing the complete sealed qualification.
+
+### Result: authenticated lookup passed the independent decode clock
+
+All sixteen timed scopes passed physical and numerical replay of both
+orders; the eight earlier admissions were excluded from time estimates.
+WSL2/ext4, Windows driver 610.88, RTX 4090 GPU 0, CUDA 12.9.86, GCC 12,
+SM89. Batch one, four periods per budget, two preceding warm-up requests
+per wave; 16 distinct 16-token prompts, each followed by 16 autoregressive
+forward intervals. Each arm has 512 intervals but only 16 paired prompt
+clusters and **two** temporal repeats. No swap/OOM.
+
+| Host / tracked GPU MiB | Ordinary mean / p50 / p95 ms | Certified mean / p50 / p95 ms | Mean / p95 reduction | Wins | One-sided 95% upper mean ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 224 / 288 | 452.79 / 453.52 / 472.37 | 244.77 / 241.47 / 269.05 | 45.94% / 43.04% | 16/16 | 0.54284 |
+| 384 / 320 | 402.66 / 405.12 / 429.06 | 218.39 / 218.45 / 239.81 | 45.76% / 44.11% | 16/16 | 0.54345 |
+
+Period means (ms), ordinary vs certified: tight (454.78, 450.80) vs
+(245.16, 244.37); wide (400.50, 404.83) vs (217.21, 219.57). Both
+budgets passed all four criteria. The trained file reads, H2D bytes and
+per-traversal bills in the preceding table stayed exactly equal between
+arms. The approximately 46% decrease is a validation-path effect at
+fixed precision and packet layout, **not** fewer expert reads or a
+46% improvement vs llama.cpp. The previous layout-only 10% gate remains
+failed. No claim about held-out language quality or total GPU-client VRAM.
+
+**Startup is separate.** Ranges over the four processes in each cell,
+ordinary → certified; first prediction is for the first unscored warm-up
+as observed by polling. Mean scored prefill sums 16 forwards per request.
+
+| Host MiB | Launch → first prediction (s) | Scored prefill (s) | Gross 10-request process time (s) | Cgroup peak (MiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 224 | 6.925–7.251 → 3.905–3.948 | 7.326–7.387 → 3.986–4.048 | 144.92–146.66 → 78.71–79.37 | 224 → 224 |
+| 384 | 6.035–6.108 → 3.523–3.651 | 6.588–6.725 → 3.656–3.759 | 129.11–131.43 → 70.68–72.55 | 301.02–303.10 → 302.87–304.35 |
+
+Tracked device peaks were unchanged: 277.15 and 306.40 MiB respectively.
+Certified workers required the 1,572,904-byte host table: supervisor hash
+0.701–0.793 ms; process launch → table-ready 10.32–10.75 ms (also includes
+launch/inventory). The [offline enrollment](GRANITE_FRAME_CERT.md) read
+1,484,783,616 bytes once and is **not** in either per-token figure. The
+full ledger, reports and raw timing/range bundle are pinned in
+[the evidence list](evidence/granite-cert-clock.sha256).
+
+On the Mac, independent replay of the portable receipts reproduced both
+WSL report files byte for byte. The post-clock WSL source regression then
+passed all 1,131 tests. Its first attempt had eight native-loader errors
+because the test process used the wrong library search directory; the
+failed log was retained, the environment corrected, and the complete test
+suite rerun. No timing scope was rerun or replaced.

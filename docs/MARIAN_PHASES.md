@@ -45,3 +45,38 @@ or fc2 is <25% of the whole fenced call in either round, limit any
 interpretation to the instrumented projections; it is not a whole-model
 bottleneck result. An ambiguous result is valid. Do not speed up Marian
 by silently turning its demand-loaded policy into a resident model.
+
+### Result: obtaining packed codes was the largest timed fc2 phase
+
+All four WSL2 GPU 0 workers passed numerical and read-range replay against
+the qualified ordinary worker. Each measured the same 959 continuation
+calls from 16 WMT24++ sentences (not 3,836 distinct calls). Each read
+103,424,000 optional file bytes and uploaded 124,813,312 optional bytes,
+including the first position of each scored sentence. Cold tags per
+sentence; RTX 4090, batch one, 4 GiB host/no swap. The four host cgroup
+peaks ranged from 1.03 to 1.30 GiB; peak Torch allocation reported by
+the worker was 352.03 MiB, not total GPU memory.
+
+| Fenced region, six fc2 layers combined | Forward: total ms / % of fc2 | Reverse: total ms / % of fc2 |
+| --- | ---: | ---: |
+| Select band | 456.0 / 15.72% | 458.7 / 15.70% |
+| W4 base | 309.6 / 10.68% | 330.6 / 11.32% |
+| Obtain packed codes | 1,014.6 / 34.98% | 1,008.5 / 34.52% |
+| Unpack and scale | 805.3 / 27.77% | 805.8 / 27.58% |
+| Multiply and add residual | 314.6 / 10.85% | 318.0 / 10.88% |
+
+Within **obtain packed codes**, read plus authentication took 705.9 /
+701.9 ms (forward / reverse), host staging 51.3 / 49.5 ms, and upload
+165.4 / 164.6 ms. These are included above. The leading region accounted
+for about **15% of the whole instrumented decoder call**, not 35% of model
+time. The six projections together accounted for 44.07% / 43.94%.
+Ordinary → fenced means were 7.304 → 6.862 ms forward and 6.862 → 6.933
+ms reverse (0.940× / 1.010×); both instrumentation guards passed.
+The target is the existing read-and-authenticate path. This does **not**
+identify how much of that time is device I/O vs validation, demonstrate a
+speedup, or overturn the folded-static latency advantage.
+
+The Mac replayed the four original manifests and scored records against
+the prior ordinary source, reproducing WSL's complete result byte for byte.
+WSL suite: 1,134 tests passed. [Replay checksums](evidence/marian-phases.sha256);
+worker and audit source `e5c7f9d`.
