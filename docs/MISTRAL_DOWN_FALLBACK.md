@@ -106,9 +106,8 @@ For recovery under `deployment32-v1/down-fallback-v1`:
   `qualify_down_fallback.py audit OLD_GPU NEW_REF NEW_GPU REF_SHA
   RAW_SHA LIBRARY_SHA` with the [pinned identities](evidence/mistral-down-fallback.sha256).
 
-Next qualification: run the *complete* compact down path on a single
-incremental Mistral history with ordinary/learned modes matched for
-base, quota, activation/KV placement, and host/GPU limits. Include
-the table startup cost, actual bytes and per-position reference checks.
-Only then move to paired quality/latency comparisons and a frozen
-independent external panel. No use of the 67-document reserve here.
+The [complete incremental Mistral history](MISTRAL_FALLBACK_HISTORY.md)
+subsequently passed numerical qualification on WSL GPU 0. Against a
+same-cap full-down control it reduced decode bytes but did not speed up
+this run. Do not substitute the single fit history for an independent
+quality/latency comparison. No use of the 67-document reserve here.

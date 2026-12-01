@@ -65,9 +65,17 @@ The actual two-layer compact GPU path passed 96 selected + four missing
 requests, all 409,600 FP64 comparisons, unchanged per-request weight
 reads/transfers, one extra 4 KiB upload. Mac reproduced the physical
 report exactly. WSL `down-fallback-v1/compact-v1/qualified.json`.
-Next: qualify both arms on a whole-model incremental GPU-KV history
-with real selected down reads, before clocking or external comparison.
-Keep the 67-document reserve unmounted. No new downloads.
+The [whole-model streaming check](MISTRAL_FALLBACK_HISTORY.md#observed-on-windowswsl2-rtx-4090-gpu-0)
+passed on WSL GPU 0: 32 layers, 16+48+4 positions, both real selected-read
+arms and the same-cap full-down-upper control. Both independent references
+matched 68/68 top tokens on fixed routes. Versus full, selective warm
+file/H2D bytes fell 6.00%/5.48%, but mean decode was 3.12 s learned
+versus 2.07 s full (descriptive only), and prompt file bytes rose 51.52%.
+Mac independently reproduced three reports byte-identically. Use
+`down-fallback-v1/full-history-v1/{matched,reference-replay,full-comparison}.json`.
+Next: qualify coalesced prompt bodies with per-position masks and bounded
+staging; isolate fragmented decode I/O versus compute before any speed
+claim. Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

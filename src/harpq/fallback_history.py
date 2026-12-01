@@ -45,3 +45,26 @@ def logical_mask(ids,bands,width,perm=None):
     if np.asarray(perm).dtype.kind not in 'ui' or not np.array_equal(np.sort(perm),np.arange(m.shape[1])):
         raise ValueError('invalid permutation')
     return m[:,np.argsort(perm)]
+
+
+def compare_logits(physical,reference):
+    """Recompute position-level RMS and argmax, not a trajectory-averaged norm."""
+    import numpy as np
+    x,y=map(np.asarray,(physical,reference))
+    if (x.shape!=y.shape or x.ndim!=2 or x.shape[0]<4 or x.shape[1]<2 or
+        any(a.dtype!=np.float32 or not np.isfinite(a).all() for a in (x,y))):
+        raise ValueError('incomplete or nonfinite logits')
+    rms=np.sqrt(np.square(y.astype('f8')-x).mean(1));top=y.argmax(1)==x.argmax(1)
+    return dict(rms=rms.tolist(),top=top.tolist(),passed=bool(rms.max()<=.01 and top[-4:].all()))
+
+
+def prompt_union(down):
+    """Counterfactual joint down-body fetch only; row-specific maps are still charged."""
+    import numpy as np
+    a=np.asarray(down)
+    if a.shape!=(16,32,112):raise ValueError('need a full prefill')
+    counts=[int(logical_mask(rows,224,1).any(axis=0).sum()) for rows in a.transpose(1,0,2)]
+    n=sum(counts);rows=16*32
+    return dict(union_bands=n,layer_bands=counts,modeled_file=32*12288+n*65536,
+                modeled_h2d=rows*4096+n*65536,actual_separate_file=rows*(12288+112*65536),
+                actual_separate_h2d=rows*(4096+112*65536))

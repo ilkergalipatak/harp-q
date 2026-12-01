@@ -2,6 +2,32 @@ import unittest
 from harpq.fallback_history import depth,extents
 
 class CompactHistory(unittest.TestCase):
+    def test_conditional_logits_are_checked_at_each_position_including_last_four(self):
+        from harpq.fallback_history import compare_logits
+        import numpy as np
+        x=np.zeros((6,4),dtype='f4');y=x.copy();y[0,1]=.001
+        stats=compare_logits(x,y)
+        self.assertTrue(stats['passed']);self.assertFalse(stats['top'][0])
+        y[5,1]=.001
+        self.assertFalse(compare_logits(x,y)['passed'])
+        y[5]=0;y[0,2]=.08
+        self.assertFalse(compare_logits(x,y)['passed'])
+        for bad in (x[:4],np.full_like(x,np.nan)):
+            with self.assertRaises(ValueError):compare_logits(x,bad)
+
+    def test_prompt_union_reuses_bodies_not_the_row_mask(self):
+        from harpq.fallback_history import prompt_union
+        import numpy as np
+        a=np.tile(np.arange(112,dtype='u2'),(16,32,1))
+        a[1,0]+=112
+        r=prompt_union(a)
+        self.assertEqual(r['union_bands'],33*112)
+        self.assertEqual(r['modeled_file'],32*12288+33*112*65536)
+        self.assertEqual(r['modeled_h2d'],16*32*4096+33*112*65536)
+        self.assertEqual(r['actual_separate_file'],16*32*(12288+112*65536))
+        a[0,0]=0
+        with self.assertRaises(ValueError):prompt_union(a)
+
     def test_catalog_checks_complete_file_size(self):
         from harpq.fallback_history import leaf_size
         from pathlib import Path
