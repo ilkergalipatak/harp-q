@@ -11,6 +11,13 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 | Sisteme faydası var mı? | Kaliteyi geçen **aynı** sürümle gerçek SSD→RAM→GPU üretimi, iki bütçede aynı dış kontrole karşı ölçüm. | Farklı sürümlerin en iyi hız ve kalite değerlerini birleştirmek |
 | Aktarılabiliyor mu? | Klasik yoğun Transformer ve farklı eğitilmiş MoE'de tam model deneyleri; ikinci GPU/depolama yapılandırması. | Aynı mimariyi başka hosta kurmak veya sentetik iz oynatmak |
 
+**Granite, paket düzeni:** [Aynı ağırlıklarda üç kontrol ve yeni biçim](GRANITE_FLAT_CONTROL.md).
+GPU 0'da iki gerçek yönlendirme konumunun her birinde, uzman verisi önbellekte
+yokken dosya okuması 291 → 252 MiB düştü; H2D 252 MiB kaldı. Tek bir
+dört aşamalı banka, 1.224 MiB ile iki ayrı W6/W8 bankasının (2.160 MiB) okuma miktarına
+ulaştı. 768 seçili matris ve dört hassasiyette 16 ek kontrol eşleşti.
+Bu dosya biçimi sonucudur, tam model gecikmesi veya yeni bir PPL sonucu değildir.
+
 **Marian, ikinci test paneli:** [256 yeni cümledeki fiziksel karşılaştırma](MARIAN_UNSEEN_STATIC.md)
 dinamik yolun statik decoder'a karşı hedef-token kaybı kazanımını tekrarladı
 (−0,001475 nat/token; tek yönlü %95 üst sınır −0,000436). Serbest çeviride

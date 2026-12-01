@@ -925,6 +925,12 @@ their claims separate. See [clock](GRANITE_CONTEXT32.md) and
 
 ## Open decisions for Linux evidence
 
+HQGC0001 is a separate, opt-in [Granite experiment](GRANITE_FLAT_CONTROL.md):
+four original linked stages, naturally aligned whole-expert components
+and a separately pinned integrity index. It does not reinterpret HQRG3201
+or change the HARP v2 runtime. It is not a serving default until the native
+cache, full forward, fault handling and allocation limits are requalified.
+
 HQLF0001 is an experimental detached stage-2 catalog only for the
 [four-row Mistral quality and direct-read study](MISTRAL_DETACHED_PAGES.md).
 It is not a replacement for HQRA0001 or a change to HARP pack v2. A verified

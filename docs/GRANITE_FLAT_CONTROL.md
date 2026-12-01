@@ -108,3 +108,54 @@ controls. Additionally qualify all four precision levels on boundary
 experts (layer/expert 0/0 and 23/31) versus the old decoder, independent
 of these positions. Only then consider adapting the budgeted native
 reader. This is a pack/reader admission, not a latency gate.
+
+### Result: compact expert pair passed the representation gate
+
+The separately sealed `HQGC0001` release reopened all 768 expert-pair
+files using O_DIRECT; all compact stage bodies matched the authenticated
+original. No changes to quantization, expert rank or active KV. Two fresh
+GPU-0 processes under the same 4 GiB/no-swap host scope then reconstructed
+the selected weights. Both position panels matched all **768** old GPU
+BF16 matrix hashes. All **16** additional projection checks also matched
+(two boundary experts × two projections × four precision levels).
+An actual truncated file returned depths 1/2/3/4 at the corresponding
+boundaries; an absent or empty base, missing interior stage, last-byte
+corruption and a partial stage were rejected. This is an experimental
+export: it has not replaced the serving reader.
+
+| Representation | Expert bank (MiB) | Expert bank + study index (bytes) | File / H2D per selected position (MiB) |
+|---|---:|---:|---:|
+| Original progressive | 1,416 | 1,485,344,449 | 291 / 252 |
+| One flat W8 bank | 1,224 | 1,283,765,062 | 306 / 306 |
+| Duplicate W6/W8 banks | 2,160 | 2,265,232,198 | 252 / 252 |
+| **Compact progressive pair** | **1,224** | **1,284,208,993** | **252 / 252** |
+
+Moving integrity metadata out of padded stripes eliminated **39 MiB per
+position (13.40%)** vs the original, with unchanged H2D. Unlike either
+flat strategy alone, the new layout combines the single bank's **weight
+payload** size and the dual bank's **requested bytes**. Its 751,969-byte
+index makes its combined file length 443,931 B larger than flat W8 with
+the study's common control index (which also describes W6). On these
+positions 192 successful paired O_DIRECT reads per position accounted
+for all guest reads. Pairing the two flat projections could likewise
+reduce their call counts; fewer calls alone are not a coding advantage.
+Hashing, splitting the device buffer, and cold startup are not free;
+we did **not** time them. This is not a quality win over Q8, nor a measured
+speed or residency improvement on a full forward.
+
+**Next gate:** adapt the *native paired* reader only. Before timing,
+replay the full registered prompt/continuation cohorts at 224/288 and
+384/320 MiB host/engine limits with the existing cache placement. Charge
+the new index, working memory and verification at admission. Require
+all full-vocabulary score words, ordered routes, per-step extents and
+H2D data to match their appropriate references. On retained W6 a W8
+request must consume only the linked final suffix, not reread the base.
+No timing if the full capped worker fails.
+
+WSL `flat-control-v1/compact-v1`, code `71e0cc3`, 1,351 WSL tests with
+no skips. Mac reproduced both GPU runs' numeric report byte for byte from
+the [compact evidence](evidence/granite-compact-pair.sha256); Mac CPU
+checks do not supply NVIDIA timing. Reproduce with
+`scripts/audit_granite_flat_control.py FLAT_DIR HQ_MANIFEST WORKERS_SHA`
+and `scripts/audit_granite_compact_pair.py COMPACT_DIR --root FLAT_DIR
+--workers COMPACT_WORKERS_SHA`.
