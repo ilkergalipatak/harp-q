@@ -98,3 +98,12 @@ and computes every target NLL twice. The spots wait for the primary
 evidence, not for a favorable verdict. The [source and input receipts](evidence/mistral-document-transfer.sha256)
 also pin a backward-compatibility replay of the prior four-history report:
 the refactored physical verifier reproduced its SHA-256 unchanged.
+
+The primary report includes 192 document-level mean losses but no text or
+IDs. After verifying/copying this compact report, a second machine can
+reproduce the decision with
+`PYTHONPATH=src python scripts/replay_mistral_document_bounds.py verified.json SHA256`.
+This check starts from the printed means, uses the registered PCG64 draws
+and independent scalar sums, sorting and percentile interpolation. It
+checks the published bounds and joint verdict; it does not replace raw-logit
+verification on WSL.

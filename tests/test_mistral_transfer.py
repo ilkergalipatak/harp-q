@@ -7,6 +7,16 @@ from harpq.mistral_transfer import split_ids, decision, model_ids, q4_schedule, 
 
 
 class Transfer(unittest.TestCase):
+    def test_portable_check_recomputes_bounds_and_rejects_changed_decision(self):
+        from harpq.mistral_transfer import check_published_bounds
+        rng=np.random.default_rng(12)
+        rows={a:rng.uniform(1,3,(64,64)) for a in ('q4','control','fit')}
+        out=decision(rows['fit'],rows['control'],rows['q4'])
+        out['document_mean_suffix_nll']={a:x[:,16:].mean(1).tolist() for a,x in rows.items()}
+        check_published_bounds(out)
+        out['q4']['upper95_ppl_pct']+=.005
+        with self.assertRaises(ValueError):check_published_bounds(out)
+
     def test_worker_wire_excludes_every_final_label_and_document_id(self):
         rows=[[str(i),str(i),'speech',[i]*64+[31999]] for i in range(64)]
         wire,labels=split_ids(rows)
