@@ -18,6 +18,11 @@ sys.path.insert(0, str(REPO/"scripts"))
 
 
 class WslTests(unittest.TestCase):
+    def test_windows_telemetry_does_not_inherit_a_long_wsl_working_directory(self):
+        with patch.object(wsl.subprocess,"check_output",side_effect=[IDLE,""]*2) as proc, patch.object(wsl.time,"sleep"):
+            wsl.verify_admission(GPU,wsl.check_idle(GPU))
+        self.assertEqual([c.kwargs.get("cwd") for c in proc.call_args_list],["/"]*4)
+
     def test_interop_probes_cannot_consume_the_live_token_pipe(self):
         with patch.object(wsl.subprocess,"check_output",side_effect=[IDLE,""]*2) as proc, patch.object(wsl.time,"sleep"):
             wsl.verify_admission(GPU,wsl.check_idle(GPU))
