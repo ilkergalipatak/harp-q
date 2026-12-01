@@ -7,6 +7,14 @@ from .anchor_packets import _groups, _encode_groups, decode_stripe, encode_strip
 GATES = {f'model.layers.{i}.mlp.gate_proj' for i in range(32)}
 
 
+def check_gate_reads(matrices, actual):
+    if (set(matrices)!=GATES or set(actual)!=GATES or
+            any(matrices[n]['shape']!=[14336,4096] or actual[n]!=sum(matrices[n]['size'][:2])
+                for n in GATES)):
+        raise ValueError('expected one equal-budget W4 read from every gate')
+    return sum(actual.values())
+
+
 def encode(weight):
     g = _groups(weight)
     a = np.abs(g)

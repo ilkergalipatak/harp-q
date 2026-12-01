@@ -40,6 +40,14 @@ class GateScale(unittest.TestCase):
         for a in (x[:32], x*np.nan, -x):
             with self.assertRaises(ValueError): decision(a,x)
 
+    def test_all_gate_reads_are_billed_once_at_w4(self):
+        from harpq.mistral_gate_scale import GATES, check_gate_reads
+        m={n:dict(size=[12,8,8,8],shape=[14336,4096]) for n in GATES}
+        bill={n:20 for n in GATES}
+        self.assertEqual(check_gate_reads(m,bill),640)
+        for invalid in ({}, {**bill, next(iter(GATES)):28}, {**bill,'other':0}):
+            with self.assertRaises(ValueError): check_gate_reads(m,invalid)
+
     def test_sealed_stage_files_and_missing_leaf(self):
         from harpq.mistral_gate_scale import pack_matrix
         w=np.random.default_rng(7).normal(size=(128,128)).astype('f4')
