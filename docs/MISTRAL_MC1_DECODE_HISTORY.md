@@ -38,3 +38,69 @@ These are streaming measurements on previously used text, not unseen
 corpora. Report host/GPU charge, file, H2D and read extents per decode.
 Keep the costly jobs serial, isolated and bounded to WSL GPU 0. No new
 assets, multi-GPU, public benchmark, or latency clock.
+
+### Qualification result (two prompts, not the expanded endpoint)
+
+On WSL2/ext4 GPU 0 (RTX 4090, driver 610.88, PyTorch 2.7.1+cu126,
+batch 1, eight CPU threads) both workers reproduced their archived
+prefill: all FP32 scores, ordered pages, and logical I/O. At each
+decode position the worker checked that all 64 K/V tensors were still
+on CUDA, the cache object was unchanged and every tensor had shape
+`(1,8,position,128)`. KV length grew from 16 to 64 by ones. All
+1,568 fused down calls per worker and all 96 independent single-step
+traffic forecasts reconciled; no swaps or OOM. Q4 used 33/33 GPU
+layers with the same histories. Its two orders gave identical FP32
+scores, and the first 16 positions matched the earlier Q4 outputs
+bit for bit. No warm-up/latency claim.
+
+| Source row 7 | HARP−Q4 prefill PPL | HARP−Q4 decode PPL | Decode NLL (HARP / Q4) | Selected-leaf read extents over 48 steps |
+|---|---:|---:|---:|---:|
+| WikiText | +12.55% | −2.19% | 2.28223 / 2.30437 | 59,260 (1,121–1,374/step) |
+| Shakespeare | −25.20% | −2.13% | 3.70110 / 3.72266 | 61,126 (1,179–1,376/step) |
+
+Both trajectories used exactly **3,475,251,200 file bytes** and
+**3,803,717,632 H2D bytes per decode step**. Of the file bytes,
+3,413,377,024 (98.22%) were other scheduled projection payloads,
+61,865,984 were selected up-residual pages, and 8,192 the embedding row.
+This is not the physical drive's NAND counter. Per step 101 projection
+acquisitions came from GPU, 30 from host and 93 from disk; the separate
+one-bundle residual slot missed in all 32 layers. Zero residual hits
+does **not** mean the runtime bypassed the other caches. Both workers
+reserved 1,742,733,312 bytes in PyTorch, not a whole-client VRAM cap.
+
+The largest per-target decode NLL difference between the HARP stream
+and its own 64-wide dense reference was 0.0000303 / 0.0000438 nat
+(WikiText/Shakespeare); Q4's incremental vs 64-wide maxima were
+0.35534 / 0.21515 nat. These observations motivate matching execution
+shapes; they do not establish which Q4 arithmetic implementation is
+more accurate. Mac replayed the authenticated raw logits, choices and
+all step receipts (maximum floating discrepancy from WSL 2.67e−15).
+Do not pool these two prompts to claim noninferiority.
+
+An earlier engineering attempt in `history64-v1` exited before publishing
+a result because the old free-generation validator accepted at most four
+forwards. It is excluded and preserved. The registered two prompts and
+numerics did not change. In `history64-v2` the separate teacher check
+requires exactly 49 complete forwards rather than relaxing the old guard.
+
+### Reproduction and live panel
+
+The WSL root is `quarters-v1/deployment32-v1` (see the [parent
+study](MISTRAL_MC1_DEPLOYMENT32.md)). `history64-v2/physical-q4.tgz`
+contains the raw scores and packet receipts for weight-free replay; use
+`audit_mc1_decode_history.py WORK DEP LONG PREVIOUS CONFIRM QUAL MID LEDGER_SHA`.
+The 62 additional requests run serially in `history64-panel-v2`
+with the same native GPU worker and external executable. The launcher
+re-audits the two sentinels before admitting another job. Use
+`supervisor.pid` **with a process check**, `physical.log` and actual
+scope records; do not restart on a missing heartbeat. Only the final
+audited `verified.json` contains the panel decision. Expanded audit
+adds `--panel SENTINEL_REPORT_SHA OVERLAY_SHA`; source and evidence
+[fingerprints](evidence/mistral-mc1-decode-history.sha256).
+
+The detached `history64-panel-v1` preflight timed out querying the
+Windows GPU from WSL; no model score was produced. Preserve its failed
+admission receipt. Revision v2 uses the identical overlay, same order
+and checks, with a foreground SSH/WSL session kept open. The 1,420-test
+suite had no failures on either platform (WSL: one explicit skip;
+Mac: 33); native Mac CPU checks also passed.

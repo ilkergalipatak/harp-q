@@ -96,8 +96,16 @@ completed. For the original adverse four Shakespeare prompts the dense
 first-16 comparison gave +12.366%, vs +12.368% streamed; for all 512
 dense Shakespeare windows the first-16 estimate was −2.147%. Position
 and sample choice matter; streaming numerics do not explain the reversal
-in this panel. Mac reproduced the position report. Next: qualify physical
-teacher-forced decode after the prefill, not another prompt-only retune.
+in this panel. Mac reproduced the position report. The [physical
+teacher-forced decode](MISTRAL_MC1_DECODE_HISTORY.md) then qualified
+on WikiText/Shakespeare row 7: 48 true incremental steps in each, KV
+on GPU, relative decode PPL −2.19%/−2.13% vs matched-history Q4.
+Same 3,475,251,200 file / 3,803,717,632 H2D bytes per decode. The
+WSL and Mac sentinel decisions matched. The frozen remaining 62
+requests were launched in `deployment32-v1/history64-panel-v2`;
+foreground WSL supervisor PID 66954 on this boot. The detached v1
+attempt stopped at GPU admission with no score. Inspect the live process,
+scope-end records and final verified report; do not relaunch on timeout.
 [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O

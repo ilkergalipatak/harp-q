@@ -4,6 +4,19 @@ from harpq.mc1_decode_history import study_inputs, q4_batches, price_decode
 
 
 class DecodeHistory(unittest.TestCase):
+    def test_expansion_reuses_two_sentinels_once_and_scores_decode_only(self):
+        from harpq.mc1_decode_history import CASES,remaining,decide
+        all_cases=(*CASES,*remaining())
+        self.assertEqual(len(all_cases),len(set(all_cases)))
+        self.assertEqual(len(all_cases),64)
+        rows={t:{'row':i,'spans':{'decode':{'targets':48,'delta':-.01},'prefill':{'delta':10}}}
+              for t,k,i in all_cases}
+        self.assertTrue(decide(rows)['advance'])
+        rows[all_cases[-1][0]]['spans']['decode']['targets']=47
+        with self.assertRaises(ValueError):decide(rows)
+        del rows[all_cases[-1][0]]
+        with self.assertRaises(ValueError):decide(rows)
+
     def test_all_49_forward_bills_are_required_without_relaxing_free4(self):
         from harpq.down_generation import verify_calls
         from harpq.mc1_decode_history import verify_history_calls

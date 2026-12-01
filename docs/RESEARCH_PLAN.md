@@ -25,6 +25,12 @@ Retain both results. Use same-text positional controls to distinguish
 sampling and execution shape; do not tune on the single boundary swap
 or infer external latency at equal memory.
 
+The [matched-history decode qualification](MISTRAL_MC1_DECODE_HISTORY.md)
+now retains GPU KV for 48 post-prefill single-token forwards in both
+engines. Two sentinel requests passed all physical checks. The frozen
+32-row/source expansion measures **decode-only** quality; do not reuse
+the lower prefill average or a different execution shape as its control.
+
 At 64 positions the [expanded Granite verification](GRANITE_FULL64_AHEAD.md)
 found that correct generated IDs can conceal wrong full logits and expert
 routes. The original four workers failed and were never timed. The first

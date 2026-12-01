@@ -11,6 +11,14 @@ yönlü %95 üst sınırlar sırasıyla −%1,365 ve +%1,562. Birleşik kısa
 istem testi geçmedi. Tamamı GPU'da duran Q4 burada yalnız kalite
 kontrolü; bütçe eşitliğini veya hız üstünlüğünü göstermiyor.
 
+[Ardışık decode kontrolünde](MISTRAL_MC1_DECODE_HISTORY.md) her
+kaynaktan bir istemde 48 adım boyunca KV GPU'da kaldı. Eş-geçmişli
+Q4'e göre göreli decode PPL −%2,19 / −%2,13; her adımda dosyadan
+3,475 GB ve hosttan GPU'ya 3,804 GB. Bu iki istem mekanizma kanıtı;
+genel kalite veya hız kanıtı değil. Diğer projeksiyon yükleri dosya
+baytlarının %98,22'si olduğundan yalnız seçili ek sayfaları önbelleğe
+almanın bu iki iş yükünde giderebileceği okuma miktarı sınırlı.
+
 Granite için [tam modelde yeni dosya yerleşimi](GRANITE_FLAT_CONTROL.md#result-same-full-model-outputs-134-fewer-expert-file-bytes)
 iki istem paneli ve iki bellek bütçesinde aynı kuantize çıktıyla decode
 başına uzman dosyası okumasını %13,42–13,43 azalttı. Başarılı okuma sayısı,

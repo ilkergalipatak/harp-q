@@ -1,0 +1,13 @@
+# Relative to WSL's quarters-v1/deployment32-v1. First attempt is not evidence of quality.
+097149e9d8cc69bfb795f755baa6fa5d4bcab44138457ef05a2f01e06825675f  history64-v1/g2-h007-wiki/scope-end.json
+f2ae06012b909063dd388a56326ca0a006d05797ee1d5fe3c8f863ed3950a378  history64-v1/g2-h007-wiki/log
+4341af89bb0bf47ef34875be45ed2f8a5616ef95bf5b8f01847c3a19cf397ff5  history64-v2/history-worker-v2.tgz
+86280600a646200f4f68b877558565d8b8a99cc0a719ad7d58d3abbd7c232e97  history64-v2/q4/score
+b926caabc8c4e1e8c3289552223e8d146daa0e1fde7bbd2717635f8f9a9f37b5  history64-v2/receipts.sha256
+a5fe563b9190c5a7244024fbec03c6630bb6a4309fce71456a0d8f17a0f46605  history64-v2/physical-q4.tgz
+9d2ed8d62c3c214f3911992eae8ce1e35d63809fc76e04d7727a66a4daaa2239  history64-v2/verified.json
+b908ed50b288f0b8649f5825161ae617abfccec5f1032bd9a8f0a419cc169aec  history64-v2/python-tests.log
+5501893611f3d11f315cf0b2f12e22f0a61bd855990dde2d9d4d7ded18ddb00f  history64-panel-v1/g2-h023-wiki/log
+031df7bbd116d54764b461263320a0fd2fe0929a38958a2d08f2caa7fb99cbfc  history64-panel-v1/g2-h023-wiki/scope-end.json
+669f371840ccef9ca5a08f852bd328a03d8b838817e94e7fde18632830403bf3  history64-panel-v1/linux-tests.log
+ce39ed90afea25b1c0eaaeee7b39c59bc863483849d01a96c1138b084cde72b0  history64-panel-v2/panel-overlay.tgz

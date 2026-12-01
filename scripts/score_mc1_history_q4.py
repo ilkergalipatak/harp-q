@@ -7,7 +7,7 @@ import subprocess
 from audit_mc1_deployment32 import panel_inputs,require
 from audit_mc1_quarter import GPU
 from harpq.integrity import sha256_file
-from harpq.mc1_decode_history import CASES,q4_batches
+from harpq.mc1_decode_history import CASES,q4_batches,remaining
 from harpq.qconfirm import check_placement
 from score_llama_control import GGUF
 
@@ -16,15 +16,16 @@ def payload(row):
     return ' '.join(str(i) for batch in q4_batches(row) for i in batch).encode('ascii')
 
 
-def collect(work,confirm,exe,gguf):
+def collect(work,confirm,exe,gguf,panel=False):
     from harpq import mixtral_wsl as wsl
     data=panel_inputs(confirm);require(sha256_file(gguf)==GGUF)
     records=[]
     with wsl.gpu_lock(GPU):
         wsl.verify_cuda_mask(GPU)
+        roster=remaining() if panel else CASES
         for rev in (False,True):
-            for _,k,i in (CASES[::-1] if rev else CASES):
-                tag=f'{k}-r{int(rev)}';buf=payload(data[k][i]);idle=wsl.check_idle(GPU)
+            for name,k,i in (roster[::-1] if rev else roster):
+                tag=f'{name if panel else k}-r{int(rev)}';buf=payload(data[k][i]);idle=wsl.check_idle(GPU)
                 out,log=(work/(tag+s) for s in ('.f32','.stderr'))
                 with out.open('xb') as f,log.open('xb') as err:
                     subprocess.run([exe,gguf,'33','quality-history64'],input=buf,stdout=f,stderr=err,check=True,timeout=180)
@@ -37,4 +38,5 @@ def collect(work,confirm,exe,gguf):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('work','confirm','exe','gguf'):p.add_argument(k,type=Path)
+    p.add_argument('--panel',action='store_true')
     collect(**vars(p.parse_args()))

@@ -6,6 +6,22 @@ LONG='badb8f00e0d3a0a44c04716dba5cd284614241fa560589a85027bc4aef0d13a1'
 CASES=(('g2-h007-wiki','wiki',7),('g2-h007-play','play',7))
 
 
+def remaining():
+    from .mc1_deployment32 import ROWS
+    return tuple((f'g2-h{i:03}-{k}',k,i) for i in ROWS[1:] for k in ('wiki','play'))
+
+
+def decide(rows):
+    from .mc1_deployment32 import decision
+    roster=(*CASES,*remaining())
+    if set(rows)!={t for t,_,_ in roster} or any(rows[t]['row']!=i or
+            rows[t]['spans']['decode']['targets']!=48 for t,_,i in roster):
+        raise ValueError('no missing or substituted decode rows')
+    sources={k:decision([rows[t]['spans']['decode']['delta'] for t,source,_ in roster if source==k])
+             for k in ('wiki','play')}
+    return dict(sources=sources,targets=3072,advance=all(s['pass'] for s in sources.values()))
+
+
 def study_inputs(row):
     a=np.asarray(row)
     if a.shape!=(65,) or a.dtype.kind not in 'iu' or a.min()<0 or a.max()>=32000:
