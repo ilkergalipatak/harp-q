@@ -15,6 +15,21 @@ def teacher_summary(docs,lens,scores):
 def training_groups():
     return np.repeat(np.arange(128)%2==0,4)
 
+
+def gain_bound(low,high):
+    """Supremal relative improvement over highest-energy band for the diagonal proxy."""
+    a,b=np.asarray(low,'f8'),np.asarray(high,'f8')
+    if (a.ndim!=1 or len(a)<2 or a.shape!=b.shape or not np.isfinite([a,b]).all()
+            or np.any(b<=0) or np.any(a<b)):
+        raise ValueError('need positive layer errors and nonnegative gains')
+    g=a-b
+    # Normalize e[i]=1 for the energy winner. For an alternative j with positive
+    # improvement, zeroing other energies can only reduce the denominator. The
+    # resulting (x*g[j]-g[i])/(b[i]+x*a[j]) is nondecreasing on x=e[j] in [0,1].
+    ratios=(g[None,:]-g[:,None])/(b[:,None]+a[None,:])
+    i,j=map(int,np.unravel_index(ratios.argmax(),ratios.shape));v=float(ratios[i,j])
+    return dict(fraction=v,pair=[i,j] if v else None)
+
 def unwire(b):
     if len(b)!=4096 or any(b[96:]):raise ValueError('wrong local table length or padding')
     x=np.frombuffer(b[:96],'<f2').reshape(6,8);_,lo,hi=geometry(2)

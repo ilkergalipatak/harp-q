@@ -12,7 +12,7 @@ from harpq.down_fallback import fields,moments,fit_table,error,geometry,reconstr
 from harpq.lazy_experts import bound_bytes
 from harpq.marian_assets import REVISION
 from harpq.marian_frozen_fallback import screen
-from harpq.marian_local_parent import training_groups,wire
+from harpq.marian_local_parent import gain_bound,training_groups,wire
 from marian_encoder_stage import checksum
 
 def stripes(root,seal,i,stages,crc):
@@ -69,10 +69,23 @@ def audit(root,pin):
     if wire(np.stack(tabs))!=bound_bytes(root/'local.f16',v['table'],4096):raise ValueError('fit changed')
     return dict(**screen(scores),table=v['table'],raw=pin)
 
+
+def gain_screen(root,pin):
+    result=audit(root,pin)
+    if not result['advance']:raise ValueError('unqualified parent')
+    raw=json.loads(bound_bytes(root/'raw.json',pin,65536))
+    bounds=[]
+    for layer in raw['layers']:
+        _,low,high=np.asarray(layer['direct'],'f8').T
+        bounds.append(gain_bound(low,high))
+    return dict(raw=pin,layers=bounds,possible_any_five_pct=any(b['fraction']>=.05 for b in bounds))
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='mode',required=True)
     w=sub.add_parser('worker')
     for k in ('seal','oracle','pack','crc','out'):w.add_argument(k,type=Path)
-    r=sub.add_parser('audit');r.add_argument('root',type=Path);r.add_argument('pin');a=p.parse_args()
+    for mode in ('audit','gain-screen'):
+        r=sub.add_parser(mode);r.add_argument('root',type=Path);r.add_argument('pin')
+    a=p.parse_args()
     if a.mode=='worker':worker(a)
-    else:print(json.dumps(audit(a.root,a.pin),sort_keys=True,allow_nan=False))
+    else:print(json.dumps((audit if a.mode=='audit' else gain_screen)(a.root,a.pin),sort_keys=True,allow_nan=False))

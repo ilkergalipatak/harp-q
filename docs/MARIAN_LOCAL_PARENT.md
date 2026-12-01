@@ -90,3 +90,45 @@ in ordinary-dynamic, ordinary-static, local-dynamic, local-static order.
 Mac recomputed the byte-identical WSL decision from all target loss rows
 and the sealed text-free segment/document/length witness.
 [Fit and language evidence hashes](evidence/marian-local-parent.sha256).
+
+### Separate offline question: is band-dependent precision gain worth measuring?
+
+Do not reopen the failed translation candidate or use another language
+panel. On the same audited odd-row weights only, ask whether band-dependent
+weight-error reduction could possibly improve a **diagonal isotropic**
+local-error proxy over selecting the largest activation energy. In band
+`b`, let `L[b]` and `H[b]` be local W4 and selected W6 squared errors;
+all bands have equal size. With nonnegative activation energies `e[b]`,
+the proxy after selecting band `i` is `sum(e*L)-e[i]*(L[i]-H[i])`.
+This neglects within-band anisotropy and all cross terms; do not interpret
+it as exact fc2 output error or language loss.
+
+Before computing: maximize the relative decrease over *any* energies
+and report all six layer bounds. If none can reach 5% relative local
+proxy improvement, rule out this narrow selector as a 5% mechanism.
+Otherwise it is worth checking actual activations on existing development
+inputs before any new language experiment. An optimistic bound is not
+a recommendation to deploy or to fit selection coefficients on odd rows.
+
+The exact proxy ceilings are 11.60%, 6.43%, 15.47%, 21.73%, 9.90% and
+10.03% by layer. Normalize the energy winner to 1: for challenger j
+and positive improvement the ratio increases with its energy up to 1,
+and other energies only increase the denominator. Thus the supremum is
+the largest positive (gain[j]−gain[i])/(H[i]+L[j]). This depends on
+near ties; it does not give the frequency of useful changes.
+
+**Next fixed check before opening the activation results:** use all 101
+positions from the already sealed ordinary-dynamic replay of the 12
+authored sentences, six layers. Fit one nonnegative gain per band from
+the *even* input rows of its calibrated W4 and ordinary W6 weight errors.
+Rank by current band energy times that coefficient; no next token or
+counterfactual output in the proposed selector. Compare against greatest
+energy, the original four-calibration-sentence fixed bands and the offline
+best of all eight choices. Score exact FP64 squared error of each fc2
+output against original weights at the same activation, including all
+cross terms. Preserve the calibrated W4 on the seven unselected bands;
+the selected band uses ordinary W6. Check the archived uncalibrated
+outputs independently. Before a new language run require ≥5% oracle
+reduction vs energy, ≥25% recovery of that gap by the proxy, ≥8/12
+sentence wins vs energy and pooled improvement vs fixed. This is a
+counterfactual on the *old* trajectory, not a corrected model rollout.
