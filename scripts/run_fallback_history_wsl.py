@@ -8,6 +8,8 @@ import subprocess
 import sys
 import numpy as np
 from harpq import qlang
+from harpq.stream_transfer import ARMS as DEV_ARMS,inputs
+from harpq.physical_cohort import PROMPT_DEV
 from harpq.down_generation import PACK,DOWNS
 from harpq.fallback_history import depth
 from harpq.integrity import sha256_file
@@ -18,8 +20,13 @@ from audit_qcompact import MANIFEST
 CAT='a35ca884e2c3ade64dbee910d1de1ce8cbe42b7f840d99581b34ea994b55d868'
 
 def launch(a):
-    panel=np.load(BytesIO(bound_bytes(a.panel,qlang.PINS['fit'],65536)),allow_pickle=False)
-    if panel.shape!=(32,65) or panel.dtype!=np.int64:raise ValueError('fit input')
+    spot=a.dev_row is not None
+    if any((arm in DEV_ARMS)!=spot for arm in a.arms):raise ValueError('wrong input for arm')
+    panel=np.load(BytesIO(bound_bytes(a.panel,PROMPT_DEV if spot else qlang.PINS['fit'],65536)),allow_pickle=False)
+    if spot:row=inputs(panel,a.dev_row)
+    else:
+        if panel.shape!=(32,65) or panel.dtype!=np.int64:raise ValueError('fit input')
+        row=panel[0]
     names=json.loads(bound_bytes(a.original/'manifest.json',MANIFEST,1<<20))['matrices']
     catalog=json.loads(bound_bytes(a.leaves/'catalog.json',CAT,65536))['matrices']
     if set(catalog)!=DOWNS or sha256_file(a.mc1/'manifest.json')!=PACK:raise ValueError('sidecars')
@@ -34,8 +41,8 @@ def launch(a):
         for f in [src,Path(sys.prefix),a.root/'lib',a.original/'manifest.json',a.shared,a.maps,a.probe,a.group,
                   a.rows,a.queue,a.crc,a.kernel,a.band]:bind(f)
         if not full:bind(a.leaves/'catalog.json')
-        if arm in ('learned','learned-prompt-union','decode-serial','decode-queue'):bind(a.table)
-        if arm=='decode-queue':bind(a.down_ring)
+        if arm in ('learned','learned-prompt-union','decode-serial','decode-queue','dev-learned'):bind(a.table)
+        if arm=='decode-queue' or spot:bind(a.down_ring)
         bind(a.mc1/'manifest.json',a.original/'mc1.json')
         for n in names:
             dw=n in DOWNS
@@ -46,11 +53,11 @@ def launch(a):
         cmd+=['--bind',out,out,'--bind',locks,locks,'--chdir',src,'--',sys.executable,'-u',
               'scripts/fallback_history_device.py',arm,a.original,a.shared,a.maps,a.probe,a.group,a.rows,a.queue,
               a.crc,a.kernel,a.band,a.leaves,a.table,out,CAT]
-        if arm=='decode-queue':cmd+=['--down-ring',a.down_ring]
+        if arm=='decode-queue' or spot:cmd+=['--down-ring',a.down_ring]
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
             count=24 if arm.startswith('decode-') else 16 if arm=='learned-prompt-union' else 64
-            ret=subprocess.run(cmd,input=' '.join(map(str,panel[0,:count])).encode(),stdout=f,stderr=subprocess.STDOUT,
+            ret=subprocess.run(cmd,input=' '.join(map(str,row[:count])).encode(),stdout=f,stderr=subprocess.STDOUT,
                                env=dict(os.environ,TMPDIR=str(out/'tmp'))).returncode
         if ret:raise RuntimeError((out/'worker.log').read_text()[-2400:])
         print('sealed',arm,sha256_file(out/'result.json'),flush=True)
@@ -59,6 +66,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('work','root','original','mc1','shared','maps','probe','group','rows','queue','crc','kernel',
               'band','leaves','table','panel'):p.add_argument(k,type=Path)
-    p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full'),default=['ordinary','learned'])
+    p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS),default=['ordinary','learned'])
+    p.add_argument('--dev-row',type=int,choices=(0,32))
     p.add_argument('--down-ring',type=Path)
     launch(p.parse_args())

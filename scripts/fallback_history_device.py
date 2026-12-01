@@ -17,6 +17,7 @@ from harpq.anchor_residency import sizes
 from harpq.down_fallback import geometry,wire,unwire
 from harpq.down_generation import MixedReader,load_down,PACK,FUSED
 from harpq.fallback_history import depth,extents,union_copies
+from harpq.stream_transfer import ARMS as DEV_ARMS
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mc1_band_device import leaf_wire
@@ -55,13 +56,16 @@ class Streaming(Packed):
             if (self.headers[n]['depth']!=d+1 or (a.packs/f'{wire_name(n)}.{d}').exists() or
                 any(not (a.packs/f'{wire_name(n)}.{j}').is_file() for j in range(d))):raise ValueError('upper visible or parent missing')
         self.trial=a.mode_name in ('decode-serial','decode-queue')
-        self.joint=a.mode_name=='learned-prompt-union' or self.trial;self.groups=[]
+        self.spot=a.mode_name in DEV_ARMS;self.native=[]
+        self.joint=a.mode_name=='learned-prompt-union' or self.trial or self.spot;self.groups=[]
         self.ring=None;self.phases=[]
-        if a.mode_name=='decode-queue':
+        if a.mode_name=='decode-queue' or self.spot:
             from harpq.mc1_band_uring import Ring
             if sha256_file(a.down_ring)!=RING:raise ValueError('unqualified ring')
             self.ring=Ring(a.down_ring,64)
-        t=bound_bytes(a.table,TABLE,4096) if self.joint or a.mode_name=='learned' else wire({d:geometry(d)[0] for d in (2,3)})
+        if a.mode_name=='dev-ordinary' and a.table.exists():raise ValueError('learned table visible to control')
+        learned=a.mode_name not in ('ordinary','dev-ordinary')
+        t=bound_bytes(a.table,TABLE,4096) if learned else wire({d:geometry(d)[0] for d in (2,3)})
         unwire(t);self.table_hash=sha256(t).hexdigest()
         src=torch.empty(4096,dtype=torch.uint8,pin_memory=True);src.numpy()[:]=np.frombuffer(t,'u1')
         self.band=BandGEMV(a.band,src.cuda());self.staging=torch.empty(4096+112*65536,dtype=torch.uint8,pin_memory=True)
@@ -120,6 +124,7 @@ class Streaming(Packed):
             ys.append(self.band(p,dst,v.contiguous(),4096,14336,d+1))
             if self.trial:
                 ev[3].record();self.phases.append((i,phase,ev,self.ring.last if self.ring else None))
+            if self.spot:self.native.append(self.ring.last)
             self.calls.append((i,j,ids,len(reads),sum(z for _,z in reads),len(b)))
         return torch.stack(ys)[None]
 
@@ -151,6 +156,7 @@ def run(a):
     a.micro=True;a.mode='scan';a.budget='small';a.placement='row';a.host_gib=2
     full=a.mode_name in ('full','decode-full');kernel=FUSED if full else KERNEL
     trial=a.mode_name.startswith('decode-');begin=time.monotonic_ns()
+    spot=a.mode_name in DEV_ARMS
     if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[kernel,LIB,QUEUE]:raise ValueError('kernels')
     ids=list(map(int,sys.stdin.read(512).split()))
     joint=a.mode_name=='learned-prompt-union'
@@ -161,7 +167,7 @@ def run(a):
     try:
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
-        for start in ([0] if joint else [0,*range(16,24 if trial else 68)]):
+        for start in ([0] if joint else [0,*range(16,24 if trial else 64 if spot else 68)]):
             count=16 if not start else 1;tokens=ids[:16] if not start else [ids[start] if start<64 else pred[-1]]
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
             state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
@@ -185,11 +191,12 @@ def run(a):
             else:
                 if [(i,j) for i,j,*_ in e.calls]!=[(i,j) for i in range(32) for j in range(count)]:raise ValueError('down order')
                 down.append(np.array([z[2] for z in e.calls],'<u2').reshape(32,count,112).transpose(1,0,2))
-            grouped=joint or (trial and not full and not start)
+            grouped=joint or ((trial or spot) and not full and not start)
             steps.append(dict(start=start,count=count,kv=start+count,ns=elapsed,guest=read_bytes()-io0,
                 row=rows.bytes-before,base=e.base.history.copy(),sources=e.base.sources.copy(),up=e.queue_bills,
                 down=[] if grouped else [z[3:] for z in e.calls]))
             if grouped:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
+            if spot and start:steps[-1]['native']=e.native;e.native=[]
             if trial and not full and start:
                 steps[-1]['phases']=[[i,phase,ev[0].elapsed_time(ev[1]),ev[2].elapsed_time(ev[3]),receipt]
                                      for i,phase,ev,receipt in e.phases];e.phases.clear()
@@ -204,13 +211,13 @@ def run(a):
             pool={k:v.numel() for k,v in e.base.pools.items()},shared_file=shfile,shared_device=shdevice,
             table=e.table_hash,table_h2d=0 if full else 4096,catalog=None if full else a.catalog,kernel=kernel,slots=e.base.slots)
         if record['peak']>cap or record['host_peak']>2<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
-        if trial:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if a.mode_name=='decode-queue' else None)
+        if trial or spot:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if spot or a.mode_name=='decode-queue' else None)
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS))
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
     p.add_argument('catalog');p.add_argument('--down-ring',type=Path);a=p.parse_args()
