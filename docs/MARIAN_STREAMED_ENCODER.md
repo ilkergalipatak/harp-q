@@ -86,3 +86,48 @@ and traffic separately. Whole-model acceptance: exactness and ≥48 MiB
 lower full-run peak allocated; do not inherit that saving from this
 encoder-only result. No WMT, timing or external-quality claim from
 these 12 inputs. Do not proceed to a broader panel on a failed gate.
+
+### Full translation: 12 authored sources
+
+The registered gate **passed**. The control and candidate generated all
+102 target IDs across 12 sentences (all EOS). Every full 58,101-value
+FP32 score row, encoder output, ordered band, verified range and H2D
+receipt matched. There were 612 actual fused decoder refinements per arm.
+Four views shared the same trained vocabulary storage before and after
+the move to GPU. Active self/cross KV stayed on GPU for all six decoder
+layers at every step. The candidate never had the full shared checkpoint
+in its namespace; it released the one-block GPU arena before each decode.
+
+| Bytes, whole-model process | Resident encoder | Streamed encoder |
+|---|---:|---:|
+| Peak PyTorch allocated, setup included | 359,331,840 | 295,720,448 |
+| Peak allocated during source / target phases | 358,768,128 / 359,331,840 | 295,720,448 / 283,674,624 |
+| Peak PyTorch reserved | 360,710,144 | 308,281,344 |
+| Peak 4 GiB no-swap host cgroup | 982,495,232 | 973,172,736 |
+| Encoder requested file / H2D, after setup, all sources | 0 / 0 | 908,034,048 / 907,886,592 |
+| Decoder optional file / H2D, all sources | 16,547,840 / 15,564,800 | 16,547,840 / 15,564,800 |
+
+Whole-run allocated saving **60.66 MiB (17.70%)**, not the encoder-only
+percentage above. Six encoder reads per source, none during target decode.
+Each score row was copied to CPU for verification, not timed; the GPU
+encoder output and KV, not the CPU digests, fed the actual next step.
+This preserves the *same quantized decoder*, not FP32 translation quality.
+Same hardware/configuration as above, no warm-up or clocks. Reproduce with
+`bash scripts/run_marian_full_stream.sh ROOT SRC SIX ME1_FIXTURE NEW_OUT CRC_SO UNPACK_SO`.
+The independent Mac replay required only metadata and small receipts;
+[evidence pins](evidence/marian-full-translate.sha256).
+
+### Next registered test: length and workload generalization
+
+Use the **entire existing 256-source WMT24++ en→de free view** (170 documents),
+in its stored order, with exactly the same workers and no previous cache
+state per sentence. This is independent of the 12 authored sources, not
+new or blind data for the project. No target text, teacher forcing, new
+weights, tuning, time endpoint or document dropping. Test all greedy rows
+up to the existing EOS/cap; require exact score/ID/stop, encoder-output,
+ordered selection and replayed byte bills for every source. Exactly six
+authenticated ME1 loads per source, zero in decode. The same whole-panel
+peak allocated saving of at least 48 MiB is required, regardless of
+context length. Retain failures and cap hits. A pass establishes a memory
+trade-off on this panel, not better translation, lower physical disk reads
+or faster generation. WMT reference scoring and clocks are separate gates.

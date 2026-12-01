@@ -43,9 +43,11 @@ traversals, unchanged scores/pages, H2D −22.44% and file −21.91% /
 −17.48%. Both hosts reproduced the report. No timing claim.
 On the [classic Marian encoder](MARIAN_STREAMED_ENCODER.md), 12 sources /
 72 layer outputs were bit-exact with one physical FP32 block slot. Encoder
-peak allocated fell 60.13 MiB, at 75,669,504 file B per source. Next:
-wire ME1 into the actual dynamic six-fc2 translation worker, preserve
-embedding aliases and GPU KV, and test full-run (not encoder-only) peak.
+peak allocated fell 60.13 MiB, at 75,669,504 file B per source.
+The integrated decoder then passed all 102 greedy score rows, 612 bands,
+and the full-run 48 MiB gate (saving **60.66 MiB**); tied vocabulary and
+active GPU KV preserved. WSL and Mac audits agree. The broader 256-source
+WMT memory gate is registered separately; no decode speed claim.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
