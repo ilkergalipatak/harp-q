@@ -9,7 +9,9 @@
 #endif
 namespace full {
 constexpr int H=1024,V=49152,L=24;
-#ifdef HARPQ_GRANITE_CONTEXT32
+#if defined(HARPQ_GRANITE_CONTEXT64)
+constexpr int C=64;
+#elif defined(HARPQ_GRANITE_CONTEXT32)
 constexpr int C=32;
 #else
 constexpr int C=7;
@@ -99,10 +101,11 @@ static B* attention(Engine& g,State& s,B*& w,int l,int pos,bool debug,std::ofstr
     g.dot(take(512*H),g.x,values+pos*512,512,H);
     rotate<<<16,32>>>(s.q,pos);rotate<<<8,32>>>(keys+pos*512,pos);
 #ifdef HARPQ_GRANITE_ATTENTION32
-    // Reuse the future output-projection buffer (16*32 <= H). Same stream
+    // Reuse the future output-projection buffer (16*C <= H). Same stream
     // and grouped device KV as before; no packed matrix or new allocation.
     granite32::product<false>(true,keys,s.q,s.att,pos+1);
-    granite_causal::probabilities<false><<<16,32>>>(s.att,pos+1);
+    static_assert(16*C<=H,"attention scratch must cover every head and key");
+    granite_causal::probabilities<C==64><<<16,32>>>(s.att,pos+1);
     granite32::product<false>(false,values,s.att,s.ctx,pos+1);
 #else
     attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);
@@ -124,7 +127,8 @@ int main(int argc,char** argv)try {
     bool certified=ahead || (argc==10 && std::string(argv[5])=="--generate-certified");
     bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
-    if(generate && C!=32)return 2;
+    if(generate && C!=32 && C!=64)return 2;
+    if(C==64 && (!certified || ahead || std::string(argv[8])!="1"))return 2;
     bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
     bool observe=extents || (argc==9 && std::string(argv[5])=="--stage-io");
     bool cached=observe || (argc==9 && std::string(argv[5])=="--prefix-cache");

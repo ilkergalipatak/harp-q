@@ -15,6 +15,16 @@ from granite_self_feed import verify_choices
 
 
 class SelfFeedTests(unittest.TestCase):
+    def test_64_pilot_only_accepts_two_short_prompts(self):
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp)/"ids"
+            for pairs,prompt,width,valid in ((1,True,16,True),(5,True,16,False),(1,False,64,False),(1,True,64,False)):
+                data=(("1 "*width).strip()+"\n").encode()*(2*pairs);p.write_bytes(data)
+                args=(p,hashlib.sha256(data).hexdigest(),pairs)
+                if valid:self.assertEqual(workload(*args,positions=64,prompt_only=prompt),data)
+                else:
+                    with self.assertRaises(ValueError):workload(*args,positions=64,prompt_only=prompt)
+
     def test_prompt_mount_has_no_continuations(self):
         with TemporaryDirectory() as tmp:
             p=Path(tmp)/"prompts.txt"

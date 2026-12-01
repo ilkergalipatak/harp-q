@@ -28,8 +28,9 @@ def observe_start(cmd,data,out,log):
     return start,time.monotonic_ns(),rc,marks
 
 def workload(path,pin,pairs,*,positions=7,prompt_only=False):
-    if positions not in (7,32):raise ValueError("unsupported history length")
-    if prompt_only and positions!=32:raise ValueError("prompt-only worker is context32")
+    if positions not in (7,32,64):raise ValueError("unsupported history length")
+    if positions==64 and (not prompt_only or pairs!=1):raise ValueError("64-position pilot: two prompts only")
+    if prompt_only and positions not in (32,64):raise ValueError("unsupported prompt geometry")
     if path.stat().st_size>2048 or digest(path)!=pin:raise ValueError("unsealed ID stream")
     data=path.read_bytes()
     rows=[list(map(int,line.split())) for line in data.splitlines()]
@@ -73,7 +74,7 @@ def run(a):
     if a.pairs!=1 and not a.slots:raise ValueError("clock needs cache-capable worker")
     if bool(a.histories)!=bool(a.history_sha) or (a.histories and not a.slots):raise ValueError("invalid workload arguments")
     if a.layout and not a.histories:raise ValueError("layout comparison requires sealed workload")
-    if a.positions==32 and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
+    if a.positions in (32,64) and not a.layout:raise ValueError("extended worker requires explicit layout and sealed IDs")
     cert=getattr(a,'frame_cert',None);pre=time.monotonic_ns()
     ahead=getattr(a,'read_ahead',False)
     if ahead and (not cert or not a.prompt_only or a.layout!="paired"):
@@ -83,7 +84,8 @@ def run(a):
         raise ValueError("uncertified paired input")
     cert_check_ns=time.monotonic_ns()-pre if cert else 0
     if a.layout=="paired" and not a.prompt_only:raise ValueError("paired layout requires prompt-only mode")
-    if a.prompt_only and (a.positions!=32 or a.layout not in ("extents","paired") or not a.histories or a.pairs!=5):
+    if a.positions==64 and (not a.prompt_only or not cert or ahead or a.pairs!=1):raise ValueError("unsupported pilot")
+    if a.prompt_only and ((a.positions,a.pairs) not in ((32,5),(64,1)) or a.layout not in ("extents","paired") or not a.histories):
         raise ValueError("unsupported prompt-only gate")
     if a.prompt_only:
         ctx=a.histories.parent.parent
@@ -137,13 +139,13 @@ def run(a):
         if a.slots:result.update(policy="prefix-cache",map_sha=slot_pin,pairs=a.pairs)
         if a.histories:result.update(history_sha=a.history_sha,interval_ns=[started,stopped])
         if a.prompt_only and not rc:
-            actual,_=feed_history(data,log.read_text().splitlines(),32,49152)
+            actual,_=feed_history(data,log.read_text().splitlines(),a.positions,49152)
             result.update(input_mode="prompt-only-native",prompt_sha=a.history_sha,
                           inputs=actual.decode().splitlines(),history_sha=hashlib.sha256(actual).hexdigest())
         if a.layout:result["layout"]=a.layout
         if cert:result['frame_certificate_sha256']=digest(cert)
         if ahead:result['read_ahead']=True
-        if a.positions==32:result["positions"]=32
+        if a.positions in (32,64):result["positions"]=a.positions
     path=a.out/"period.json"
     with path.open("x") as f:json.dump(result,f,sort_keys=True)
     print(digest(path),result["rc"],result["peak"],flush=True)
@@ -161,5 +163,5 @@ if __name__=="__main__":
     p.add_argument("--boundary-cert",type=Path)
     p.add_argument("--observe-start",action="store_true")
     p.add_argument("--layout",choices=("stages","extents","paired"))
-    p.add_argument("--positions",type=int,choices=(7,32),default=7)
+    p.add_argument("--positions",type=int,choices=(7,32,64),default=7)
     p.add_argument("--host",type=int,choices=(224,384,1536),default=384);run(p.parse_args())
