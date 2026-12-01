@@ -55,3 +55,15 @@ all 256 scopes including the first slice would request
 for scored weights/embedding, not physical NAND or total I/O. No
 generation latency, unseen-data generalization or total-client VRAM
 decision in this study.
+
+Secondary receipt check, before inspecting the physical loss results:
+rehash the full stored llama.cpp score parent and placement log for
+each of the eight selected rows, bind its original 65 IDs and export
+only its 64 × 32,000 scores. Independently recompute the 64 shifted
+target losses for each arm and reproduce the primary row means.
+Descriptively report token wins/ties/losses, top-1 agreement and the
+fraction of gross **positive** excess loss contributed by the worst
+five positions, separately by source. Count each paired history once
+if cross-cap equivalence holds. No removal of difficult positions and
+no new quality threshold, model execution or latency claim. Archive
+I/O for this check is separate from the scored worker traffic.
