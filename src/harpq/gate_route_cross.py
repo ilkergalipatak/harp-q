@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import numpy as np
 from .lazy_experts import bound_bytes
-from .mistral_cell_cross import decompose
+from .mistral_cell_cross import decompose, membership
 
 RAW={
     'original':'a5546c0ffb51d98f3e49e7542068cb903e27320d392e0c059656e6690f75af0a',
@@ -64,6 +64,18 @@ def effects(*cells):
         out[key]['weight_minus_route']=dict(mean=float(contrast.mean()),
             ci95=np.quantile(contrast[ix].mean(1),[.025,.975]).tolist())
     return out
+
+
+def turnover(old,new,bands=448):
+    if old.shape!=new.shape:raise ValueError('unpaired route rows')
+    left,right=membership(old,bands),membership(new,bands)
+    k=old.shape[-1]
+    # Cardinality of the intersection is invariant to the ranking order.
+    lost=k-(left & right).sum(axis=-1)
+    hist=np.bincount(lost.ravel(),minlength=k+1)
+    exact=int(np.all(old==new,axis=-1).sum())
+    return dict(sites=lost.size,unchanged=exact,order_only=int(hist[0])-exact,
+                set_changed=lost.size-int(hist[0]),replaced=int(lost.sum()),hist=hist.tolist())
 
 
 if __name__=='__main__':

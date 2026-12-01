@@ -6,6 +6,15 @@ import numpy as np
 
 
 class GateCross(unittest.TestCase):
+    def test_turnover_counts_substitutions_not_rank_edits_and_keeps_denominator(self):
+        from harpq.gate_route_cross import turnover
+        a=np.array([[4,2,1],[1,2,3],[2,3,4],[3,2,1]],'u2')
+        b=np.array([[4,2,1],[3,2,1],[5,3,4],[4,5,6]],'u2')
+        r=turnover(a,b,7)
+        self.assertEqual((r['unchanged'],r['order_only'],r['set_changed'],r['replaced']),(1,1,2,4))
+        self.assertEqual(r['hist'],[2,1,0,1])
+        with self.assertRaises(ValueError):turnover(a,b*0,7)
+
     def test_natural_capture_must_match_source_and_forcing_uses_donor_not_recipient(self):
         from harpq.gate_route_cross import RouteTape
         ranks=np.broadcast_to(np.arange(59),(64,64,59))
