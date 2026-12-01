@@ -340,3 +340,12 @@ cap. Eligible reads are about 87% of decode file operations; this is
 1,359 tests without skips. The Mac independently reproduced the full
 qualification JSON byte-for-byte from the [sealed evidence](evidence/granite-compact-ahead.sha256).
 Only the eight separate registered periods can determine latency.
+
+Before opening any elapsed-time comparison, additionally specify a
+descriptive sensitivity check: drop each one of the eight scored
+prompts together with all its positions and repeats; report the min
+and max of the remaining pooled mean ratios. This does not add a pass
+criterion, relax one or turn these prompts into an independent cohort.
+Recalculate the primary ratios, prompt wins, order pairs and cluster
+upper bound from the sealed raw clocks using integer step sums and a
+separate Type-7 quantile implementation (`granite_clock_independent.py`).
