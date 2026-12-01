@@ -75,3 +75,16 @@ the unrestricted fit's W4 SSE reduction** while not increasing any
 prefix's SSE. This threshold is an engineering triage rule, not a test
 of statistical significance. A pass does not establish language quality;
 a failure does not open the 67-document reserve.
+
+**Guard result: do not advance.** The separately written pack retained
+421,634 / 14,680,064 fitted groups (2.87%). All 32 matrices were read back
+through the ordinary packet reader; aligned stage lengths were identical.
+Versus original, total weight SSE changed by −0.085%, −0.160%, −0.248%
+and −0.350% at W2/W4/W6/W8 respectively. The W4 improvement was real but
+tiny: (304.968410 − 304.481864) / (304.968410 − 252.774525) = **0.932%**
+of the unrestricted W4 gain. This fails the registered 25% requirement.
+No GPU language evaluation on this guarded pack; no change to the WMT
+candidate or its reserve. Mac independently reaggregated the 32 layer
+reports. The [separate conditional-table test](MISTRAL_GATE_TAIL_TABLE.md)
+keeps the calibrated W4 exactly; it tests a different decoder for later
+bits, not a third scale choice in the guarded experiment.
