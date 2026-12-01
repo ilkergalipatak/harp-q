@@ -18,7 +18,7 @@ from prepare_marian_bands import save
 MANIFEST="6847d2df20667fbb332b18648aa7ca68e4deba4e94f2aca0457ca416af99e75f"
 
 
-def device_weight(raw,rows,cols,depth):
+def device_weight(raw,rows,cols,depth,*,w6_lookup=None):
     require(raw.ndim==2 and raw.dtype==torch.uint8 and raw.is_cuda and depth in range(1,5)
             and rows>0 and rows%128==0,"invalid compact CUDA prefix")
     n=len(raw); stripes=rows//128
@@ -31,7 +31,12 @@ def device_weight(raw,rows,cols,depth):
     hi=digits(stages[0][:,:,8*cols:]);mag=hi&1
     for raw_suffix in stages[1:]:mag=mag*4+digits(raw_suffix)
     width=4**(4-depth)
-    return (torch.where(hi>=2,-scale,scale)*(mag.float()*width+(width-1)*.5)).reshape(n,rows,cols).bfloat16()
+    if w6_lookup is None:levels=mag.float()*width+(width-1)*.5
+    else:
+        require(depth==3 and w6_lookup.shape==(32,) and w6_lookup.dtype==torch.float16
+                and w6_lookup.device==raw.device,"W6-only explicit lookup required")
+        levels=w6_lookup[mag.long()].float()
+    return (torch.where(hi>=2,-scale,scale)*levels).reshape(n,rows,cols).bfloat16()
 
 
 class RtnPacked(SelectedPacked):

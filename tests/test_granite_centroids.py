@@ -2,6 +2,15 @@ import unittest
 import numpy as np
 
 class Centroids(unittest.TestCase):
+    def test_centroid_weights_keep_signs_and_require_an_explicit_valid_table(self):
+        from harpq.granite_centroids import weight, MID
+        from harpq.granite_rtn_mixed import midpoint
+        x=np.random.default_rng(73).normal(size=(16,64)).astype("<f4");x[0,:32]=-0.
+        expected=midpoint(x,3)
+        np.testing.assert_array_equal(weight(x,MID.astype("<f2")).view("u4"),expected.view("u4"))
+        bad=MID.astype("<f2");bad[4]=0
+        with self.assertRaises(ValueError):weight(x,bad)
+
     def test_weight_unit_objective_and_missing_bin_fallback(self):
         from harpq.granite_centroids import moments,table,error,index_scale
         w=np.random.default_rng(36).normal(size=(128,64)).astype("<f4")

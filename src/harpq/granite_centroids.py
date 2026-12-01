@@ -20,6 +20,12 @@ def table(m):
     c=np.divide(m[1],m[2],out=MID.copy(),where=m[2]>0)
     return np.clip(c,MID-1.5,MID+1.5).astype("<f2")
 
+def weight(w,c):
+    if (c.dtype!=np.dtype("<f2") or c.shape!=(32,) or not np.isfinite(c).all() or
+            np.any(c<MID-1.5) or np.any(c>MID+1.5)):raise ValueError("invalid explicit W6 table")
+    idx,s=index_scale(w)
+    return np.copysign((s*c.astype("<f4")[idx]).reshape(w.shape),w)
+
 def error(m,c):
     c=np.asarray(c,dtype=float)
     return float(np.sum(m[0]-2*c*m[1]+c*c*m[2]))
