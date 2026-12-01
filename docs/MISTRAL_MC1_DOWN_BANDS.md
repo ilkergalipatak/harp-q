@@ -111,3 +111,18 @@ reads for the **two tested leaf files only**, not whole-model I/O, H2D or
 physical NAND counters. The next GPU quality-only oracle loads one projection
 at a time; it does not benchmark this file format or claim to read only half
 a stage across the 64-window batch.
+
+The two sidecars are each 14,692,352 bytes on WSL. This probe keeps the
+original frames, so it **adds** 29,384,704 bytes of stored files; it does
+not demonstrate a smaller total model on disk. No sidecars or raw weights
+were copied to the Mac. The portable screen archive contains only input
+captures, hashes, masks and operator errors.
+
+The development worker is staged in `down-band-screen-v1/dev-after-history-v1`.
+`dispatch.log` and `supervisor.pid` distinguish a live waiter from a
+completed numerical run. The WSL worker passed its four focused tests
+before waiting. It requires a sealed prior 3,072-target job, then runs
+the control and half-stage candidate serially on GPU 0 in separate
+4-GiB/no-swap scopes. The second run requires an exact historical replay
+of the first. Use `control/verified.json`, `half/verified.json` and the
+final `receipts.sha256` to distinguish admissions from a real result.
