@@ -25,8 +25,13 @@ independent calculation corroborated it. Do not promote compact for speed.
 The [6+2 control](GRANITE_SIX_PLUS_TWO.md) bank in `flat-control-v1/split62-control-v1`
 matched all 1,536 trained flat W6/W8 images and 1,224 MiB expert payload.
 The two-level bank has identical modeled traffic to four stages on the observed
-W6/W8 routes. Next: run the frozen disk-only bottom-two W4 eligibility
-screen in that study, before any new language or timing experiment.
+W6/W8 routes. The [bottom-two disk W4 study](GRANITE_DISK_W4.md) passed
+the fixed-route screen and modeled 7.46–7.49% file savings on its own
+live GPU routes. All four incremental vs dynamic quality margins passed;
+both B placements failed the absolute BF16 gate. No held-out or clock.
+Six sealed GPU arms, independent Mac replay, 1,368 green WSL tests.
+Next systems test: the unchanged [delayed Mistral MC1 pair](MISTRAL_MC1_TWO_READY.md),
+not a new Granite quota. No new assets needed.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**

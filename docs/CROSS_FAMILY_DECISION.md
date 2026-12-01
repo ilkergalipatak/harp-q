@@ -20,6 +20,14 @@ banka 1.224 MiB, aynı rota ve yerleşimde modellenen dosya/H2D baytları eşit.
 6+2 için tam model süresi ölçülmedi. Makalede dosya küçülmesini hızlanma,
 önek sayısını da tek başına yenilik kanıtı olarak kullanmayın.
 
+[Diskte kalan düşük sıralı uzmanlara W4 verme deneyi](GRANITE_DISK_W4.md)
+bu denkliğin nerede bozulduğunu gösterdi. Adayın kendi rotalarında 6+2
+kontrolüne göre modellenen uzman dosyası okuması %7,46–7,49 azaldı.
+Tam modelin GPU dil testinde W6/W8'e göre %1 kalite marjı her durumda
+korundu; BF16'ya göre B panelinde üst sınırlar +%1,299 ve +%1,367'ydi.
+W6/W8 kontrolü de B'de tek başına +%1,139 üst sınırla marjı geçemiyordu.
+Bu aday için BF16'ya göre kaliteyi koruma veya hızlanma iddiası yok.
+
 | Soru | Gerekli kanıt | Yeterli olmayan |
 |---|---|---|
 | Paket doğru mu? | Tüm öneklerde yoğun referansla eşlik; tek base ile çalışma; aktif KV GPU'da. | Sadece dosya özeti |

@@ -105,3 +105,32 @@ arrival intervention, not independent language evidence. No latency gate
 or clock. Append `--delay-second` to the launch above and `--delayed` to
 the audit. The Mac audit rechecked the actual frames, scores and ledgers
 and reproduced the WSL result byte-for-byte.
+
+### Next: prospective delayed-pair latency clock (not yet measured)
+
+Use only the unchanged MC1 pack, fused worker, two previously qualified
+prompts and the delayed four-token protocol. Do not read timing values
+from the qualification traces to choose margins. Require the pinned
+`late-v1/verified.json` and its fresh recomputation against the original
+four receipts before a new measurement. No more weights or data.
+
+At **each** 2/4 GiB host cap, run four fresh services with the existing
+`two_ready.schedule(True)`: serial/paired/paired/serial at 2 GiB and
+the reverse at 4 GiB; reverse prompt order in the second half. Keep
+thread count, GPU 0, engine cap, warm service start at READY, empty packet
+caches at READY and no inter-request flush. Freeze the second release
+after the first lane emits token two, including the actual second write
+and acknowledgement; never calculate the second request's latency from
+READY. Use parent monotonic receive timestamps for all token emissions:
+lane 0 starts at READY, lane 1 at the start of its real second write.
+Report makespan, both lanes' TTFT, completion and individual post-first
+token gaps. In particular report the first lane's token-2→3 stall.
+
+Pair within cap and prompt order. Require identical tokens, scores,
+ordered page selections, unchanged private traffic and the registered
+8→6 mandatory traversals for every pair. Advance a **systems pilot**
+only if paired makespan falls by at least 10% at each cap (ratio of
+means), both order-matched pairs improve in each cap, and mean first-lane
+completion regresses by no more than 10% at either cap. Report each
+component even if the joint gate fails. No single-client latency,
+population p95, independent quality or external-engine superiority claim.
