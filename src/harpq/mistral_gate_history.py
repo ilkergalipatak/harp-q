@@ -27,6 +27,21 @@ def fidelity(x,y,ids):
                 rms_within=int((rms<=.01).sum()),**{'pass':bool(mae<=.01 and (rms<=.01).mean()>=.99)})
 
 
+def summary(rows):
+    import numpy as np
+    if set(rows)!={'0','63'}:raise ValueError('both sealed development rows required')
+    result={}
+    for i,row in rows.items():
+        if set(row)!={'fit','control','q4'}:raise ValueError('missing incremental arm')
+        f,c,q=(np.asarray(row[k],dtype='f8') for k in ('fit','control','q4'))
+        if any(x.shape!=(64,) or not np.isfinite(x).all() or x.min()<0 for x in (f,c,q)):
+            raise ValueError('incomplete or invalid target losses')
+        result[i]=dict(suffix_delta_nll=float((f-c)[16:].mean()),prefill_delta_nll=float((f-c)[:16].mean()),
+                       fit_minus_q4=float((f-q)[16:].mean()),control_minus_q4=float((c-q)[16:].mean()))
+    aggregates={k:float(np.mean([v[k] for v in result.values()])) for k in result['0']}
+    return {'paired_suffix_targets':96,'rows':result,**aggregates}
+
+
 def stage_sources(name,arm):
     from .down_generation import DOWNS,dispatch_name
     from .qlang import depth

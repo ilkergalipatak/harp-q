@@ -52,3 +52,16 @@ class GateHistory(unittest.TestCase):
         bad=x.copy();bad[17:,0]+=3
         self.assertFalse(fidelity(x,bad,ids[0])['pass'])
         with self.assertRaises(ValueError):fidelity(x,np.full_like(x,np.nan),ids[0])
+
+    def test_pair_scores_all_targets_once(self):
+        import numpy as np
+        from harpq.mistral_gate_history import summary
+        rows={}
+        for j in (0,63):
+            rows[str(j)]={k:np.full(64,z).tolist() for k,z in [('fit',1.),('control',2.),('q4',1.5)]}
+        rows['0']['fit'][:16]=[5.]*16
+        r=summary(rows)
+        self.assertEqual(r['paired_suffix_targets'],96)
+        self.assertEqual(r['suffix_delta_nll'],-1.)
+        self.assertEqual(r['rows']['0']['prefill_delta_nll'],3.)
+        with self.assertRaises(ValueError):summary({'0':rows['0']})
