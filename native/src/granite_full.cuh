@@ -3,6 +3,7 @@
 #include <chrono>
 #include "granite_greedy.hpp"
 #include <math_constants.h>
+#include "granite_causal_math.cuh"
 #ifdef HARPQ_GRANITE_ATTENTION32
 #include "granite_attention32.cuh"
 #endif
@@ -35,25 +36,7 @@ __global__ void norm(const B* x,const B* scale,B* y){
 __global__ void residual(B* h,const B* delta){
     int i=blockIdx.x*blockDim.x+threadIdx.x;h[i]=__float2bfloat16_rn(val(h[i])+bf(val(delta[i])*.22f));
 }
-__global__ void rotate(B* v,int pos){
-    int k=threadIdx.x,j=blockIdx.x*64+k;
-    float theta=pos/powf(1500000.f,k/32.f),cs=bf(cosf(theta)),sn=bf(sinf(theta));
-    float a=val(v[j]),b=val(v[j+32]);
-    v[j]=__float2bfloat16_rn(bf(a*cs)+bf(-b*sn));
-    v[j+32]=__float2bfloat16_rn(bf(b*cs)+bf(a*sn));
-}
-#ifdef HARPQ_GRANITE_ATTENTION32
-// In-place rounded scores -> probabilities, one warp per head.
-__global__ void probabilities(B* a,int n){
-    int i=threadIdx.x,width=n<=8?8:(n<=16?16:32);
-    B* row=a+blockIdx.x*n;
-    float x=i<n?bf(val(row[i])/64.f):-CUDART_INF_F,mx=x;
-    for(int d=width/2;d;d/=2)mx=fmaxf(mx,__shfl_xor_sync(0xffffffffu,mx,d,width));
-    float term=i<n?expf(x-mx):0.f,z=term;
-    for(int d=width/2;d;d/=2)z+=__shfl_xor_sync(0xffffffffu,z,d,width);
-    if(i<n)row[i]=__float2bfloat16_rn(term/z);
-}
-#endif
+using granite_causal::rotate;
 __global__ void attend(const B* q,const B* keys,const B* values,B* ctx,int pos){
     int h=blockIdx.x,i=threadIdx.x;__shared__ float prob[C];
     if(i<=pos){
@@ -119,7 +102,7 @@ static B* attention(Engine& g,State& s,B*& w,int l,int pos,bool debug,std::ofstr
     // Reuse the future output-projection buffer (16*32 <= H). Same stream
     // and grouped device KV as before; no packed matrix or new allocation.
     granite32::product<false>(true,keys,s.q,s.att,pos+1);
-    probabilities<<<16,32>>>(s.att,pos+1);
+    granite_causal::probabilities<false><<<16,32>>>(s.att,pos+1);
     granite32::product<false>(false,values,s.att,s.ctx,pos+1);
 #else
     attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);
