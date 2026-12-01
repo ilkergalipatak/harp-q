@@ -1,5 +1,9 @@
 find_package(CUDAToolkit REQUIRED)
 
+add_library(harpq_marian_unpack SHARED EXCLUDE_FROM_ALL ../src/marian_unpack.cu)
+target_compile_features(harpq_marian_unpack PRIVATE cuda_std_17)
+target_link_libraries(harpq_marian_unpack PRIVATE CUDA::cudart)
+
 # Experimental x86-64 Linux evidence worker. No runtime dependency for the library.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND HARPQ_PACKET_CRYPTO)
   foreach(worker IN ITEMS harpq_granite_moe harpq_granite_full)

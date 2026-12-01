@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One immutable WMT cell, existing assets only. Do not overlap GPU timings.
 set -euo pipefail
-[[ $# == 8 || $# == 9 ]] || { echo 'ROOT SRC MARIAN ARCHIVE CACHE ARM CRC_LIB FORECAST_SHA [PERIOD]' >&2; exit 2; }
+[[ $# == 8 || $# == 9 || $# == 11 ]] || { echo 'ROOT SRC MARIAN ARCHIVE CACHE ARM CRC_LIB FORECAST_SHA [PERIOD [UNPACK_LIB UNPACK_SHA]]' >&2; exit 2; }
 r=$1; src=$2; m=$3; d=$4; cell=$5; arm=$6; crc=$7; pin=$8
 case "$cell" in narrow|wide);; zero) [[ $# == 9 ]] || exit 2;; folded) [[ ${9:-} == static || ${9:-} == policy[12] ]] || exit 2;; *) exit 2;; esac
 case "$arm" in stream) view=free;; teacher-stream) view=teacher;; *) exit 2;; esac
@@ -18,6 +18,11 @@ else
 fi
 six="$m/six-fc2"; core="$six/core"; wm="$m/wmt-study/free-v1"; inp="$wm/views/$view.json"
 cal="$six/cal-run/result.json"; out="$d/$cell/$arm"; extra=()
+mounts=()
+if [[ $# == 11 ]]; then
+  [[ $cell == wide && $9 == policy[03] && $(sha256sum "${10}" | cut -c1-64) == "${11}" ]]
+  mounts=(--ro-bind "${10}" "${10}"); extra+=(--unpack-lib "${10}" --unpack-sha "${11}")
+fi
 if [[ $cell == narrow || $cell == wide ]]; then extra+=(--cache "$cell"); fi
 if [[ ${9:-} == split[0-3] ]]; then
   out="$d/p${9#split}"; extra+=(--phase-period "${9#split}" --split-fetch)
@@ -38,7 +43,7 @@ systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 -- \
   bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
     --ro-bind "$r/model-venv" "$r/model-venv" --ro-bind "$r/lib" "$r/lib" \
     --ro-bind "$src/src" "$src/src" --ro-bind "$src/scripts" "$src/scripts" \
-    --ro-bind "$inp" "$inp" --ro-bind "$crc" "$crc" --ro-bind "$cal" "$cal" \
+    --ro-bind "$inp" "$inp" --ro-bind "$crc" "$crc" --ro-bind "$cal" "$cal" "${mounts[@]}" \
     --ro-bind "$core/config.json" "$core/config.json" --ro-bind "$core/seal.json" "$core/seal.json" \
     --ro-bind "$core/shared.pt" "$core/shared.pt" --ro-bind "$six/pack" "$six/pack" \
     --bind "$out" "$out" --chdir "$out" --tmpfs /tmp --setenv TMPDIR /tmp \

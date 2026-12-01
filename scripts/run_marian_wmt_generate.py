@@ -105,6 +105,12 @@ def run(a):
     if policy:
         torch.cuda.synchronize()
         setup_start=time.perf_counter_ns()
+    unpack=None
+    if getattr(a,'unpack_lib',None) is not None:
+        if not policy or folded or a.cache!='wide' or not a.unpack_sha:
+            raise ValueError('unpack experiment requires the physical wide policy clock')
+        from harpq.marian_unpack import Unpack
+        unpack=Unpack(checked(a.unpack_lib,a.unpack_sha))
     projs = []
     for i,layer in enumerate(model.model.decoder.layers):
         if folded:
@@ -119,6 +125,7 @@ def run(a):
                 p=CachedProjection(*args,a.cache,**({'split_fetch':True} if fenced and split else {}))
             else:p=Projection(*args)
             p.reader.checksum = checksum
+            if unpack is not None:p.expand_selected=unpack
         else:
             p = Oracle(a.arm,i,layer.fc2.bias,a.weights,seal,fixed[i])
         layer.fc2 = p
@@ -228,6 +235,7 @@ def run(a):
         manifest.update(static_control=a.static_control,fixed=fixed)
         if folded:manifest["admission"]=[p.admission for p in projs]
     if policy:manifest.update(policy_period=a.policy_period,setup_window=[setup_start,setup_end])
+    if unpack is not None:manifest.update(unpack_sha=a.unpack_sha,unpack_calls=unpack.calls)
     if phase is not None:manifest.update(phase_period=phase,fenced=fenced)
     if split:manifest['split_fetch']=True
     save(a.out/"manifest.json",manifest)
@@ -244,5 +252,7 @@ if __name__=="__main__":
     p.add_argument("--policy-period",type=int,choices=range(4))
     p.add_argument("--phase-period",type=int,choices=range(4))
     p.add_argument("--split-fetch",action="store_true")
+    p.add_argument("--unpack-lib",type=Path)
+    p.add_argument("--unpack-sha")
     p.add_argument("--static-control",choices=("cached","folded"))
     run(p.parse_args())

@@ -35,6 +35,8 @@ def unpack_delta(codes,scales):
 
 
 class Projection(torch.nn.Module):
+    expand_selected = staticmethod(unpack_delta)
+
     def __init__(self, a, i, bias, seal, fixed):
         super().__init__()
         self.i, self.arm, self.rows, self.fixed = i, a.arm, [], fixed
@@ -80,7 +82,7 @@ class Projection(torch.nn.Module):
                     if codes is None:
                         continue
                     bs = slice(b*256, (b+1)*256)
-                    delta = unpack_delta(codes,self.scales[bs])
+                    delta = self.expand_selected(codes,self.scales[bs])
                     result = result + x[..., bs] @ delta
                     traces.extend([off, length, codes.numel()] for off, length in extents)
         self.rows.append([band, chosen, traces])
