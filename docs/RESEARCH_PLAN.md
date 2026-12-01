@@ -30,7 +30,13 @@ this is known-history scoring only, not a faster free decoder.
 The gated eight-history 4 GiB replication also passed all 16,384,000
 online score values and 16,384 ordered page lists bit-for-bit. It
 does not expand the archived Q4_K_M quality panel or fix the initial
-WikiText dense discrepancy. Budget a physical quality cohort separately.
+WikiText dense discrepancy. The [registered external cohort](MISTRAL_PHYSICAL_COHORT.md)
+stopped after its 16-scope pilot: the full draw cannot meet the Shakespeare
+Q4 margin and the required fidelity simultaneously. On the physical
+quartets, PPL vs Q4 changed +4.741% / −0.381% (WikiText / Shakespeare);
+vs archived equal-page static it changed −0.391% / −1.511%.
+Do not redraw. Next compare the actual quality and I/O of a physical
+fixed-band control with reuse, without claiming external parity.
 Evaluate it separately as a known-history scorer; retain the token-by-token
 worker for generation and the externally matched latency test. The [offset
 screen](MISTRAL_PHYSICAL_SENTINELS.md#design-diagnostic-before-allocating-a-larger-physical-run)

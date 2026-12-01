@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [Mistral external quality cohort](MISTRAL_PHYSICAL_COHORT.md) is
+closed at the preregistered 16-scope slice. **Do not launch the 2.27 TB
+expansion or redraw the rows:** for Shakespeare the best feasible upper
+bound at the required fidelity is +1.167%, beyond +1%. On four actual
+windows/source, physical vs Q4 PPL was +4.741% WikiText, −0.381%
+Shakespeare; vs archived equal-page fixed bands −0.391%, −1.511%.
+The two caps match exactly on all scores/ranks; raw Q4 rows were checked.
+WSL `qconfirm.935ocF/quality-slice-v1`, worker `9f9721f`, last auditor
+`a83a6dc`. No pending GPU process. Mac independent replay has small
+rounding differences, not different decisions. Next on WSL:
+qualify a physical fixed-band control with actual resident-page reuse on
+the same inputs and budgets, separate from the closed external test.
+
 The [Marian selected-band clock](MARIAN_UNPACK.md) completed all 12
 scopes: 12.41% / 11.08% lower mean vs eager at identical outputs/traffic,
 still 1.72× / 1.70× the static latency. WSL `classic-marian.wPmFHU/wmt-study/unpack-v1`,
@@ -15,9 +28,8 @@ file payload vs 698.914 GB previously. Mac replay matched WSL; all
 1,151 WSL tests passed. No GPU worker left pending. Use
 `qconfirm.935ocF/layer-eight-v2` with admission fix `e4d482f`; preserve
 the failed `layer-eight-v1` attempt (wrong thread count, no admitted row).
-Next on WSL: pre-budget the physical quality cohort against Q4_K_M;
-do not auto-launch a multi-terabyte cohort or substitute WSL Torch
-allocations for a whole-client VRAM measurement.
+The subsequent quality-cohort decision is recorded above. Do not substitute
+WSL Torch allocations for a whole-client VRAM measurement.
 
 The earlier [Marian file-miss follow-up](MARIAN_FETCH_SPLIT.md)
 closed on four fresh traversals. Use `wmt-study/fetch-split-v1/audited-v2.json`:

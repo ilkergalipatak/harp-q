@@ -199,3 +199,13 @@ birebir eşleşti. İstenen dosya verisi 698,91 → 70,98 GB.
 Aynı dört WikiText / dört Shakespeare penceresinde eski Q4_K_M
 karşılaştırması bu yüzden değişmiyor: göreli PPL sırasıyla −%0,76
 ve +%2,51. Her metin kaynağı kendi belirsizliğiyle daha geniş ölçülmeli.
+
+[Ön kayıtlı 64 pencere/kaynak deneyinin](MISTRAL_PHYSICAL_COHORT.md)
+tamamını çalıştırmama kararı aldık. Shakespeare'de 0,0001 nat/token
+sadakat sınırı korunursa Q4_K_M karşısındaki tek yönlü üst sınır en
+iyi durumda +%1,167 oluyor; hedef +%1. Bu, gerçek nüfus kaybının
+%1'den fazla olduğunu kanıtlamaz. İki RAM bütçesinde çalıştırılan
+dörder yeni pencerede göreli PPL WikiText / Shakespeare için dış Q4'e
+karşı +%4,74 / −%0,38; aynı sayıda bandı sabit tutan arşiv referansına
+karşı −%0,39 / −%1,51. Girdiye bağlı seçim için kalite sinyali var;
+dış rakibe genel üstünlük veya fiziksel sabit yola karşı hız kanıtı yok.

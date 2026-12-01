@@ -2,9 +2,9 @@
 
 ## Cross-family evidence gates
 
-- [ ] Freeze two 64-window physical draws; verify against sealed IDs and
+- [x] Freeze two 64-window physical draws; verify against sealed IDs and
   compare the conditional feasibility bound against Q4 without redrawing.
-- [ ] Run the fixed 16-scope slice on WSL GPU 0 and independently replay
+- [x] Run the fixed 16-scope slice on WSL GPU 0 and independently replay
   full-vocabulary losses, page receipts, budget equality and total traffic.
 
 - [x] Recheck dense Mistral's matched external baseline and the archive-only
