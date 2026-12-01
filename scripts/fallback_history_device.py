@@ -8,14 +8,14 @@ import time
 import numpy as np
 import torch
 from transformers.cache_utils import DynamicCache
-from anchor_device import attach_shared
+from anchor_device import CellFused,attach_shared
 from audit_qcompact import LIB
 from audit_qscan import LIB as QUEUE
 from budget_scope import cgroup,save,read_bytes
 from harpq import mixtral_wsl as wsl
 from harpq.anchor_residency import sizes
 from harpq.down_fallback import geometry,wire,unwire
-from harpq.down_generation import MixedReader,load_down,PACK
+from harpq.down_generation import MixedReader,load_down,PACK,FUSED
 from harpq.fallback_history import depth,extents
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
@@ -82,15 +82,33 @@ class Streaming(Packed):
         super().close()
 
 
+class FullUpper(Packed):
+    """Same cache envelopes, no visibility of sparse down sidecars or learned table."""
+    def configure_reader(self,a,idx,gc,rc,reader_args):
+        self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
+        self.baseplan={n:depth(n,full=True) for n in idx};reader_args['reader_type']=MixedReader
+        if (gc,rc)!=admission_limits(2)[:2] or a.table.exists() or (a.leaves/'catalog.json').exists():
+            raise ValueError('full baseline must not see fallback data')
+        self.fullop=CellFused(a.band);self.table_hash=None
+        return gc-(8<<20),rc-(8<<20)
+
+    def linear(self,n,x,prefix):
+        if n not in self.cells:return super().linear(n,x,prefix)
+        buf,d=self.base.acquire(n,x,self.baseplan)
+        if self.gate is not None or d!=depth(n,full=True):raise ValueError('full-control down prefix')
+        return self.fullop(buf,x,4096,14336,d)
+
+
 @torch.inference_mode()
 def run(a):
     a.micro=True;a.mode='scan';a.budget='small';a.placement='row';a.host_gib=2
-    if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[KERNEL,LIB,QUEUE]:raise ValueError('kernels')
+    full=a.mode_name=='full';kernel=FUSED if full else KERNEL
+    if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[kernel,LIB,QUEUE]:raise ValueError('kernels')
     ids=list(map(int,sys.stdin.read(512).split()))
     if len(ids)!=64 or min(ids)<0 or max(ids)>=32000:raise ValueError('64 inputs, no labels')
     idle,layers,idx,maps=setup(a);cg=cgroup(2);cap=admission_limits(2)[2]
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
-    e=Streaming(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
+    e=(FullUpper if full else Streaming)(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     try:
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
@@ -108,12 +126,16 @@ def run(a):
                 any(not z.is_cuda or z.shape!=(1,8,start+count,128) for z in (*cache.key_cache,*cache.value_cache)) or
                 logits.shape!=(count,32000) or not np.isfinite(logits).all()):raise ValueError('incomplete forward')
             for (n,d,f,h),tier in zip(e.base.history,e.base.sources,strict=True):
-                nf,nh=sizes(e.mats[n],depth(n));want=e.base.slots.get(n,('disk',))[0] if start else 'disk'
-                if tier!=want or (d,f,h)!=(depth(n),nf*(tier=='disk'),nh*(tier!='gpu')):raise ValueError('base placement')
+                level=depth(n,full=full);nf,nh=sizes(e.mats[n],level);want=e.base.slots.get(n,('disk',))[0] if start else 'disk'
+                if tier!=want or (d,f,h)!=(level,nf*(tier=='disk'),nh*(tier!='gpu')):raise ValueError('base placement')
             up=np.stack([np.asarray(e.ranked[i]).reshape(count,472) for i in range(32)],axis=1)
             for j in range(count):check_queue(up[j],position_queue(e.queue_bills,32,count,j))
-            if [(i,j) for i,j,*_ in e.calls]!=[(i,j) for i in range(32) for j in range(count)]:raise ValueError('down order')
-            down.append(np.array([z[2] for z in e.calls],'<u2').reshape(32,count,112).transpose(1,0,2))
+            if full:
+                if e.calls:raise ValueError('unexpected down residual request')
+                down.append(np.empty((count,32,0),'<u2'))
+            else:
+                if [(i,j) for i,j,*_ in e.calls]!=[(i,j) for i in range(32) for j in range(count)]:raise ValueError('down order')
+                down.append(np.array([z[2] for z in e.calls],'<u2').reshape(32,count,112).transpose(1,0,2))
             steps.append(dict(start=start,count=count,kv=start+count,ns=elapsed,guest=read_bytes()-io0,
                 row=rows.bytes-before,base=e.base.history.copy(),sources=e.base.sources.copy(),up=e.queue_bills,
                 down=[z[3:] for z in e.calls]))
@@ -126,14 +148,14 @@ def run(a):
             gpu=GPU,idle=idle,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),scope=cg.name,
             host_peak=int((cg/'memory.peak').read_text()),events=events,peak=torch.cuda.max_memory_reserved(),
             pool={k:v.numel() for k,v in e.base.pools.items()},shared_file=shfile,shared_device=shdevice,
-            table=e.table_hash,table_h2d=4096,catalog=a.catalog,kernel=KERNEL,slots=e.base.slots)
+            table=e.table_hash,table_h2d=0 if full else 4096,catalog=None if full else a.catalog,kernel=kernel,slots=e.base.slots)
         if record['peak']>cap or record['host_peak']>2<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full'))
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
     p.add_argument('catalog');a=p.parse_args()

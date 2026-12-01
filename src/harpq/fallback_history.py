@@ -7,10 +7,10 @@ def leaf_size(path):
     if size!=12288+224*65536:raise ValueError('incomplete or oversized MBL1')
     return size
 
-def depth(n):
+def depth(n,*,full=False):
     m=re.fullmatch(r'model\.layers\.(\d+)\.(mlp\.(?:up|gate|down)_proj|self_attn\.[qkvo]_proj)',n)
     if not m or not 0<=int(m[1])<32:raise ValueError('not a Mistral projection')
-    if m[2]=='mlp.down_proj':return 3 if int(m[1]) in (1,24,29,30) else 2
+    if m[2]=='mlp.down_proj':return (3 if int(m[1]) in (1,24,29,30) else 2)+int(full)
     if m[2]=='mlp.up_proj':return 2
     return 3 if m[2]=='mlp.gate_proj' else 4
 

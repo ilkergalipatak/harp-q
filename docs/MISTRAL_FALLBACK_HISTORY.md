@@ -39,3 +39,12 @@ the four self-fed positions. Expect max per-position RMS logit error
 Also compare the replay's own proposed addresses to the supplied
 addresses (descriptive, no forcing in the serving worker). This conditional
 test isolates arithmetic and cannot replace the natural-route primary.
+
+If both arms pass these checks, add a descriptive same-cap comparator
+on the identical 16+48+4 schedule: full final down stage through the
+qualified fused full-MC1 operator; no down-sidecar reads or table upload.
+Keep up quota, gates, attention, embedding and both cache sizes fixed;
+derive slots anew for the larger down payloads. Count actual warm and
+cold bytes (not traffic projected from deleting half a matrix). Compare
+NLL only on the matched 64 targets. One fixed-order run per arm is
+not a crossover speed result or an external Q4 comparison.

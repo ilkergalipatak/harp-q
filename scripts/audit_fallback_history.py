@@ -9,6 +9,7 @@ from audit_qcompact import MANIFEST
 from harpq import qlang
 from harpq.anchor_residency import choose_slots,sizes
 from harpq.down_fallback import geometry,wire
+from harpq.down_generation import FUSED
 from harpq.fallback_history import depth,extents,fidelity
 from harpq.lazy_experts import bound_bytes
 from harpq.micro_prefill import position_queue
@@ -30,9 +31,11 @@ def read(path,pin,limit=1<<20):return json.loads(bound_bytes(path,pin,limit))
 
 def one(arm,r,root,ids,idx,slots,ref):
     verify_admission(GPU,r['idle']);g,h,cap=admission_limits(2)
-    if (r['gpu'],r['arm'],r['catalog'],r['kernel'],r['table_h2d'])!=(GPU,arm,CAT,KERNEL,4096):
+    full=arm=='full'
+    if (ref is None)!=full or (r['gpu'],r['arm'],r['catalog'],r['kernel'],r['table_h2d'])!=(
+        GPU,arm,None if full else CAT,FUSED if full else KERNEL,0 if full else 4096):
         raise ValueError('wrong worker')
-    table=TABLE if arm=='learned' else sha256(wire({d:geometry(d)[0] for d in (2,3)})).hexdigest()
+    table=None if full else TABLE if arm=='learned' else sha256(wire({d:geometry(d)[0] for d in (2,3)})).hexdigest()
     pools={tier:sum(s for t,_,s in slots.values() if t==tier) for tier in ('gpu','ram')}
     if (r['table']!=table or r['slots']!={k:list(v) for k,v in slots.items()} or r['pool']!=pools or
         not 0<pools['gpu']<=g-(8<<20) or not 0<pools['ram']<=h-(8<<20) or
@@ -41,7 +44,7 @@ def one(arm,r,root,ids,idx,slots,ref):
     with np.load(BytesIO(bound_bytes(root/'outputs.npz',r['out'],32<<20)),allow_pickle=False) as z:
         logits,up,down=[z[k] for k in ('logits','up','down')]
     if (logits.shape!=(68,32000) or logits.dtype!=np.float32 or not np.isfinite(logits).all() or
-        up.shape!=(68,32,472) or down.shape!=(68,32,112) or up.dtype!=np.uint16 or down.dtype!=np.uint16 or
+        up.shape!=(68,32,472) or down.shape!=(68,32,0 if full else 112) or up.dtype!=np.uint16 or down.dtype!=np.uint16 or
         not np.array_equal(up.reshape(68,32,59,8)%8,np.broadcast_to(np.arange(8),(68,32,59,8))) or
         np.any(np.diff(up.reshape(68,32,59,8).astype('i4'),axis=3)!=1)):
         raise ValueError('incomplete trajectory or groups')
@@ -56,12 +59,13 @@ def one(arm,r,root,ids,idx,slots,ref):
             st['guest']<0 or [x[0] for x in st['base']]!=order):raise ValueError('forward mismatch')
         file=h2d=st['row']
         for row,tier in zip(st['base'],st['sources'],strict=True):
-            n,d,rf,rh=row;f,b=sizes(idx[n],depth(n));want=slots.get(n,('disk',))[0] if t else 'disk'
-            if (tier,d,rf,rh)!=(want,depth(n),f*(want=='disk'),b*(want!='gpu')):raise ValueError('base bill')
+            n,d,rf,rh=row;level=depth(n,full=full);f,b=sizes(idx[n],level);want=slots.get(n,('disk',))[0] if t else 'disk'
+            if (tier,d,rf,rh)!=(want,level,f*(want=='disk'),b*(want!='gpu')):raise ValueError('base bill')
             file+=rf;h2d+=rh
-        if len(st['down'])!=32*c:raise ValueError('missing down requests')
+        if len(st['down'])!=(0 if full else 32*c):raise ValueError('missing or extra down requests')
         for j in range(c):
             f,h,_=check_queue(up[t+j],position_queue(st['up'],32,c,j));file+=f;h2d+=h
+            if full:continue
             for i in range(32):
                 reads=extents(down[t+j,i].tolist());nr,rf,rh=st['down'][i*c+j]
                 if (nr,rf,rh)!=(len(reads),sum(z for _,z in reads),4096+112*65536):
@@ -69,11 +73,11 @@ def one(arm,r,root,ids,idx,slots,ref):
                 file+=rf;h2d+=rh;selected_down+=112
         by_step.append([file,h2d]);wall.append(st['ns']/1e6)
     losses=token_losses(logits[None,:64],ids[None,1:])[0]
-    err=fidelity(losses,ref);decode=by_step[1:49]
+    err=None if full else fidelity(losses,ref);decode=by_step[1:49]
     if len(set(map(tuple,decode)))!=1:raise ValueError('expected warm fixed-quota bytes')
     return dict(fidelity=err,suffix_nll=float(losses[16:].mean()),prefill_nll=float(losses[:16].mean()),
         prefill_file_h2d=by_step[0],warm_file_h2d=decode[0],history_file_h2d=np.sum(by_step,axis=0).tolist(),
-        shared_startup_file_device=[r['shared_file'],r['shared_device']],table_startup_h2d=4096,
+        shared_startup_file_device=[r['shared_file'],r['shared_device']],table_startup_h2d=r['table_h2d'],
         warm_mean_p95_ms=[float(np.mean(wall[1:49])),float(np.percentile(wall[1:49],95))],
         free_predictions=predictions[64:],first_free_input=predictions[63],down_packets=selected_down,
         host_peak=r['host_peak'],reserved_peak=r['peak'],output_sha=r['out']),losses

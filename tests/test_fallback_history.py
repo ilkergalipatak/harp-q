@@ -20,6 +20,11 @@ class CompactHistory(unittest.TestCase):
         self.assertEqual(depth('model.layers.4.mlp.up_proj'),2)
         with self.assertRaises(ValueError):depth('model.layers.33.mlp.down_proj')
 
+    def test_full_baseline_only_promotes_the_down_stage(self):
+        self.assertEqual(depth('model.layers.24.mlp.down_proj',full=True),4)
+        self.assertEqual(depth('model.layers.0.mlp.down_proj',full=True),3)
+        self.assertEqual(depth('model.layers.24.mlp.gate_proj',full=True),3)
+
     def test_extents_require_exact_quota_and_never_charge_holes(self):
         ids=list(range(56))+list(range(112,168))
         self.assertEqual(extents(ids),[(0,12288),(12288,56*65536),(12288+112*65536,56*65536)])
