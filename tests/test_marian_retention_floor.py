@@ -4,12 +4,13 @@ import unittest
 from harpq.marian_band_cache import FRAME_PAIR,CODE
 
 
-def exact(trace,cap):
+def exact(trace,cap,bypass=True):
     @lru_cache(None)
     def solve(i,state):
         if i==len(trace):return 0
         b=trace[i];pool=sorted(set(state)|{b})
-        return (b not in state)+min(solve(i+1,s) for s in combinations(pool,min(cap,len(pool))))
+        return (b not in state)+min(solve(i+1,s) for s in combinations(pool,min(cap,len(pool)))
+                                    if bypass or b in s)
     return solve(0,())
 
 
@@ -20,6 +21,14 @@ class Retention(unittest.TestCase):
             for cap in range(4):
                 self.assertEqual(minimum(seq,cap),exact(seq,cap))
         self.assertEqual(minimum([0,1,0],1),2)  # must bypass band 1
+
+    def test_compulsory_slot_fill_excludes_incoming_band_from_victims(self):
+        from harpq.marian_retention_floor import minimum
+        for seq in product(range(3),repeat=5):
+            for cap in (1,2,3):
+                self.assertEqual(minimum(seq,cap,bypass=False),exact(seq,cap,False))
+        self.assertEqual(minimum([0,1,0],1,bypass=False),3)
+        with self.assertRaises(ValueError):minimum([0],0,bypass=False)
 
     def test_pair_orders_tail_and_layer_isolation(self):
         from harpq.marian_retention_floor import floors
