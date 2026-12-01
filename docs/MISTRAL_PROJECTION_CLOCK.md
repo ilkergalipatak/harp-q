@@ -26,3 +26,31 @@ subphase. Call a family dominant only if its signed contribution is at
 least half the positive wall gap in **both** orders. Otherwise keep
 the attribution open. No production optimization or new timing claim
 based on this instrumented short history alone.
+
+## Result: down projections dominate both orderings
+
+Existing Mistral-7B-v0.1 packages, Windows/WSL2 ext4, RTX 4090 GPU 0,
+driver 610.88; four fresh 2 GiB/no-swap processes, CUDA allocator cap
+1,728 MiB, batch one. All 3,072,000 logits, all selections and byte
+receipts match the sealed trajectory for each arm. In each of the 36
+forwards the 224 host intervals and the residual close to wall time.
+
+| Block | Q/F mean, ms | Q−F wall | Down | Up | Gate | Attention | Outside |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Q then F | 2485.50 / 2061.66 | +423.84 | +408.20 | +105.80 | −23.05 | −65.75 | −1.37 |
+| F then Q | 2491.97 / 2042.04 | +449.92 | +412.80 | +111.87 | −16.23 | −58.26 | −0.25 |
+
+Signed host milliseconds per measured token; rounding may affect totals.
+For down projections, base read calls favor Q: 395.50 vs 537.29 ms,
+394.67 vs 534.60 ms respectively. The part of the enclosing down call
+**outside base acquisition** costs Q an extra 550.91 / 553.58 ms. That
+part includes ranking, selected reads and verification, staging, launch
+and any GPU wait visible to the CPU. Do not assign the entire amount to
+ranking or assume all of it can be hidden. Subsequent GPU work may surface
+at a different call. A separate [order intervention](MISTRAL_RANK_OVERLAP.md)
+tests one specific dependency on actual activations.
+
+Recovery: `full-history-v1/decode-queue-v1/projection-clock-v1`.
+`scripts/audit_projection_clock.py OLD_DECODE_QUEUE_ROOT PROFILE_ROOT
+FOUR_SHAS` in chronological Q,F,F,Q order. Mac replay of all records and
+raw arrays is byte-identical. Source `17008b7`; [hashes](evidence/mistral-projection-clock.sha256).
