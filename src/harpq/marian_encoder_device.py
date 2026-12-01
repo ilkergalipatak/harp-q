@@ -1,4 +1,10 @@
 """One immutable block, private to one Marian model and CUDA stream."""
+from .marian_encoder_host import visit_pattern
+
+
+def lower_schedule(i):
+    if type(i)!=int or i not in (0,1):raise ValueError('unexpected lower cap period')
+    return 320,i==1
 
 
 class DeviceBlock:
@@ -26,7 +32,7 @@ def mixed_trace(source,payload,frame):
     return events,blocks
 
 
-def summarize_rows(rows,parent,payload,frame):
+def summarize_rows(rows,parent,payload,frame,*,kept=True):
     """Use only completed sources; the caller separately verifies completion or OOM."""
     reads=uploads=guest=guest_decode=hits=0
     pointer=None
@@ -35,13 +41,19 @@ def summarize_rows(rows,parent,payload,frame):
         flow=row['flow']
         if any(row[k]!=ref[k] for k in ('id','sha','file_h2d')):
             raise ValueError('different panel, full scores or decoder traffic')
-        events,blocks=mixed_trace(j,payload,frame)
-        addr,size=flow['device_after_decode']
+        if kept:
+            events,blocks=mixed_trace(j,payload,frame)
+            addr,size=flow['device_after_decode']
+            if type(addr)!=int or addr<=0 or size!=payload or (pointer is not None and addr!=pointer):
+                raise ValueError('changed device slot')
+            pointer=addr
+        else:
+            events=visit_pattern('bypass',j,frame)
+            blocks=[[i,f,payload] for i,f,_ in events]
+            if 'device_after_decode' in flow:raise ValueError('undeclared persistent encoder')
         if (flow['host']!=events or flow['encode']!=blocks or flow['decode'] or flow['arena_after']!=0
-                or flow['guest_encode']<sum(x[1] for x in blocks) or flow['guest_decode']<row['file_h2d'][0]
-                or type(addr)!=int or addr<=0 or size!=payload or (pointer is not None and addr!=pointer)):
+                or flow['guest_encode']<sum(x[1] for x in blocks) or flow['guest_decode']<row['file_h2d'][0]):
             raise ValueError('incorrect source, retained backing, file bytes or device upload')
-        pointer=addr
         reads+=sum(f>0 for _,f,_ in blocks);uploads+=sum(n>0 for _,_,n in blocks)
         hits+=sum(tag==-2 for _,_,tag in events)
         guest+=flow['guest_encode'];guest_decode+=flow['guest_decode']

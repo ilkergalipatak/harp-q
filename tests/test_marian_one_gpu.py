@@ -5,6 +5,22 @@ from harpq.marian_encoder_device import DeviceBlock, mixed_trace
 
 
 class OneGpuBlock(unittest.TestCase):
+    def test_lower_cap_uses_host_only_then_device_with_no_extra_capacity(self):
+        from harpq.marian_encoder_device import lower_schedule,summarize_rows
+        self.assertEqual([lower_schedule(i) for i in range(2)],[(320,False),(320,True)])
+        with self.assertRaises(ValueError):lower_schedule(2)
+        rows=[];parent=[]
+        for j in range(2):
+            ref=dict(id=j,sha='ref',file_h2d=[2,3]);parent.append(ref)
+            events=[[i,0 if j and i%2==0 else 4,i//2 if i%2==0 else -1] for i in range(6)]
+            flow=dict(host=events,encode=[[i,f,3] for i,f,_ in events],decode=[],arena_after=0,
+                      guest_encode=sum(x[1] for x in events),guest_decode=2)
+            rows.append(dict(**ref,flow=flow))
+        out=summarize_rows(rows,parent,3,4,kept=False)
+        self.assertEqual((out['reads'],out['uploads'],out['gpu_hits']),(9,12,0))
+        rows[-1]['flow']['device_after_decode']=[4096,3]
+        with self.assertRaises(ValueError):summarize_rows(rows,parent,3,4,kept=False)
+
     def test_two_sources_reuse_only_one_authenticated_block(self):
         tier=HostRecords('bypass',[bytearray(4) for _ in range(3)])
         kept=DeviceBlock(); staging=bytearray(4); scratch=bytearray(3)

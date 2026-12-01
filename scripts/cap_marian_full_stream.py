@@ -11,7 +11,7 @@ from budget_scope import cgroup
 from harpq.integrity import sha256_file
 from harpq.marian_capacity import cap_schedule, fingerprint, validate_admission
 from harpq.marian_encoder_host import HostRecords, POLICIES, visit_pattern
-from harpq.marian_encoder_device import DeviceBlock, mixed_trace
+from harpq.marian_encoder_device import DeviceBlock, lower_schedule, mixed_trace
 from harpq.marian_encoder_stream import layout, shapes
 from harpq.marian_full_stream import ME1, META, WMT_VIEW, blind_sources
 from marian_encoder_stage import checksum
@@ -42,10 +42,12 @@ def run(a):
     from transformers import MarianConfig
     from harpq import mixtral_wsl as wsl
     mixed=getattr(a,'one_gpu',False)
-    tier_study=getattr(a,'host_tier',False) or mixed
+    lower=getattr(a,'lower_pair',False)
+    tier_study=getattr(a,'host_tier',False) or mixed or lower
     mode,mib=('stream',336) if tier_study else cap_schedule(a.period)
+    if lower:mib,mixed=lower_schedule(a.period)
     require(a.mode==mode and (not tier_study or a.period in range(3)),'wrong capacity period')
-    require(not mixed or a.period==0,'wrong retained block period')
+    require(lower or not mixed or a.period==0,'wrong retained block period')
     cg=cgroup(4);m=read(a.me1/'manifest.json',ME1);meta=read(a.out/'meta.json',META)
     seal=read(a.six/'core/seal.json',SEAL);config=a.me1/'config.json'
     view=read(a.wmt,WMT_VIEW);inputs=blind_sources(view['rows'])
@@ -64,7 +66,7 @@ def run(a):
         try:
             net,projs,tied,unpack=setup(a,mode,meta,seal,cfg)
             if tier_study:
-                tier,retained=host_tier(torch,'bypass' if mixed else POLICIES[a.period])
+                tier,retained=host_tier(torch,'bypass' if mixed or lower else POLICIES[a.period])
             for j,src in enumerate(inputs):
                 at='source'
                 row,flow=translate(net,projs,src,cfg,mode=='stream',a,m,crc,mark,tier,device)
@@ -86,7 +88,7 @@ def run(a):
     events=dict(l.split() for l in (cg/'memory.events').read_text().splitlines())
     require(events['oom']==events['oom_kill']=='0','host OOM')
     extra={} if tier is None else dict(policy=tier.policy,retained=retained,arenas=tier.arenas)
-    if mixed:extra['retained_block']=1
+    if mixed or lower:extra['retained_block']=1 if mixed else None
     return dict(**extra,proof=proof,mode=mode,period=a.period,rows=rows,vocab=tied,scope=cg.name,
                 meta=META,view=WMT_VIEW,me1=ME1,cap=int((cg/'memory.max').read_text()),
                 swap=int((cg/'memory.swap.max').read_text()),host_peak=int((cg/'memory.peak').read_text()),
@@ -109,4 +111,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('resident','stream'))
     for k in ('six','me1','out','lib','unpack','wmt'):p.add_argument(k,type=Path)
     p.add_argument('period',type=int);p.add_argument('--host-tier',action='store_true');p.add_argument('--one-gpu',action='store_true')
+    p.add_argument('--lower-pair',action='store_true')
     print(json.dumps(run(p.parse_args()),sort_keys=True,allow_nan=False))
