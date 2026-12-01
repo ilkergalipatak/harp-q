@@ -126,3 +126,6 @@ strictly below zero; both full-history mean deltas must be nonpositive.
 Show prefill separately. Do not change gates or select W8 using this panel.
 A pass warrants a matched-history check, **not** an external quality,
 memory, or speed claim. No WMT or reserve files, no downloads.
+Secondary only: display the already sealed resident llama.cpp Q4_K_M
+losses on those exact IDs. Q4 is not a same-stage-byte W6 control and
+cannot convert a failed primary comparison into a pass.
