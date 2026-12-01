@@ -447,6 +447,7 @@ if __name__=="__main__":
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
     p.add_argument("--two-ready",choices=('paired','serial'))
     p.add_argument("--delay-second",action='store_true')
+    p.add_argument("--mixed-position",action='store_true')
     p.add_argument("--pair-norm-probe",action="store_true")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--causal-block64",action="store_true")

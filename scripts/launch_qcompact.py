@@ -56,6 +56,9 @@ def launch(a):
     live=getattr(a,'mc1_live_rows',False)
     mid=getattr(a,'mc1_midpoint',False)
     delayed=getattr(a,'delay_second',False)
+    mixed=getattr(a,'mixed_position',False)
+    if mixed and not (delayed and mid and down and a.two_ready=='qualify'):
+        raise ValueError('mixed positions currently require delayed MC1 qualification')
     if delayed and not (down and mid and a.two_ready in ('qualify','clock')):
         raise ValueError('delayed release requires the registered MC1 midpoint pair')
     if mid and (not down or live or downrank or not a.quality_panels):
@@ -118,6 +121,15 @@ def launch(a):
                 from harpq.mc1_delayed import SCREEN
                 q=json.loads(bound_bytes(downroot/'two-ready-mid-v1/delay-screen.json',SCREEN,65536))
                 if not q['advance']:raise ValueError('offset-2 traffic screen not admitted')
+                if mixed:
+                    from harpq.mc1_mixed_position import SCREEN as MIXED_SCREEN
+                    from screen_mc1_mixed_position import screen
+                    study=downroot/'two-ready-mid-v1/clock-late-v1'
+                    evidence=json.loads(bound_bytes(study/'mixed-screen.json',MIXED_SCREEN,1<<20))
+                    if not evidence['advance'] or evidence!=screen(root,study,downroot):
+                        raise ValueError('mixed-position screen did not reproduce')
+                    with (a.study/'mixed-screen.json').open('xb') as dest:
+                        dest.write(bound_bytes(study/'mixed-screen.json',MIXED_SCREEN,1<<20))
         else:_,_,prompts,prior=pair_reference(root,systems_history)
         pair_prompts=[prompts[k] for k in ('wiki','play')]
         if pair=='clock':
@@ -182,7 +194,7 @@ def launch(a):
         from harpq.page_clamp import JOBS
         jobs=[(f'g2-{arm}-{key}',"small","scan",0,"row") for arm,key in JOBS]
     elif pair:
-        jobs=[(f'g{g}-p{j}-{arm}',"small","scan",int(rev),"row") for j,(g,arm,rev) in enumerate(schedule(pair=='clock'))]
+        jobs=[(f'g{g}-p{j}-{arm}',"small","scan",int(rev),"row") for j,(g,arm,rev) in enumerate(schedule(pair=='clock' or mixed))]
     elif wire:
         jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if teacher or free or a.mode=="prompt-wire"]
         if not prefix_only:
@@ -280,7 +292,9 @@ def launch(a):
         if pair:
             arm=tag.rsplit('-',1)[1];cmd+=['--two-ready',arm];argv+=['--two-ready',arm]
             if down:argv+=['--mc1-down-kernel',downlib,'--own-wire','--layer-prefill']
-            if delayed:argv+=['--delay-second']
+            if delayed:
+                argv+=['--delay-second']
+                if mixed:argv+=['--mixed-position']
             elif pair=='qualify' and arm=='paired':argv+=['--pair-norm-probe']
             stream={'input':encode_pair(pair_prompts[::-1] if j else pair_prompts).encode('ascii')}
         elif teacher:
@@ -354,6 +368,7 @@ if __name__=="__main__":
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
     p.add_argument("--delay-second",action='store_true')
+    p.add_argument("--mixed-position",action='store_true')
     p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")
     p.add_argument("--systems-replication",action="store_true",help="use the fixed second single-request systems pair")
     p.add_argument("--free-rank-witness",action="store_true",help="two isolated Shakespeare runs, positions 28/29 only")

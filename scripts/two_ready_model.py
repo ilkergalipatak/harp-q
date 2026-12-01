@@ -37,7 +37,10 @@ class ReadyProjector:
         self.gates=None;self.records={};self.e.begin()
 
     def linear(self,n,x,prefix):
-        e=self.e;i=int(n.split('.')[2]);lanes=x.split(1);buf,d=e.base.acquire(n,x,prefix)
+        return torch.cat(self.project_lanes(n,x.split(1),prefix))
+
+    def project_lanes(self,n,lanes,prefix):
+        e=self.e;i=int(n.split('.')[2]);buf,d=e.base.acquire(n,lanes[0],prefix)
         if d!=prefix[n]:raise ValueError('incomplete mandatory prefix')
         if not n.endswith('.up_proj'):
             if self.gates is not None:raise ValueError('unconsumed gate')
@@ -48,7 +51,7 @@ class ReadyProjector:
                     e.down_calls.append([i,d])
             else:ys=[e.base.op(buf,a,*e.base.index[n]['shape'],d) for a in lanes]
             if n.endswith('.gate_proj'):self.gates=(i,[torch.nn.functional.silu(y) for y in ys])
-            return torch.cat(ys)
+            return ys
         if d!=2 or self.gates is None or self.gates[0]!=i:raise ValueError('missing actual W4 parent or gate')
         out=[];record=[];gates=self.gates[1];self.gates=None
         for a,g in zip(lanes,gates,strict=True):
@@ -61,4 +64,4 @@ class ReadyProjector:
             out.append(torch.cat(ys,1).index_select(-1,e.inv[i]))
             record.append((np.stack(ranks),bills,e.queue_bills[start:]))
         self.records[i]=record
-        return torch.cat(out)
+        return out

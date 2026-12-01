@@ -17,9 +17,13 @@ def admit_delayed_clock(root,down,path,pin):
     require(prior['advance'] and prior==report(root,expected,RECEIPTS,mc1_down=down,delayed=True))
 
 
-def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=False):
+def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=False,mixed=False):
     clock=gate is not None
     horizon=4 if mc1_down else 16
+    if mixed:
+        from harpq.mc1_mixed_position import MixedPosition,SCREEN as MIXED_SCREEN,check_layers
+        require(delayed and mc1_down and not clock)
+        proposed=read(study/'mixed-screen.json',MIXED_SCREEN)['tapes']
     if delayed:
         from harpq.mc1_delayed import LateLanes,SCREEN,compare_bills,verify
         require(mc1_down)
@@ -36,7 +40,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
         qual=root/('two-ready-systems-v1' if systems_history else 'two-ready-v2')
         require_qualification(read(qual/'result.json',gate),prior=history)
     prior=ledger(old/'receipts.sha256',ref['ledger'])
-    receipts=ledger(study/'receipts.sha256',pin);jobs=schedule(clock)
+    receipts=ledger(study/'receipts.sha256',pin);jobs=schedule(clock or mixed)
     tags=[f'g{g}-p{j}-{p}' for j,(g,p,_) in enumerate(jobs)]
     require(set(receipts)=={t+'/'+s+'.json' for t in tags for s in ('scope-start','scope-end','stream','result')})
     keys=['wiki','play']
@@ -47,7 +51,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
         require(verify_scope(start,stop,g,previous,seen)=='finished' and stop['peak']<=g<<30 and
                 start['begin']<=w['launch']<=w['events'][0][1]<=w['events'][-1][1]<=stop['end'])
         previous=stop['end'];seen.add(stop['scope'])
-        tm=verify(w,wire,policy) if delayed else event_clock(wire,w['events'],policy,w['launch'],horizon=horizon)
+        tm=verify(w,wire,policy,mixed=mixed) if delayed else event_clock(wire,w['events'],policy,w['launch'],horizon=horizon)
         require(w['scores']==tm and w['rc']==0 and w['request']==wire)
         if delayed and clock:
             from harpq.mc1_late_clock import timing
@@ -78,13 +82,18 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
                                rank_diff=int(np.count_nonzero(c[:common]!=p[:common])),common=common,
                                max_abs=float(np.max(np.abs(x[:common]-y[:common])))))
         warm,sources=mandatory_tables(cold,*admission_limits(g)[:2]);require(len(cold)==224)
-        m=LateLanes(raw[0]) if delayed else Lanes(raw,horizon=horizon)
+        m=(MixedPosition(raw[0]) if mixed else LateLanes(raw[0])) if delayed else Lanes(raw,horizon=horizon)
+        measured=[]
         total=[0,0];base_sum=[0,0];optional=0;embedding=0;guest=0;calls=0
         for j,step in enumerate(r['steps']):
             if delayed and m.prompts[1] is None and len(m.tokens[0])==2:m.admit(raw[1])
             ready=m.next(policy);lanes=step['lanes'];ids=step['inputs']
             require(ready and ready==list(zip(lanes,ids,strict=True)) and step['row']==sum(map(len,ids))*8192 and
                     step['base']==(warm if j else cold) and step['sources']==(sources if j else ['disk']*224))
+            if mixed and len(lanes)==2:
+                check_layers(step['attention_lengths'],list(map(len,ids)),step['kv'])
+            else:require('attention_lengths' not in step)
+            if mixed:measured.append([[i,len(s),end-len(s),end] for i,s,end in zip(lanes,ids,step['kv'],strict=True)])
             b=list(map(sum,zip(*[v[2:] for v in step['base']])));p=0
             if mc1_down:calls+=check_lane_calls(step['mc1_calls'],len(lanes))
             for lane,ids_lane,t,q,kv in zip(lanes,ids,step['emitted'],step['queues'],step['kv'],strict=True):
@@ -110,7 +119,23 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
             guest=guest,torch_peak=r['torch_peak'],host_peak=stop['peak'],
             timing={k:v for k,v in tm.items() if k!='tokens'} if clock else None)
         if mc1_down:periods[tag]['mc1_projections']=calls
+        if mixed:
+            periods[tag]['geometry']=measured
+            if policy=='paired':
+                expected=proposed[tag]
+                require((measured,total,optional,embedding)==(expected['geometry'],expected['file_h2d'],
+                        expected['private_refinement_page_bytes'],expected['row_bytes']))
     passed=all(all(v['exact']) for v in periods.values())
+    if mixed:
+        reuse={}
+        for g in (2,4):
+            for order in (keys,keys[::-1]):
+                arms=[next(v for k,v in periods.items() if k.startswith(f'g{g}-') and k.endswith('-'+p)
+                           and v['order']==order) for p in ('serial','paired')]
+                reuse[f'{g}-{order[0]}']=compare_bills(*arms,forecast['caps'][str(g)]['offsets'])
+        return dict(ledger=pin,screen=MIXED_SCREEN,prior=history,pack=PACK,fused=FUSED,clock=False,
+                    release_after=2,horizon=4,physical_exact=passed,periods=periods,reuse=reuse,
+                    advance=passed and all(v['advance'] for v in reuse.values()))
     if delayed and clock:
         from harpq.mc1_late_clock import gate as clock_gate
         caps={}
@@ -144,5 +169,6 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('study',type=Path)
     p.add_argument('pin');p.add_argument('--gate');p.add_argument('--systems-history')
-    p.add_argument('--mc1-down',type=Path);p.add_argument('--delayed',action='store_true');a=p.parse_args()
+    p.add_argument('--mc1-down',type=Path);p.add_argument('--delayed',action='store_true')
+    p.add_argument('--mixed',action='store_true');a=p.parse_args()
     print(json.dumps(report(**vars(a)),allow_nan=False,sort_keys=True))

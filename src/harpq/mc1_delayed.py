@@ -47,9 +47,14 @@ class LateLanes(Lanes):
         return ready
 
 
-def verify(raw,wire,policy):
+def verify(raw,wire,policy,*,mixed=False):
     """Check both actual writes, model acknowledgements, and every live output in order."""
-    prompts=decode_pair(wire);m=LateLanes(prompts[0]);writes=raw['writes'];events=iter(raw['events'])
+    prompts=decode_pair(wire)
+    if mixed:
+        from .mc1_mixed_position import MixedPosition
+        m=MixedPosition(prompts[0])
+    else:m=LateLanes(prompts[0])
+    writes=raw['writes'];events=iter(raw['events'])
     if raw['request']!=wire or raw['rc']!=0 or len(writes)!=2:raise ValueError('unfinished exchange')
     child=parent=raw['launch']
     def take():
@@ -72,10 +77,10 @@ def verify(raw,wire,policy):
         if m.prompts[1] is None and len(m.tokens[0])==2:
             check_ack(1);m.admit(prompts[1])
     if next(events,None) is not None or list(map(len,m.tokens))!=[4,4]:raise ValueError('wrong horizon')
-    return dict(tokens=m.tokens,release_after=2)
+    return dict(tokens=m.tokens,release_after=2,**({'mixed':True} if mixed else {}))
 
 
-def observe(argv,wire,policy):
+def observe(argv,wire,policy,*,mixed=False):
     prompts=decode_pair(wire);raw=dict(request=wire,launch=time.monotonic_ns(),writes=[],events=[])
     with subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         def send(i):
@@ -98,7 +103,7 @@ def observe(argv,wire,policy):
             raw['rc']=p.wait()
         except BaseException:
             p.kill();raise
-    if not raw['rc']:raw['scores']=verify(raw,wire,policy)
+    if not raw['rc']:raw['scores']=verify(raw,wire,policy,mixed=mixed)
     return raw
 
 

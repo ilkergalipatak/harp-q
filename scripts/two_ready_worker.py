@@ -25,7 +25,9 @@ def run(a,Packed):
     if a.delay_second:
         from harpq.mc1_delayed import LateLanes,ack,receive
         if not mc1 or a.pair_norm_probe:raise ValueError('unregistered late admission')
-        first=receive(sys.stdin,0);requests=LateLanes(first);print(ack(0,first),time.monotonic_ns(),flush=True)
+        from harpq.mc1_mixed_position import MixedPosition
+        first=receive(sys.stdin,0);requests=(MixedPosition if a.mixed_position else LateLanes)(first)
+        print(ack(0,first),time.monotonic_ns(),flush=True)
     else:requests=Lanes(decode_pair(sys.stdin.read(1024)),horizon=4 if mc1 else 16)
     idle,layers,idx,maps=setup(a);_,_,cap=capacity('small','row')
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
@@ -55,19 +57,32 @@ def run(a,Packed):
                 if mc1:e.down_calls.clear()
                 ids=[v for _,v in active]
                 z=np.frombuffer(b''.join(rows.read(t) for v in ids for t in v),dtype='<u2').copy()
-                x=torch.from_numpy(z).view(torch.bfloat16).cuda().float().reshape(len(active),count,4096)
-                kv=LaneKV([caches[i] for i in idxs])
-                y=net(inputs_embeds=x,past_key_values=kv,use_cache=True)
-                if y.past_key_values is not kv or state.names!=order or set(proj.records)!=set(range(32)):
+                x=torch.from_numpy(z).view(torch.bfloat16).cuda().float();geometry=None
+                if a.mixed_position and len(active)==2:
+                    from harpq.mc1_unpadded import forward
+                    from harpq.mc1_mixed_position import check_layers
+                    widths=list(map(len,ids))
+                    xs=[u.unsqueeze(0) for u in x.reshape(-1,4096).split(widths)]
+                    def project(module,lanes):
+                        state.names.append(module.name)
+                        return proj.project_lanes(module.name,lanes,state.prefix)
+                    scores,geometry=forward(net,project,xs,[caches[i] for i in idxs])
+                    check_layers(geometry,widths,[caches[i].get_seq_length() for i in idxs])
+                    predicted=torch.stack([s[-1] for s in scores]).argmax(-1).tolist()
+                else:
+                    kv=LaneKV([caches[i] for i in idxs])
+                    y=net(inputs_embeds=x.reshape(len(active),count,4096),past_key_values=kv,use_cache=True)
+                    if y.past_key_values is not kv:raise ValueError('cache replacement')
+                    scores=y.logits;predicted=scores[:,-1].argmax(-1).tolist()
+                if state.names!=order or set(proj.records)!=set(range(32)):
                     raise ValueError('wrong graph or KV')
-                predicted=y.logits[:,-1].argmax(-1).tolist()
                 for i,t in zip(idxs,predicted,strict=True):
                     requests.accept(i,t);print('TOKEN',i,len(requests.tokens[i])-1,t,time.monotonic_ns(),flush=True)
                 base=list(map(sum,zip(*[v[2:] for v in e.base.history])))
                 if base!=expected_step(e.mats,e.baseplan,e.base.slots,bool(steps)):raise ValueError('wrong mandatory bill')
                 trace=[];lengths=[]
                 for j,i in enumerate(idxs):
-                    logits[i].extend(y.logits[j].cpu().numpy().copy())
+                    logits[i].extend(scores[j].cpu().numpy().copy())
                     rec=[proj.records[l][j] for l in range(32)]
                     choices[i].extend(np.stack([p[0] for p in rec],axis=1))
                     trace.append([q for _,_,b in rec for q in b])
@@ -80,6 +95,7 @@ def run(a,Packed):
                     raise ValueError('KV aliases across requests')
                 steps.append(dict(lanes=idxs,inputs=ids,emitted=predicted,kv=lengths,base=e.base.history.copy(),
                                   sources=e.base.sources.copy(),queues=trace,row=rows.bytes-before,guest=read_bytes()-io))
+                if geometry is not None:steps[-1]['attention_lengths']=geometry
                 if mc1:
                     from harpq.down_generation import check_lane_calls,FUSED,PACK
                     check_lane_calls(e.down_calls,len(active))
