@@ -8,6 +8,15 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
 
+At [post-first-token arrival](GRANITE_STAGGERED.md) Granite saved real
+file/H2D bytes in both budgets, but wide throughput lost in one order
+and mean/p95 ongoing ITL rose. For a single request, [certified-reader
+profiling](GRANITE_CERT_PHASES.md) puts direct pread at 28.40% / 26.99%
+of continuation time. Next, trial one same-layer **already selected**
+expert's raw read in parallel with current-expert work, with the existing
+integrity, fallback and memory gates. Do not count this time share as
+realized speedup or change the quality decoder.
+
 Latest WSL2 wave, one RTX 4090 only: the [Granite decode clock](GRANITE_CERT_CLOCK.md)
 passed both budgets (~46% lower mean at unchanged precision, scores and
 traffic vs the previous **internal** reader). The [Marian phase diagnostic](MARIAN_PHASES.md)

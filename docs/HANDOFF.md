@@ -46,12 +46,18 @@ comparator and normal serving path unchanged.
 The [actual-slot Marian floor](MARIAN_CACHE_HEADROOM.md) makes the previous
 joint 10% traffic target infeasible: at one GPU slot every H2D copy is
 forced and pairing increases it. No replacement-only GPU trial.
-Next systems question: with Granite's unchanged serving weights, do selected
-expert prefixes still save traffic when lane 2 enters after lane 1's
-first emitted token? Screen staggered vs serial under both existing caps,
-verify the simultaneous-arrival physical bills first, and keep predicted
-bytes separate from latency. Reuse existing records only.
-Latest WSL suite 1,204/1,204; Mac 1,204 cases, 30 platform skips, native
+[Event-triggered arrival](GRANITE_STAGGERED.md): four qualifications +
+eight clocks passed. Pilot throughput vs serial +7.41% / +1.54% overall,
+but wide reversed order −2.00%; pooled mean and p95 ITL worsened at both
+caps. Seven other pairs are traffic forecasts only for this schedule.
+All reports reproduced on Mac. WSL `context32-v1/staggered.SwSajB`.
+The [single-request certified profile](GRANITE_CERT_PHASES.md) passed
+the opportunity screen: pread was 28.40% / 26.99% of wall time. Next:
+trial one raw read ahead *within the current layer's known router set*;
+preserve physical reads, output bits, no-swap admission and fallback.
+Tight peak hit the host cap. Do not claim overlap or assume a buffer fits.
+WSL `context32-v1/certified-phases-v1`. No GPU job pending.
+Latest WSL suite 1,207/1,207; Mac 1,207 cases, 30 platform skips, native
 14 executed / 20 explicit skips. No model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
