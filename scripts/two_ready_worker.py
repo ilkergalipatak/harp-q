@@ -20,7 +20,8 @@ def run(a,Packed):
     if (a.host_gib not in (2,4) or a.wiki.exists() or a.play.exists() or a.placement!='row' or
             a.mode!='scan' or a.budget!='small' or not a.micro or not a.leaf_queue or torch.get_num_threads()!=8):
         raise ValueError('requires the isolated eight-thread admitted worker')
-    requests=Lanes(decode_pair(sys.stdin.read(1024)));cg=cgroup(a.host_gib)
+    mc1=bool(a.mc1_down_kernel)
+    requests=Lanes(decode_pair(sys.stdin.read(1024)),horizon=4 if mc1 else 16);cg=cgroup(a.host_gib)
     idle,layers,idx,maps=setup(a);_,_,cap=capacity('small','row')
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     e=Packed(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
@@ -46,6 +47,7 @@ def run(a,Packed):
             while active:=requests.next(a.two_ready):
                 idxs=[i for i,_ in active];count=len(active[0][1])
                 proj.start();state.names.clear();before=rows.bytes;io=read_bytes()
+                if mc1:e.down_calls.clear()
                 ids=[v for _,v in active]
                 z=np.frombuffer(b''.join(rows.read(t) for v in ids for t in v),dtype='<u2').copy()
                 x=torch.from_numpy(z).view(torch.bfloat16).cuda().float().reshape(len(active),count,4096)
@@ -73,11 +75,15 @@ def run(a,Packed):
                     raise ValueError('KV aliases across requests')
                 steps.append(dict(lanes=idxs,inputs=ids,emitted=predicted,kv=lengths,base=e.base.history.copy(),
                                   sources=e.base.sources.copy(),queues=trace,row=rows.bytes-before,guest=read_bytes()-io))
+                if mc1:
+                    from harpq.down_generation import check_lane_calls,FUSED,PACK
+                    check_lane_calls(e.down_calls,len(active))
+                    steps[-1]['mc1_calls']=e.down_calls.copy()
         archives=[save(a.out,'lane'+str(i),logits[i],choices[i]) for i in range(2)]
         write(a.out/'result.json',dict(policy=a.two_ready,gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,fit=PROBE,
               package=PACKAGE,kernel=sha256_file(a.kernel),leaf=sha256_file(a.leaf_queue),index=INDEX,
               threads=torch.get_num_threads(),shared=shared,pool={k:v.numel() for k,v in e.base.pools.items()},
               tokens=requests.tokens,archives=archives,steps=steps,gpu_cap=cap,torch_peak=torch.cuda.max_memory_reserved(),
-              lane_rms=True,norm_probe=norm_probe,
+              lane_rms=True,norm_probe=norm_probe,**(dict(mc1=dict(pack=PACK,kernel=FUSED)) if mc1 else {}),
               host_peak=int((cg/'memory.peak').read_text()),scope=cg.name))
     finally:rows.close();e.close()

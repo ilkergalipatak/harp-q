@@ -80,10 +80,12 @@ def launch(a):
                 '2a3da8b48fceda6650d750ac4fde7a6746353ec7f65cd787732722ccc3ee6a4c',65536))
             if original['passed'] or original['periods']['g2-physical-wiki']['ordered_differences']!=[[0,20]]:
                 raise ValueError('wrong MC1 rank diagnostic parent')
+        if a.two_ready and (a.two_ready!='qualify' or not mid or a.systems_history or a.pair_gate):
+            raise ValueError('MC1 sharing only qualifies the frozen midpoint physical pair; no clock')
         if (not json.loads(bound_bytes(downroot/'external-v1/verified.json',QUALITY,65536))['advance']
                 or json.loads(bound_bytes(downroot/'fused-v1/verified.json',gate,65536))['pack']!=PACK
                 or sha256_file(downlib)!=FUSED or sha256_file(downroot/'pack/manifest.json')!=PACK
-                or any((a.two_ready,a.systems_replication,a.free_rank_witness,a.cold_fixture))):
+                or any((a.systems_replication,a.free_rank_witness,a.cold_fixture))):
             raise ValueError('incorrect qualification for down-only physical generation')
     pair=getattr(a,'two_ready',None)
     systems_history=getattr(a,'systems_history',None)
@@ -105,7 +107,10 @@ def launch(a):
         root=a.quality_panels[0].parents[1]
         if list(a.quality_panels)!=[root/'panels/ids.npy',root/'second-source-score-v1/panels/ids.npy']:
             raise ValueError('two-ready requires the two registered panel paths')
-        _,_,prompts,prior=pair_reference(root,systems_history)
+        if down:
+            from harpq.down_generation import paired_controls
+            _,_,prompts,prior=paired_controls(root,downroot)
+        else:_,_,prompts,prior=pair_reference(root,systems_history)
         pair_prompts=[prompts[k] for k in ('wiki','play')]
         if pair=='clock':
             if not a.pair_gate:raise ValueError('two-ready clock requires qualified result')
@@ -262,6 +267,7 @@ def launch(a):
         stream={"stdin":subprocess.DEVNULL}
         if pair:
             arm=tag.rsplit('-',1)[1];cmd+=['--two-ready',arm];argv+=['--two-ready',arm]
+            if down:argv+=['--mc1-down-kernel',downlib,'--own-wire','--layer-prefill']
             if pair=='qualify' and arm=='paired':argv+=['--pair-norm-probe']
             stream={'input':encode_pair(pair_prompts[::-1] if j else pair_prompts).encode('ascii')}
         elif teacher:

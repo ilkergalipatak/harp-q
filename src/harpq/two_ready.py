@@ -16,18 +16,20 @@ def decode_pair(data):
 
 
 class Lanes:
-    def __init__(self,prompts):
+    def __init__(self,prompts,*,horizon=16):
+        if horizon not in (4,16):raise ValueError('unregistered service horizon')
+        self.horizon=horizon
         self.prompts=decode_pair(encode_pair(prompts));self.tokens=[[],[]]
 
     def next(self,policy):
         if policy not in ('serial','paired'):raise ValueError('unknown service policy')
         ready=[(i,t[-1:] if t else self.prompts[i]) for i,t in enumerate(self.tokens)
-               if len(t)<16 and t[-1:]!=[2]]
+               if len(t)<self.horizon and t[-1:]!=[2]]
         return ready[:1] if policy=='serial' else ready
 
     def accept(self,i,token):
         if (type(i)!=int or i not in (0,1) or type(token)!=int or not 0<=token<32000 or
-                len(self.tokens[i])>=16 or self.tokens[i][-1:]==[2]):raise ValueError('invalid live emission')
+                len(self.tokens[i])>=self.horizon or self.tokens[i][-1:]==[2]):raise ValueError('invalid live emission')
         self.tokens[i].append(token)
 
 
@@ -37,8 +39,8 @@ def schedule(clock):
                                       ('paired','serial','serial','paired'))[:4 if clock else 2])]
 
 
-def event_clock(request,events,policy,launch):
-    m=Lanes(decode_pair(request));arrivals=[[],[]];pos=0;sends=recvs=launch
+def event_clock(request,events,policy,launch,*,horizon=16):
+    m=Lanes(decode_pair(request),horizon=horizon);arrivals=[[],[]];pos=0;sends=recvs=launch
     def take(kind):
         nonlocal pos,sends,recvs
         if pos>=len(events):raise ValueError('short event stream')

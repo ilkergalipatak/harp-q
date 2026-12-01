@@ -41,7 +41,12 @@ class ReadyProjector:
         if d!=prefix[n]:raise ValueError('incomplete mandatory prefix')
         if not n.endswith('.up_proj'):
             if self.gates is not None:raise ValueError('unconsumed gate')
-            ys=[e.base.op(buf,a,*e.base.index[n]['shape'],d) for a in lanes]
+            if e.cellop is not None and n in e.cells:
+                ys=[]
+                for a in lanes:
+                    ys.append(e.cellop(buf,a,*e.cells[n]['shape'],d))
+                    e.down_calls.append([i,d])
+            else:ys=[e.base.op(buf,a,*e.base.index[n]['shape'],d) for a in lanes]
             if n.endswith('.gate_proj'):self.gates=(i,[torch.nn.functional.silu(y) for y in ys])
             return torch.cat(ys)
         if d!=2 or self.gates is None or self.gates[0]!=i:raise ValueError('missing actual W4 parent or gate')

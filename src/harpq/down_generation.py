@@ -70,6 +70,37 @@ def verify_calls(calls,forwards):
     return len(calls)
 
 
+def check_lane_calls(calls,lanes):
+    if lanes not in (1,2):raise ValueError('expected physical active lane count')
+    if len(calls)!=32*lanes:raise ValueError('missing MC1 invocation')
+    for j in range(lanes):verify_calls(calls[j::lanes],1)
+    return len(calls)
+
+
+def paired_controls(root,down):
+    from .integrity import sha256_file
+    study=down/'replicate-midpoint-v1'
+    pin='1c59e8250c9ed0d7bb9dc88e059fa582687845a9309e3a170139e662d588495e'
+    v=json.loads(bound_bytes(study/'verified.json',pin,1<<20))
+    if (v['horizon']!=4 or v['prompt_row']!=256 or v['pack']!=PACK or v['fused']!=FUSED
+            or not v['vs_issued_passed'] or v['vs_final_passed'] or v['passed']
+            or v['physical_exact']!={'wiki':True,'play':True}
+            or sha256_file(study/'receipts.sha256')!=v['ledger']):
+        raise ValueError('wrong MC1 physical controls; no clock admission')
+    return study,v,midpoint_files(root/'panels/ids.npy',root/'second-source-score-v1/panels/ids.npy'),pin
+
+
+def reuse_result(serial,paired):
+    savings=[a-b for a,b in zip(serial['file_h2d'],paired['file_h2d'],strict=True)]
+    ok=(all(r['exact']==[True,True] and r['tokens']==8 and r['mc1_projections']==256 and
+            r['file_h2d']==[n+r['optional']+r['embedding'] for n in r['mandatory']]
+            for r in (serial,paired))
+        and (serial['traversals'],paired['traversals'])==(8,4)
+        and all(serial[k]==paired[k]>0 for k in ('optional','embedding'))
+        and len(savings)==2 and min(savings)>0 and serial['guest']>paired['guest'])
+    return dict(advance=ok,saved_file_h2d=savings,guest_saved=serial['guest']-paired['guest'])
+
+
 def issued_rows(step,width):
     if type(step)!=int or step not in range(4) or width!=16+step:
         raise ValueError('expected original growing full-history shapes')

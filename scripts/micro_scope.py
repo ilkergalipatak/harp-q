@@ -22,7 +22,8 @@ def observe(argv,request,pair=None):
         try:
             if pair:
                 from harpq.two_ready import event_clock
-                raw["scores"]=event_clock(request,raw["events"],pair,raw["launch"])
+                raw["scores"]=event_clock(request,raw["events"],pair,raw["launch"],
+                                          horizon=4 if '--mc1-down-kernel' in argv else 16)
             else:raw["scores"]=score_events(raw["launch"],raw["events"],request,"own")
         except ValueError as e:raw["observation_error"]=str(e)
     return raw

@@ -9,9 +9,14 @@ from harpq.qsmall import admission_limits
 from harpq.two_ready import Lanes,encode_pair,event_clock,mandatory_tables,pair_reference,require_qualification,schedule
 
 
-def report(root,study,pin,gate=None,systems_history=None):
+def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
     clock=gate is not None
-    old,ref,inputs,history=pair_reference(root,systems_history)
+    horizon=4 if mc1_down else 16
+    if mc1_down:
+        from harpq.down_generation import FUSED,PACK,check_lane_calls,paired_controls,reuse_result
+        require(not clock and systems_history is None)
+        old,ref,inputs,history=paired_controls(root,mc1_down)
+    else:old,ref,inputs,history=pair_reference(root,systems_history)
     if clock:
         qual=root/('two-ready-systems-v1' if systems_history else 'two-ready-v2')
         require_qualification(read(qual/'result.json',gate),prior=history)
@@ -27,7 +32,7 @@ def report(root,study,pin,gate=None,systems_history=None):
         require(verify_scope(start,stop,g,previous,seen)=='finished' and stop['peak']<=g<<30 and
                 start['begin']<=w['launch']<=w['events'][0][1]<=w['events'][-1][1]<=stop['end'])
         previous=stop['end'];seen.add(stop['scope'])
-        tm=event_clock(wire,w['events'],policy,w['launch'])
+        tm=event_clock(wire,w['events'],policy,w['launch'],horizon=horizon)
         require(w['scores']==tm and w['rc']==0 and w['request']==wire)
         r=json.loads(bound_bytes(d/'result.json',receipts[tag+'/result.json'],3<<20));verify_admission(GPU,r['idle'])
         require((r['gpu'],r['manifest'],r['map'],r['fit'],r['policy'],r['threads'])==(GPU,MANIFEST,MAP,FIT,policy,8)
@@ -36,6 +41,10 @@ def report(root,study,pin,gate=None,systems_history=None):
         ranks=[];exact=[];errors=[];cold=None
         for i,k in enumerate(order):
             pt=f'g{g}-physical-{k}';a=read(old/pt/'result.json',prior[pt+'/result.json']);own=a['panels']['own']
+            if mc1_down:
+                require(r.get('mc1')==dict(pack=PACK,kernel=FUSED) and r['lane_rms'] and
+                        all(r['mc1'][k]==a['mc1'][k] for k in ('pack','kernel')))
+            else:require('mc1' not in r)
             require(all(r[n]==a[m] for n,m in [('pool','pool'),('package','package'),('kernel','kernel'),
                           ('leaf','leaf_queue_kernel'),('shared','shared_gpu'),('index','index')]))
             if cold is None:cold=own['prefill']['base_history']
@@ -51,12 +60,13 @@ def report(root,study,pin,gate=None,systems_history=None):
                                rank_diff=int(np.count_nonzero(c[:common]!=p[:common])),common=common,
                                max_abs=float(np.max(np.abs(x[:common]-y[:common])))))
         warm,sources=mandatory_tables(cold,*admission_limits(g)[:2]);require(len(cold)==224)
-        m=Lanes(raw);total=[0,0];base_sum=[0,0];optional=0;embedding=0;guest=0
+        m=Lanes(raw,horizon=horizon);total=[0,0];base_sum=[0,0];optional=0;embedding=0;guest=0;calls=0
         for j,step in enumerate(r['steps']):
             ready=m.next(policy);lanes=step['lanes'];ids=step['inputs']
             require(ready and ready==list(zip(lanes,ids,strict=True)) and step['row']==sum(map(len,ids))*8192 and
                     step['base']==(warm if j else cold) and step['sources']==(sources if j else ['disk']*224))
             b=list(map(sum,zip(*[v[2:] for v in step['base']])));p=0
+            if mc1_down:calls+=check_lane_calls(step['mc1_calls'],len(lanes))
             for lane,ids_lane,t,q,kv in zip(lanes,ids,step['emitted'],step['queues'],step['kv'],strict=True):
                 count=len(ids_lane);begin=0 if not m.tokens[lane] else 15+len(m.tokens[lane])
                 for z in range(count):
@@ -79,7 +89,13 @@ def report(root,study,pin,gate=None,systems_history=None):
             traversals=len(r['steps']),file_h2d=total,mandatory=base_sum,optional=optional,embedding=embedding,
             guest=guest,torch_peak=r['torch_peak'],host_peak=stop['peak'],
             timing={k:v for k,v in tm.items() if k!='tokens'} if clock else None)
+        if mc1_down:periods[tag]['mc1_projections']=calls
     passed=all(all(v['exact']) for v in periods.values())
+    if mc1_down:
+        reuse={str(g):reuse_result(*(next(v for k,v in periods.items()
+              if k.startswith(f'g{g}-') and k.endswith('-'+p)) for p in ('serial','paired'))) for g in (2,4)}
+        return dict(ledger=pin,prior=history,pack=PACK,fused=FUSED,horizon=4,clock=False,periods=periods,
+                    physical_exact=passed,reuse=reuse,advance=passed and all(r['advance'] for r in reuse.values()))
     from harpq.two_ready_stats import compare_clock
     return dict(ledger=pin,prior=history,gate=gate,clock=clock,periods=periods,passed=passed,
                 comparison=compare_clock(periods) if clock and passed else None)
@@ -87,5 +103,6 @@ def report(root,study,pin,gate=None,systems_history=None):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('study',type=Path)
-    p.add_argument('pin');p.add_argument('--gate');p.add_argument('--systems-history');a=p.parse_args()
+    p.add_argument('pin');p.add_argument('--gate');p.add_argument('--systems-history')
+    p.add_argument('--mc1-down',type=Path);a=p.parse_args()
     print(json.dumps(report(**vars(a)),allow_nan=False,sort_keys=True))

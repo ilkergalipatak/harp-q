@@ -3,6 +3,36 @@ from harpq.two_ready import decode_pair,encode_pair,Lanes,schedule,event_clock,r
 
 
 class TwoReady(unittest.TestCase):
+    def test_four_emission_worker_and_parent_use_the_same_horizon(self):
+        a,b=list(range(16)),list(range(20,36))
+        m=Lanes([a,b],horizon=4);ev=[['READY 100',100]]
+        for step in range(4):
+            for lane,_ in m.next('paired'):
+                m.accept(lane,7);t=101+2*step+lane
+                ev.append([f'TOKEN {lane} {step} 7 {t}',t])
+        self.assertFalse(m.next('paired'))
+        with self.assertRaises(ValueError):m.accept(1,7)
+        self.assertEqual(event_clock(encode_pair([a,b]),ev,'paired',90,horizon=4)['tokens'],[[7]*4]*2)
+        with self.assertRaises(ValueError):event_clock(encode_pair([a,b]),ev,'paired',90)
+
+    def test_mc1_receipt_counts_actual_lane_calls_not_shared_reads(self):
+        from harpq.down_generation import check_lane_calls
+        rows=[[i,4 if i in (1,24,29,30) else 3] for i in range(32)]
+        calls=[v for v in rows for _ in range(2)]
+        self.assertEqual(check_lane_calls(calls,2),64)
+        with self.assertRaises(ValueError):check_lane_calls(rows,2)
+        with self.assertRaises(ValueError):check_lane_calls(rows*2,2)
+
+    def test_sharing_cannot_win_by_skipping_work_or_extra_guest_reads(self):
+        from harpq.down_generation import reuse_result
+        s=dict(tokens=8,traversals=8,mc1_projections=256,optional=8192,embedding=512,
+               file_h2d=[18000,18500],mandatory=[9296,9796],guest=18000,exact=[True,True])
+        p=dict(s,traversals=4,file_h2d=[16500,16900],mandatory=[7796,8196],guest=16500)
+        self.assertTrue(reuse_result(s,p)['advance'])
+        for row in (dict(p,exact=[False,True]),dict(p,optional=4096),
+                    dict(p,mc1_projections=128),dict(p,guest=18500),dict(p,traversals=8)):
+            self.assertFalse(reuse_result(s,row)['advance'])
+
     @staticmethod
     def systems_history():
         rows={}
