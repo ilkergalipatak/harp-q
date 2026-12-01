@@ -6,6 +6,15 @@ LONG='badb8f00e0d3a0a44c04716dba5cd284614241fa560589a85027bc4aef0d13a1'
 CASES=(('g2-h007-wiki','wiki',7),('g2-h007-play','play',7))
 
 
+def replay_equal(a,b):
+    """Only already-audited JSON scalars can differ by numerical scoring round-off."""
+    if type(a)!=type(b):return False
+    if isinstance(a,dict):return a.keys()==b.keys() and all(replay_equal(a[k],b[k]) for k in a)
+    if isinstance(a,list):return len(a)==len(b) and all(replay_equal(x,y) for x,y in zip(a,b))
+    if isinstance(a,float):return abs(a-b)<=1e-12
+    return a==b
+
+
 def remaining():
     from .mc1_deployment32 import ROWS
     return tuple((f'g2-h{i:03}-{k}',k,i) for i in ROWS[1:] for k in ('wiki','play'))

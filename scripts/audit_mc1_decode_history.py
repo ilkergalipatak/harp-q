@@ -12,7 +12,7 @@ from audit_mc1_quarter import archive,bit_ids,ledger,read,require,verify_admissi
 from audit_micro_wire import check_policy
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
-from harpq.mc1_decode_history import CASES,LONG,PHYSICAL,decide,price_decode,remaining,verify_history_calls
+from harpq.mc1_decode_history import CASES,LONG,PHYSICAL,decide,price_decode,remaining,replay_equal,verify_history_calls
 from harpq.mc1_deployment32 import groups
 from harpq.mistral_quality import token_losses
 from harpq.qconfirm import check_placement
@@ -67,10 +67,11 @@ def audit(work,dep,long,previous,confirm,qual,mid,pin,panel=None):
         seedpin,srcpin=panel;first=dep/'history64-v2'
         require(pins['panel-overlay.tgz']==srcpin);bound_bytes(work/'panel-overlay.tgz',srcpin,1<<20)
         seed=read(first/'verified.json',seedpin)
-        require(seed==audit(first,dep,long,previous,confirm,qual,mid,seed['receipts']))
+        rebuilt=audit(first,dep,long,previous,confirm,qual,mid,seed['receipts'])
+        require(replay_equal(seed,rebuilt))
         oldpins=ledger(first/'receipts.sha256',seed['receipts'])
         for t,k,_ in CASES:
-            out[t]=seed['rows'][k];seen.add(out[t]['scope'])
+            out[t]=rebuilt['rows'][k];seen.add(out[t]['scope'])
             s=t+'/scope-end.json';last=max(last,read(first/s,oldpins[s])['end'])
     for tag,k,i in roster:
         def get(n):return read(work/tag/(n+'.json'),pins[tag+'/'+n+'.json'])

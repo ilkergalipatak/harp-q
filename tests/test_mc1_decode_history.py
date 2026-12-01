@@ -4,6 +4,14 @@ from harpq.mc1_decode_history import study_inputs, q4_batches, price_decode
 
 
 class DecodeHistory(unittest.TestCase):
+    def test_foreign_summary_replay_only_tolerates_roundoff_not_identity_or_shape(self):
+        from harpq.mc1_decode_history import replay_equal
+        a={'scope':'run-a','p':[2.4,2,True]}
+        self.assertTrue(replay_equal(a,{'scope':'run-a','p':[2.4+3e-15,2,True]}))
+        for b in [{'scope':'run-b','p':a['p']},{'scope':'run-a','p':[2.4+3e-10,2,True]},
+                  {'scope':'run-a','p':[2.4,2,1]},{'scope':'run-a','p':[2.4,2]}]:
+            self.assertFalse(replay_equal(a,b))
+
     def test_expansion_reuses_two_sentinels_once_and_scores_decode_only(self):
         from harpq.mc1_decode_history import CASES,remaining,decide
         all_cases=(*CASES,*remaining())

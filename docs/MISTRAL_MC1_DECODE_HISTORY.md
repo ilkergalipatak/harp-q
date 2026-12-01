@@ -104,3 +104,10 @@ admission receipt. Revision v2 uses the identical overlay, same order
 and checks, with a foreground SSH/WSL session kept open. The 1,420-test
 suite had no failures on either platform (WSL: one explicit skip;
 Mac: 33); native Mac CPU checks also passed.
+
+For final cross-platform replay put the authenticated two-sentinel
+raw tree and its WSL `verified.json` at `DEP/history64-v2`. The portable
+auditor re-derives both rows from raw outputs; it allows 1e−12 absolute
+round-off only between already verified floating summaries. Types,
+discrete fields, source hashes, FP32 bit checks and all packet/KV
+checks remain exact. The running WSL job retains the frozen overlay.
