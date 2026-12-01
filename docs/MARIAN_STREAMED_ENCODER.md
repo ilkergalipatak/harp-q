@@ -257,3 +257,19 @@ completion and **both** wide controls completing exactly, with peak
 reserved within the respective cap. Report negative results as such.
 This is a PyTorch allocation budget, not a hard cap on the 4090, a sweep
 for the minimum required memory, or a speed comparison.
+
+### Prospective host-tier screen
+
+Can a bounded RAM tier avoid repeated encoder reads without adding a
+second GPU block or preloading weights? Replay all six physical block
+visits for every source from the qualified WMT run (canonical, cold,
+256 sources, no warm-ups). Compare zero retained blocks, three host
+slots with insert-on-miss LRU, and the same three slots with admission
+on demand for blocks 0, 2 and 4 only. No future inputs, cross-request
+activations, extra reads or changed H2D. Charge full padded records to
+the host budget. Because a source visits six distinct blocks once, at
+most the three present at its entry can be served without a file read;
+the first source has none. Enable a *physical* three-slot test only if
+replay recovers the parent file/H2D receipt at zero slots, and bypass
+meets this cold-start lower bound with ≥45% fewer file bytes than both
+zero and ordinary LRU. A forecast is not measured SSD traffic or TTFT.
