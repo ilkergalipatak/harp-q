@@ -111,3 +111,22 @@ auditor re-derives both rows from raw outputs; it allows 1e−12 absolute
 round-off only between already verified floating summaries. Types,
 discrete fields, source hashes, FP32 bit checks and all packet/KV
 checks remain exact. The running WSL job retains the frozen overlay.
+
+### Paired execution-shape sensitivity (secondary, not an admission rule)
+
+Before examining the expanded physical decode losses, use the same
+32 rows per source and positions 17–64 in their already sealed dense
+64-wide HARP and Q4 controls. Report the mean and the one-sided 95th
+percentile from all eight-block resamples, using the same blocks of four
+prompts and linear interpolation on the repeated, ordered sample. Check
+the implementation first against the independently reported exact
+percentiles for the old 16-wide panel. This removes finite-draw noise,
+not uncertainty about the eight observed groups. No weights or new runs.
+
+Only on a **complete, authenticated** matched-history report, decompose
+each row's streamed-minus-incremental-Q4 mean into (dense HARP − dense
+Q4) + (streamed HARP − dense HARP) − (incremental Q4 − dense Q4) on the
+same suffix. Report source means and the exact percentile of the
+**paired differences**, not a sum of marginal percentiles. The primary
+decision is still the frozen 50,000-draw bootstrap on actual incremental
+scores, even if these secondary calculations disagree.
