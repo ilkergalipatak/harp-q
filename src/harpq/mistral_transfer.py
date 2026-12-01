@@ -30,6 +30,16 @@ def q4_schedule():
     return [*range(64),63,0]
 
 
+def checked_losses(logits,labels):
+    from .mistral_quality import token_losses
+    a=token_losses(logits[None],labels[None])[0]
+    x=logits.astype('f8')
+    other=np.logaddexp.reduce(x,axis=1)-x[np.arange(len(x)),labels]
+    err=float(np.max(np.abs(a-other)))
+    if not err<1e-9:raise ValueError('independent target loss mismatch')
+    return a,err
+
+
 def decision(fit,original,q4):
     scores=[np.asarray(x,dtype='f8') for x in (fit,original,q4)]
     if any(x.shape!=(64,64) or not np.isfinite(x).all() or x.min()<0 for x in scores):

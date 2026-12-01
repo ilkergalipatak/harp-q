@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
-from harpq.mistral_transfer import split_ids, decision, model_ids, q4_schedule
+from harpq.mistral_transfer import split_ids, decision, model_ids, q4_schedule, checked_losses
 
 
 class Transfer(unittest.TestCase):
@@ -41,3 +41,12 @@ class Transfer(unittest.TestCase):
 
     def test_q4_visits_screen_once_then_repeats_both_endpoints(self):
         self.assertEqual(q4_schedule(),[*range(64),63,0])
+
+    def test_two_independent_target_reductions_survive_logit_offset(self):
+        logits=np.array([[1000.,1001.,995.],[-999.,-997.,-998.]],dtype='f4')
+        y=np.array([1,0])
+        losses,error=checked_losses(logits,y)
+        np.testing.assert_allclose(losses,[np.log(1+np.exp(-1)+np.exp(-6)),
+                                           np.log(1+np.exp(1)+np.exp(2))])
+        self.assertLess(error,1e-10)
+        with self.assertRaises(ValueError):checked_losses(logits,np.array([1,3]))
