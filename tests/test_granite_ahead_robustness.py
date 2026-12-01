@@ -4,6 +4,18 @@ import numpy as np
 
 
 class PromptRobustness(unittest.TestCase):
+    def test_cross_budget_does_not_pool_away_a_losing_prompt_or_a_peak(self):
+        from harpq.granite_ahead_robustness import crossover
+        wide = np.full((2, 8, 16), 100.)
+        tight = wide * .8
+        caps = ([218, 224], [301, 303], [277, 277], [306, 306])
+        self.assertTrue(crossover(tight, wide, *caps)["observed"])
+        tight[:, -1] = 101
+        self.assertFalse(crossover(tight, wide, *caps)["observed"])
+        tight[:, -1] = 90
+        self.assertFalse(crossover(tight, wide, [218, 301], *caps[1:])["observed"])
+        with self.assertRaises(ValueError):crossover(tight[:1], wide, *caps)
+
     def test_preserves_pairs_and_weights_by_actual_elapsed_time(self):
         from harpq.granite_ahead_robustness import summarize
 
