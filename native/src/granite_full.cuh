@@ -108,9 +108,33 @@ struct State {
     B *keys=alloc<B>(L*C*512),*values=alloc<B>(L*C*512);float* scores=alloc<float>(V);
     ~State(){for(void* p:std::vector<void*>{h,q,ctx,att,keys,values,scores})cudaFree(p);}
 };
+static B* attention(Engine& g,State& s,B*& w,int l,int pos,bool debug,std::ofstream& trace){
+    auto take=[&](int n){B* old=w;w+=n;return old;};
+    norm<<<1,256>>>(s.h,take(H),g.x);
+    B* keys=s.keys+l*C*512;B* values=s.values+l*C*512;
+    g.dot(take(H*H),g.x,s.q,H,H);g.dot(take(512*H),g.x,keys+pos*512,512,H);
+    g.dot(take(512*H),g.x,values+pos*512,512,H);
+    rotate<<<16,32>>>(s.q,pos);rotate<<<8,32>>>(keys+pos*512,pos);
+#ifdef HARPQ_GRANITE_ATTENTION32
+    // Reuse the future output-projection buffer (16*32 <= H). Same stream
+    // and grouped device KV as before; no packed matrix or new allocation.
+    granite32::product<false>(true,keys,s.q,s.att,pos+1);
+    probabilities<<<16,32>>>(s.att,pos+1);
+    granite32::product<false>(false,values,s.att,s.ctx,pos+1);
+#else
+    attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);
+#endif
+    g.dot(take(H*H),s.ctx,s.att,H,H);
+    if(debug){dump(trace,s.h,H);dump(trace,g.x,H);dump(trace,s.ctx,H);dump(trace,s.att,H);}
+    residual<<<4,256>>>(s.h,s.att);norm<<<1,256>>>(s.h,take(H),g.x);
+    if(debug){dump(trace,s.h,H);dump(trace,g.x,H);}
+    return take(32*H);
 }
+}
+#include "granite_live_ready.cuh"
 int main(int argc,char** argv)try {
     using namespace full;
+    if(argc==10 && std::string(argv[5])=="--ready-full")return live_ready(argv);
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
     bool certified=argc==10 && std::string(argv[5])=="--generate-certified";
     bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");
@@ -148,26 +172,8 @@ int main(int argc,char** argv)try {
         embed<<<4,256>>>(shared.bank+token*H,s.h);
         B* w=shared.bank+V*H;
         for(int l=0;l<L;++l){
-            auto take=[&](int n){B* old=w;w+=n;return old;};
-            norm<<<1,256>>>(s.h,take(H),g.x);
-            B* keys=s.keys+l*C*512;B* values=s.values+l*C*512;
-            g.dot(take(H*H),g.x,s.q,H,H);g.dot(take(512*H),g.x,keys+pos*512,512,H);
-            g.dot(take(512*H),g.x,values+pos*512,512,H);
-            rotate<<<16,32>>>(s.q,pos);rotate<<<8,32>>>(keys+pos*512,pos);
-#ifdef HARPQ_GRANITE_ATTENTION32
-            // Reuse the future output-projection buffer (16*32 <= H). Same stream
-            // and grouped device KV as before; no packed matrix or new allocation.
-            granite32::product<false>(true,keys,s.q,s.att,pos+1);
-            probabilities<<<16,32>>>(s.att,pos+1);
-            granite32::product<false>(false,values,s.att,s.ctx,pos+1);
-#else
-            attend<<<16,64>>>(s.q,keys,values,s.ctx,pos);
-#endif
-            g.dot(take(H*H),s.ctx,s.att,H,H);
-            if(debug){dump(trace,s.h,H);dump(trace,g.x,H);dump(trace,s.ctx,H);dump(trace,s.att,H);}
-            residual<<<4,256>>>(s.h,s.att);norm<<<1,256>>>(s.h,take(H),g.x);
-            if(debug){dump(trace,s.h,H);dump(trace,g.x,H);}
-            int ids[8];routed(g,reader,l,take(32*H),ids,io,!reset_only||pos==0);
+            B* router=attention(g,s,w,l,pos,debug,trace);
+            int ids[8];routed(g,reader,l,router,ids,io,!reset_only||pos==0);
             routes.write(reinterpret_cast<char*>(ids),sizeof(ids));residual<<<4,256>>>(s.h,g.mix);
         }
         need(size_t(w+H-shared.bank)*2==(bank_bytes-2048),"model geometry");

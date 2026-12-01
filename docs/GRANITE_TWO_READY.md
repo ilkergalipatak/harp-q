@@ -91,3 +91,33 @@ Reproduce the private compiler and runtime mounts with
 Audit with `PYTHONPATH=src:scripts python scripts/audit_granite_ready_boundary.py
 NATIVE_STUDY FRESH_STUDY PERIOD_SHA IDLE_SHA`. Source `985369f`; Mac
 reproduced the WSL report byte-for-byte. [Checksums](evidence/granite-ready-boundary.sha256).
+
+### Full live decoder: qualification, not a latency measurement
+
+On the same WSL2/ext4 GPU 0, two independently self-fed requests now share
+one weight bank, expert staging area and W6 prefix cache. Each owns its
+device KV, hidden state, router order, precision and stop. The serial arm
+also retains its expert cache between requests. The first two scored
+16-ID prompts of the frozen cert-clock panel were chosen by position, never
+by route overlap. Stop at 16 generated IDs or EOS (0), whichever is first.
+Both reached 16. Across 62 input positions in each run, all 49,152 scores
+and 24 ordered top-eight routes matched the independent single-request
+decoder bit-for-bit. There were 2,104 shared expert selections, including
+734 at different requested depths. No unselected expert read was found.
+
+| Host / tracked GPU cap, MiB | Expert file GB: serial → paired | Expert H2D GB: serial → paired |
+|---|---:|---:|
+| 224 / 288 | 15.191 → 13.217 (−12.99%) | 15.106 → 12.813 (−15.18%) |
+| 384 / 320 | 12.818 → 11.358 (−11.39%) | 14.107 → 12.141 (−13.94%) |
+
+Decimal GB, includes prompt processing. The guest process read counter
+matched the direct-read bytes exactly. This does not measure physical NAND.
+Tracked GPU peaks were identical within a budget (292,415,616 / 323,086,464
+bytes respectively); all four groups had zero swap and no OOM. Raw
+per-expert traces, routes and scores are qualification diagnostics, not a
+clock or an external quality test. WSL study: `context32-v1/live-ready.Pnsf8n`.
+Build with `build_granite_pair_wsl.sh`; launch each budget/policy with
+`scripts/run_granite_live_ready.py ROOT STUDY BUDGET ARM EXE_SHA`. Run
+`PYTHONPATH=src:scripts python scripts/audit_granite_live_ready.py STUDY LEDGER_SHA`.
+The Mac replay regenerated the same canonical report from the raw receipts
+and the sealed frequency ranking. [Checksums](evidence/granite-live-ready.sha256).

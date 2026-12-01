@@ -8,9 +8,10 @@ inline int ready_depth(int requested,int available){
         throw std::invalid_argument("missing base or unsupported expert prefix");
     return requested<available?requested:available;
 }
-inline std::array<ReadyExpert,32> ready_experts(const int (&ids)[2][8]){
+inline std::array<ReadyExpert,32> ready_experts(const int (&ids)[2][8],int mask=3){
+    if(mask<1 || mask>3)throw std::invalid_argument("empty or unknown lanes");
     std::array<ReadyExpert,32> out{};
-    for(int lane=0;lane<2;++lane){
+    for(int lane=0;lane<2;++lane)if(mask&(1<<lane)){
         for(int rank=0;rank<8;++rank){
             int e=ids[lane][rank];
             if(e<0 || e>=32 || out[e].depth[lane])throw std::invalid_argument("invalid routed expert");

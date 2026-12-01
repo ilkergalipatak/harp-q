@@ -1,0 +1,93 @@
+"""Replay both ready policies against the sealed independent single-request decoder."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+from audit_granite_pair import ledger,read,require
+from audit_granite_native_cache import SLOTS
+from harpq.granite_live_ready import geometry,projection_rows,ticks
+from harpq.granite_native_cache import slot_map
+from harpq.mixtral_wsl import verify_admission
+from run_granite_live_ready import CERT,GPU,MAPS,PANEL,digest
+
+OLD="0556d799177e904b00e31675e76dfd02422b50ac4209bafc0397c8ddee1eadee"
+
+def observe(study,b,arm,seals):
+    ctx=study.parent;old=ctx/"cert-clock-v1";key=f"{b}/{arm}"
+    cap,slotpath,slotpin=MAPS[b];vr=(288 if b=="tight" else 320)<<20
+    prior=read(old/"qualification.json",OLD)["workers"][b+"/qB-0"]
+    ref=old/b/"qB-0";receipt=read(ref/"period.json",prior["period"])
+    require(all(digest(ref/name)==receipt[k] for name,k in (("scores.bin","scores"),("routes.bin","routes"))),
+            "original qualified arrays changed")
+    ref_scores=np.memmap(ref/"scores.bin","<f4",mode="r").reshape(10,32,49152)[2:4]
+    ref_routes=np.memmap(ref/"routes.bin","<i4",mode="r").reshape(10,32,24,8)[2:4]
+    choices=ref_scores.argmax(-1);prompts=read(old/"panel.json",PANEL)["prompts"][:2]
+    input_sha=hashlib.sha256("".join(" ".join(map(str,r))+"\n" for r in prompts).encode()).hexdigest()
+    adm=f"{key}-admission.json";admission=read(study/adm,seals[adm]);verify_admission(GPU,admission["idle"])
+    require(admission["prompt_sha"]==input_sha,"wrong prompt identity")
+    out=study/key;r=read(out/"scope.json",seals[key+"/scope.json"]);events=dict(x.split() for x in r["events"].splitlines())
+    ranks=read(ctx.parent.parent/"rtn-cache-v1/ranks.json",SLOTS)["frequency"]
+    table=slot_map(ranks,True,width=1 if b=="tight" else 2)
+    require(r["cap"]==cap<<20 and 0<r["peak"]<=r["cap"] and r["rc"]==r["swap"]==0 and
+            r["group"].startswith("run-") and all(int(events[k])==0 for k in ("oom","oom_kill","oom_group_kill")) and
+            r["cert"]==CERT and hashlib.sha256(table).hexdigest()==r["map"]==slotpin,"wrong scope/artifacts")
+    require(set(r["files"])=={"scores.bin","routes.bin","io.txt","native.log"} and
+            all(digest(out/name)==v for name,v in r["files"].items()),"modified worker files")
+    log=(out/"native.log").read_text().splitlines()
+    def rows(label):return [list(map(int,x.split()[1:])) for x in log if x.startswith(label+" ")]
+    require(rows("GXPROBE")==[[vr,vr*5//8,2]],"GPU gate")
+    ((limit,peak,total,vmm,managed,denied),)=rows("GXBUDGET")
+    require(limit==vr and 0<peak<=min(total,limit) and vmm==managed==denied==0,"GPU accounting")
+    scores=np.fromfile(out/"scores.bin","<u4").reshape(-1,49152)
+    routes=np.fromfile(out/"routes.bin","<i4").reshape(-1,8)
+    trace=np.loadtxt(out/"io.txt",dtype="i8")
+    schedule=list(ticks(choices,arm));lane_events=rows("GNLANE");step_events=rows("GNLIVE")
+    require(len(step_events)==len(schedule),"incomplete process I/O")
+    seen=set();offset=sample=0;slots=np.frombuffer(table,"u1").reshape(24,32)
+    unit=sum(geometry(p,0,3)[2] for p in (0,1));bill=[0]*4;shared=mixed=0;emitted=[0,0];last=0
+    for t,lanes in enumerate(schedule):
+        lines=[]
+        for l in range(24):
+            ranks={j:ref_routes[j,pos,l].tolist() for j,pos in lanes}
+            lines.extend(projection_rows(t,l,ranks,slots,seen))
+        expected=np.array(lines,dtype="i8")
+        require(np.array_equal(trace[offset:offset+len(lines)],expected),f"expert/depth/transfer mismatch step {t}")
+        offset+=len(lines)
+        pairs=expected[::2];mask=(pairs[:,4]>0)&(pairs[:,5]>0)
+        shared+=int(mask.sum());mixed+=int((mask&(pairs[:,4]!=pairs[:,5])).sum())
+        size=int(expected[:,8].sum());copies=int(expected[:,9].sum());calls=int((pairs[:,8]>0).sum())
+        off=sum(geometry(0,int(tier),int(d))[0]+geometry(1,int(tier),int(d))[0]
+                for d,tier,n in pairs[:,[6,7,8]] if n)
+        st,live,opens,reads,file,ofs,guest,gpu,ram=step_events[t]
+        require([st,live,opens,reads,file,ofs]==[t,sum(1<<j for j,_ in lanes),calls,calls,size,off] and
+                guest>=size and [gpu,ram]==[unit*sum(slots[l,e]==k for l,e in seen) for k in (1,2)],
+                f"physical read or cache mismatch step {t}")
+        for k,n in enumerate((calls,size,copies,guest)):bill[k]+=n
+        count=len(lanes)
+        actual=routes[sample*24:(sample+count)*24].reshape(24,count,8)
+        for idx,(j,pos) in enumerate(lanes):
+            pred=int(choices[j,pos]);use=prompts[j][pos] if pos<16 else int(choices[j,pos-1])
+            require(lane_events[sample+idx][:5]==[t,j,pos,use,pred] and
+                    np.array_equal(actual[:,idx],ref_routes[j,pos]) and
+                    np.array_equal(scores[sample+idx],ref_scores[j,pos].view("<u4")),f"numerical divergence {j}:{pos}")
+            stamp=lane_events[sample+idx][5];require(stamp>last,"out of order lane");last=stamp
+            emitted[j]+=int(pos>=15)
+        sample+=count
+    require(len(scores)==len(lane_events)==sample and len(routes)==24*sample and len(trace)==offset,"trailing data")
+    return dict(exe=r["exe"],group=r["group"],host_peak=r["peak"],device_peak=peak,positions=sample,
+                emitted=emitted,shared=shared,mixed=mixed,reads_file_h2d_guest=bill)
+
+def audit(study,pin):
+    require(digest(study/"receipts.sha256")==pin,"incorrect ledger")
+    seals=ledger(study/"receipts.sha256")
+    require(set(seals)=={b+"/"+a+suffix for b in MAPS for a in ("serial","paired")
+                         for suffix in ("-admission.json","/scope.json")},"incomplete scope roster")
+    workers={b+"/"+a:observe(study,b,a,seals) for b in MAPS for a in ("serial","paired")}
+    require(len({r["group"] for r in workers.values()})==4 and
+            all(workers[b+"/serial"]["exe"]==workers[b+"/paired"]["exe"] for b in MAPS),"worker identity")
+    return dict(prior=OLD,panel=PANEL,ledger=pin,workers=workers,exact=True,speed_claim=False)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("study",type=Path);p.add_argument("pin")
+    args=p.parse_args();print(json.dumps(audit(args.study,args.pin),sort_keys=True))
