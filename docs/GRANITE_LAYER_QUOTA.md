@@ -33,3 +33,24 @@ error by >=10%, the fixed candidate captures >=25% of that gap and improves
 Any passing result is a conditional surrogate, not language quality.
 At zero cache, each suffix is the same size across layers; actual
 nonzero-cache traffic, caps and latency need physical requalification.
+
+## Result: stable placement but little headroom on the registered objective
+
+Every q=2 observation matched the prior local squared error. Both fits
+independently chose the same 24-layer quotas:
+`6,1,0,0,0,1,1,1,0,0,0,0,0,0,0,1,2,3,4,4,5,5,6,8` (sum 48).
+The fixed map reduced aggregate squared error by **0.512% / 0.731%**
+on A/B, winning 8/8 windows on each. It recovered **88.78% / 90.95%**
+of the available known-input gap; but even the token-aware offline oracle
+reduced error by only **0.577% / 0.804%**, not the registered 10%.
+Close this candidate; do not infer PPL or serving speed.
+
+| Panel | All W6 | Uniform 48 | Fixed 48 | Oracle 48 | All W8 | Last block share of uniform error |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 15,135,393 | 277,042 | 275,622 | 275,442 | 275,300 | 95.66% |
+| B | 13,617,974 | 208,344 | 206,820 | 206,668 | 206,501 | 96.55% |
+
+All figures are unnormalized sums of fixed-input local squared error,
+not final language loss. A single late block dominates this statistic.
+Cross-machine decision/fit replay matched exactly from the 24×9 curves.
+WSL `refine-headroom.BTtTiL/quota-v1`. [Hashes](evidence/granite-layer-quota.sha256).
