@@ -33,3 +33,12 @@ class MissingTail(unittest.TestCase):
         for d in tabs:np.testing.assert_array_equal(unwire(raw)[d],tabs[d])
         for bad in [raw[:-1],raw[:-1]+b'x',b'\x00\x7c'+raw[2:]]:
             with self.assertRaises(ValueError):unwire(bad)
+
+    def test_gate_needs_both_depths_and_each_odd_layer(self):
+        from harpq.down_fallback import gate
+        layers={i:dict(depth=3 if i in (1,24,29,30) else 2,old=1.,
+                       new=.9 if i%2 else None) for i in range(32)}
+        self.assertTrue(gate(layers)[0])
+        layers[1]['new']=1.
+        self.assertFalse(gate(layers)[0])
+        with self.assertRaises(ValueError):gate({i:v for i,v in layers.items() if i!=21})

@@ -60,6 +60,10 @@ class Trade(Engine):
         self.routes[f'{i}-{key}']=dict(shape=list(ids.shape),sha=sha256(ids.tobytes()).hexdigest(),
                                        last=ids[0,63].tolist())
 
+    def observe_parent(self,name,row,parts,low):
+        """Optional diagnostic hook, never given bytes from the upper stage."""
+        pass
+
     def linear(self,n,x,arm):
         i=int(n.split('.')[2])
         if arm not in ARMS or x.shape[:2]!=(32,64):raise ValueError('bad fit input')
@@ -82,6 +86,7 @@ class Trade(Engine):
             low=expand(parts[:-1],14336,self.shifts);high=expand(parts,14336,self.shifts)
             if len(parts)!=d or (row==0 and any(not np.array_equal(w.cpu().numpy(),decode(s,14336))
                     for w,s in ((high,parts),(low,parts[:-1])))):raise ValueError('down witness')
+            self.observe_parent(n,row,parts[:-1],low)
             lo[row:row+128]=low;delta[row:row+128]=high-low;self.read+=cost;seen.append(row)
         if seen!=list(range(0,4096,128)):raise ValueError('missing stripe')
         return self.down_output(n,x,mask,lo,delta)

@@ -64,3 +64,17 @@ def unwire(raw):
         _,l,r=geometry(d)
         if not np.isfinite(v).all() or (v<l).any() or (v>r).any():raise ValueError('outside parent cell')
     return t
+
+
+def gate(rows):
+    if set(rows)!=set(range(32)):raise ValueError('all layers needed')
+    for i,r in rows.items():
+        if (r['depth']!=(3 if i in (1,24,29,30) else 2) or
+            not np.isfinite(r['old']) or r['old']<=0 or
+            (r['new'] is None)!=(i%2==0) or
+            (i%2 and (not np.isfinite(r['new']) or r['new']<0))):raise ValueError('bad held-out sample')
+    ratios={}
+    for d in (2,3):
+        held=[rows[i] for i in range(1,32,2) if rows[i]['depth']==d]
+        ratios[d]=sum(r['new'] for r in held)/sum(r['old'] for r in held)
+    return ratios[2]<=.95 and ratios[3]<=.99 and all(rows[i]['new']<rows[i]['old'] for i in range(1,32,2)),ratios
