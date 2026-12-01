@@ -69,3 +69,10 @@ def contrast(blocks):
         winners=w if winners is None else winners&w
         reports.append(dict(gap_ms=gap,family_ms=dict(family),exclusive_ms=d))
     return dict(pairs=reports,dominant=sorted(winners))
+
+
+def classify(first,second):
+    """Both byte fields are worst paired per-position deltas (Q minus F)."""
+    def ok(v):
+        return v['same_tier'] and v['file_bytes']<=0 and v['h2d_bytes']<=0 and v['host_ns']<0
+    return ok(first),ok(first) and ok(second)
