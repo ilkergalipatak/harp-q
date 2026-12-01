@@ -34,10 +34,13 @@ quality bound and causal development screen](MISTRAL_WINDOW_POLICY_FLOOR.md)
 address the harder external question without treating this permutation
 as a language-quality loss. Its subsequent prefix-only selector failed
 the registered two-source external test. Do not sweep more confirmation
-chunks. Next dense question: can a different residual encoding improve
-development NLL under the same aligned packet bytes and **unchanged**
-selection policy? Before confirmation, verify every executable prefix,
-base-only fallback, and full-model loss independently of local tensor MSE.
+chunks. The [same-byte up residual](MISTRAL_RESIDUAL_CELLS.md) halved W6
+weight MSE and improved natural dynamic development PPL by 0.278%, but
+worsened fixed-page PPL by 0.128%; do not open its external test. Crossed
+GPU forwards attribute the dynamic improvement to the representation on
+either token-dependent page schedule. A separate next development control
+can change only the **always-used down** refinement with original up weights;
+preserve bytes, check every prefix, and retain both language gates.
 For MoE, the new [per-request coverage ledger](GRANITE_REQUEST_COVERAGE.md)
 separates the token's sparse selection from a 64-position request's
 broad expert working set; the latter does not imply simultaneous residency.

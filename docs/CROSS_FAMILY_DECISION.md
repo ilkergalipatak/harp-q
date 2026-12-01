@@ -15,8 +15,11 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü
 üst sınır WikiText'te +%1,116, Shakespeare'de +%0,769; sürekli dinamiğe
 göre iki ortalama da kötüleşti. [Kural ve tüm sonuçlar](MISTRAL_WINDOW_POLICY_FLOOR.md).
-Yeni seçim eşiği denemek yerine bir sonraki adayın *aynı bayta ne kadar
-bilgi kodladığını* geliştirme verisinde sınayacağız. Granite'te ise her
+[Eş-baytlı Mistral kodlaması](MISTRAL_RESIDUAL_CELLS.md) geliştirmede W6
+ağırlık hatasını %49 düşürdü; dil puanı dinamikte iyileşirken sabit
+sayfalarda kötüleşti. Çapraz deney kazanımın değişen sayfalardan değil,
+dinamik sayfalara uygulanan kodlamadan geldiğini destekliyor. Dış test
+açılmadı; sistem genelinde kalite üstünlüğü gösterilmiş değil. Granite'te ise her
 adımda uzmanların yalnız dörtte biri seçilse de 64 konumda ortalama
 uzman paketi baytlarının %89,12'sine dokunuldu. [Bu oran](GRANITE_REQUEST_COVERAGE.md)
 aynı anda gereken bellek değildir; Marian için de bir tahmin değildir.

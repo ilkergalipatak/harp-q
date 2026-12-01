@@ -40,10 +40,16 @@ The [Granite cold request ledger](GRANITE_REQUEST_COVERAGE.md) reconciles
 both admissions and budgets: 89.12% mean unique expert bytes at 64 positions,
 12.09× / 10.26× cumulative-to-unique reads, not simultaneous residence.
 Source `71e4bf4`, WSL `full64-gate8-repair-v1/clock-portable-v1/cold-union-v1`.
-WSL 1,264/1,264 tests; Mac 30 Python and 20 native platform skips.
-For the next dense experiment, change the residual representation on development
-data under the existing aligned byte budget; keep policy and page count fixed
-to separate encoding from selection. No open GPU clock or download. Do not
+The [equal-byte Mistral up residual](MISTRAL_RESIDUAL_CELLS.md) failed the
+joint development gate: PPL −0.278% dynamic / +0.128% fixed; W6/W8 weight
+MSE −49.07% / −89.39%. Four further crossed GPU runs isolate a
+representation gain on either token-dependent schedule, not a route gain.
+Keep the serving representation; don't open external data for this variant.
+Root `qlayer.cxf0UF/magnitude-cell-dev-v1`, including `cross-v1`; portable
+[SHA-256 pins](evidence/mistral-residual-cells.sha256). WSL 1,272/1,272
+tests; Mac 31 Python and 20 native platform skips. Next separate control:
+original up weights, same-byte down refinement only, development first.
+No open GPU clock or download. Do not
 redirect to native Ubuntu or restart completed periods in place.
 
 The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected

@@ -105,3 +105,30 @@ interaction, each with paired window-bootstrap 95% intervals (10,000 draws,
 PCG64 620473); average both possible orders to attribute the observed
 total. This is an offline counterfactual using future/unavailable route
 tapes, not an online policy, new promotion rule or external validation.
+
+**Crossed result.** All four isolated GPU-0 jobs passed. Both natural
+loss vectors and all per-layer receipts reproduced the first study.
+Across 131,072 positions × layers, 4,206 rankings were identical,
+51,723 (39.46%) changed order only, and 75,143 (57.33%) changed at
+least one selected band. Only 93,850 of 7,733,248 selected band slots
+(1.214%) were replaced: a large fraction of decisions changed, usually
+by just one band. All 4,096 first-layer rankings were identical.
+
+| Change (new minus old) | Mean NLL, nat/target | Paired two-sided 95% interval |
+|---|---:|---:|
+| Change weights, old dynamic pages fixed | −0.003001 | [−0.006352, −0.000323] |
+| Change weights, new dynamic pages fixed | −0.003121 | [−0.006470, −0.000445] |
+| Change pages, old weights fixed | +0.000338 | [+0.000016, +0.000663] |
+| Change pages, new weights fixed | +0.000218 | [−0.000133, +0.000574] |
+| Interaction | −0.000120 | [−0.000257, +0.000017] |
+| Weights, averaged over both orders | −0.003061 | [−0.006413, −0.000384] |
+| Pages, averaged over both orders | +0.000278 | [−0.000048, +0.000609] |
+| Observed joint change | −0.002783 | [−0.006193, −0.000052] |
+
+On these development windows, the dynamic gain survives on **either
+frozen token-dependent schedule**. The changed schedule does not explain
+the gain; its mean effect opposes it, with an interval including zero.
+That is compatible with the *different*, globally fixed page policy
+getting worse. Reproduce using `scripts/audit_mistral_cell_cross.py`,
+the original study root and its `cross-v1` ledger. Do not use
+counterfactual tapes at inference or promote on this secondary result.
