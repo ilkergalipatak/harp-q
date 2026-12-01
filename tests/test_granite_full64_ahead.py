@@ -56,6 +56,17 @@ class LongAheadTest(unittest.TestCase):
                 confirm_controls([99 if i==j else i for i in new],
                                  [0,1,100,101,102,103,104,105,106,107],[2,3])
 
+    def test_repaired_clock_requires_two_exact_different_rosters_and_same_binaries(self):
+        from admit_granite_gate8_clock import admit
+        orig=dict(exact=True,common="a");confirm=dict(exact=True,roster="four-controls-six-new",common="b")
+        def seals(x,y):return {b+"/build/native/cuda/harpq_granite_full":z for b,z in (("tight",x),("wide",y))}
+        p=seals("1"*64,"2"*64);spec=admit(orig,confirm,p,p)
+        self.assertEqual(spec["executables"],{"tight":"1"*64,"wide":"2"*64})
+        for a,b,q in ((dict(orig,exact=False),confirm,p),(orig,dict(confirm,exact=False),p),
+                      (orig,orig,p),(confirm,orig,p),(orig,dict(confirm,common="a"),p),
+                      (orig,confirm,seals("1"*64,"3"*64))):
+            with self.subTest(a=a,b=b,q=q),self.assertRaises(ValueError):admit(a,b,p,q)
+
     def test_gate_uses_all_eight_prompts_and_both_adjacent_pairs(self):
         a=np.ones((8,48))*100
         r=clock_metrics([a,.8*a,.8*a,a],"tight")
