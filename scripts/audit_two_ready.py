@@ -1,0 +1,82 @@
+"""Verify the live two-request protocol, no duplicated mandatory I/O, and unchanged scores."""
+import argparse,json
+from pathlib import Path
+import numpy as np
+from audit_micro_teacher import archive,check_queue,ledger,position_queue,read,require,verify_scope
+from audit_micro_wire import GPU,MAP,MANIFEST,FIT,verify_admission
+from harpq.lazy_experts import bound_bytes
+from harpq.micro_generation import registered_prompt
+from harpq.qsmall import admission_limits
+from harpq.two_ready import Lanes,encode_pair,event_clock,mandatory_tables,require_qualification,schedule
+
+FREE='749f7c255d253e6c6af7070c9b77b224572849f5fe8ac41153ad73a22447b349'
+
+
+def report(root,study,pin,gate=None):
+    clock=gate is not None
+    if clock:require_qualification(read(root/'two-ready-v1/result.json',gate))
+    old=root/'free16-v1';ref=read(old/'verified.json',FREE);prior=ledger(old/'receipts.sha256',ref['ledger'])
+    receipts=ledger(study/'receipts.sha256',pin);jobs=schedule(clock)
+    tags=[f'g{g}-p{j}-{p}' for j,(g,p,_) in enumerate(jobs)]
+    require(set(receipts)=={t+'/'+s+'.json' for t in tags for s in ('scope-start','scope-end','stream','result')})
+    keys=['wiki','play'];inputs={k:registered_prompt(path/'panels/ids.npy',k) for k,path in
+                                 zip(keys,(root,root/'second-source-score-v1'),strict=True)}
+    periods={};previous=0;seen=set()
+    for (g,policy,rev),tag in zip(jobs,tags,strict=True):
+        d=study/tag;order=keys[::-1] if rev else keys;raw=[inputs[k] for k in order];wire=encode_pair(raw)
+        start,stop,w=[read(d/(s+'.json'),receipts[tag+'/'+s+'.json']) for s in ('scope-start','scope-end','stream')]
+        require(verify_scope(start,stop,g,previous,seen)=='finished' and stop['peak']<=g<<30 and
+                start['begin']<=w['launch']<=w['events'][0][1]<=w['events'][-1][1]<=stop['end'])
+        previous=stop['end'];seen.add(stop['scope'])
+        tm=event_clock(wire,w['events'],policy,w['launch'])
+        require(w['scores']==tm and w['rc']==0 and w['request']==wire)
+        r=json.loads(bound_bytes(d/'result.json',receipts[tag+'/result.json'],3<<20));verify_admission(GPU,r['idle'])
+        require((r['gpu'],r['manifest'],r['map'],r['fit'],r['policy'],r['threads'])==(GPU,MANIFEST,MAP,FIT,policy,8)
+                and r['scope']==stop['scope'] and 0<r['host_peak']<=stop['peak'] and
+                0<r['torch_peak']<=r['gpu_cap']==admission_limits(g)[2] and r['tokens']==tm['tokens'])
+        ranks=[];exact=[];errors=[];cold=None
+        for i,k in enumerate(order):
+            pt=f'g{g}-physical-{k}';a=read(old/pt/'result.json',prior[pt+'/result.json']);own=a['panels']['own']
+            require(all(r[n]==a[m] for n,m in [('pool','pool'),('package','package'),('kernel','kernel'),
+                          ('leaf','leaf_queue_kernel'),('shared','shared_gpu'),('index','index')]))
+            if cold is None:cold=own['prefill']['base_history']
+            else:require(cold==own['prefill']['base_history'])
+            tokens=r['tokens'][i];orig=ref['periods'][pt]['tokens']
+            y,p=archive(old/pt/'own.npz',own['archive'],15+len(orig))
+            x,c=archive(d/f'lane{i}.npz',r['archives'][i],15+len(tokens))
+            require(x[15:].argmax(1).tolist()==tokens);ranks.append(c)
+            same_scores=np.array_equal(x.view('u4'),y.view('u4'));same_ranks=np.array_equal(c,p)
+            exact.append(bool(same_scores and same_ranks and tokens==orig))
+            common=next((z+16 for z,(u,v) in enumerate(zip(tokens,orig)) if u!=v),min(len(x),len(y)))
+            errors.append(dict(score_diff=int(np.count_nonzero(x[:common].view('u4')!=y[:common].view('u4'))),
+                               rank_diff=int(np.count_nonzero(c[:common]!=p[:common])),common=common,
+                               max_abs=float(np.max(np.abs(x[:common]-y[:common])))))
+        warm,sources=mandatory_tables(cold,*admission_limits(g)[:2]);require(len(cold)==224)
+        m=Lanes(raw);total=[0,0];base_sum=[0,0];optional=0;embedding=0;guest=0
+        for j,step in enumerate(r['steps']):
+            ready=m.next(policy);lanes=step['lanes'];ids=step['inputs']
+            require(ready and ready==list(zip(lanes,ids,strict=True)) and step['row']==sum(map(len,ids))*8192 and
+                    step['base']==(warm if j else cold) and step['sources']==(sources if j else ['disk']*224))
+            b=list(map(sum,zip(*[v[2:] for v in step['base']])));p=0
+            for lane,ids_lane,t,q,kv in zip(lanes,ids,step['emitted'],step['queues'],step['kv'],strict=True):
+                count=len(ids_lane);begin=0 if not m.tokens[lane] else 15+len(m.tokens[lane])
+                for z in range(count):
+                    p+=check_queue(ranks[lane][begin+z],position_queue(q,32,count,z))[0]
+                require(t==r['tokens'][lane][len(m.tokens[lane])]);m.accept(lane,t)
+                require(kv==15+len(m.tokens[lane]))
+            f=b[0]+p+step['row'];require(step['guest']>=f)
+            guest+=step['guest'];optional+=p;embedding+=step['row']
+            for i in range(2):base_sum[i]+=b[i];total[i]+=b[i]+p+step['row']
+        require(not m.next(policy) and m.tokens==r['tokens'])
+        periods[tag]=dict(order=order,tokens=sum(map(len,m.tokens)),exact=exact,errors=errors,
+            traversals=len(r['steps']),file_h2d=total,mandatory=base_sum,optional=optional,embedding=embedding,
+            guest=guest,torch_peak=r['torch_peak'],host_peak=stop['peak'],
+            timing={k:v for k,v in tm.items() if k!='tokens'} if clock else None)
+    return dict(ledger=pin,prior=FREE,gate=gate,clock=clock,periods=periods,
+                passed=all(all(v['exact']) for v in periods.values()))
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('study',type=Path)
+    p.add_argument('pin');p.add_argument('--gate');a=p.parse_args()
+    print(json.dumps(report(**vars(a)),allow_nan=False,sort_keys=True))

@@ -35,3 +35,10 @@ class TwoReady(unittest.TestCase):
         self.assertEqual(r['ttft_ns'],[10,23]);self.assertEqual(r['completion_ns'],[10,32])
         self.assertEqual(r['makespan_ns'],32);self.assertEqual(r['itl_ns'],[[],[9]])
         with self.assertRaises(ValueError):event_clock(req,[frames[0],frames[2],frames[1],frames[3]],'paired',90)
+
+    def test_second_request_never_pays_another_cold_gpu_load(self):
+        from harpq.two_ready import mandatory_tables
+        cold=[['b',2,22,10],['a',3,25,10],['c',4,21,10]]
+        warm,sources=mandatory_tables(cold,10,10)
+        self.assertEqual(warm,[['b',2,0,10],['a',3,0,0],['c',4,21,10]])
+        self.assertEqual(sources,['ram','gpu','disk'])

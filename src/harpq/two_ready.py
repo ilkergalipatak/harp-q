@@ -66,3 +66,14 @@ def require_qualification(r):
     if (r.get('clock') is not False or r.get('passed') is not True or set(r.get('periods',{}))!=tags or
             any(v.get('exact')!=[True,True] or v.get('tokens')!=32 for v in r['periods'].values())):
         raise ValueError('four bit-exact two-request scopes required')
+
+
+def mandatory_tables(cold,gpu,ram):
+    from fractions import Fraction
+    tiers={}
+    for tier,room in [('gpu',gpu),('ram',ram)]:
+        for n,d,f,h in sorted(cold,key=lambda v:(-Fraction(v[2],v[3]),v[0])):
+            if n not in tiers and h<=room:tiers[n]=tier;room-=h
+    sources=[tiers.get(n,'disk') for n,_,_,_ in cold]
+    return [[n,d,f if t=='disk' else 0,h if t!='gpu' else 0]
+            for (n,d,f,h),t in zip(cold,sources,strict=True)],sources
