@@ -14,3 +14,8 @@ da5bba3bb252f042a06c27b23fdb2303fac3a9a37118b5cd383a3a9aa0512902  down-band-scre
 4384d5b731798f819c0d5503fa12bcccd080e992094641e77ac08d820221c847  down-band-screen-v1/compact-device-v1/cpu/raw.json
 44bd6346e560ed014fca756d30fc879b1d66f61440c176e04ae5ad28a2747e7a  down-band-screen-v1/compact-device-v1/cpu/verified.json
 c67c5448ad33ef56cbda8da03be89c2bbe585866c5b1587a1f4a51d3842f1bfe  down-band-screen-v1/compact-device-v1/uring-preflight/ext4.log
+61dfd4b52d92759da88b97ff4f89b434c0eb6f7b4aa51901b1badaa6e079687a  down-band-screen-v1/band-queue-v1/kernel.tgz
+36886a47cbf4fa7c1248ee2d9d084b9fd6f35f59a967c795931896dcc58d6b08  down-band-screen-v1/band-queue-v1/worker.tgz
+116e2afd504abe317d17b13b9ed04b68e99d29a7478741b697ad0f7e11c56c3e  down-band-screen-v1/band-queue-v1/mbl-ring.so
+97cb5b4209fab3542ecc867b323bf3b2347fe312b45e05fc305da71c4fbdcfbc  down-band-screen-v1/band-queue-v1/work/raw.json
+d09abfdb91df4f31bd087821d43d5725da0937bb3ddd9bc9950333d0533dbfab  down-band-screen-v1/band-queue-v1/work/verified.json

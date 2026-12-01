@@ -189,3 +189,7 @@ native io_uring/O_DIRECT test returned explicit skip 77 on WSL's
 `HARPQ_DIRECT_IO_TEST_DIR` to the project ext4 passed, exit 0. It
 tests that backend on fixtures, **not** MBL1 through io_uring. The
 physical MBL1 receipts above are still the serial preadv path.
+Subsequently the [MBL1 queue qualification](MISTRAL_MBL1_QUEUE.md)
+replayed the same two-layer requests on real WSL ext4: identical
+bytes, 5,450 completions but 110 positive submissions at depth 64.
+This is not a full-model, GPU loading or latency result.

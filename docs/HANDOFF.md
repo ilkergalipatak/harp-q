@@ -1,6 +1,12 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [exact-range storage queue](MISTRAL_MBL1_QUEUE.md) passed the
+96-request/4-missing WSL qualification. Mac replayed the receipt
+byte-identically: same 705,822,720 file bytes, same 5,450 body reads,
+5,450 → 110 positive kernel submissions. No elapsed time or GPU speed
+claim. Preserve `down-band-screen-v1/band-queue-v1/work`; it is not
+an input to, or reason to relaunch, the separate long GPU quality panel.
 The [MC1 down-band screen](MISTRAL_MC1_DOWN_BANDS.md) passed on 768
 saved operator inputs; this is not a language-quality result. A 112/224
 dynamic final-stage selection had 50.4%/54.1% of equal-quota static SSE
