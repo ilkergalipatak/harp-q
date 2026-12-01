@@ -23,6 +23,13 @@ screen failed on development traces (460 vs 427 disagreements); no WMT run
 or quality claim for that rule. Neither result changes the dense Mistral
 throughput/latency tradeoff or its external quality gate.
 
+The [second Mistral autonomous pair](MISTRAL_FREE16_REPLICATION.md) reproduced
+all 16 emitted IDs per source and all selected page sets at both RAM caps.
+One internal Shakespeare ranking changed, at the same position/layer in
+both workers, with no different file extent. The registered strict gate
+therefore blocks replication clocks on this pair. Compare the two band
+energies on the same captured activation before changing the selector.
+
 At [post-first-token arrival](GRANITE_STAGGERED.md) Granite saved real
 file/H2D bytes in both budgets, but wide throughput lost in one order
 and mean/p95 ongoing ITL rose. For a single request, [certified-reader

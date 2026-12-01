@@ -25,9 +25,15 @@ and all three position bins from the sealed files. Archive
 `full64-gate8-repair-v1/clock-portable-v1`; use the [clock pins](evidence/granite-full64-clock.sha256).
 [Prompt-conditioned slot placement](GRANITE_PROMPT_SLOTS.md) failed all four
 trace gates; keep the serving map. The [new Mistral systems pair](MISTRAL_FREE16_REPLICATION.md)
-uses only pre-existing stratum-0 windows; six separate GPU-0 processes in
-`qconfirm.935ocF/free16-systems-v1`. Do not redirect to native Ubuntu or
-restart completed periods in place.
+finished all six separate GPU-0 processes in `qconfirm.935ocF/free16-systems-v1`.
+Both requests emitted all 16 reference tokens at both caps; Shakespeare
+at zero-based position 29/layer 28 exchanged band ranks 41–42 (338, 390).
+Identical page sets/physical sorted extents, but ordered gate **failed**.
+Use `ordered/verified.json`, not the set-only preliminary boolean; Mac
+replay exact. No paired speed test for this cohort. Next: same-input
+activation/energy witness; no open GPU clock or new download. WSL latest
+1,255/1,255 tests; Mac 30 Python and 20 native platform skips. Do not
+redirect to native Ubuntu or restart completed periods in place.
 
 The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected
 qualifications and eight separate clocks. Exact single-request score/rank

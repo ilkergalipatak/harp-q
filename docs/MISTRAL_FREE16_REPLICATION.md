@@ -58,3 +58,57 @@ tokens/s in **both lane orders at both host caps**. Report mean/p95 ongoing
 token intervals separately even if worse. Do not pool the earlier pilot
 with this pair to manufacture independent requests; this is not a language
 quality or an external-engine evaluation.
+
+## Isolated result: identical generated tokens, one ordering discrepancy
+
+All six isolated processes finished on WSL2/ext4, RTX 4090 GPU 0, driver
+610.88, batch one, no swap/OOM. Both independent quantized dense references
+and all four streaming processes emitted 16 tokens and stopped at the
+horizon. No future IDs were supplied. Each request consumed 31 positions
+(16 prompt + 15 fed-back outputs), giving 992,000 FP32 score comparisons
+and 992 ordered layer choices per source and host cap.
+
+| Source (both caps) | Matching generated tokens | Worst absolute / maximum row-relative score error | Different page sets / different ranked layer choices |
+|---|---:|---:|---:|
+| WikiText row 1 | 16/16 | 0.00007296 / 0.00000383 | 0 / 0 |
+| Shakespeare row 2 | 16/16 | 0.00003815 / 0.00000393 | 0 / 1 |
+
+Errors rounded up. The two physical host caps agreed bit-for-bit in full
+scores, ranked choices and emitted IDs for **both** requests. Versus the
+rolling dense reference the Shakespeare discrepancy is identical at both
+caps: zero-based input position **29**, layer **28**, band ranks **41–42**
+(42nd and 43rd). Dense ordered the two bands **338, 390**; streamed
+ordered **390, 338**. Both are inside the selected 59, not a cutoff swap.
+All 472 physical 4-KiB page IDs at this layer/position are identical
+after sorting. Both workers' real queue receipts show 48 contiguous
+extents, 48 completions and 1,933,312 bytes. This swap did not fetch a
+different page. It does not explain *why* the numerical ranks changed.
+
+Per request, each physical prefill requested 5,902,041,088 guest file B
+and 5,788,270,592 H2D B. The 15 subsequent calls requested 52,128,768,000
+vs 25,456,926,720 guest file B at 2 vs 4 GiB (−51.17%); H2D remained
+57,055,764,480 B. Maximum physical host peaks were 2,055,467,008 /
+3,748,024,320 B; all physical Torch reservation peaks 1,723,858,944 B.
+Not total process VRAM, SSD NAND writes/reads, BF16 parity or speed.
+
+The initial set-only report is preserved as `verified.json`. The
+registered ordered decision is **false**, in `ordered/verified.json`:
+WikiText passed; Shakespeare failed only ordered equality. Do not open
+paired qualification or clocks on this pair. A pure permutation was not
+relabelled as success; the original row-128 throughput applies only to its
+own pair. Mac checked every file in the portable archive, reproduced the
+ordered WSL report byte-for-byte and localized the same two band IDs.
+Command: `PYTHONPATH=src:scripts python scripts/audit_free_generation.py
+STUDY RECEIPTS_SHA CONFIRMATION ANCHOR_MANIFEST --systems-replication`.
+Worker `d581e27`, strict auditor `474cded`. [Pinned evidence](evidence/mistral-free16-systems.sha256).
+WSL latest regression 1,255/1,255, no skips; Mac 1,255 cases with 30
+platform skips and 15/35 native CTests executed (explicit CUDA-off).
+
+Next diagnostic, not a new performance trial: capture the actual squared
+activation energies of bands 338 and 390 on each natural path at that
+site and at position 28/layer 28 as a neighboring control. Check the
+original score/choice trajectories with probes enabled. Replay both
+rankers on the same recorded activation and channel permutation to
+distinguish an incoming activation difference from a reduction/tie-order
+difference. Do not change the selector or open new evaluation rows on
+the strength of one permutation.
