@@ -65,3 +65,4 @@ class TwoReady(unittest.TestCase):
         self.assertEqual(v['throughput_ratio'],2)
         for got,want in zip(v['order_ratios'],[2.5,60/36],strict=True):self.assertAlmostEqual(got,want)
         self.assertEqual(v['arms']['serial']['mean_ttft_s'],17/1e9)
+        self.assertEqual(v['arms']['serial']['by_service_position']['ttft_s'],[2/1e9,32/1e9])

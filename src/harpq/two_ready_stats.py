@@ -22,7 +22,7 @@ def compare_clock(cells):
                 mean_ttft_s=metric('ttft_ns',np.mean),max_ttft_s=metric('ttft_ns',max),
                 mean_completion_s=metric('completion_ns',np.mean),mean_itl_s=float(np.mean(intervals))/1e9,
                 p95_itl_s=float(np.quantile(intervals,.95))/1e9,file_h2d=bills[0],
-                by_service_position={field:[float(np.mean([row[field][j] for row in v]))/1e9 for j in range(2)]
+                by_service_position={field.removesuffix('_ns')+'_s':[float(np.mean([row[field][j] for row in v]))/1e9 for j in range(2)]
                                      for field in ('ttft_ns','completion_ns')})
         result[str(g)]=dict(arms=arms,throughput_ratio=arms['paired']['token_s']/arms['serial']['token_s'],
               order_ratios=[order_rates['paired'][rev]/order_rates['serial'][rev] for rev in (False,True)])
