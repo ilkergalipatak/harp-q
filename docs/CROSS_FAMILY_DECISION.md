@@ -174,3 +174,13 @@ Gelecekteki 48 girdiyi değiştirmek ilk 16 çıktıyı değiştirmedi. Bununla
 birlikte WikiText'te token-token yola göre 11 seçili küme değişti;
 Shakespeare'de sıfır. Serbest üretim kalitesinin veya hızının yerine
 bu ucuz puanlayıcıyı koymuyoruz.
+
+[Marian seçili paket açma deneyi](MARIAN_UNPACK.md) statik ve dinamik
+yolları aynı 256 cümlede, iki sırada yeniden ölçtü. Eski dinamik yola
+kıyasla çıktı ve trafik aynı kalırken serbest cümle ortalaması
+470,15 → 411,81 ms, aynı hedefte devam çağrısı 7,114 → 6,325 ms oldu.
+Statik kontrol 240,11 ms ve 3,714 ms: dinamik politika hâlâ daha
+yavaş. Dosya okunan / okunmayan konumlar arasında tasarruf farkının
+%95 aralığı −0,043 ile +0,070 ms; bu gruplar ayrı bir nedensel disk
+deneyi değildir. Klasik Transformer için mekanizma ve iç hız kazanımı
+var, dış rakibe karşı ortak kalite–bellek–hız üstünlüğü yok.

@@ -15,7 +15,11 @@ identified obtaining packed codes, about 35% of measured fc2 and 15% of
 the whole fenced decoder call. The [file-miss split](MARIAN_FETCH_SPLIT.md)
 attributes ~56% of fetch but only ~6% of total decoder time to preadv;
 frame validation is ~2.3% of total. Neither is a stand-alone route to
-eliminating the folded-static latency disadvantage. The
+eliminating the folded-static latency disadvantage. The [selected-band
+CUDA kernel](MARIAN_UNPACK.md) reduced mean free-sentence / matched decoder
+time by **12.41% / 11.08%** against eager dynamic at identical outputs
+and file/H2D bytes, but still cost **1.72× / 1.70×** folded static.
+Retain it for dynamic-policy research; do not claim a static speed win. The
 [physical Mistral block scorer](MISTRAL_BLOCK64.md) passed dense fidelity
 and suffix controls on both rows but failed online equivalence on WikiText.
 Evaluate it separately as a known-history scorer; retain the token-by-token
