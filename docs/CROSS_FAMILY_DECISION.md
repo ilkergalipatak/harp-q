@@ -36,8 +36,8 @@ Doğrudan projeksiyon içinde okunabilen [MB1](MISTRAL_MASK_BASE.md)
 ise tüm sayısal kontrolleri geçti. Yedi gerçek aktarımda bayt %4,876
 azaldı; aktarım + hesap süresi ortalamada 2/4 GiB için yalnız
 0,026 / 0,040 ms düştü. Her bütçede dört turun üçü daha hızlıydı:
-önceden belirlenen tutarlılık koşulu sağlanmadı. Bu sonuç
-otokorelasyonlu dört tekrardan bir token hızı veya genelleme çıkarmaz.
+önceden belirlenen tutarlılık koşulu sağlanmadı. Bunlar aynı yedi
+matrisin zamansal tekrarlarıdır; uçtan uca token hızı ölçülmedi.
 
 **Önceki aday:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
 geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü
