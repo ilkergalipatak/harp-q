@@ -11,6 +11,13 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 | Sisteme faydası var mı? | Kaliteyi geçen **aynı** sürümle gerçek SSD→RAM→GPU üretimi, iki bütçede aynı dış kontrole karşı ölçüm. | Farklı sürümlerin en iyi hız ve kalite değerlerini birleştirmek |
 | Aktarılabiliyor mu? | Klasik yoğun Transformer ve farklı eğitilmiş MoE'de tam model deneyleri; ikinci GPU/depolama yapılandırması. | Aynı mimariyi başka hosta kurmak veya sentetik iz oynatmak |
 
+**Marian, ikinci test paneli:** [256 yeni cümledeki fiziksel karşılaştırma](MARIAN_UNSEEN_STATIC.md)
+dinamik yolun statik decoder'a karşı hedef-token kaybı kazanımını tekrarladı
+(−0,001475 nat/token; tek yönlü %95 üst sınır −0,000436). Serbest çeviride
+chrF2 farkı +0,131 puan, alt sınır −0,152: çeviri kalitesi üstünlüğü
+tekrarlanmadı, birleşik kalite koşulu geçmedi. Bu panel öncekiyle cümle
+ve token dizisi paylaşmıyor; içerdiği 59 belge ise önceki panelde de var.
+
 **Son dış kontrol:** Mistral’de yalnız 32 aşağı projeksiyonun W6/W8
 iyileştirme paketlerinin kodlaması değişti; bayt bütçesi aynı kaldı.
 [Bu aday](MISTRAL_DOWN_CELLS.md) 65.536 hedef tokenda hem eski HARP-Q'ya

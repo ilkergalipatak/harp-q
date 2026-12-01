@@ -80,3 +80,44 @@ to check every timed translation against its **own** decoder's qualified
 output and report the paired endpoints. Corpus text and weights are not
 needed for this numeric replay. The 320 MiB limit is enforced on PyTorch's
 native allocator, **not** advertised as total driver VRAM.
+
+## Result: target likelihood replicated; chrF2 superiority did not
+
+WSL2, one physical RTX 4090 (GPU 0), driver 610.88, PyTorch 2.7.1+cu126,
+batch 1, no TF32, same mature kernel and model assets as the first panel.
+All four fresh, no-swap 4 GiB host workers passed the native 320 MiB
+allocator probe. All encoder outputs matched across all four workers.
+All six static matrices matched their independently assembled hashes;
+all dynamic decoder file extents and H2D copies matched the independent
+stack-distance replay. Mac reproduced the WSL qualification report byte for
+byte (SHA-256 `12e79a046a48a1a1ce0eb628c5e34cda1d26777409bb981e9d0ebd286184f0d9`).
+
+| Frozen decoder | Teacher NLL (nat/target) | Free corpus chrF2 | Generated IDs | Capped translations |
+|---|---:|---:|---:|---:|
+| Static (folded) | 1.844372 | 51.3977 | 12,619 | 6/256 |
+| Dynamic (wide) | 1.842897 | 51.5288 | 12,604 | 6/256 |
+
+Dynamic − static NLL **−0.001475**, one-sided paired 95% upper
+**−0.000436**: the teacher result replicated. Free chrF2 **+0.1310**
+points, one-sided paired 95% lower **−0.1520**: a positive estimate
+but not demonstrated superiority. Exactly 147/256 free ID sequences
+were identical. **Joint quality gate failed.** This is neither evidence
+that dynamic is worse nor a successful replication of the original
++0.341 chrF2 advantage. Do not pool panels, retune on these rows, or
+present the result as a new-document or external-engine win.
+
+As a **post-hoc sensitivity check** on the sealed numeric witness, leaving
+out each document in turn gave NLL differences from −0.001774 to −0.001141;
+all 59 one-sided NLL upper limits stayed negative. All 59 chrF2 point
+estimates remained positive (+0.0081 to +0.1888), but **none** of their
+one-sided lower bounds crossed above zero. The joint decision is not
+reversed by deleting any one document. These are overlapping subsets,
+not 59 new independent experiments.
+
+The four qualifications each read 6,507,577,344 direct encoder file
+bytes and uploaded 16,152,815,616 encoder payload bytes. During free
+decode dynamic also read **1,272,463,360** optional decoder bytes and
+uploaded **1,543,077,888** packed-code bytes. Folded used no optional
+reads or code copies *during decode*: it verified six 40 KiB residual
+extents and uploaded six 4 MiB matrices at admission. This is not a
+zero-I/O claim for the whole static model.

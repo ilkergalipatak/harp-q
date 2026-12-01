@@ -1,6 +1,11 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
+sources (59 shared documents, 12,851 targets) passed numerical and I/O
+admission. Dynamic vs folded reproduced the target NLL gain but **not**
+chrF2 superiority; joint quality gate failed. WSL `wmt-study/unseen-static-v1`;
+portable quality report exactly replayed on Mac. No model/asset download.
 The [down-only MC1 Mistral candidate](MISTRAL_DOWN_CELLS.md) passed both
 development arms and both external 512-window panels, at unchanged aligned
 packet budgets; external Q4 upper limits +0.030% / −0.353%. Mac reproduced
