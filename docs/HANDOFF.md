@@ -25,7 +25,14 @@ restarted: 45 valid clocks retained, three unusable attempts preserved,
 restart or overwrite `live-seven.zv6SBc`. The cross-request
 [Marian screen](MARIAN_TWO_READY.md) passed 0/4 traffic gates on 256
 existing WMT24++ segments; no Marian two-request GPU speed claim.
-Latest WSL suite 1,186/1,186; Mac 1,186 cases, 30 platform skips, native
+The [matched-schedule Granite control](GRANITE_LOCKSTEP_CONTROL.md)
+also passed at both caps on pilot pair 0: +15.52% / +12.78% throughput
+over separate acquisitions with identical scheduling and cache, with
+lower ITL in this contrast. WSL `context32-v1/lockstep-control.ujElRe`;
+both reports independently reproduced on Mac. No outstanding GPU clock.
+Next [fixed-byte refinement screen](GRANITE_REFINEMENT_HEADROOM.md)
+is development-only and not yet run; no new assets or held-out expansion.
+Latest WSL suite 1,187/1,187; Mac 1,187 cases, 30 platform skips, native
 14 executed / 20 explicit skips. No model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
