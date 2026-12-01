@@ -75,7 +75,7 @@ payload are at least 10% at both caps. No selecting a better release
 offset. Require an actual two-message parent/child exchange and physical
 verification before reporting results for late arrivals.
 
-**Traffic replay passed; late GPU run not yet performed.** All four physically
+**Traffic replay passed before the late GPU run.** All four physically
 observed endpoints were reproduced exactly. At offset 2 the four warm
 traversals saved by simultaneous sharing become two. Conditional on
 both original trajectories staying exact, estimated pair file reads are
@@ -85,3 +85,23 @@ The first request may wait while the second catches up. The replay
 contains no actual release, latency or throughput measurements.
 `scripts/screen_mc1_delay.py PANEL_ROOT DOWN` first re-audits all four
 physical workers; the five-offset output is byte-identical on both hosts.
+
+**Measured late arrivals on GPU 0:** both parent/child exchanges and both
+policies passed at both caps. Only after receiving lane 0 token #2 did the
+parent write the second prompt. Each worker acknowledged the exact frame
+digest before proceeding. Paired active lanes were 0, 0, 1, 1, both, both:
+six mandatory traversals vs eight warm serial. All 256 MC1 projections,
+1,216,000 score words, 1,216 ordered layer selections and eight emitted
+IDs per arm were retained. Guest read bytes equalled requested bytes in all
+four delayed runs; these are not physical NAND bytes.
+
+| No-swap host cap | Requested file B serial → paired | Submitted H2D B serial → paired |
+|---|---:|---:|
+| 2 GiB | 31,156,912,128 → 24,330,158,080 (−21.91%) | 33,342,406,656 → 25,858,719,744 (−22.44%) |
+| 4 GiB | 18,710,052,864 → 15,439,544,320 (−17.48%) | 33,342,406,656 → 25,858,719,744 (−22.44%) |
+
+Both byte predictions matched exactly. Same two inputs, so this adds an
+arrival intervention, not independent language evidence. No latency gate
+or clock. Append `--delay-second` to the launch above and `--delayed` to
+the audit. The Mac audit rechecked the actual frames, scores and ledgers
+and reproduced the WSL result byte-for-byte.

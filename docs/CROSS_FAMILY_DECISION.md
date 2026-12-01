@@ -73,6 +73,8 @@ toplam üretimi artırıyor mu?
   iki isteğin tüm skorları ve sayfa sıraları da korundu. Dosya okuması
   %43,82 / %34,96; GPU'ya gönderilen bayt iki bütçede de %44,89 azaldı.
   Bu ikinci deneyde hız ölçülmedi; önceki sürümün zamanını MC1'e atfetmeyin.
+  İkinci istem gerçekten iki token sonra gönderildiğinde aynı doğrulukla
+  altı geçiş gerekti; dosya %21,91 / %17,48, H2D %22,44 azaldı.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun
