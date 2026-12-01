@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [incremental Mistral transfer check](MISTRAL_FALLBACK_STREAM_TRANSFER.md)
+is complete: four full-model sessions, two preselected windows, 96 paired
+decode targets. The streamed effect reproduced the dense oracle (gap
+−0.000215 nat/target) including the **worse** learned PPL on these two:
++0.154% vs ordinary. No extra bytes in width-one decode, no speed claim.
+The [Marian-only W4 reconstruction](MARIAN_LOCAL_PARENT.md) reduced
+held-out weight error 13.34% (48/48) and teacher PPL 0.480% vs ordinary
+dynamic. Corrected dynamic vs corrected fixed was inconclusive (upper
++0.000523 nat/target). Joint gate failed: do not promote this candidate,
+open the replication panel or start a free-generation trial on its behalf.
+Raw results replayed on Mac. No new downloads; the 67-document reserve
+remains closed. Keep the stronger corrected fixed comparator in future work.
 The [gate-only W4 fit](MISTRAL_GATE_SCALE.md) passed its fixed-byte development
 comparison (suffix relative PPL −0.669%, upper −0.223% versus MC1).
 Versus same-panel Q4_K_M the suffix was +0.813% (upper +1.652%).

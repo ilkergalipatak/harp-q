@@ -32,3 +32,61 @@ registered 5,000 draws/seed as the previous WMT teacher study. Report
 corrected fixed vs ordinary fixed descriptively. A pass qualifies a
 separate real-streamed/greedy generation test; a fail is retained.
 Teacher scores never establish chrF, free translation quality or speed.
+
+## Weight holdout result
+
+On the Windows host's WSL2 CPU, with no CUDA device exposed, no text
+mounted and a 1 GiB/no-swap worker, the frozen Marian-specific table
+reduced held-out squared error in **48/48** layer/band cases. The pooled
+reduction was **13.3441%**; the individual reductions ranged from 7.4328%
+to 19.2756%. The fit and test halves each contained 3,145,728 values.
+Ordinary W6 was used for the one selected band in both comparisons;
+with no W6 band the W4-only reduction was 13.5714%. The six layer results
+in decoder order were −12.836%, −10.106%, −8.963%, −13.761%, −19.100%,
+−14.930%. This differs from applying the Mistral table unchanged, which
+failed the same all-cases criterion. Mac reproduced the WSL audit exactly
+from the fit statistics, independent held-out direct errors and binary
+table. This is a weight result, not a translation quality claim.
+
+WSL recovery: `six-fc2/local-parent-v1`, under the existing Marian study.
+Run `scripts/fit_marian_local_parent.py audit FIT_DIR RAW_SHA` using
+raw SHA `6e2650350fcdc7c7d7f39d244b0baa7dbf3abea1d8e64995a68650ef35d85640`;
+auxiliary table SHA `f7215efafb1bdfbce9bf262fd4824c277c1a74bb562148ac9dbdb0dd32020cec`.
+
+## Full development teacher result: calibration helps; joint gate fails
+
+WSL2/ext4, RTX 4090 GPU 0, driver 610.88. Four batch-one, deterministic,
+TF32-off causal evaluations in independent 4 GiB/no-swap scopes. The
+same 256 segments/170 documents/18,215 targets in every arm. Both
+ordinary score files matched their archived SHA-256 byte for byte.
+The selected band's W6 weights were unchanged; the correction was
+applied only to the remaining seven bands in each decoder fc2.
+
+| Reconstruction | Dynamic NLL | Fixed-band NLL |
+|---|---:|---:|
+| Ordinary | 1.561296 | 1.563017 |
+| Locally calibrated | **1.556484** | 1.556927 |
+
+Lower NLL is better. Corrected dynamic vs ordinary dynamic: −0.004812
+nat/target (one-sided upper 95% −0.003765; relative PPL −0.480%;
+174/256 sentence wins). Corrected fixed vs ordinary fixed: −0.006090
+(upper −0.005097; relative PPL −0.607%). Corrected dynamic vs **corrected
+fixed**: −0.000443 (upper **+0.000523**, 127/256 wins). The first primary
+comparison passed, the second did not. This is not evidence of equality
+either. No advancement to free translation, no new dataset or replication
+panel, and no runtime default change.
+
+Exploratory after the decision: pair each document's
+`(local dynamic − local fixed) − (ordinary dynamic − ordinary fixed)`
+using the original target-token denominator and bootstrap. The dynamic
+advantage shrank by 0.001278 nat/target (central 90% percentile interval
++0.000452 to +0.002158). This interaction does not change the registered
+decision; it explains why a better W4 parent is not by itself evidence
+for dynamic selection.
+
+Recovery: `local-parent-v1/teacher-v1`, source `7caef28`. Run
+`scripts/audit_marian_local_teacher.py audit ROOT WITNESS_SHA FOUR_RECEIPT_SHAS`
+in ordinary-dynamic, ordinary-static, local-dynamic, local-static order.
+Mac recomputed the byte-identical WSL decision from all target loss rows
+and the sealed text-free segment/document/length witness.
+[Fit and language evidence hashes](evidence/marian-local-parent.sha256).
