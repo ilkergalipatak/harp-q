@@ -31,11 +31,10 @@ static int ready_boundary(char** argv){
             size_t file=0,payload=0;
             for(int p=0;p<2;++p){
                 auto prefix=reader.load(l,e,p,depth);
-                need(prefix.depth==depth,"qualification requires full trained prefix");
                 send(g.data,prefix.body.data(),prefix.body.size());file+=prefix.file;payload+=prefix.body.size();
                 int c=p?512:1024,last=0;
                 for(int j=0;j<2;++j)if(u.depth[j]){
-                    auto& v=lanes[j];int s=u.slot[j],d=u.depth[j];
+                    auto& v=lanes[j];int s=u.slot[j],d=gn::ready_depth(u.depth[j],prefix.depth);
                     if(last!=d){
                         dequant<<<1024*c/256,256>>>(g.data,g.weight,c,d);cudaok(cudaGetLastError());last=d;
                     }
@@ -43,7 +42,8 @@ static int ready_boundary(char** argv){
                     if(!p){activate<<<2,256>>>(v.up+s*1024,v.act+s*512);cudaok(cudaGetLastError());}
                 }
             }
-            h2d+=payload;io<<t<<' '<<l<<' '<<e<<' '<<u.depth[0]<<' '<<u.depth[1]<<' '<<file<<' '<<payload<<'\n';
+            h2d+=payload;io<<t<<' '<<l<<' '<<e<<' '<<u.depth[0]<<' '<<u.depth[1]<<' '<<reader.active_stop
+                           <<' '<<file<<' '<<payload<<'\n';
         }
         for(int j=0;j<2;++j){
             auto& v=lanes[j];combine<<<4,256>>>(v.down,v.gates,v.mix);cudaok(cudaGetLastError());

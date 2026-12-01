@@ -39,7 +39,7 @@ def report(native,study,pin,idle):
                 def bill(depth):return [sum(span(p,0,depth)[j] for p in ('input','output')) for j in (1,2)]
                 for depth in filter(bool,depths):
                     for j,v in enumerate(bill(depth)):serial[j]+=v
-                rows.append([t,l,e,*depths,*bill(max(depths))])
+                rows.append([t,l,e,*depths,max(depths),*bill(max(depths))])
                 shared+=int(all(depths));mixed+=int(all(depths) and depths[0]!=depths[1])
     seen=np.loadtxt(run/'io.txt',dtype='i8')
     require(np.array_equal(seen,rows) and mixed>0,'wrong layer/expert/individual precision or read')
