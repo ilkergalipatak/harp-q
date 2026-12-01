@@ -1,6 +1,13 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+For the [matched-history study](MISTRAL_MC1_DECODE_HISTORY.md), the
+separate CPU sensitivity worker in `deployment32-v1/history-shape-v2`
+waits for the live panel supervisor. Use `wait.pid` with a process check.
+Its existing `baseline.json` is dense reference only, not incremental
+quality (exact upper +3.0194%/+1.8751%). Only `final.json` includes
+the paired execution-shape identity; the primary quality verdict is
+still `history64-panel-v2/verified.json`.
 The [exact-range storage queue](MISTRAL_MBL1_QUEUE.md) passed the
 96-request/4-missing WSL qualification. Mac replayed the receipt
 byte-identically: same 705,822,720 file bytes, same 5,450 body reads,

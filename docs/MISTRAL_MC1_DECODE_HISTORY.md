@@ -130,3 +130,36 @@ same suffix. Report source means and the exact percentile of the
 **paired differences**, not a sum of marginal percentiles. The primary
 decision is still the frozen 50,000-draw bootstrap on actual incremental
 scores, even if these secondary calculations disagree.
+
+**Reference result, not the streamed decode verdict.** In the old short
+panel the implementation recovered −1.3574%/+1.5509% upper bounds, as
+previously published in the [32-prompt study](MISTRAL_MC1_DEPLOYMENT32.md).
+For the same 32 prompts/source, take **only the final 48 targets** of
+the two archived dense 64-wide evaluations (1,536 targets/source):
+
+| Dense HARP vs dense Q4, suffix only | Mean relative PPL | Exact bootstrap upper relative PPL |
+|---|---:|---:|
+| WikiText | +1.5847% | +3.0194% |
+| Shakespeare | +0.0765% | +1.8751% |
+
+Neither reference upper bound falls within +1%. This is not evidence
+that streaming fails: both execution shapes differ from this reference.
+Do not pool sources or reinterpret a failed bound as proof of a loss
+above the margin. The heads, labels and score spans are unchanged.
+The calculation groups rows in original order, then weights 6,435 block
+multisets by multiplicity (16,777,216 ordered draws). It interpolates at
+0.95 × (N−1), the [linear quantile convention](https://numpy.org/doc/stable/reference/generated/numpy.quantile.html#notes);
+it does not apply an unweighted quantile to the multiset list.
+
+Run `scripts/audit_mc1_history_shape.py SHORT_VERIFIED LONG_REFERENCE_DIR`
+with `PYTHONPATH=src:scripts` to reproduce this reference without the
+live experiment. With `--history FINAL_VERIFIED SHA256` it additionally
+requires all 64 completed physical rows, recomputes their frozen quality
+decision and checks each shape attribution. It rejects the two qualified
+sentinels alone. On WSL use the **version-matched** package in
+`deployment32-v1/history-shape-v2` (v1 mixed an older replay helper
+with the newer script and exited on import before scoring).
+The 48 floating fields of the Mac and WSL baseline reports agreed to
+2.23e−16 absolute; see [evidence](evidence/mistral-mc1-decode-history.sha256).
+The one-shot WSL CPU worker waits on the real panel supervisor before
+publishing `history-shape-v2/final.json`; a missing report is not a verdict.
