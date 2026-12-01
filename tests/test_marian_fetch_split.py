@@ -2,6 +2,19 @@ import unittest
 
 
 class FetchSplitTests(unittest.TestCase):
+    def test_only_current_miss_can_overlap_its_base(self):
+        from harpq.marian_fetch import same_layer_room
+        # Each file read costs 20ns. The two measured base slots are 7 and
+        # 60ns: the first cannot borrow otherwise unused time from the second.
+        record=[5,115,204800,40960,120,140,10,2,150,153,11,2,154,158,165]
+        short=[1,102,109,179,180,181,52,1,1]
+        long=[1,49,109,179,180,181,52,1,1]
+        phases=[[long]*6,[short,long,long,long,long,long]]
+        bands=bytes([5]*12);tiers=bytes([0,2,2,2,2,2,0,0,1,2,2,2])
+        files=[[record,record],[record],[],[],[],[]]
+        self.assertEqual(same_layer_room(tiers,bands,phases,files),(2,40,67,27))
+        with self.assertRaises(ValueError):same_layer_room(tiers,bands,phases,[*files[:-1],[record]])
+
     def test_control_counts_real_misses_without_any_timer_or_first_position(self):
         from harpq.marian_fetch import continuation_misses
         self.assertEqual(continuation_misses(bytes([0]*6+[0,0,1,2,0,1]+[2]*6)),3)

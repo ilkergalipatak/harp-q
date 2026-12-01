@@ -61,12 +61,10 @@ def continuation_misses(tiers):
     return tiers[LAYERS:].count(FILE)
 
 
-def sentence_cost(tiers, bands, phases, by_layer):
+def _file_samples(tiers, bands, phases, by_layer):
     if not len(tiers)==len(bands)==LAYERS*len(phases) or len(by_layer)!=LAYERS:
         raise ValueError('incomplete sentence')
     used = [0]*LAYERS
-    total = [0]*3
-    missed = 0
     for pos, row in enumerate(phases):
         if len(row)!=LAYERS:
             raise ValueError('incomplete layer traversal')
@@ -78,12 +76,34 @@ def sentence_cost(tiers, bands, phases, by_layer):
                 raise ValueError('missing file receipt')
             delta = split_cost(bands[i], sample[2:4], sample[6], by_layer[layer][used[layer]])
             used[layer] += 1
-            if pos:
-                missed += 1
-                total = [a+b for a,b in zip(total,delta)]
+            yield pos, sample, delta
     if used!=[len(r) for r in by_layer]:
         raise ValueError('unexpected file receipt on a cache hit')
+
+
+def sentence_cost(tiers, bands, phases, by_layer):
+    total = [0]*3
+    missed = 0
+    for pos, _, delta in _file_samples(tiers, bands, phases, by_layer):
+        if pos:
+            missed += 1
+            total = [a+b for a,b in zip(total,delta)]
     return missed, total
+
+
+def same_layer_room(tiers, bands, phases, by_layer):
+    """Count measured misses and ns of preadv, independent base and their local minimum."""
+    misses = read = base = room = 0
+    for pos, sample, (pread, _, _) in _file_samples(tiers, bands, phases, by_layer):
+        interval = sample[2] - sample[1]
+        if interval <= 0:
+            raise ValueError("invalid base interval")
+        if pos:
+            misses += 1
+            read += pread
+            base += interval
+            room += min(pread, interval)
+    return misses, read, base, room
 
 
 def nominate(rows, ratios):
