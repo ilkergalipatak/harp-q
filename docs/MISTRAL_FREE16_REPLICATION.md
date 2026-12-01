@@ -30,3 +30,10 @@ Do not collect or claim speed from these scopes. This is neither the closed
 2.27-TB quality expansion nor an external Q4 equivalence test. Require a
 passing numerical result before considering a separately timed two-request
 replication; do not count this as meeting that speed gate.
+
+Audit note, before reading the new physical outputs: the common historical
+page-equivalence helper reports both set and order differences, but its
+generic boolean checks only the set. Here a pure ordering difference on a
+common history also fails the registered **ranked** comparison. Keep the
+old row-128 report and its decision unchanged; replay the same six new
+receipts with this explicit check, without changing model arithmetic.

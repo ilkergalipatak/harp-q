@@ -9,7 +9,7 @@ from audit_micro_teacher import (archive,check_policy,check_queue,compare_output
 from audit_micro_wire import FIT,GPU,MANIFEST,MAP,PERIODS,verify_admission
 from audit_page_clamp import PRIOR
 from harpq.anchor_wire import encode_request,score_events
-from harpq.micro_generation import aligned,registered_prompt,verify_rolling
+from harpq.micro_generation import aligned,registered_prompt,trajectory_pass,verify_rolling
 from harpq.mistral_spec import names
 from harpq.qlang import depth
 from harpq.qlayer import micro_pages
@@ -90,7 +90,7 @@ def audit(root,pin,parent,manifest,*,replicate=False):
         match=aligned(ref_tokens,tokens,y,x);k=match['compared_positions']
         proof=compare_outputs(x[:k],c[:k],(y[:k],p[:k]))
         s.update(match=match,strict_common=proof,
-                 full_pass=bool(match['equal'] and match['same_stop'] and proof['passed']))
+                 full_pass=trajectory_pass(match,proof,ordered=replicate))
         if key not in first:first[key]=(tokens,x,c)
         else:
             before,z,choices=first[key]

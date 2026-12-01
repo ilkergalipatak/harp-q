@@ -4,6 +4,18 @@ from harpq.micro_generation import aligned, prompt128, verify_rolling
 
 
 class GenerationTests(unittest.TestCase):
+    def test_registered_systems_pair_fails_on_pure_page_reordering(self):
+        from harpq.micro_generation import trajectory_pass
+        match=dict(equal=True,same_stop=True)
+        proof=dict(passed=True,rank_differences=1)
+        self.assertTrue(trajectory_pass(match,proof,ordered=False))
+        self.assertFalse(trajectory_pass(match,proof,ordered=True))
+        proof['rank_differences']=0
+        self.assertTrue(trajectory_pass(match,proof,ordered=True))
+        for changed in (dict(equal=False,same_stop=True),dict(equal=True,same_stop=False)):
+            self.assertFalse(trajectory_pass(changed,proof,ordered=True))
+        self.assertFalse(trajectory_pass(match,{**proof,'passed':False},ordered=True))
+
     @staticmethod
     def scores(tokens):
         z=np.zeros((15+len(tokens),8),np.float32)

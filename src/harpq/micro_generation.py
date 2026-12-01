@@ -29,6 +29,12 @@ def load_systems_pair(wiki,play):
                           for path,key in ((wiki,"wiki"),(play,"play"))))
 
 
+def trajectory_pass(match,proof,*,ordered):
+    """Legacy reports gate the page set; the systems replication also gates its order."""
+    return bool(match["equal"] and match["same_stop"] and proof["passed"]
+                and (not ordered or proof["rank_differences"]==0))
+
+
 def verify_rolling(calls,emissions,weight_bytes):
     if (not 1<=emissions<=16 or weight_bytes<=0 or
             calls!=[[16 if i==0 else 1,16+i,weight_bytes] for i in range(emissions)]):
