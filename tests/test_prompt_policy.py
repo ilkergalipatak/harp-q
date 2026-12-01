@@ -4,6 +4,21 @@ from harpq import physical_cohort as cohort
 
 
 class PromptPolicy(unittest.TestCase):
+    def test_external_chunk_draws_four_intact_groups_and_preserves_bad_source(self):
+        m=np.ones(64,dtype=bool);d=np.full((64,49),3.);f=d.copy()
+        f[:48]-=.01;f[48:]+=.002
+        r=cohort.prompt_chunk_result(m,d,f,d)
+        self.assertTrue(r['advance'])
+        np.testing.assert_allclose(r['vs_dynamic']['strata'],[-.01,-.01,-.01,.002])
+        self.assertEqual(r['vs_dynamic']['draws'],256)
+        self.assertFalse(cohort.prompt_chunk_result(m,d,f,d-.05)['advance'])
+        with self.assertRaises(ValueError):cohort.prompt_chunk_result(m,d,f,d[:63])
+
+    def test_two_corpora_cannot_reuse_prefix_or_prior(self):
+        frozen=[cohort.prompt_pins(k) for k in ('dev','wiki','play')]
+        for column in zip(*frozen):self.assertEqual(len(set(column)),3)
+        with self.assertRaises(ValueError):cohort.prompt_pins('wiki-7')
+
     def test_prefix_choices_never_require_the_first_future_target(self):
         d=np.ones((64,15));f=d.copy();f[:4,14]=0
         m=cohort.prompt_choices(d,f)

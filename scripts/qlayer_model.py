@@ -114,9 +114,9 @@ def run(a):
     probe=a.job=="probe"
     split=a.job in ('prompt-choice','prompt-score')
     if split:
-        from harpq.physical_cohort import PROMPT_DEV,PROMPT_VIEW,prompt_choices
-        if a.panel_pin!=(PROMPT_VIEW if a.job=='prompt-choice' else PROMPT_DEV):
-            raise ValueError('development data only')
+        from harpq.physical_cohort import prompt_pins,prompt_choices
+        full,view,_=prompt_pins(a.prompt_cohort)
+        if a.panel_pin!=(view if a.job=='prompt-choice' else full):raise ValueError('wrong prompt cohort')
     if probe and a.panel_pin!=PINS["fit"]:raise ValueError("probe must be training-only")
     ids=np.load(BytesIO(bound_bytes(a.panel,a.panel_pin,65536)),allow_pickle=False)
     if ids.shape!=(32 if probe else 64,16 if a.job=='prompt-choice' else 65) or ids.dtype!=np.int64:raise ValueError("IDs")
@@ -165,6 +165,7 @@ def run(a):
         result['interval']=[start,time.monotonic_ns()]
         result['boot']=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
         result['prefix_proof']=a.prefix_proof
+        if a.prompt_cohort!='dev':result['cohort']=a.prompt_cohort
         result['events']=(cg/'memory.events').read_text()
     elif a.job=="micro":
         e.sizes=[472]*32
@@ -190,4 +191,5 @@ if __name__=="__main__":
     for k in ("panel","model","packs","crc","maps","fit"):p.add_argument(k,type=Path)
     p.add_argument("panel_pin");p.add_argument("fit_pin");p.add_argument("out",type=Path)
     p.add_argument("--prefix-proof")
+    p.add_argument("--prompt-cohort",choices=('dev','wiki','play'),default='dev')
     with wsl.gpu_lock(GPU):run(p.parse_args())

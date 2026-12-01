@@ -113,13 +113,14 @@ def audit_external(root,pin,raw):
                 micro=paired_gate(m["windows"]["micro"],parts),original=paired_gate(m["windows"]["dynamic472"],parts))
 
 
-def check_external(d,ext,ids,h,raw,*,layers=33):
+def check_external(d,ext,ids,h,raw,*,layers=33,target_rows=None):
     from harpq.qconfirm import check_placement
     from harpq.anchor_confirmation import EXECUTABLE
     from harpq.integrity import sha256_file
     from harpq.mistral_quality import token_losses
     from score_llama_control import GGUF
     verify_admission(GPU,ext["idle"])
+    if target_rows is not None:require(raw and not target_rows)
     check_placement(ext,layers)
     require((ext["panel"],ext["exe"],ext["gguf"],ext["gpu"])==(h,EXECUTABLE,GGUF,GPU))
     parts=[]
@@ -134,6 +135,7 @@ def check_external(d,ext,ids,h,raw,*,layers=33):
             check_placement(r,layers,(a/"stderr").read_text())
             loss=token_losses(np.memmap(z,mode="r",dtype="<f4",shape=(32,64,32000)),subset[:,1:])
             require(np.array_equal(loss.mean(1),r["windows"]))
+            if target_rows is not None:target_rows.extend(loss.tolist())
         parts+=r["windows"]
     require(parts==ext["windows"])
     return parts
