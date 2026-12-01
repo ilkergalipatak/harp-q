@@ -9,6 +9,24 @@ FUSED='d9d8c6c812ab274145f5ea67de01600cc4f3fb4f982e0d010c17ef9abc0a8461'
 DOWNS,SHAPE=projection_scope('down')
 
 
+def midpoint(wiki,play):
+    import numpy as np
+    panels={'wiki':wiki,'play':play}
+    if any(a.shape!=(512,65) or a.dtype!=np.int64 for a in panels.values()):
+        raise ValueError('expected the original confirmation panels')
+    prior={tuple(a[0,:16]) for a in panels.values()}
+    pair={k:a[256,:16].tolist() for k,a in panels.items()}
+    prompts=set(map(tuple,pair.values()))
+    if len(prompts)!=2 or prompts & prior or any(not 0<=t<32000 for ids in prompts for t in ids):
+        raise ValueError('duplicate or invalid midpoint prompt; do not redraw')
+    return pair
+
+
+def midpoint_files(wiki,play):
+    from .physical_cohort import panel
+    return midpoint(panel(wiki,'wiki'),panel(play,'play'))
+
+
 def checked_down(original,candidate):
     if set(candidate)!=DOWNS or not DOWNS<=original.keys() or any(
             m['shape']!=SHAPE or m['shape']!=original[n]['shape'] or

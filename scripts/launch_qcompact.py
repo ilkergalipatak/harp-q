@@ -54,6 +54,9 @@ def launch(a):
     downroot=getattr(a,'down_study',None)
     downrank=getattr(a,'mc1_rank_witness',False)
     live=getattr(a,'mc1_live_rows',False)
+    mid=getattr(a,'mc1_midpoint',False)
+    if mid and (not down or live or downrank or not a.quality_panels):
+        raise ValueError('midpoint replication requires unmixed down-free4 mode')
     if live and (not down or downrank):raise ValueError('time-aligned MC1 diagnostic is separate from capture')
     if downrank and not down:raise ValueError('MC1 witness requires the down-only worker')
     if down!=bool(downroot):raise ValueError('down-free4 requires its qualified study')
@@ -62,6 +65,12 @@ def launch(a):
         from audit_down_cell_fused import QUALITY
         gate='211aba92d9d74ca18d00804e0b8245893d74fc4c810f425c92e23f43998cd8f4'
         downlib=downroot/'fused-v1/build/native/cuda/libharpq_mistral_cell_fused.so'
+        if mid:
+            from harpq.down_generation import midpoint_files
+            parent=json.loads(bound_bytes(downroot/'full-free4-v1/issued-v1/verified.json',
+                'e92552eeab91f4884001164c542178ddf74c1a9bf97e780a1eddbb2c589850ca',65536))
+            if parent['primary_passed'] is not False:raise ValueError('wrong replication parent')
+            mid_pair=midpoint_files(*a.quality_panels)
         if live:
             probe=json.loads(bound_bytes(downroot/'full-free4-v1/rank-v1/verified.json',
                 'db245605cc2792d67b885c00638d94d6b7ce0fb063c01f468b820a2e48283f29',65536))
@@ -283,10 +292,10 @@ def launch(a):
                 from harpq.micro_generation import registered_prompt
                 if down:
                     from harpq.micro_teacher import first_row
-                    prompt=first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
+                    prompt=mid_pair[key] if mid else first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
                     argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
                     if downrank:argv+=['--mc1-rank-witness']
-                    if live:argv+=['--mc1-live-rows']
+                    if live or (mid and b is None):argv+=['--mc1-live-rows']
                 else:
                     prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
                             if new_pair is None else new_pair[key])
@@ -322,6 +331,7 @@ if __name__=="__main__":
     p.add_argument("--down-study",type=Path)
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-live-rows",action='store_true')
+    p.add_argument("--mc1-midpoint",action='store_true')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
     p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")

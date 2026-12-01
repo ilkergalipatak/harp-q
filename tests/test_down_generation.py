@@ -4,6 +4,18 @@ from harpq.down_generation import checked_down, dispatch_name, verify_calls
 
 
 class DownWire(unittest.TestCase):
+    def test_midpoint_pair_never_reads_the_suffix_or_reuses_the_probe(self):
+        import numpy as np
+        from harpq.down_generation import midpoint
+        a,b=(np.full((512,65),i,'i8') for i in (10,20))
+        a[256,:16]=30;b[256,:16]=40
+        expected={'wiki':[30]*16,'play':[40]*16}
+        self.assertEqual(midpoint(a,b),expected)
+        a[256,16:]=50
+        self.assertEqual(midpoint(a,b),expected)
+        b[256,:16]=a[0,:16]
+        with self.assertRaises(ValueError):midpoint(a,b)
+
     def test_live_rows_never_rewrite_prefill_from_later_full_history(self):
         from harpq.down_generation import issued_rows
         self.assertEqual(issued_rows(0,16),slice(0,16))
