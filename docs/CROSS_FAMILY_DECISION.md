@@ -36,6 +36,12 @@ paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir
 “hızlanma” ortalamasında birleştirmeyin. Eşit kalitede dış karşılaştırma,
 uzun istekler ve bağımsız donanım doğrulaması hâlâ ayrı gereksinimler.
 
+**Granite kalite güncellemesi:** [128 baytlık W6 kalibrasyonu](GRANITE_W6_CENTROIDS.md)
+iki geliştirme panelinde BF16'ya göre %1 PPL üst sınırını geçti.
+Eski dinamik W6/W8'e üstünlük yalnız A'da doğrulandı, B'de değil.
+Bu yüzden bu kalite sonucunu eski sürümün hızlı GPU hizmetiyle birleştirip
+tek bir kalite–bellek–gecikme noktası olarak raporlamayın.
+
 ## Tam yoğun Mistral karşılaştırması
 
 - Birincil dış kontrol: aynı checkpoint'ten üretilmiş, sürümü sabitlenmiş

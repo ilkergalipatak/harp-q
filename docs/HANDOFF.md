@@ -30,9 +30,19 @@ also passed at both caps on pilot pair 0: +15.52% / +12.78% throughput
 over separate acquisitions with identical scheduling and cache, with
 lower ITL in this contrast. WSL `context32-v1/lockstep-control.ujElRe`;
 both reports independently reproduced on Mac. No outstanding GPU clock.
-Next [fixed-byte refinement screen](GRANITE_REFINEMENT_HEADROOM.md)
-is development-only and not yet run; no new assets or held-out expansion.
-Latest WSL suite 1,187/1,187; Mac 1,187 cases, 30 platform skips, native
+[Same-input refinement](GRANITE_REFINEMENT_HEADROOM.md) and [layer quotas](GRANITE_LAYER_QUOTA.md)
+are closed: even offline choices capture <1% reduction in total local
+error at fixed quota. The [final-block BF16 control](GRANITE_LAST_LAYER_LANGUAGE.md)
+met the absolute PPL gate, not the improvement gate on A. The
+[explicit two-table W6 decoder](GRANITE_W6_CENTROIDS.md) matched all
+1.208B packed weights against its publisher oracle and met the BF16 PPL
+margin on A/B; vs old dynamic its upper changes were −0.332% / +0.127%,
+so no joint promotion. Keep old serving interpretation. Do not open new
+held-out data on these failed comparative gates. No pending GPU worker.
+Next diagnostic: on existing centroid and midpoint development records,
+localize the B-panel token loss differences vs changes in router choices;
+an association is not a causal route intervention. No downloads needed.
+Latest WSL suite 1,197/1,197; Mac 1,197 cases, 30 platform skips, native
 14 executed / 20 explicit skips. No model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
