@@ -19,3 +19,6 @@ c67c5448ad33ef56cbda8da03be89c2bbe585866c5b1587a1f4a51d3842f1bfe  down-band-scre
 116e2afd504abe317d17b13b9ed04b68e99d29a7478741b697ad0f7e11c56c3e  down-band-screen-v1/band-queue-v1/mbl-ring.so
 97cb5b4209fab3542ecc867b323bf3b2347fe312b45e05fc305da71c4fbdcfbc  down-band-screen-v1/band-queue-v1/work/raw.json
 d09abfdb91df4f31bd087821d43d5725da0937bb3ddd9bc9950333d0533dbfab  down-band-screen-v1/band-queue-v1/work/verified.json
+15509f9dfa07165a845fa87bbbe31a3e5bac4eebf0dfb41dd028fde1315d07b6  down-band-screen-v1/prefill-union-v1/worker.tgz
+d63fc11cb6bd2685dbd6913be289a9eb7fad2db9fbadae279e0bf05e4ee73c47  down-band-screen-v1/prefill-union-v1/work/raw.json
+d12d5eb4375002ebf2587539bf73355b490f8cea0a1fc3b45b613669ab9ceda8  down-band-screen-v1/prefill-union-v1/work/verified.json

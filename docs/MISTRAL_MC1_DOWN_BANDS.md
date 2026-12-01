@@ -193,3 +193,7 @@ Subsequently the [MBL1 queue qualification](MISTRAL_MBL1_QUEUE.md)
 replayed the same two-layer requests on real WSL ext4: identical
 bytes, 5,450 completions but 110 positive submissions at depth 64.
 This is not a full-model, GPU loading or latency result.
+The [co-ready prompt qualification](MISTRAL_MBL1_PREFILL.md) in turn
+found only 0.11% less dynamic file data than **one full sidecar per
+group** at width 12, despite 83.37% less than twelve isolated reads.
+Never count that 83.37% as a gain over a proper grouped dense baseline.
