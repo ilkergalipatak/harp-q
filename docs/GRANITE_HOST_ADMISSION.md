@@ -26,3 +26,25 @@ requests in every cell. Report unfavorable or mixed cells without
 pooling them away. A consistent LRU win opens a physical LRU test; a
 consistent selective win supports keeping the physical map; otherwise
 do not generalize Marian's admission rule. No new assets or GPU runs.
+
+### Follow-up registered before pricing: protect the current router decision
+
+The router already knows the eight selected IDs for **this layer only**.
+Compare a causal LRU variant that does not evict a cached prefix still
+needed later in the current eight selections. On a host miss, insert in
+a free slot or evict the oldest non-protected prefix; if all occupied
+slots protect an unconsumed selection, bypass this insertion. Do not
+preload or change rank execution order. Apply this rule during prefill
+as well. The challenger must beat the stronger *physical fixed* baseline
+using the same ≥5% file / unchanged H2D / ≥6 of 8 wins rule in all four
+cells. A reduction relative to naive LRU alone is not promotion.
+
+Separately bound what a *perfect*, changing host map could save: keep
+GPU allocation and the full ordered route frozen, allow a free optimal
+initial RAM map just before position 16 and full knowledge of future
+requests **within that one continuation**. For equal-cost W6 prefix file
+bytes, retain the soonest-next-use prefixes including the option to
+bypass an incoming record. Validate on small traces by exhaustive
+state search; check the bound never exceeds feasible policies' per-request
+file bytes. Publish it only as an unattainable byte floor. If the causal
+rule fails, stop it; the oracle cannot license a GPU speed test.
