@@ -4,6 +4,17 @@ from harpq.down_generation import checked_down, dispatch_name, verify_calls
 
 
 class DownWire(unittest.TestCase):
+    def test_forecast_uses_identical_registered_rows_in_all_arms(self):
+        import numpy as np
+        from harpq.down_generation import cohort_forecast
+        from harpq.physical_cohort import draw
+        old=np.ones(512);new=old.copy()
+        new[draw('wiki')]-=.01
+        r=cohort_forecast('wiki',old,new,old)
+        self.assertAlmostEqual(r['candidate']['dense_upper_nll'],-.01)
+        self.assertEqual(r['original']['dense_upper_nll'],0)
+        with self.assertRaises(ValueError):cohort_forecast('wiki',old,new[:-1],old)
+
     def setUp(self):
         self.names=[f'model.layers.{i}.mlp.down_proj' for i in range(32)]
         self.old={n:dict(shape=[4096,14336],size=[1,2,3,4],sha=['0'*64]*4) for n in self.names}

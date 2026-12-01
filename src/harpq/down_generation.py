@@ -37,3 +37,13 @@ def verify_calls(calls,forwards):
     if type(forwards)!=int or not 1<=forwards<=4 or calls!=ordered*forwards:
         raise ValueError('missing or changed down acquisition')
     return len(calls)
+
+
+def cohort_forecast(key,original,candidate,q4):
+    import numpy as np
+    from .physical_cohort import draw,forecast
+    rows=draw(key)
+    old,new,external=(np.asarray(v,dtype='f8') for v in (original,candidate,q4))
+    if any(v.shape!=(512,) or not np.isfinite(v).all() or v.min()<0 for v in (old,new,external)):
+        raise ValueError('three complete 512-window loss vectors required')
+    return {name:forecast((v-external)[rows]) for name,v in [('original',old),('candidate',new)]}
