@@ -39,6 +39,14 @@ class FullTranslation(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 inspect_case({**self.row,**change},self.flow,[123,0],True)
 
+    def test_gpu_hit_is_neither_a_host_check_nor_a_copy(self):
+        blocks=copy.deepcopy(self.blocks);blocks[1][1:]=[0,0]
+        flow={**self.flow,'encode':blocks}
+        inspect_case(self.row,flow,[123,0],True,gpu_hits=(1,))
+        for ram,gpu in [((1,),(1,)),((),()),((),(2,)),((),(1,1))]:
+            with self.assertRaises(ValueError):
+                inspect_case(self.row,flow,[123,0],True,ram_hits=ram,gpu_hits=gpu)
+
     def test_memory_and_equivalence_are_independent_requirements(self):
         changed=copy.deepcopy(self.row);changed['scores']=['bb'*32]
         for other,delta,ok in [(self.row,48<<20,True),(changed,50<<20,False),

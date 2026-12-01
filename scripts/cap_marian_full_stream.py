@@ -11,6 +11,7 @@ from budget_scope import cgroup
 from harpq.integrity import sha256_file
 from harpq.marian_capacity import cap_schedule, fingerprint, validate_admission
 from harpq.marian_encoder_host import HostRecords, POLICIES, visit_pattern
+from harpq.marian_encoder_device import DeviceBlock, mixed_trace
 from harpq.marian_encoder_stream import layout, shapes
 from harpq.marian_full_stream import ME1, META, WMT_VIEW, blind_sources
 from marian_encoder_stage import checksum
@@ -40,15 +41,18 @@ def run(a):
     import torch
     from transformers import MarianConfig
     from harpq import mixtral_wsl as wsl
-    tier_study=getattr(a,'host_tier',False)
+    mixed=getattr(a,'one_gpu',False)
+    tier_study=getattr(a,'host_tier',False) or mixed
     mode,mib=('stream',336) if tier_study else cap_schedule(a.period)
     require(a.mode==mode and (not tier_study or a.period in range(3)),'wrong capacity period')
+    require(not mixed or a.period==0,'wrong retained block period')
     cg=cgroup(4);m=read(a.me1/'manifest.json',ME1);meta=read(a.out/'meta.json',META)
     seal=read(a.six/'core/seal.json',SEAL);config=a.me1/'config.json'
     view=read(a.wmt,WMT_VIEW);inputs=blind_sources(view['rows'])
     require(view['panel']==PANEL and sha256_file(config)==seal['config'],'wrong panel/model')
     cfg=MarianConfig.from_json_file(config);cfg._attn_implementation='eager'
     crc=checksum(a.lib);rows=[];at='setup';error=None;tied=None;tier=None;retained=0
+    device=DeviceBlock() if mixed else None
     def mark(phase):
         nonlocal at
         if phase=='source':at='decode'
@@ -60,12 +64,14 @@ def run(a):
         try:
             net,projs,tied,unpack=setup(a,mode,meta,seal,cfg)
             if tier_study:
-                tier,retained=host_tier(torch,POLICIES[a.period])
+                tier,retained=host_tier(torch,'bypass' if mixed else POLICIES[a.period])
             for j,src in enumerate(inputs):
                 at='source'
-                row,flow=translate(net,projs,src,cfg,mode=='stream',a,m,crc,mark,tier)
+                row,flow=translate(net,projs,src,cfg,mode=='stream',a,m,crc,mark,tier,device)
                 if tier is not None:
-                    require(tier.events==visit_pattern(tier.policy,j,m['records'][0]['file']),'wrong demand source')
+                    frame=m['records'][0]['file']
+                    expected=mixed_trace(j,layout(shapes())[1],frame)[0] if mixed else visit_pattern(tier.policy,j,frame)
+                    require(tier.events==expected,'wrong demand source')
                     flow['host']=tier.events;tier.events=[]
                 rows.append(dict(id=view['rows'][j]['id'],sha=fingerprint(row),flow=flow,file_h2d=row['file_h2d']))
                 if (j+1)%32==0:print('cap period',a.period,'sources',j+1,file=sys.stderr,flush=True)
@@ -80,6 +86,7 @@ def run(a):
     events=dict(l.split() for l in (cg/'memory.events').read_text().splitlines())
     require(events['oom']==events['oom_kill']=='0','host OOM')
     extra={} if tier is None else dict(policy=tier.policy,retained=retained,arenas=tier.arenas)
+    if mixed:extra['retained_block']=1
     return dict(**extra,proof=proof,mode=mode,period=a.period,rows=rows,vocab=tied,scope=cg.name,
                 meta=META,view=WMT_VIEW,me1=ME1,cap=int((cg/'memory.max').read_text()),
                 swap=int((cg/'memory.swap.max').read_text()),host_peak=int((cg/'memory.peak').read_text()),
@@ -101,5 +108,5 @@ def host_tier(torch,policy):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('resident','stream'))
     for k in ('six','me1','out','lib','unpack','wmt'):p.add_argument(k,type=Path)
-    p.add_argument('period',type=int);p.add_argument('--host-tier',action='store_true')
+    p.add_argument('period',type=int);p.add_argument('--host-tier',action='store_true');p.add_argument('--one-gpu',action='store_true')
     print(json.dumps(run(p.parse_args()),sort_keys=True,allow_nan=False))

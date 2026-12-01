@@ -54,7 +54,7 @@ def direct_record(fixture,i,dst):
 
 
 @contextmanager
-def blocks(encoder,cfg,fixture,manifest,crc,reads,tier=None):
+def blocks(encoder,cfg,fixture,manifest,crc,reads,tier=None,device=None):
     """One source; sequential GPU stream protects device reuse; DMA fence protects pinned reuse."""
     import torch
     from transformers.models.marian.modeling_marian import MarianEncoderLayer
@@ -69,10 +69,22 @@ def blocks(encoder,cfg,fixture,manifest,crc,reads,tier=None):
     views={k:gpu[o:o+size].view(torch.float32).reshape(d) for k,d,o,size in rows};dma=torch.cuda.Event()
     def fetch(i,dst):return direct_record(fixture,i,dst)
     def verify(i,dst):check_record(dst.numpy(),n,manifest['records'][i],crc)
+    def upload(dst,data):
+        dst.copy_(data[:n],non_blocking=True);dma.record()
+        return dst.numel()
     class Layer(torch.nn.Module):
         def __init__(self,i):super().__init__();self.i=i
         def forward(self,*args,**kwargs):
             if self.i:dma.synchronize()
+            if device is not None:
+                dst,count,tag,copied=device.resolve(self.i,gpu,lambda:tier.acquire(self.i,host,fetch,verify),
+                                                   lambda:torch.empty_like(gpu),upload)
+                tier.events.append([self.i,count,tag]);reads.append([self.i,count,copied])
+                if self.i==1:
+                    require(dst is device.slot and dst.is_cuda and dst.data_ptr()!=gpu.data_ptr(),'aliased retained block')
+                    selected={k:dst[o:o+size].view(torch.float32).reshape(d) for k,d,o,size in rows}
+                else:selected=views
+                return torch.func.functional_call(template,selected,args,kwargs,strict=True)
             if tier is None:
                 data=host;count=fetch(self.i,data);verify(self.i,data)
             else:
@@ -130,14 +142,14 @@ def setup(a,mode,meta,seal,cfg):
     return net,projs,actual,unpack
 
 
-def translate(net,projs,src,cfg,stream,a,m,crc,mark,tier=None):
+def translate(net,projs,src,cfg,stream,a,m,crc,mark,tier=None,device=None):
     import torch
     enc=net.model.encoder;reads=[]
     for p in projs:p.tags.reset()
     x=torch.tensor([src],device='cuda')
     start=read_bytes()
     if stream:
-        with blocks(enc,cfg,a.me1,m,crc,reads,tier) as arena:
+        with blocks(enc,cfg,a.me1,m,crc,reads,tier,device) as arena:
             encoded=enc(input_ids=x)
         require(not len(enc.layers) and arena() is None,'encoder workspace survived source pass')
     else:encoded=enc(input_ids=x)
@@ -166,8 +178,13 @@ def translate(net,projs,src,cfg,stream,a,m,crc,mark,tier=None):
     row=dict(src=src,ids=ids,capped=capped,hidden=digest,scores=scores,kv_steps=len(scores),bands=bands.hex(),**packet)
     flow=dict(encode=reads[:split],decode=reads[split:],arena_after=0,guest_encode=middle-start,guest_decode=read_bytes()-middle)
     mark('decode')
-    inspect_case(row,flow,src,stream,ram_hits=() if tier is None else
-                 tuple(i for i,count,_ in tier.events if count==0))
+    events=[] if tier is None else tier.events
+    inspect_case(row,flow,src,stream,ram_hits=tuple(i for i,count,tag in events if not count and tag>=0),
+                 gpu_hits=tuple(i for i,_,tag in events if tag==-2))
+    if device is not None:
+        slot=device.slot
+        require(slot.is_cuda and slot.is_contiguous() and slot.storage_offset()==0,'invalid live encoder block')
+        flow['device_after_decode']=[slot.data_ptr(),slot.untyped_storage().nbytes()]
     return row,flow
 
 

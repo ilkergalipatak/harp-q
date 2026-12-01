@@ -20,7 +20,7 @@ def blind_sources(rows):
     return [r['src'] for r in rows]
 
 
-def inspect_case(row, flow, src, stream, *, ram_hits=()):
+def inspect_case(row, flow, src, stream, *, ram_hits=(), gpu_hits=()):
     validate_row({'id':0,'src':src},dict(row,id=0),'dynamic')
     if (row['src']!=src or row['kv_steps']!=len(row['ids']) or len(row['scores'])!=len(row['ids'])
             or any(len(bytes.fromhex(h))!=32 for h in [row['hidden'],*row['scores']])):
@@ -34,7 +34,10 @@ def inspect_case(row, flow, src, stream, *, ram_hits=()):
     _,n,b=layout(shapes())
     if ram_hits and (not stream or not set(ram_hits)<=set(range(6)) or len(set(ram_hits))!=len(ram_hits)):
         raise ValueError('invalid RAM hit list')
-    blocks=[[i,0 if i in ram_hits else b,n] for i in range(6)] if stream else []
+    if gpu_hits and (not stream or tuple(gpu_hits)!=(1,) or 1 in ram_hits):
+        raise ValueError('invalid retained device hit')
+    blocks=[[i,0 if i in ram_hits or i in gpu_hits else b,0 if i in gpu_hits else n]
+            for i in range(6)] if stream else []
     if (flow['encode']!=blocks or flow['decode'] or flow['arena_after']!=0
             or flow['guest_encode']<sum(t[1] for t in blocks) or flow['guest_decode']<expected['file_h2d'][0]):
         raise ValueError('unexpected encoder residency or incomplete I/O')
