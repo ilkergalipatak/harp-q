@@ -126,3 +126,25 @@ the control and half-stage candidate serially on GPU 0 in separate
 4-GiB/no-swap scopes. The second run requires an exact historical replay
 of the first. Use `control/verified.json`, `half/verified.json` and the
 final `receipts.sha256` to distinguish admissions from a real result.
+
+### Registered compact-device qualification (not a clock)
+
+Keep the same layer 0/W6 and layer 1/W8, all 24 saved activations
+and both original policies: 96 single-token GEMVs. Also omit the sidecar
+once per source/layer (four fallback GEMVs). Before any GPU result, seal
+an independent striped FP64 hybrid-weight reference for all 100 outputs
+on WSL CPU. In the runtime namespace expose **only the complete lower
+prefix files**, the two MBL1 sidecars and pinned metadata/inputs. Original
+final stage files must not be visible. Reject any mismatch in selected
+band IDs, observed direct read extents, prefix sizes or H2D lengths.
+Per selected call the GPU wire is exactly 4,096 bytes of slots + 112
+bands; on an absent leaf it is zero bytes. All 4,096 GPU output elements
+must agree with the FP64 reference at the inherited MC1 tolerance
+(atol 3e−5, rtol 2e−5), in a 2-GiB/no-swap WSL scope. Dynamic choices
+must originate from the **resident GPU activation**, not an oracle mask.
+Keep routing D2H, fixtures and validation copies separate from weight H2D.
+First check the shared packed word calculation on CPU at output rows
+0,127,128,4095 on every case. Build offline without a GPU, then
+only admit the GPU qualification after the previously registered
+development quality gate passes. No relaxations, language scores, latency
+timing or additional data in this qualification.

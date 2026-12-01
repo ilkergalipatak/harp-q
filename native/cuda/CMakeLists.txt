@@ -75,6 +75,11 @@ target_compile_definitions(harpq_mistral_cell_fused PRIVATE HARPQ_MC1_ONLY=1)
 target_compile_features(harpq_mistral_cell_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_mistral_cell_fused PRIVATE CUDA::cudart)
 
+# Independent opt-in MBL1 candidate. Do not change the pinned MC1 projection library.
+add_library(harpq_mc1_band_gemv SHARED EXCLUDE_FROM_ALL ../src/mc1_band_gemv.cu)
+target_compile_features(harpq_mc1_band_gemv PRIVATE cuda_std_17)
+target_link_libraries(harpq_mc1_band_gemv PRIVATE CUDA::cudart)
+
 add_library(harpq_k_fused SHARED ../src/k_fused.cu)
 target_compile_features(harpq_k_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_k_fused PRIVATE CUDA::cudart)
