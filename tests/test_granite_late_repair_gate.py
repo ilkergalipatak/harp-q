@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+import sys
 
 from harpq.granite_vendor_witness import repair_gate
 
@@ -9,6 +11,16 @@ def panel(seed, operands, reference):
 
 
 class LateRepairGateTest(unittest.TestCase):
+    def test_published_screen_ledger_with_comment(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+        try:
+            from audit_granite_late_repair import original_panel
+            self.assertEqual(original_panel(), (
+                "2abdab29bb94175c9e4e2a57ab5215a9a5b6959da309b204a39a26733566200c",
+                "5766934acc5af8956ff448b2591aec3a8859fc39e02c940d1ce0ee4044d9b8da"))
+        finally:
+            sys.path.pop(0)
+
     def setUp(self):
         self.old = ("1" * 64, "2" * 64)
         self.replay = panel(620452, *self.old)

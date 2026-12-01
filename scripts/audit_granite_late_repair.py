@@ -14,8 +14,14 @@ from harpq.mixtral_wsl import verify_admission
 PREVIOUS = Path(__file__).resolve().parents[1]/"docs/evidence/granite-attention64-screen.sha256"
 
 
+def original_panel():
+    lines = [s.split() for s in PREVIOUS.read_text().splitlines() if s and not s.startswith("#")]
+    pins = {path:h for h,path in lines}
+    require(len(pins)==len(lines), "duplicate original receipt")
+    return pins["golden/operands"], pins["golden/reference"]
+
+
 def report(d, *, portable=False):
-    old = ledger(PREVIOUS)
     oracle = sha256_file(Path(__file__).with_name("granite_vendor_oracle.py"))
     panels, workers, units = [], {}, []
     for name in ("fit", "fresh"):
@@ -29,7 +35,7 @@ def report(d, *, portable=False):
                            outputs=[result["workers"][b]["output"] for b in BUDGETS]))
         workers[name] = result["workers"]
         units.extend((path/b/"compact-late64-1/unit").read_text().strip() for b in BUDGETS)
-    repair_gate((old["golden/operands"], old["golden/reference"]), panels)
+    repair_gate(original_panel(), panels)
     # Independent regeneration was performed on GPU, not inferred from different hashes.
     replay = ledger(d/"initial.sha256")
     for file in ("reference", "operands"):
