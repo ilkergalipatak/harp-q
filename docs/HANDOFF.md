@@ -7,8 +7,13 @@ Versus same-panel Q4_K_M the suffix was +0.813% (upper +1.652%).
 Do not substitute this for an independent or incremental external result,
 or silently reuse the fit at W6/W8. WSL: `deployment32-v1/gate-scale-v1`.
 The same gates passed 40 O_DIRECT→pinned→fused GPU requests (including
-two real W2 fallbacks). Next: full-model incremental development history
-with these exact gates; no new model or corpus assets are required for it.
+two real W2 fallbacks). The [full-model incremental development check](MISTRAL_GATE_HISTORY.md)
+is complete: two matched histories, 96 decode targets, fit −1.708%
+relative PPL versus original but +2.663% versus Q4_K_M. All four physical
+histories qualified numerically at identical per-step file/H2D bytes.
+Do not rerun or count these as external confirmation. Next: the
+[frozen 64-document transfer screen](MISTRAL_DOCUMENT_RESERVE.md);
+keep the separate 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

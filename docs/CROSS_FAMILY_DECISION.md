@@ -28,6 +28,13 @@ PPL −%0,669 (üst −%0,223). Aynı konumlarda Q4_K_M'ye göre ortalama
 +%0,813, üst +%1,652. Bu, dış kalite/eşit bellek/gecikme kapısını açmaz;
 özellikle bu ölçeklerle W6 ve W8 ağırlık hatası daha yüksektir.
 
+[İki gerçek ardışık geliştirme geçmişinde](MISTRAL_GATE_HISTORY.md) aynı
+kalibrasyon 96 eşleşmiş decode hedefinde eski MC1'e göre PPL'yi %1,708
+düşürdü; adım başına dosya ve H2D baytları değişmedi. Buna rağmen
+Q4_K_M'ye göre PPL %2,663 daha yüksek. Bu sonuç Mistral için başarı
+ilanı değil. [Sıradaki 64 belgeli alan aktarımı sınaması](MISTRAL_DOCUMENT_RESERVE.md)
+ayrı tutulacak; 67 belgelik rezerv seçim veya ayar için kullanılmayacak.
+
 **Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
 makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik
 panel ile daha önceki QLang paneli birlikte aynı test dosyasındaki 60

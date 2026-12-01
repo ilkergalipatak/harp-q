@@ -24,3 +24,40 @@ freezing. A deployment result needs actual streamed histories; dense
 or layer-major scores alone cannot establish speed or actual SSD traffic.
 Do not open the reserve for model selection. At this stage no reserve
 test has been run or approved as a substitute for a final publication set.
+
+## Frozen roster and prospective screen
+
+WSL's offline roster builder admitted 131 distinct documents from 998
+publisher rows (960 unflagged, nonempty). It opened no score files or
+model weights. These are counts of documents, **not** counts of independent
+tokens. Sources, ordered token IDs and document keys remain on WSL only.
+
+| Split | Speech | News | Literary | Social | Total |
+|---|---:|---:|---:|---:|---:|
+| Screen | 44 | 10 | 5 | 5 | 64 |
+| Reserve | 53 | 7 | 3 | 4 | 67 |
+
+Before any Mistral score on these documents, fix the following screen:
+
+1. Use only the sealed 64-document **screen**. Compare the exact original
+   MC1 and W4 gate-fit artifacts from the [physical qualification](MISTRAL_GATE_HISTORY.md)
+   and the same resident llama.cpp Q4_K_M. No refit or per-document
+   placement changes. Run identical 16-token prefill + 48 teacher-forced
+   decode histories; the scorer, not the model worker, sees the final label.
+2. Primary endpoint: per-document mean target NLL on the 48 decode
+   targets (zero-based labels 17..64), equal weight per document, 3,072
+   paired targets total. Report both fit-minus-original and fit-minus-Q4.
+   Resample paired **documents**, not tokens (NumPy PCG64 seed 620478,
+   10,000 draws of 64 with replacement; linear 95th percentile).
+   Advance only if both one-sided upper bounds are strictly below their
+   margins: 0 nat versus original and log(1.01) versus Q4. If either
+   fails, report it without adjusting the margin or opening the reserve.
+3. Label layer-major quality comparisons as numerical only. Claim actual
+   file/H2D traffic only from a live compressed run. This speech-heavy
+   English source panel cannot establish general quality, a translation
+   score, or equal-memory latency versus the resident baseline.
+
+At freeze time **neither split had a Mistral score**. WSL path:
+`deployment32-v1/gate-scale-v1/document-reserve-v1/`. Verify `seal.json`,
+`screen.json` and `reserve.json` against the [published hashes](evidence/mistral-gate-history.sha256).
+Do not mount the reserve when implementing or scoring the screen.
