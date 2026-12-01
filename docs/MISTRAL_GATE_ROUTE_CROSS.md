@@ -36,3 +36,23 @@ order, different set, and how many of the 59 bands must be replaced.
 Report per phase across all 32 layers, 64 windows, 64 positions. No
 interpretation of a rank-only change as extra I/O. Frozen maps associate
 each band with 32 unique up channels/eight residual pages.
+
+## Separate headroom diagnostic (before seeing crossed losses)
+
+Fix the entire original W6 donor tape. On the same inputs run one more
+full-model forward, replacing **only** the 32 MLP gate outputs with
+FP32 matmul on the authenticated checkpoint's BF16 gates. Use that actual
+output in the MLP product as well as its internal SiLU state. Compare
+against the original/original cell, not against an independently routed
+model. Also compute ordinary W6 gate projections at these exact changing
+hidden states and accumulate squared output error vs BF16 separately for
+the first 16 and last 48 positions. Count diagnostic W6 reads and the
+additional BF16 tensor payload separately. This is deliberately not an
+equal-byte deployment, a full BF16 model or a guaranteed performance
+upper bound for quantized downstream layers. No new fitting.
+
+Primary diagnostic: suffix BF16-minus-original NLL, 95% paired-window
+interval (PCG64 620473, 10,000 resamples); below zero across the interval
+indicates recoverable loss under this fixed tape. Above zero indicates
+harm under that intervention; otherwise unresolved. Report first 16
+separately and do not use either sign to reverse the failed W6 gate.
