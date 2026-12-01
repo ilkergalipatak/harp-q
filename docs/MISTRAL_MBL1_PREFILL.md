@@ -36,7 +36,7 @@ contains one 4-KiB signed band-slot table per position followed by a
 single copy of each requested body. These are compute inputs checked
 byte-for-byte by SHA-256, **not** measured device copies or GPU outputs.
 
-| Dynamic width | Groups (48 positions each row total) | Mean bands/group | Measured file bytes | Less than separate calls | Less than one full MBL1 per group |
+| Dynamic width | Groups across 48 layer/position cases | Mean bands/group | Measured file bytes | Less than separate calls | Less than one full MBL1 per group |
 |---:|---:|---:|---:|---:|---:|
 | 2 | 24 | 160.38/224 | 252,542,976 | 28.44% | 28.38% |
 | 4 | 12 | 201.75/224 | 158,810,112 | 55.00% | 9.93% |

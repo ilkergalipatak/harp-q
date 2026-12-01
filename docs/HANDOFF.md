@@ -1,6 +1,13 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+In the [MBL1 prompt read](MISTRAL_MBL1_PREFILL.md), sharing two existing
+matrices' leaves passed 288 independent row-identity checks on WSL.
+At width 12 the dynamic union was 895 of 896 possible bands over four
+groups. It saved just 0.11% against one full sidecar per group, not
+half the bytes. Price prefill separately from width-one decode.
+Use `down-band-screen-v1/prefill-union-v1/work/verified.json`; no GPU
+clock or new model quality result.
 For the [matched-history study](MISTRAL_MC1_DECODE_HISTORY.md), the
 separate CPU sensitivity worker in `deployment32-v1/history-shape-v2`
 waits for the live panel supervisor. Use `wait.pid` with a process check.
