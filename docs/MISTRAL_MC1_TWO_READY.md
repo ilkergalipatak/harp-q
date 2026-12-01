@@ -24,3 +24,33 @@ per-request optional reads, embedding bytes, guest read counters, identical
 compressed slot budgets and private GPU KV. Advance the reuse hypothesis
 only with both file and H2D bytes reduced at both caps, no skipped work,
 and unchanged optional/embedding bills. No speed claim from this run.
+
+**Result: sharing passed on the physical 32-block model at both caps.**
+Each request emitted four greedy tokens. All 19 processed positions per
+request (38 across both): 1,216,000 FP32 score words and 1,216 ordered
+layer page selections exact in each arm. Each arm actually executed 256
+MC1 lane projections; the mandatory 224-matrix traversal was acquired
+eight times serially and four times when paired. These are two prompts,
+not four independent cohorts. MB1 was not enabled.
+
+| Host RAM, no swap | Requested weight/row file B serial → paired | Submitted H2D B serial → paired |
+|---|---:|---:|
+| 2 GiB | 31,156,912,128 → 17,503,404,032 (−43.82%) | 33,342,406,656 → 18,375,032,832 (−44.89%) |
+| 4 GiB | 18,710,052,864 → 12,169,035,776 (−34.96%) | 33,342,406,656 → 18,375,032,832 (−44.89%) |
+
+Optional pages (2,350,907,392 B) and embeddings (311,296 B) were
+unchanged. Guest process read counters equalled requested file bytes
+except 2 GiB serial (31,174,955,008 B, +18,042,880 B); these are not
+physical NVMe/NAND counters. Torch reserved peaks were 1,723,858,944 B
+serial and 1,725,956,096 B paired (+2 MiB workspace, not total VRAM).
+Hardware: WSL2/ext4, RTX 4090 GPU 0, driver 610.88, PyTorch 2.7.1+cu126,
+fixed eight CPU threads, empty packet caches at start, no unreported
+weight warm-up or timing study. Previous rank failures remain failures.
+
+Reproduce in a fresh output directory with the registered WSL assets:
+`scripts/launch_qcompact.py down-free4 … --down-study DOWN --mc1-midpoint
+--two-ready qualify --quality-panels WIKI_IDS PLAY_IDS`. Seal all four
+scopes' start/end/stream/result JSONs. Run `scripts/audit_two_ready.py
+PANEL_ROOT STUDY RECEIPTS_SHA --mc1-down DOWN` with the eight lane
+archives; Mac reproduced the WSL report byte for byte. [Evidence
+pins](evidence/mistral-mc1-two-ready.sha256).

@@ -69,7 +69,10 @@ toplam üretimi artırıyor mu?
 
 - [Yoğun Mistral](MISTRAL_TWO_READY.md): HARP-Q'nun aynı önbellekli
   seri hizmetine göre iki bütçede toplam token/s arttı. Tek isteğin
-  ardışık token gecikmesi düşmedi. Dış Q4 kalite deneyi ayrı ve kapalı.
+  ardışık token gecikmesi düşmedi. [Kalite testini geçen MC1 sürümünde](MISTRAL_MC1_TWO_READY.md)
+  iki isteğin tüm skorları ve sayfa sıraları da korundu. Dosya okuması
+  %43,82 / %34,96; GPU'ya gönderilen bayt iki bütçede de %44,89 azaldı.
+  Bu ikinci deneyde hız ölçülmedi; önceki sürümün zamanını MC1'e atfetmeyin.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

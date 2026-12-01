@@ -32,11 +32,11 @@ WSL candidate [MB1](MISTRAL_MASK_BASE.md) was then tested: 5.173%
 modeled warm-step H2D savings; fused GPU outputs exact on 29 conditions
 per cap. Seven real H2D+GEMV operators averaged 6.071 → 6.045 ms
 and 6.057 → 6.016 ms at 2/4 GiB. Only 3/4 pairs won at each cap:
-stop MB1; no token-latency claim. Next test reuse of **unmodified MC1**
-mandatory packets across two ready requests; distinguish this from
-the [previous non-MC1 systems pair](MISTRAL_TWO_READY.md). Keep the
-failed MC1 rank gates and do not count two-request throughput as
-single-user speedup.
+stop MB1; no token-latency claim. [Unmodified MC1 two-ready](MISTRAL_MC1_TWO_READY.md)
+passed physical equivalence: both requests' scores and ordered pages
+bit-exact, 8 → 4 mandatory traversals. File −43.82% / −34.96%, H2D
+−44.89% at both caps. No MC1 clock. This is distinct from the
+[older non-MC1 throughput result](MISTRAL_TWO_READY.md).
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
