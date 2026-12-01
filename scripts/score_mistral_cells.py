@@ -21,6 +21,26 @@ from harpq.qswap import MAP
 from qgroup_study import CRC,GPU,MANIFEST,write
 from qlayer_model import BandEngine,attach_model,score_windows
 
+CELL_SCORES={'control':'029a8486fcb26fa7aa2e69b6acaf2de5683bff21bb4c0921491c2fe7282c20cc',
+             'cells':'f52111a8b53982b89d23a83c1feb0397220d85c10d94ebb8578463be851e6ee6'}
+
+
+def route_tape(a):
+    ref=json.loads(bound_bytes(a.natural,CELL_SCORES[a.route_source],65536))
+    expected=ref['batches'][1]['selections']
+    if ref['mode']!=a.route_source or ref['batches'][1]['arm']!='micro':raise ValueError('wrong natural route receipt')
+    def use(i,choices):
+        from hashlib import sha256
+        h=expected[str(i)]['hash'];path=a.tapes/f'layer-{i}.bin'
+        if choices.shape!=(64,64,59):raise ValueError('tape geometry')
+        if a.mode==a.route_source:
+            data=choices.astype('<u2').tobytes()
+            if sha256(data).hexdigest()!=h:raise ValueError('captured natural ranks changed')
+            with path.open('xb') as f:f.write(data)
+            return None
+        return np.frombuffer(bound_bytes(path,h,64*64*59*2),'<u2').reshape(choices.shape)
+    return use
+
 
 class Cells(BandEngine):
     def apply(self,n,x,levels):
@@ -64,7 +84,8 @@ def score(a):
                         if not np.array_equal(expand(parts[:d],4096,e.shifts).cpu().numpy(),decode(parts[:d],4096)):
                             raise ValueError('full-prefix device witness')
     net,state,order,_,_=attach_model(a.model,idx,e);batches=[];windows={}
-    for arm in ('staticmicro','micro'):
+    if a.route_source:e.route_tape=route_tape(a)
+    for arm in (('micro',) if a.route_source else ('staticmicro','micro')):
         e.reset();e.depths={};state.prefix=arm;state.names.clear()
         y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
         if (state.names!=order or len(order)!=224 or e.gate is not None or y.past_key_values is not None or
@@ -73,7 +94,8 @@ def score(a):
         windows[arm]=score_windows(y.logits,ids);del y
         batches.append(dict(arm=arm,calls=len(order),dense_file_bytes=e.read,selections=e.selections))
         print('completed',arm,flush=True)
-    write(a.out/'result.json',dict(mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
+    extra=dict(route_source=a.route_source,natural=CELL_SCORES[a.route_source]) if a.route_source else {}
+    write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))
 
@@ -82,4 +104,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('control','cells'))
     for k in ('panel','model','packs','crc','maps','cellroot','out'):p.add_argument(k,type=Path)
     p.add_argument('cellpin')
+    p.add_argument('--route-source',choices=('control','cells'));p.add_argument('--tapes',type=Path)
+    p.add_argument('--natural',type=Path)
     with wsl.gpu_lock(GPU):score(p.parse_args())

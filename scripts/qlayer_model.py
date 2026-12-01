@@ -66,6 +66,13 @@ class BandEngine(Engine):
             best=sorted(range(0,3584,8),key=lambda h:-src[h:h+8].sum())[:59]
             rows=np.sort(np.concatenate([p[4*h:4*h+32] for h in best]))
             if not np.array_equal(rows,np.flatnonzero(mask[0,0].cpu().numpy())):raise ValueError("micro reference")
+            if not fixed and getattr(self,'route_tape',None) is not None:
+                forced=self.route_tape(i,choices)
+                if forced is not None:
+                    from harpq.mistral_cell_cross import original_mask
+                    choices=forced;mask=torch.from_numpy(original_mask(choices,p)).cuda()
+                    # Physical runs are computed on ascending band addresses, not ranking order.
+                    ranges=int(np.prod(choices.shape[:-1])+np.count_nonzero(np.diff(np.sort(choices,axis=-1))!=1))
             self.selections[i]=dict(pages=int(np.prod(g.shape[:2]))*472,ranges=ranges,
                                     hash=sha256(choices.astype("<u2").tobytes()).hexdigest())
             if hasattr(self,"capture"):self.capture[i]=micro_pages(choices)
