@@ -4,22 +4,28 @@ import json
 from pathlib import Path
 
 from audit_marian_bands import GPU, SEAL, read, require
-from audit_marian_wmt_teacher import CAL
-from harpq.marian_full_stream import ME1, UNPACK, inspect_case, full_decision
+from audit_marian_wmt_teacher import CAL, PANEL
+from harpq.marian_full_stream import ME1, UNPACK, WMT_VIEW, blind_sources, inspect_case, full_decision
 from harpq.mixtral_wsl import verify_admission
 
 
-def audit(core,study,pins):
+def audit(core,study,pins,wmt=False):
     mp,rp,sp=pins
     seal=read(core/'seal.json',SEAL);src=[r['src'] for r in read(core/'panel.json',seal['panel'])['test']]
     meta=read(study/'meta.json',mp);me1=read(study/'manifest.json',ME1)
     require((meta['core'],meta['me1'],meta['cal'],meta['unpack'])==(SEAL,ME1,CAL,UNPACK)
             and src==me1['source_ids'] and len(src)==12 and len(bytes.fromhex(meta['vocab']))==32
             and len(bytes.fromhex(meta['thin']))==32,'wrong fixtures')
+    if wmt:
+        view=read(study/'free.json',WMT_VIEW);require(view['panel']==PANEL,'wrong WMT panel')
+        other=blind_sources(view['rows'])
+        require(not set(map(tuple,src)).intersection(map(tuple,other)),'overlap with authored sources')
+        src=other
     controls=[];arms={}
     for name,pin in [('resident',rp),('stream',sp)]:
         w=read(study/(name+'.json'),pin);verify_admission(GPU,w['idle'])
-        require((w['pin'],w['vocab'],w['tied_refs'],w['mode'],w['gpu'],w['cap'],w['swap'])==
+        require(w.get('view')==(WMT_VIEW if wmt else None) and
+                (w['pin'],w['vocab'],w['tied_refs'],w['mode'],w['gpu'],w['cap'],w['swap'])==
                 (mp,meta['vocab'],4,name,GPU,4,0) and 0<w['host_peak']<=4<<30
                 and w['scope'].startswith('run-') and w['begin']<w['end'],'inadmissible process')
         frames=[0,0];direct=[0,0];guest=[0,0]
@@ -44,10 +50,12 @@ def audit(core,study,pins):
             and first['scope']!=second['scope'],'not separate non-overlapping processes')
     return dict(meta=mp,arms=arms,sentences=len(src),source_tokens=sum(map(len,src)),
                 generated=sum(len(r['ids']) for r in first['rows']),decoder_calls=first['unpack_calls'],
-                torch=first['torch'],cuda=first['cuda'],**full_decision(first['rows'],second['rows'],
+                torch=first['torch'],cuda=first['cuda'],**(dict(view=WMT_VIEW,
+                capped=sum(r['capped'] for r in first['rows'])) if wmt else {}),**full_decision(first['rows'],second['rows'],
                 arms['resident']['allocated'],arms['stream']['allocated']))
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('core',type=Path);p.add_argument('study',type=Path)
-    p.add_argument('pins',nargs=3);print(json.dumps(audit(**vars(p.parse_args())),sort_keys=True,allow_nan=False))
+    p.add_argument('pins',nargs=3);p.add_argument('--wmt',action='store_true')
+    print(json.dumps(audit(**vars(p.parse_args())),sort_keys=True,allow_nan=False))

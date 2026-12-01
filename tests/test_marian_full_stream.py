@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from harpq.marian_full_stream import inspect_case, full_decision
+from harpq.marian_full_stream import inspect_case, full_decision, blind_sources
 from harpq.marian_band_cache import receipt, FRAME_PAIR, CODE
 from harpq.marian_encoder_stream import layout, shapes
 
@@ -35,3 +35,10 @@ class FullTranslation(unittest.TestCase):
         for other,delta,ok in [(self.row,48<<20,True),(changed,50<<20,False),
                                (self.row,(48<<20)-1,False)]:
             self.assertEqual(full_decision([self.row],[other],100<<20,(100<<20)-delta)['advance'],ok)
+
+    def test_wmt_view_is_source_only_and_complete(self):
+        rows=[dict(id=i,src=[100+i,0]) for i in range(256)]
+        self.assertEqual(blind_sources(rows),[r['src'] for r in rows])
+        for bad in [rows[1:],rows[:255]+rows[:1],rows[:255]+[dict(rows[-1],tgt=[0])],
+                    rows[:255]+[dict(rows[-1],src=[])]]:
+            with self.assertRaises(ValueError):blind_sources(bad)

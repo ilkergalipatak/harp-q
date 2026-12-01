@@ -4,9 +4,19 @@ from .marian_encoder_stream import decision as full_decision, layout, shapes
 from .marian_generate import validate_row
 
 ME1 = '4fefd4e7115561cbb4cd0bc532913516ccf38f24b87468663c61c32b71bd26f0'
+WMT_VIEW = 'f7cd7ed508850d7ea032d4f46142778ff8733bcdb0fcb55d591b8e9097dfa606'
 UNPACK = 'dd0d968a4c367412fbbef81014495e8f70e65797c37a8de798167e657e4271aa'
 TIES = ('model.shared.weight','model.encoder.embed_tokens.weight',
         'model.decoder.embed_tokens.weight','lm_head.weight')
+
+
+def blind_sources(rows):
+    if (len(rows)!=256 or any(set(r)!={'id','src'} or not isinstance(r['src'],list)
+            or not 1<=len(r['src'])<=512 or r['src'][-1]!=0 or
+            any(type(t)!=int or not 0<=t<58101 for t in r['src']) for r in rows)
+            or len({r['id'] for r in rows})!=256):
+        raise ValueError('expected all 256 identified source-only WMT segments')
+    return [r['src'] for r in rows]
 
 
 def inspect_case(row, flow, src, stream):

@@ -5,17 +5,18 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sys
 import time
 from types import SimpleNamespace
 import weakref
 
 from audit_marian_bands import GPU, SEAL, read, require
-from audit_marian_wmt_teacher import CAL
+from audit_marian_wmt_teacher import CAL, PANEL
 from budget_scope import cgroup, read_bytes
 from harpq.integrity import sha256_file
 from harpq.marian_band_cache import receipt
 from harpq.marian_encoder_stream import check_record, layout, shapes
-from harpq.marian_full_stream import ME1, UNPACK, TIES, inspect_case
+from harpq.marian_full_stream import ME1, UNPACK, TIES, WMT_VIEW, blind_sources, inspect_case
 from harpq.marian_generate import cap, free_decode
 from marian_encoder_stage import checksum
 
@@ -176,21 +177,26 @@ def run(a):
         require(torch.cuda.memory_allocated()==0,'not a fresh process')
         torch.cuda.reset_peak_memory_stats()
         net,projs,tied,unpack=setup(a,a.mode,meta,seal,cfg);mark('setup')
-        for src in m['source_ids']:
+        inputs=m['source_ids']
+        if a.wmt:
+            view=read(a.wmt,WMT_VIEW);require(view['panel']==PANEL,'wrong WMT panel')
+            inputs=blind_sources(view['rows'])
+        for ordinal,src in enumerate(inputs,1):
             row,flow=translate(net,projs,src,cfg,a.mode=='stream',a,m,crc,mark)
             rows.append(row);flows.append(flow)
+            if ordinal%16==0:print(a.mode,ordinal,'/',len(inputs),file=sys.stderr,flush=True)
         mark('exit');end=time.monotonic_ns()
     events=dict(l.split() for l in (cg/'memory.events').read_text().splitlines())
     require(events['oom']==events['oom_kill']=='0','OOM')
     return dict(mode=a.mode,pin=a.pin,vocab=tied,tied_refs=len(TIES),idle=idle,gpu=GPU,begin=begin,end=end,
                 boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),scope=cg.name,cap=4,swap=0,
                 host_peak=int((cg/'memory.peak').read_text()),torch=torch.__version__,cuda=torch.version.cuda,
-                rows=rows,flows=flows,phases=phases,unpack_calls=unpack.calls)
+                rows=rows,flows=flows,phases=phases,unpack_calls=unpack.calls,**({'view':WMT_VIEW} if a.wmt else {}))
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('mode',choices=('prepare','resident','stream'))
     for k in ('six','me1','out','lib','unpack'):p.add_argument(k,type=Path)
-    p.add_argument('--pin');a=p.parse_args()
+    p.add_argument('--pin');p.add_argument('--wmt',type=Path);a=p.parse_args()
     print(json.dumps(prepare(a.six,a.out) if a.mode=='prepare' else run(a),sort_keys=True,allow_nan=False))
