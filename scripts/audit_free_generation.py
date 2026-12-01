@@ -52,12 +52,20 @@ def physical(r,prior,end,g,ids,x,c):
     return dict(prefill_file_h2d=pre,decode_file_h2d=post,torch_reserved=r['peak_reserved'])
 
 
-def audit(root,pin,parent,manifest,*,replicate=False):
+def audit(root,pin,parent,manifest,*,replicate=False,down=False):
     pins=ledger(root/'receipts.sha256',pin);old=parent/'teacher64-v1'
     prior=ledger(old/'receipts.sha256',PRIOR);bill=dense_bytes(manifest)
     keys=('scope-start','scope-end','result','stream')
     require(set(pins)=={f'{tag}/{k}.json' for tag in PERIODS for k in keys})
     new_pair=None
+    horizon=4 if down else 16
+    if down:
+        from audit_down_cell_fused import QUALITY
+        from harpq.down_generation import PACK,FUSED,verify_calls
+        from harpq.micro_teacher import first_row
+        q=read(root.parent/'external-v1/verified.json',QUALITY)
+        op=read(root.parent/'fused-v1/verified.json','211aba92d9d74ca18d00804e0b8245893d74fc4c810f425c92e23f43998cd8f4')
+        require(not replicate and q['advance'] and q['pack']==op['pack']==PACK)
     if replicate:
         from harpq.micro_generation import load_systems_pair
         new_pair=load_systems_pair(parent/'panels/ids.npy',parent/'second-source-score-v1/panels/ids.npy')
@@ -70,7 +78,8 @@ def audit(root,pin,parent,manifest,*,replicate=False):
         require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT))
         panel=parent if key=='wiki' else parent/'second-source-score-v1'
         prompt=registered_prompt(panel/'panels/ids.npy',key) if new_pair is None else new_pair[key]
-        req=encode_request(prompt,16,'own')
+        if down:prompt=first_row(panel/'panels/ids.npy',key)[:16]
+        req=encode_request(prompt,horizon,'own')
         require(wire['rc']==0 and wire['request']==req and
                 a['begin']<=wire['launch']<wire['events'][-1][1]<=b['end'])
         ev=score_events(wire['launch'],wire['events'],req,'own');require(ev==wire['scores'])
@@ -79,18 +88,33 @@ def audit(root,pin,parent,manifest,*,replicate=False):
         x,c=archive(path/'own.npz',arc,n)
         require(x[15:].argmax(1).tolist()==tokens and np.array_equal(c,micro_pages(c[...,::8]//8)))
         s=periods[tag]=dict(tokens=tokens,stop=ev['stop'],positions=n,peak_host=b['peak'])
+        if down:
+            meta=r['mc1'];require(meta['pack']==PACK)
+            s['qualified_down_calls']=verify_calls(meta['calls'],len(tokens))
+            if role=='physical':require(meta['kernel']==FUSED)
         if role=='oracle':
             require(r['inputs']==ids and r['emitted']==tokens)
-            s['dense_weight_file_bytes']=verify_rolling(r['rolling_calls'],len(tokens),bill)
+            if down:
+                require(meta['forwards']==[[16+j,bill] for j in range(len(tokens))])
+                s['dense_weight_file_bytes']=bill*len(tokens)
+            else:s['dense_weight_file_bytes']=verify_rolling(r['rolling_calls'],len(tokens),bill)
             dense[key]=(tokens,x,c)
             continue
         ref=read(old/tag/'result.json',prior[f'{tag}/result.json'])
         s.update(physical(r,ref,b,g,ids,x,c))
         ref_tokens,y,p=dense[key]
-        match=aligned(ref_tokens,tokens,y,x);k=match['compared_positions']
+        match=aligned(ref_tokens,tokens,y,x,horizon=horizon);k=match['compared_positions']
         proof=compare_outputs(x[:k],c[:k],(y[:k],p[:k]))
         s.update(match=match,strict_common=proof,
-                 full_pass=trajectory_pass(match,proof,ordered=replicate))
+                 full_pass=trajectory_pass(match,proof,ordered=replicate or down))
+        if down:
+            steps=r['panels']['own']['steps'];pf=r['panels']['own']['prefill']
+            guest=[v['guest_read_bytes'] for v in [pf,*steps]]
+            require(all(type(v) is int and v>=0 for v in guest))
+            s.update(guest_proc_read_bytes=guest,decode_steps=len(steps),
+                     warm_file_h2d=[list(warm_traffic(v)) for v in steps],
+                     ordered_differences=[[t,i] for t in range(k) for i in range(32)
+                                          if not np.array_equal(c[t,i],p[t,i])])
         if key not in first:first[key]=(tokens,x,c)
         else:
             before,z,choices=first[key]
@@ -99,6 +123,7 @@ def audit(root,pin,parent,manifest,*,replicate=False):
                 passed=set(cross)=={'wiki','play'} and all(cross.values())
                 and all(s['full_pass'] for tag,s in periods.items() if '-physical-' in tag))
     if replicate:result["systems_replication"]={"wiki":1,"play":2}
+    if down:result.update(pack=PACK,fused=FUSED,horizon=4,prompt_row=0)
     return result
 
 
@@ -107,5 +132,6 @@ if __name__=='__main__':
     p.add_argument('study',type=Path);p.add_argument('pin')
     p.add_argument('confirmation',type=Path);p.add_argument('manifest',type=Path)
     p.add_argument('--systems-replication',action='store_true')
+    p.add_argument('--mc1-down',action='store_true')
     a=p.parse_args()
-    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest,replicate=a.systems_replication),sort_keys=True,allow_nan=False))
+    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest,replicate=a.systems_replication,down=a.mc1_down),sort_keys=True,allow_nan=False))

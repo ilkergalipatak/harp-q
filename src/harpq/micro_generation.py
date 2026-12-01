@@ -42,9 +42,10 @@ def verify_rolling(calls,emissions,weight_bytes):
     return emissions*weight_bytes
 
 
-def aligned(dense,physical,y,x):
+def aligned(dense,physical,y,x,*,horizon=16):
+    if horizon not in (4,16):raise ValueError('unregistered generation horizon')
     for tokens,scores in ((dense,y),(physical,x)):
-        if (not 1<=len(tokens)<=16 or 2 in tokens[:-1] or (len(tokens)<16 and tokens[-1]!=2)
+        if (not 1<=len(tokens)<=horizon or 2 in tokens[:-1] or (len(tokens)<horizon and tokens[-1]!=2)
             or scores.ndim!=2 or scores.shape[0]!=15+len(tokens) or scores.shape[1]<2 or
             not np.isfinite(scores).all() or scores[15:].argmax(1).tolist()!=tokens):
             raise ValueError("incomplete stream, output after EOS, or tokens inconsistent with logits")

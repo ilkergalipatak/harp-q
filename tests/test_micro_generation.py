@@ -33,6 +33,13 @@ class GenerationTests(unittest.TestCase):
             r=aligned(d,p,self.scores(d),self.scores(p))
             self.assertEqual((r['compared_positions'],r['equal']),(n,equal))
 
+    def test_four_token_protocol_does_not_accept_early_non_eos_or_overrun(self):
+        t=[1,3,4,5]
+        self.assertEqual(aligned(t,t,self.scores(t),self.scores(t),horizon=4)['compared_positions'],19)
+        for bad in (t[:3],t+[3]):
+            with self.assertRaises(ValueError):
+                aligned(bad,bad,self.scores(bad),self.scores(bad),horizon=4)
+
     def test_short_and_inconsistent_streams_are_not_equivalence(self):
         for d,p in [([1],[2]),([2,3,2],[2]),([1]*17,[2])]:
             with self.assertRaises(ValueError):aligned(d,p,self.scores(d),self.scores(p))
