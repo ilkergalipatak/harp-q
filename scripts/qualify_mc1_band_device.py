@@ -82,7 +82,7 @@ def host_fn(path):
     return fn
 
 
-def runtime(a):
+def runtime(a,*,operator=None,cuda_pin=CUDA):
     fixture=read(a.fixture/'fixture.json',a.pin)
     require((fixture['pack'],fixture['capture'],fixture['raw'],fixture['io'])==(PACK,CAP,RAW,IO))
     # This check also prevents accidental execution directly on the unrestricted source tree.
@@ -100,9 +100,9 @@ def runtime(a):
         import torch
         from mc1_band_device import BandGEMV
         from harpq.mixtral_wsl import check_idle,verify_cuda_mask
-        require(torch.is_inference_mode_enabled() and sha256_file(a.library)==CUDA)
+        require(torch.is_inference_mode_enabled() and sha256_file(a.library)==cuda_pin)
         idle=check_idle(GPU);verify_cuda_mask(GPU)
-        op=BandGEMV(a.library);dx=torch.from_numpy(xs).cuda()
+        op=(operator or BandGEMV)(a.library);dx=torch.from_numpy(xs).cuda()
         host=torch.empty(px,dtype=torch.uint8,pin_memory=True)
         leaf=torch.empty(lb,dtype=torch.uint8,pin_memory=True)
         gp=torch.empty_like(host,device='cuda');gl=torch.empty_like(leaf,device='cuda')
@@ -155,7 +155,7 @@ def runtime(a):
     peak=int((cg/'memory.peak').read_text())
     events=dict(line.split() for line in (cg/'memory.events').read_text().splitlines())
     require(0<peak<=2<<30 and events['oom']==events['oom_kill']=='0')
-    return dict(mode=a.mode,fixture=a.pin,library=CUDA if gpu else HOST,rows=rows,scope=cg.name,peak=peak,
+    return dict(mode=a.mode,fixture=a.pin,library=cuda_pin if gpu else HOST,rows=rows,scope=cg.name,peak=peak,
                 idle=idle,input_h2d=xs.nbytes if gpu else 0,validation_d2h=len(values)*4096*4 if gpu else 0,
                 output=save(a.out/'output.npy',np.stack(values)),timing=False)
 

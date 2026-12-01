@@ -1,0 +1,9 @@
+e449eb4741ca2bd35153fd09770c01cc0239eb93cc2c3786a3ff881020fa3104  down-fallback-v1/fit.tgz
+683a3d9592abcacc1d58ec57b9b2984cf9cb94a659feac3a0fc96314843fcc38  down-fallback-v1/score.tgz
+aa27441bc985b94a5ccb085976de24e99c0413f82f0372fc931e51db087a0caa  down-fallback-v1/audit.tgz
+759370831e81b571a6677f52d3f3298679a3bbc8ecc67e22afc2fb95cc418a48  down-fallback-v1/run/fit/weights.json
+d84b08417f5e74613b0cc8d0e18318251e4f194e87c0dc11cb844d93d935c56f  down-fallback-v1/run/fit/fallback.f16
+19032437bfd5f2c66d27964791b30e04e914a76c48ef46b52fe45ef2058c8d3c  down-fallback-v1/run/ordinary/result.json
+acf97409c8c04f511c2e2460ef866fc0dfcc5d89b870f4763b3bf701d2349342  down-fallback-v1/run/identity/result.json
+be5fd5d06b2e2c5b6c76d86f61fc1b4d0010863015b38a21fe9b0ebc7a8cba20  down-fallback-v1/run/learned/result.json
+f7bad2e7c5c63b78f21145e33fa52c91090997c2868470fec283ac1ca5c88472  down-fallback-v1/verified.json

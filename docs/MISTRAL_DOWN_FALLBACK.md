@@ -39,3 +39,35 @@ only with interval wholly below zero and identity/control arithmetic and
 projection witnesses passing. First 16 descriptive. A pass qualifies a
 separate deployment/transfer check; no claims about SSD latency or
 external superiority from this study.
+
+## Training-fit result
+
+Both full BF16 shards and all parent frames were authenticated on WSL;
+3,670,016 sampled weights per layer. All 16 odd layers improved:
+W4 pooled SSE −15.810%, W6 −4.215%. The zero magnitude code accounts
+for 89.94% / 96.30% of the respective net reductions. The even-only
+FP16 table was not changed. All three full-model GPU traversals passed;
+ordinary and identity replay agreed on all ranks and 2,048 target
+losses. Suffix PPL 13.50419 → 13.46286, **−0.306% [−0.570%, −0.023%]**,
+22/32 windows favored the candidate. First 16: −0.202% [−0.703%,
++0.324%], unresolved. Mac independently recovered the table, weight
+ratios and complete language report. Small positive *development*
+signal; do not treat repeated work on training panels as multiplicity-
+controlled publication evidence. No clock. [Raw SHA-256s](evidence/mistral-down-fallback.sha256).
+
+## Predeclared physical qualification
+
+Use the existing MBL1 fixtures for layer 0/W6 and layer 1/W8, two
+corpora, 24 inputs per layer, 48 ordinary selected requests and two
+missing requests per layer. In a separate preparation worker, compute
+all 409,600 expected FP64 output scalars from authenticated full frames,
+using only the frozen learned parent on omitted channels. The GPU worker
+may see only the lower stages, two sparse MBL1 files, table, input and
+metadata, **no full upper frames, BF16 or reference outputs**. On WSL
+ext4 use the original direct reader, pinned host buffers, and a fused
+SM89 lookup only on omitted bands; upload the 4096-byte table once.
+Compare all reads, routes and per-case weight H2D charges against the
+original sealed 100-request GPU record. Require all outputs within
+2e−5 relative and 3e−5 absolute tolerance (NumPy allclose) of FP64,
+including all four missing requests. No overhead or whole-model clock
+claim even on a pass.

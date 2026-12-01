@@ -43,5 +43,11 @@ MBL_FN float signed_magnitude(Word w,int j) {
     }
     return (hi&2)?-m:m;
 }
+// First 8 FP16 values decode missing W6 leaves; next 32 decode missing W8 leaves.
+MBL_FN int fallback_index(Word w,int requested,int j){
+    if(w.depth!=requested-1)return -1;
+    const unsigned s=2*j,q=((w.hi>>s)&1u)*4+((w.lo>>s)&3u);
+    return requested==3?int(q):int(8+4*q+((w.fine>>s)&3u));
+}
 #undef MBL_FN
 }

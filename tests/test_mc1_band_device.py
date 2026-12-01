@@ -13,6 +13,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BandDeviceWire(unittest.TestCase):
+    def test_fallback_lookup_never_overrides_a_selected_upper(self):
+        if not shutil.which('c++'):self.skipTest('requires C++17 for compact word address test')
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/'indices'
+            source=r'''#include "mc1_band_word.hpp"
+int main(){
+  for(int d:{3,4})for(int j=0;j<4;++j)for(unsigned sign=0;sign<2;++sign)
+    for(unsigned q=0;q<8;++q)for(unsigned k=0;k<4;++k){
+      unsigned s=2*j;
+      mbl1::Word w{((sign<<1)|(q>>2))<<s,(q%4)<<s,k<<s,0,d-1};
+      if(mbl1::fallback_index(w,d,j)!=int(d==3?q:8+4*q+k))return 1;
+      w.depth=d;if(mbl1::fallback_index(w,d,j)!=-1)return 2;
+    }
+}'''
+            subprocess.run(['c++','-std=c++17','-include','initializer_list','-I',str(ROOT/'native/src'),
+                            '-x','c++','-','-o',str(exe)],input=source,text=True,check=True)
+            subprocess.run([str(exe)],check=True)
+
     def test_compact_band_ids_and_no_leaf_fallback(self):
         spec = (256,256)
         a,b = bytes([3])*4096,bytes([4])*4096
