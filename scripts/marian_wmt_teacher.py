@@ -45,7 +45,7 @@ class DenseBand(nn.Module):
 
 
 @torch.inference_mode()
-def run(a):
+def run(a,projection=DenseBand):
     cgroup(4)
     if os.environ.get("CUDA_VISIBLE_DEVICES")!=GPU or torch.cuda.device_count()!=1:
         raise RuntimeError("GPU 0 required")
@@ -67,7 +67,7 @@ def run(a):
     del state
     model.cuda()
     for i,layer in enumerate(model.model.decoder.layers):
-        layer.fc2=DenseBand(a.arm,i,a.oracle,seal,fixed[i],layer.fc2.bias)
+        layer.fc2=projection(a.arm,i,a.oracle,seal,fixed[i],layer.fc2.bias)
     scores=[]
     for row in rows:
         src=torch.tensor([row["src"]],device="cuda")
