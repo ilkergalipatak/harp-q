@@ -36,3 +36,9 @@ def make_tail(name,row,cols,stage,parent,body,pin,crc):
 
 def open_tail(blob,name,row,cols,stage,parent,pin,crc):
     return unframe(blob,_identity(name,stage,pin),row,cols,stage,parent,crc)
+
+
+def audit_pairs(data):
+    """Independent little-endian decoder for wire qualification (not the serving path)."""
+    bits=np.unpackbits(np.frombuffer(data,'u1'),bitorder='little').reshape(-1,2)
+    return bits[:,0]+2*bits[:,1]

@@ -7,6 +7,10 @@ from harpq.integrity import crc32c
 
 
 class TableWire(unittest.TestCase):
+    def test_independent_audit_unpacks_little_endian_pairs(self):
+        from harpq.gate_table_wire import audit_pairs
+        self.assertEqual(audit_pairs(bytes([0xe4,0x1b])).tolist(),[0,1,2,3,3,2,1,0])
+
     def test_cold_table_is_one_aligned_authenticated_page(self):
         raw=(np.arange(160,dtype='<f2')/8).astype('<f2').tobytes();pin=sha256(raw).hexdigest()
         page=sidecar(raw);self.assertEqual(len(page),4096)
