@@ -32,3 +32,10 @@ def contrast(h,q,short_h,short_q):
     if not np.isclose(p+dh+dq,total,rtol=0,atol=1e-12):raise ValueError('shape bridge mismatch')
     result['bridge']=dict(dense_prefix=p,harp_shape=dh,q4_shape=dq,physical=total)
     return result
+
+
+def shape_errors(short,long_prefix):
+    d=_array(short,(32,16))-_array(long_prefix,(32,16))
+    a=np.abs(d);i,j=np.unravel_index(a.argmax(),a.shape)
+    return dict(signed_mean=float(d.mean()),mean_abs=float(a.mean()),max_abs=float(a[i,j]),
+                max_at=[ROWS[i],int(j)+1])

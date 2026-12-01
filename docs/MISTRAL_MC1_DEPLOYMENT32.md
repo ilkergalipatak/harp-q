@@ -97,3 +97,9 @@ windows decompose streamed short-minus-Q4-short as dense prefix delta
 + (streamed short HARP minus dense prefix HARP) + (dense prefix Q4
 minus short Q4). This describes position, sampling and execution-shape
 differences; none alone establishes a causal context-length effect.
+
+Secondary descriptive check, specified after the 16-wide primary result
+and before inspecting the new 64-wide position losses: on each source
+compare short vs long **at each identical target**, separately for
+HARP-Q and Q4. Report mean absolute and worst absolute NLL differences
+alongside signed mean. This guards against cancellation; no new gate.

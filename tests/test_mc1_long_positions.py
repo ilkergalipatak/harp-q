@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from harpq.mc1_long_positions import disclose, contrast
+from harpq.mc1_long_positions import disclose, contrast, shape_errors
 from harpq.mc1_deployment32 import ROWS
 
 
@@ -21,3 +21,11 @@ class LongPositions(unittest.TestCase):
         self.assertEqual(r['selected']['full'],4.5)
         self.assertEqual(r['bridge'],dict(dense_prefix=3.,harp_shape=.25,q4_shape=.5,physical=3.75))
         with self.assertRaises(ValueError):contrast(h,q,short_h[:-1],short_q)
+
+    def test_equal_means_can_hide_opposite_token_effects(self):
+        dense=np.full((32,16),2.)
+        short=dense.copy();short[:,0]+=1;short[:,1]-=1
+        r=shape_errors(short,dense)
+        self.assertEqual((r['signed_mean'],r['mean_abs'],r['max_abs']),(0,.125,1.))
+        self.assertEqual(r['max_at'],[7,1])  # first tie: sealed source row, one-based target
+        with self.assertRaises(ValueError):shape_errors(short,dense[::-1,:15])
