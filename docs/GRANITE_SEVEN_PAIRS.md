@@ -1,0 +1,38 @@
+# Granite: does sharing survive the remaining seven request pairs?
+
+Prospective systems replication of [the two-prompt pilot](GRANITE_TWO_READY.md).
+Use Granite-3.1-1B-A400M-Base on WSL2/ext4, RTX 4090 GPU 0 only, the
+already qualified 224/288 and 384/320 MiB host/tracked-device binaries
+and exact frozen maps. No new weights, data, model knobs or cache tuning.
+
+- Use adjacent pairs 1 through 7 of the 16 scored cert-clock prompts
+  (zero-based). Pair 0 was exploratory and is never pooled. These are new
+  two-request service clocks, not unseen language evaluation data: the
+  offline overlap screen already included the panel. No re-pairing,
+  replacements, length filtering or retrials based on outcomes.
+- Each lane consumes only its 16-ID prompt and its own greedy outputs,
+  independently stopping at EOS or 16 generated IDs. Both policies retain
+  the same weight-cache placement across ready requests, with private device KV.
+- First run one detailed paired qualification per pair and budget (14 scopes).
+  Require exact 49,152-way scores, all 24 ordered top-eight routes,
+  feedback and selected-only per-expert traffic against the pinned
+  single-request reference. Seal all fourteen before timing. Keep failures.
+- In 56 fresh model-ready processes, repeat both arms in both request
+  orders for every pair/cap. No warm-up and no external startup time;
+  include prefill, self-feeding, score/route witnesses, reads and copies.
+  Periods 0–3 are serial/paired/paired/serial for tight, the inverse for
+  wide; reverse lane order in periods 2–3. Sweep pairs ascending in even
+  periods and descending in odd; alternate the first budget by pair/period
+  parity. No concurrent GPU job. Re-audit scores, routes, physical direct
+  file counts and offsets, H2D, residency and stops at each measured step.
+- Primary: emitted IDs / total native makespan, summing numerator and
+  denominator over measured scopes within each arm. Paired/serial throughput,
+  not a mean of per-token ratios. Use pair, not token or repeat, as the
+  resampling unit: 5,000 paired cluster bootstrap draws, seed 620432, take
+  the 5th percentile as a one-sided descriptive lower bound.
+- For **each** budget require at least 6/7 pair throughput wins, pooled
+  ratio >=1.05 and lower bound >1, and fewer expert file and H2D bytes in
+  every pair. Report results even on failure. Report both-order wins, mean and
+  p95 within-lane ITL, queue-inclusive TTFT by service position, per-request
+  completion, peaks and actual bytes. No inference of single-user latency,
+  full service startup, competition with an external engine or quality vs BF16.

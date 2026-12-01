@@ -13,17 +13,22 @@ from run_granite_live_ready import CERT,GPU,MAPS,PANEL,digest
 
 OLD="0556d799177e904b00e31675e76dfd02422b50ac4209bafc0397c8ddee1eadee"
 
-def observe(study,b,arm,seals,period=None):
+def observe(study,b,arm,seals,period=None,pair_index=None):
     tag=arm if period is None else f"p{period}-{arm}"
+    if pair_index:tag=f"h{pair_index}-"+tag
     ctx=study.parent;old=ctx/"cert-clock-v1";key=f"{b}/{tag}"
     cap,_,slotpin=MAPS[b];vr=(288 if b=="tight" else 320)<<20
-    prior=read(old/"qualification.json",OLD)["workers"][b+"/qB-0"]
-    ref=old/b/"qB-0";receipt=read(ref/"period.json",prior["period"])
+    panel_prompts=read(old/"panel.json",PANEL)["prompts"]
+    if pair_index:
+        from harpq.granite_seven import EXE,pair_view
+        prompts,wave,first=pair_view(panel_prompts,pair_index)
+    else:prompts,wave,first=panel_prompts[:2],0,2
+    prior=read(old/"qualification.json",OLD)["workers"][b+f"/qB-{wave}"]
+    ref=old/b/f"qB-{wave}";receipt=read(ref/"period.json",prior["period"])
     require(all(digest(ref/name)==receipt[k] for name,k in (("scores.bin","scores"),("routes.bin","routes"))),
             "original qualified arrays changed")
-    ref_scores=np.memmap(ref/"scores.bin","<f4",mode="r").reshape(10,32,49152)[2:4]
-    ref_routes=np.memmap(ref/"routes.bin","<i4",mode="r").reshape(10,32,24,8)[2:4]
-    prompts=read(old/"panel.json",PANEL)["prompts"][:2]
+    ref_scores=np.memmap(ref/"scores.bin","<f4",mode="r").reshape(10,32,49152)[first:first+2]
+    ref_routes=np.memmap(ref/"routes.bin","<i4",mode="r").reshape(10,32,24,8)[first:first+2]
     if period is not None:
         expected_arm,rev=clock_job(b,period);require(expected_arm==arm,"unregistered service policy")
         if rev:prompts.reverse();ref_scores=ref_scores[::-1];ref_routes=ref_routes[::-1]
@@ -89,6 +94,9 @@ def observe(study,b,arm,seals,period=None):
             (trace is None or len(trace)==offset),"trailing data")
     result=dict(exe=r["exe"],group=r["group"],host_peak=r["peak"],device_peak=peak,positions=sample,
                 emitted=emitted,shared=shared,mixed=mixed,reads_file_h2d_guest=bill)
+    if pair_index:
+        require(r["exe"]==EXE[b] and 0<r["interval"][0]<r["interval"][1],"unenrolled scope")
+        result["interval"]=r["interval"]
     if period is not None:result.update(timing=dict(makespan_ns=last,ttft_ns=[v[0] for v in stamps],
             completion_ns=[v[-1] for v in stamps],itl_ns=[[y-x for x,y in zip(v,v[1:])] for v in stamps]))
     return result
