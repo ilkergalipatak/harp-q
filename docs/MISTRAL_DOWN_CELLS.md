@@ -38,3 +38,18 @@ dynamic is <0 and vs external Q4 is ≤ln(1.01). Report window and stratum
 counts, mean PPL ratios and limits. No pooling; no serving or timing
 claim even if successful. A pass would warrant a separate physical
 SSD→RAM→GPU qualification at both memory caps.
+
+**Development result.** Both fresh original arms exactly reproduced all window
+losses and all layer/page receipts. The fixed arm improved by 0.7051%
+relative PPL (−0.0070764 nat/target, upper −0.0027743; 41/64 wins). The
+dynamic arm improved by 0.3713% (−0.0037199, upper −0.0005911; 39/64
+wins). Each of the four forwards accounted for 5,396,496,384 aligned
+reference file bytes. The 4-GiB/no-swap WSL workers and independent Mac
+audit agreed: the development gate passed.
+
+Before reading external results, register one descriptive, no-GPU
+diagnostic. Scan every original BF16 down weight and both complete
+authenticated down packs; recompute MSE separately at W6/W8. Also
+aggregate the original/new SSE at the **actual depth recorded for each
+layer**, rather than averaging W6 and W8 percentages. Distortion cannot
+override either language-quality gate.
