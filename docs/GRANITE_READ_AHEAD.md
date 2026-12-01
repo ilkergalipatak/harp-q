@@ -31,3 +31,15 @@ at least six of eight prompt means improved. Keep failed admissions,
 partial periods and negative results. No speed inference from a profile,
 fixture or overlapping submission count; no external engine or new
 quality panel. CPU/Mac tests do not time NVIDIA.
+
+Before inspecting the clock results, freeze a secondary robustness check:
+resample **eight prompts**, keeping both temporal repeats and all sixteen
+continuation steps together. Compute the one-sided 95th percentile of
+5,000 paired bootstrap mean ratios (NumPy PCG64, seed 620451), the
+leave-one-prompt-out ratio range, and cgroup peak/max-event counts per
+physical period. A max event is a memory-limit encounter, not swap, OOM,
+or a measurement of time spent reclaiming. Do not change the primary
+decision using this diagnostic. If both primary gates pass, repeat the
+unchanged test on the remaining eight systems prompts (certified wave 1)
+in separate scopes; otherwise retain the negative result and examine
+where the hoped-for overlap was lost. Neither wave tests language quality.
