@@ -1,5 +1,22 @@
 """Prospective paired test of two admitted memory/reader configurations."""
 import numpy as np
+from .granite_phases import rows
+
+
+def replay_steps(log, reference, ahead):
+    """The reference has already passed independent route-to-IO reconstruction."""
+    ranges = np.array(rows(log,"GNRANGE",5))
+    cache = np.array(rows(log,"GNCACHE",4))
+    if (not np.array_equal(ranges, rows(reference,"GNRANGE",5))
+            or not np.array_equal(cache[:,1:3],np.array(rows(reference,"GNCACHE",4))[:,1:3])
+            or (cache[:,0] < ranges[:,3]).any() or cache[:,3].min()<=0):
+        raise ValueError("physical bill, cache, or timer changed")
+    if ahead:
+        if rows(log,"GNAHEAD",2)!=rows(reference,"GNAHEAD",2):
+            raise ValueError("staged different expert reads")
+    elif any(x.startswith("GNAHEAD ") for x in log):
+        raise ValueError("unexpected ahead reads")
+    return cache[:,3].reshape(10,32)[2:,16:]
 
 
 def jobs():
