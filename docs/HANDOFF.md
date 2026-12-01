@@ -1,6 +1,16 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
+The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
+631/640 score rows and 15,329/15,360 ordered routes despite all greedy
+outputs matching. Never time this binary. `boundary-v2` and `gate-cause.json`
+isolate a one-word expert gate at layer 5. Repair `77d45fc`, original
+roster rerun `full64-gate8-repair-v1`; six unseen-at-64 prompts + four
+controls registered in `563be30`, WSL `full64-gate8-confirm-v1`. Both
+cohorts must independently pass before clocks. [Marian first-band](MARIAN_SENTENCE_BAND.md)
+failed its development screen; do not open WMT or a GPU trial for that rule.
+
 The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected
 qualifications and eight separate clocks. Exact single-request score/rank
 bits; aggregate 1.650× / 1.559× serial throughput at 2/4 GiB. Ongoing
@@ -73,7 +83,7 @@ two 16-ID prompts × 48 greedy continuation IDs, 128 exact full score rows,
 per budget. WSL `context32-v1/full64-pilot-v1`. This is not a full-model
 speed or language-quality measurement. Qualify additional prompts before
 counterbalanced serial/read-ahead clocks at this length.
-No WSL GPU job outstanding. WSL 1,231/1,231 tests; Mac 30 Python and
+At that earlier two-request checkpoint: WSL 1,231/1,231 tests; Mac 30 Python and
 20 native platform skips. The [Marian same-layer screen](READ_AHEAD_TRANSFER.md)
 has only 1.99% / 1.98% ideal matched headroom on existing profile orders;
 do not implement that particular overlap on this evidence.
