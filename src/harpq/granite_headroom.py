@@ -65,3 +65,11 @@ def summarize(scores,proxy_diff,oracle_diff):
                 proxy_disagrees=float(proxy_diff.mean()),oracle_disagrees=float(oracle_diff.mean()),
                 oracle_reduction=float(1-o/n) if n else None,gap_closed=gap,windows_improved=wins,
                 passes=bool(n>0 and o<=.90*n and gap is not None and gap>=.25 and wins>=6))
+
+def score_panel(ids,gates,errors,other_table):
+    w,t,l,_=ids.shape
+    flat=errors.reshape(w*t,l,28)
+    proxy,oracle=choose(ids.reshape(w*t,l,8),gates.reshape(w*t,l,8),other_table,flat)
+    values=np.stack([flat[...,0],*(np.take_along_axis(flat,i[...,None],axis=-1)[...,0]
+                                   for i in (proxy,oracle))],axis=-1)
+    return summarize(values.reshape(w,t,l,3),(proxy!=0).reshape(w,t,l),(oracle!=0).reshape(w,t,l))

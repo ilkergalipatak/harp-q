@@ -38,3 +38,13 @@ class Headroom(unittest.TestCase):
         from harpq.granite_headroom import summarize
         s=summarize(np.ones((8,4,3)),np.zeros((8,4),bool),np.zeros((8,4),bool))
         self.assertIsNone(s["gap_closed"]);self.assertFalse(s["passes"])
+
+    def test_equal_local_quota_is_scored_using_only_the_other_panels_fit(self):
+        from harpq.granite_headroom import score_panel
+        ids=np.broadcast_to(np.arange(8),(8,1,1,8));g=np.full(ids.shape,.125)
+        errors=np.ones((8,1,1,28));errors[...,27]=.6
+        table=np.arange(32)[None,:]
+        decision=score_panel(ids,g,errors,table)
+        self.assertEqual(decision["windows_improved"],8)
+        self.assertAlmostEqual(decision["gap_closed"],1)
+        self.assertTrue(decision["passes"])
