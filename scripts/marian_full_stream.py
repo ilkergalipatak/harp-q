@@ -102,7 +102,7 @@ def blocks(encoder,cfg,fixture,manifest,crc,reads,tier=None,device=None):
         del gpu,host
 
 
-def setup(a,mode,meta,seal,cfg):
+def setup(a,mode,meta,seal,cfg,*,folded=False):
     import copy
     import torch
     from transformers import MarianMTModel
@@ -135,8 +135,13 @@ def setup(a,mode,meta,seal,cfg):
     fixed=read(six/'cal-run/result.json',CAL)['fixed'];projs=[]
     native=native_checksum(checked(a.lib,LIB));unpack=Unpack(checked(a.unpack,UNPACK))
     for i,l in enumerate(net.model.decoder.layers):
-        p=CachedProjection(SimpleNamespace(weights=six/'pack',arm='dynamic'),i,l.fc2.bias,seal,fixed[i],'wide')
-        p.reader.checksum=native;p.expand_selected=unpack;l.fc2=p;projs.append(p)
+        if folded:
+            from marian_static_projection import FoldedProjection
+            p=FoldedProjection(six/'pack',i,l.fc2.bias,seal,fixed[i],native)
+        else:
+            p=CachedProjection(SimpleNamespace(weights=six/'pack',arm='dynamic'),i,l.fc2.bias,seal,fixed[i],'wide')
+            p.reader.checksum=native;p.expand_selected=unpack
+        l.fc2=p;projs.append(p)
     net.cuda();actual=vocab([m.weight for m in owners])
     require(actual==meta['vocab'] and all(m.weight.is_cuda for m in owners),'wrong GPU vocabulary')
     return net,projs,actual,unpack

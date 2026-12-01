@@ -47,3 +47,36 @@ decoders. Report mean/median/p95 and average completed translation time.
 For dynamic-G vs folded-G, compare actual completed translations per
 source, not a fabricated common token history; distinguish the quality
 and speed decisions. Same-hardware internal baseline only.
+
+## Input seal and reproduction
+
+The freeze reproduced the full old 256 rows and all selection counters before
+choosing new rows. Exactly 256 new source and target token sequences survived
+on **59 documents**, all represented in the first study, with **12,851** target
+positions including EOS. The hash of the entire source JSONL is
+`5f9e403833ccb3cbab90c9247cd9617ab6744060dc72cfcc7b470ea82d19bd05`;
+panel `f9559f267b8db557977a57c1f2128a5ec3814dc04337548b669ab274981bb569`;
+source-only view `1d46049d01efe366e475b8a85351113c79f11945c850ac4046c8558f337995f7`;
+teacher view `dee4693a0020f6f2bf273bae3f99c6010689e30cbd0f2e97378af0d71caa3daa`.
+
+On the Windows WSL2 host, the new study lives under
+`classic-marian.wPmFHU/wmt-study/unseen-static-v1` (relative to the
+existing private preflight root). No new download, training or calibration.
+Use `scripts/freeze_marian_replication.py` with the existing original WMT
+and authored panels. Set `HARPQ_ME1_EXISTING_CORE` to the qualified thin
+fixture. Supply the *directory* containing the two views as argument 8 to
+`scripts/run_marian_full_stream.sh` and `--unseen-quality` or
+`--unseen-clock` as argument 9; use a **fresh** output directory each time.
+Only the required view is bound inside that worker; the full panel and
+the other view are not. The worker compares its view against the compiled
+digest and checks that its hidden sibling paths are inaccessible.
+
+After the four quality periods, `scripts/audit_marian_replication.py`
+with `--numeric ASSETS SPM` constructs per-segment chrF2 integer counts
+on WSL. With `--witness-sha SHA` it instead replays the qualification,
+including all six independent matrix identities, actual residual extents,
+encoder cache residency and document-level uncertainty. Add `--clocks`
+to check every timed translation against its **own** decoder's qualified
+output and report the paired endpoints. Corpus text and weights are not
+needed for this numeric replay. The 320 MiB limit is enforced on PyTorch's
+native allocator, **not** advertised as total driver VRAM.
