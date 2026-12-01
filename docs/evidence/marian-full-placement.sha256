@@ -1,0 +1,13 @@
+# Relative to classic-marian.wPmFHU/six-fc2/encoder-stream-v1/full-translate-v1/wmt-v1/
+83a5764001bd411c1cb7e6ea83518f0bc5fc6bdd1da9c13e50f873b2fd52abb7  clock-v1/source.tgz
+9f41d20035a52cd3732709034f1be23f8235e2290b3e977ce3a78378bda8afaa  clock-v1/audit.tgz
+96295a517ce420e2c454f969d4c3673341e8ecfedcc028fa0fd21bddcda902cb  clock-v1/regression.log
+bc361f92a131d2bd974d252cae05870174f8383d1a4a584b8ca3630d8b7e535a  clock-v1/run/documents.json
+a5ee9ef82c834c983ff8007eda6fb63628038b03a72e0ef1b2a99f9f917329e1  clock-v1/run/p0.json
+1bc42e1df8abb3be5aff55aed2a1323618d1f7176f3aaabbe09a8a4a492507bb  clock-v1/run/p1.json
+3d797b318f22b96a31a9cc7687080306c269c8c2c780d126c3af1ce03ab9bb45  clock-v1/run/p2.json
+9fd73719c5a0f6d7370d9bd0206a80b0fa14578bc05592c6ec5094f9bccd05ec  clock-v1/run/p3.json
+3b58c6174c79ecedc7e9eea485da965a2bdf44508ff52e708ac135c23cb21fa1  clock-v1/run/periods.sha256
+c8057a614410cd4243b2806e5646172c822e1bf9d0d71e75d266810ad3965c2e  clock-v1/run/result.json
+6387011521661c4f506bc32437d728157b94a928cbd1159287348c78367f8adf  clock-v1/run/archive-files.sha256
+00e1c47e7f5220a323812ee6a5c59f300d33c1137e9cb51f11ddce0481d36169  clock-v1/run/replay.tgz

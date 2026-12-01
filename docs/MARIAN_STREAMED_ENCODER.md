@@ -188,7 +188,51 @@ band, range digest and transfer against this qualified run after timing;
 reject mismatched runs. Report both paired round ratios and a paired
 95% document bootstrap interval (170 documents, 5,000 draws, seed
 620429); claim a direction only when the interval and both rounds agree.
-Report a latency penalty if observed. This protocol is **not yet run**.
+Report a latency penalty if observed.
+
+### Clock result: the RAM-to-GPU pipeline does not make this encoder faster
+
+Four new WSL2/ext4 RTX 4090 GPU 0 processes, driver 610.88, torch
+2.7.1+cu126, eager FP32, no TF32, two CPU threads, batch one and 4 GiB
+no-swap host each. Original source order for R/S, reverse order for S/R.
+The first two canonical sources warmed each process before all 256 scored
+requests. No process overlap. The four workers reproduced every scored
+and warm-up ID, stop, band, verified extent and file/H2D charge against
+the full-score qualification. All four had 17,464 scored target positions;
+no reference scoring or full-vocabulary CPU copies were timed.
+
+| Endpoint | Resident mean / p50 / p95 (ms) | Streamed mean / p50 / p95 (ms) | Two streamed/resident round ratios | Pooled ratio [95% document interval] |
+|---|---:|---:|---:|---:|
+| Admission to first ID | 10.77 / 10.55 / 12.60 | 63.44 / 62.83 / 67.72 | 5.886 / 5.890 | 5.888 [5.840, 5.933] |
+| Inter-token, excluding first | 5.816 / 5.732 / 7.201 | 5.911 / 5.812 / 7.413 | 1.010 / 1.023 | 1.016 [1.010, 1.023] |
+| Admission to final ID | 401.70 / 391.84 / 828.71 | 460.80 / 441.24 / 902.26 | 1.141 / 1.154 | 1.147 [1.133, 1.163] |
+
+All three endpoints classified **slower**. About 89% of the 59.10 ms mean
+extra time per sentence occurred before the first token (+52.66 ms).
+This includes opening, reading, authenticating and transferring six FP32
+blocks, preparing and releasing the arena, and model computation; it
+does **not** isolate SSD service time. No encoder blocks were read after
+the first ID; the +0.096 ms continuation difference is an observed
+inter-token difference, not evidence of decoder disk paging. The two
+rounds used the same one GPU; bootstrap uncertainty is across documents.
+
+Per arm, 512 scored TTFT/total samples and 34,416 continuation gaps.
+Setup (includes weight verification and upload, excludes process launch
+and CUDA init) was 2,365/2,337 ms resident and 2,003/2,013 ms streamed.
+Allocator peaks reproduced the prior full-score result in both orders:
+376,358,912 vs 300,701,696 B allocated; 402,653,184 vs 329,252,864 B
+reserved. Host peaks by period: 1,043,525,632; 978,857,984; 978,546,688;
+1,042,141,184 B. Per scored panel the encoder paid 0 vs 19,371,393,024
+file B and 0 vs 19,368,247,296 H2D B. Decoder bytes were unchanged;
+guest reads exactly matched requested encoder + decoder file bytes in
+all four periods. These are not physical NAND counters.
+
+Reproduce with the WMT launcher above plus `--clock`. Use
+`scripts/audit_marian_translation_clock.py roster WMT_PANEL > OUT/documents.json`
+outside the worker; it authenticates the panel and emits only the pinned
+ID-to-document map. Replay with its `audit OUT QUALIFIED_WMT_OUT PERIODS_SHA`
+subcommand. [Archive pins](evidence/marian-full-placement.sha256);
+Mac and WSL produced identical summaries.
 
 ### Registered capacity test, distinct from the latency clock
 
