@@ -81,3 +81,23 @@ def measure_bases(root,index,mc1,checksum,*,direct=True):
             rows[n]=measure_stage(buf[:size])
     finally:reader.close()
     return rows
+
+
+def clock_order(cap,i):
+    if cap not in (2,4) or i not in range(4):raise ValueError('unregistered clock cell')
+    return ['raw','wire'] if ((i in (0,3))==(cap==2)) else ['wire','raw']
+
+
+def paired_sums(rows,cap):
+    # Order matters: JSON sort_keys would discard execution order if not stored separately.
+    if len(rows)!=7 or any(len(v)!=4 for v in rows.values()):raise ValueError('incomplete clock')
+    sums=[]
+    for i in range(4):
+        s={arm:[0,0] for arm in ('raw','wire')}
+        for v in rows.values():
+            if list(v[i])!=clock_order(cap,i):raise ValueError('wrong arm order')
+            for arm,(copy,total) in v[i].items():
+                if type(copy)!=int or type(total)!=int or not 0<copy<=total:raise ValueError('invalid CUDA events')
+                s[arm][0]+=copy;s[arm][1]+=total
+        sums.append(s)
+    return dict(paired_ns=sums,advance=all(s['wire'][1]<s['raw'][1] for s in sums))

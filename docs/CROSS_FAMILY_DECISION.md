@@ -24,6 +24,14 @@ kez değiştirdi; birincil sıralama şartı bu yüzden başarısız. Kararın
 verildiği andaki referansla 1.216/1.216 sıra eşleşti. Bu ikincil
 tanı aynı iki istem hakkındadır, bağımsız bir hız deneyi değildir.
 
+İki yeni istemde de aynı ayrım görüldü; [bağımsız tekrar](MISTRAL_MC1_REPLICATION.md)
+geçmişten yeniden hesaplanan sıraya göre birleşik testi geçmedi.
+[Taban paketlerinin aktarım deneyi](MISTRAL_BASE_TRANSPORT.md) ayrı bir
+sonuçtur: tüm adımda modellenen H2D kazancı %6,686; yedi gerçek matriste
+GPU açma kayıpsız ama ham kopyadan yavaş. Bu açıcıyla uçtan uca hız
+kazanımı yoktur denemez, çünkü model koşulmadı; eldeki operatör ölçümü
+onu entegre etmek için gerekçe sağlamıyor.
+
 **Önceki aday:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
 geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü
 üst sınır WikiText'te +%1,116, Shakespeare'de +%0,769; sürekli dinamiğe

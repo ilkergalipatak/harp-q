@@ -22,8 +22,13 @@ but the final-history oracle reordered WikiText bands at (13,24).
 Joint gate failed; no clocks. Same-packet placement can save at most
 0.0138% of observed warm H2D. The separate down-only wire screen also
 stopped: all 22,848 blocks were lossless, but only 2.383% total modeled
-savings against the 5% threshold. No GPU codec or speed claim. Next
-candidate on WSL: base-only wire across actual nonresident projections.
+savings against the 5% threshold. The distinct [all-projection base-only
+wire](MISTRAL_BASE_TRANSPORT.md) passed the byte gate: 6.686% modeled net
+H2D saving after charging indices. Seven genuine matrices decoded exactly
+on GPU 0 at both caps. However, raw H2D took ~2.29 ms vs ~576 ms for copy
+and reference inflate (sum over seven operators); all eight rounds lost.
+Do not integrate this decoder or treat this as a full-token clock. Next
+WSL candidate: a parallel base layout usable by projection itself.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

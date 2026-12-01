@@ -69,3 +69,54 @@ Advance this binary only if the sum of the seven wire operator times
 beats the sum of the seven raw times in every round at both caps.
 Report per-cap paired sums, including negative results. These are seven
 operators, not a token or a speed limit on other decoder implementations.
+
+**Result: stop this decoder.** Medians over the four paired rounds, in
+milliseconds summed across the seven matrices:
+
+| No-swap host cap | Raw H2D | Wire H2D including offsets | Wire H2D + GPU inflate | Paired copy-time saving |
+|---|---:|---:|---:|---:|
+| 2 GiB | 2.288 | 1.958 | 575.803 | 0.331 |
+| 4 GiB | 2.296 | 1.976 | 575.895 | 0.324 |
+
+The raw path won all eight total-time comparisons. Across paired rounds
+the single-stream decompression time available to break even was only
+0.291–0.355 ms. The reference kernel decodes a variable-length stream
+sequentially per 64-KiB record; it proves device reconstruction, not a
+competitive implementation of DEFLATE. Do not integrate or time it in
+full-model inference. The smaller wire alone is not a systems win. A
+different experiment should screen a parallel, directly consumable
+base layout (for example, dense sign bits and short indexed masks for
+the upper magnitude bit), counting all indices and retaining a raw
+fallback. No change to quantized values, selected pages or active KV.
+
+Hardware: WSL2/ext4 RTX 4090 GPU 0, driver 610.88; CUDA runtime 12.6
+(PyTorch 2.7.1+cu126), SM89 kernel built with CUDA 12.9.86 and GCC 12;
+kernel 6.6.87.2-microsoft-standard-WSL2. Batch/context do not apply to
+the operator clock. WSL suite: 1,295 tests passed. Mac reproduced the
+size, GPU correctness and clock reports byte-for-byte. Mac did not time
+the GPU. The first clock wrapper failed to resolve the driver tool
+inside systemd and emitted no result; it is preserved, not pooled. Both
+completed clocks used the preflighted absolute tool path and fresh scopes.
+
+### Reproduce
+
+Use the [evidence pins](evidence/mistral-base-transport.sha256) for
+`STAGES_SHA`, each pair of cap receipts and the binary. All three
+auditors need only metadata and sealed observations; use the same
+directory layout on either machine. `BASE` denotes `transport-base-v1`;
+`ANCHOR`, `GROUP`, `MC1` are the three serving pack directories.
+
+```sh
+export PYTHONPATH=src:scripts
+python scripts/screen_base_transport.py measure "$ANCHOR" "$GROUP" "$MC1" "$CRC_LIB"
+python scripts/screen_base_transport.py replay "$ANCHOR" "$GROUP" "$MC1" "$MIDPOINT" "$DOWN_WIRE" "$BASE/stages.json" "$STAGES_SHA"
+python scripts/qualify_base_inflate.py audit "$BASE" "$ANCHOR" "$GROUP" "$MC1" "$QUAL2" "$QUAL4"
+python scripts/clock_base_inflate.py audit "$BASE" "$ANCHOR" "$GROUP" "$MC1" "$BASE/gpu-v1/clock-v2" "$CLOCK2" "$CLOCK4"
+```
+
+GPU commands use `run` with the same first four path arguments plus
+`CRC_LIB INFLATE_SO HOST_GIB` in a fresh no-swap scope. Build the
+`harpq_base_inflate` CMake target with CUDA explicitly ON. The bounded
+implementation follows [the zlib wrapper](https://www.rfc-editor.org/rfc/rfc1950)
+and [DEFLATE](https://www.rfc-editor.org/rfc/rfc1951); it is not a new
+disk format. Keep the original authenticated packet chain.

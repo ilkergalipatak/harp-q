@@ -3,6 +3,17 @@ import unittest
 
 
 class DownTransport(unittest.TestCase):
+    def test_operator_clock_requires_each_complete_paired_round_to_win(self):
+        from harpq.down_transport import clock_order,paired_sums
+        self.assertEqual([clock_order(2,i)[0] for i in range(4)],['raw','wire','wire','raw'])
+        self.assertEqual([clock_order(4,i)[0] for i in range(4)],['wire','raw','raw','wire'])
+        rows={str(k):[{v:[5,10 if v=='raw' else 9] for v in clock_order(2,i)}
+                      for i in range(4)] for k in range(7)}
+        self.assertTrue(paired_sums(rows,2)['advance'])
+        rows['6'][0]['wire']=[5,16]
+        self.assertFalse(paired_sums(rows,2)['advance'])
+        with self.assertRaises(ValueError):paired_sums(rows,4)
+
     def test_wire_upload_has_an_end_offset_and_charges_it(self):
         from harpq.down_transport import BLOCK,stage_upload,measure_stage
         body=b'aa'*BLOCK+b'end'
