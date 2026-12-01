@@ -330,6 +330,40 @@ each block, unchanged H2D, no encoder reads in decode and no additional
 GPU weight slots. Only after physical equivalence should a matched TTFT
 clock decide whether read avoidance actually helps. No new weights/data.
 
+### Physical host-tier result: selective admission reaches the read floor
+
+All three cold WMT runs finished within the real 336 MiB allocator cap,
+4 GiB host / no swap, using a single 12,609,536 B device block at a time.
+Same FP32 encoder, W4/W6 decoder and GPU KV, WSL2/ext4, RTX 4090 GPU 0,
+driver 610.88 and torch 2.7.1+cu126. Every completed source matched its
+sealed hidden state, all 17,464 complete score rows and IDs, stop flags
+and 104,784 decoder selections. Hits still authenticated the full frame.
+
+| Per 256 sources after setup | No retained blocks | Three LRU slots | Three slots admitting blocks 0/2/4 |
+|---|---:|---:|---:|
+| Encoder direct file reads / RAM hits | 1,536 / 0 | 1,536 / 0 | 771 / 765 |
+| Encoder file bytes (also guest source reads) | 19,371,393,024 | 19,371,393,024 | 9,723,531,264 |
+| Encoder H2D bytes | 19,368,247,296 | 19,368,247,296 | 19,368,247,296 |
+| Retained pinned arena including alignment slack | 0 | 37,838,847 B | 37,838,847 B |
+| Peak host cgroup | 980,455,424 B | 1,046,257,664 B | 1,046,728,704 B |
+
+The first request read all six blocks; each subsequent request read
+only three in the selective arm. Actual additional retained frame bytes
+were 37,834,752 plus 4,095 B raw alignment allowance. All modes also
+used a separate 12,615,679 B temporary pinned allocation (12,611,584 B
+frame plus 4,095), released at the end of source encoding. All three
+peaked at 300,701,696 B allocated / 329,252,864 B reserved on GPU.
+No encoder reads in decode. Decoder file/H2D remained 1,719,705,600 /
+2,129,723,392 B. The RAM tier therefore cut encoder file demand
+**49.80%** without reducing H2D or changing a model decision. File bytes
+are guest/requested extents, not physical NAND counters. This full-score
+pass was not timed.
+
+Reproduce with the WMT launcher plus `--host-tier`; replay using
+`scripts/audit_marian_encoder_host.py OUT QUALIFIED_WMT_OUT PERIODS_SHA`.
+The parent remains the unrestricted score qualification and the
+stored cold screen is not used in place of physical receipts. [Pins](evidence/marian-encoder-host.sha256).
+
 ### Conditional clock for the host tier (registered before timing)
 
 Only if all three full-score physical workers pass: six fresh 336 MiB
