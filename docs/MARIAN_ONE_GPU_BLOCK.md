@@ -26,3 +26,19 @@ and decoder traffic, zero encoder accesses during decode. Both additional
 capacity *used* and an allocator rejection are results: no increasing the
 cap, changing precision or substituting a reduced panel. This is a
 feasibility/traffic experiment, not a first-token speed measurement.
+
+### Conditional lower-budget test
+
+If and only if the 336 MiB full-score and traffic gate passes, run two
+fresh **320 MiB** allocator workers: selective host slots only, then the
+same host slots plus retained GPU block 1. This cap is 6 MiB above the
+host-only parent's measured 314 MiB reservation but less than an extra
+12.03 MiB block plus that reservation. The allocator can reorganize its
+segments; arithmetic is not an admission decision. Same cold 256-source
+panel, input order, isolation and reference. For completion require all
+sources/score hashes and the identical per-arm traffic bill as at 336;
+for a denial require a real model allocation OOM after successful cap
+probes and reconcile every completed prefix against reference. No
+fallback within a measurement or relaxing the cap. Report all four
+combinations; recommend a cap-specific placement only if the pair
+supports it. Do not infer latency from either limit.
