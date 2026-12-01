@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
+8 forced reloads and 16 resident runs, all bit-exact across policies of
+residence and RAM caps. Per known history the resident fixed policy read
+4.974 GB vs 8.872 GB for dynamic, but dynamic PPL was lower by 0.392%
+on WikiText and 1.510% on Shakespeare (4 windows/source). No live latency
+or Q4 win. WSL `qconfirm.935ocF/fixed-bands-v1`; worker `7f66268`,
+auditor `1c4217c`, secondary trace analysis `b81babd`. In earlier live
+decode mandatory bytes dominate: removing all optional reads could save
+at most 1.78% / 3.65% of file bytes at 2 / 4 GiB there. Next on WSL:
+test sharing mandatory acquisitions across two **independent, ready**
+prompt-only requests, with separate KV, per-request quality and latency
+and aggregate throughput vs serial, at equal budgets.
+
 The [Mistral external quality cohort](MISTRAL_PHYSICAL_COHORT.md) is
 closed at the preregistered 16-scope slice. **Do not launch the 2.27 TB
 expansion or redraw the rows:** for Shakespeare the best feasible upper
@@ -10,9 +23,8 @@ Shakespeare; vs archived equal-page fixed bands −0.391%, −1.511%.
 The two caps match exactly on all scores/ranks; raw Q4 rows were checked.
 WSL `qconfirm.935ocF/quality-slice-v1`, worker `9f9721f`, last auditor
 `a83a6dc`. No pending GPU process. Mac independent replay has small
-rounding differences, not different decisions. Next on WSL:
-qualify a physical fixed-band control with actual resident-page reuse on
-the same inputs and budgets, separate from the closed external test.
+rounding differences, not different decisions. Its subsequent physical
+fixed-band follow-up is reported above, separate from the closed external test.
 
 The [Marian selected-band clock](MARIAN_UNPACK.md) completed all 12
 scopes: 12.41% / 11.08% lower mean vs eager at identical outputs/traffic,
