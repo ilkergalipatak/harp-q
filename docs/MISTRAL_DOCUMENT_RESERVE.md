@@ -139,3 +139,25 @@ do not open the reserve or re-fit to the 64 screen documents.** This
 does not reject the just-in-time loading mechanism or establish
 equal-memory speed on any architecture. The two physical checks examine
 fidelity and traffic only and cannot reverse this decision.
+
+## Physical spot checks: completed
+
+On WSL2 RTX 4090 GPU 0, replayed the two preselected endpoint documents
+(roster positions 0 and 63) through the full model in four separate
+2 GiB host-budget, no-swap sessions: original and calibrated W4 for
+each. O_DIRECT reads into pinned RAM supplied the GPU; active KV stayed
+on device. Across the four 16-prefill + 48-decode histories, all 8,192
+position/layer page sets matched their numerical references (seven
+ordering-only differences). All 256 top tokens matched; worst positional
+logit RMS was 1.405e−5 and worst per-session suffix NLL MAE 8.85e−7 nat.
+These are 192 physical decode executions, **zero additional independent
+quality targets**.
+
+| Actual transfer in all four sessions | Framed file bytes read | RAM→GPU bytes |
+|---|---:|---:|
+| Whole 16-token prefill, per session | 5,902,041,088 | 5,788,270,592 |
+| Per decode step | 3,475,251,200 | 3,803,717,632 |
+
+These are logical file reads and device transfers, not NAND traffic or a
+latency benchmark. The [verified report and extent-ledger hashes](evidence/mistral-document-transfer.sha256)
+are under `gate-scale-v1/document-spots-v1/out/` on WSL.

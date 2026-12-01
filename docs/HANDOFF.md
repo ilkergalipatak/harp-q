@@ -16,10 +16,17 @@ Do not rerun or count these as external confirmation. The
 ran on WSL GPU 0. The numerical screen is closed and independently replayed:
 fit vs original +0.095% PPL (upper +0.550%, fail); vs Q4_K_M −0.389%
 (upper +0.285%, +1% margin passes). Joint gate failed. Do not rerun,
-retune on these documents or promote this W4 fit. Track the separate
-physical spot job through its own verified report. The [fixed-W4 tail
-bound and group guard](MISTRAL_GATE_REACH.md) use weights only.
-Keep the 67-document reserve unmounted. No new downloads.
+retune on these documents or promote this W4 fit. All four physical W4
+sessions on the two fixed documents are also complete: 0/8,192 page-set
+differences, 256/256 top-token agreements, same file/H2D bill in both arms.
+The [fixed-W4 tail bound and group guard](MISTRAL_GATE_REACH.md) use
+weights only. The [separate conditional tail table](MISTRAL_GATE_TAIL_TABLE.md)
+beat original W6/W8 weight SSE on all 16 held-out gates. Two complete
+HQGT gate packs (layers 1 and 31) passed independent WSL disk readback.
+Next: run the predeclared four-depth **table-aware CUDA operator** and its
+fallback/traffic checks on those packs. Do not rerun the W4 sessions or
+interpret them as table-aware GPU evidence. Keep the 67-document reserve
+unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

@@ -69,3 +69,18 @@ missing-stage W8 requests. Verify O_DIRECT → pinned → device, the actual
 files/bytes opened and fused FP32 output against a separately expanded
 FP64 reference (rtol 2e−5, atol 3e−5; nonzero-row relative L2 ≤1e−5).
 No WMT documents or published language scores belong in this qualification.
+
+### Completed: two full-size, disk-backed operator inputs
+
+On WSL, built the complete layer 1 and 31 gate files from the pinned
+BF16 shards. The W2 and W4 frames are byte-identical to their calibrated
+predecessors; the two higher frames bind the table and their parent chain.
+A separate CPU readback verified every file SHA, unpacked the stored
+digits independently and compared the actual reconstructed weights with
+BF16. W6/W8 SSE reproduced the sealed held-out results to relative
+tolerance 1e−11: 0.393531 / 0.025570 for layer 1, and
+0.490919 / 0.031799 for layer 31. That covers 117,440,512 weights;
+the ordinary HQRA reader rejected all 448 incompatible upper frames.
+The compact receipt, manifest and 4 KiB sidecar are [hash-pinned](evidence/mistral-gate-reach.sha256).
+This qualifies the wire inputs, **not** the table-aware GPU operator,
+runtime fallback, or model quality.
