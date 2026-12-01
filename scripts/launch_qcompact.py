@@ -53,6 +53,8 @@ def launch(a):
     free=a.mode in ("free16","down-free4")
     downroot=getattr(a,'down_study',None)
     downrank=getattr(a,'mc1_rank_witness',False)
+    live=getattr(a,'mc1_live_rows',False)
+    if live and (not down or downrank):raise ValueError('time-aligned MC1 diagnostic is separate from capture')
     if downrank and not down:raise ValueError('MC1 witness requires the down-only worker')
     if down!=bool(downroot):raise ValueError('down-free4 requires its qualified study')
     if down:
@@ -60,6 +62,10 @@ def launch(a):
         from audit_down_cell_fused import QUALITY
         gate='211aba92d9d74ca18d00804e0b8245893d74fc4c810f425c92e23f43998cd8f4'
         downlib=downroot/'fused-v1/build/native/cuda/libharpq_mistral_cell_fused.so'
+        if live:
+            probe=json.loads(bound_bytes(downroot/'full-free4-v1/rank-v1/verified.json',
+                'db245605cc2792d67b885c00638d94d6b7ce0fb063c01f468b820a2e48283f29',65536))
+            if set(probe['sites'])!={'t0l20','t1l20'}:raise ValueError('unbound time-aligned study')
         if downrank:
             original=json.loads(bound_bytes(downroot/'full-free4-v1/verified.json',
                 '2a3da8b48fceda6650d750ac4fde7a6746353ec7f65cd787732722ccc3ee6a4c',65536))
@@ -166,6 +172,7 @@ def launch(a):
               enumerate((arms,arms[::-1])) for path in order]
     else:jobs=[(*v,None) for v in jobs]
     for tag,b,m,j,placement in jobs:
+        if live and b is not None:continue
         if downrank and tag not in ('g4-oracle-wiki','g2-physical-wiki'):continue
         if rank_witness and tag not in ('g4-oracle-play','g2-physical-play'):continue
         if witness and tag.startswith('g4-physical-'):continue  # budgets already matched bit-for-bit
@@ -279,6 +286,7 @@ def launch(a):
                     prompt=first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
                     argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
                     if downrank:argv+=['--mc1-rank-witness']
+                    if live:argv+=['--mc1-live-rows']
                 else:
                     prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
                             if new_pair is None else new_pair[key])
@@ -313,6 +321,7 @@ if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16","down-free4"))
     p.add_argument("--down-study",type=Path)
     p.add_argument("--mc1-rank-witness",action='store_true')
+    p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
     p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")

@@ -39,6 +39,12 @@ def verify_calls(calls,forwards):
     return len(calls)
 
 
+def issued_rows(step,width):
+    if type(step)!=int or step not in range(4) or width!=16+step:
+        raise ValueError('expected original growing full-history shapes')
+    return slice(0 if not step else width-1,width)
+
+
 def cohort_forecast(key,original,candidate,q4):
     import numpy as np
     from .physical_cohort import draw,forecast

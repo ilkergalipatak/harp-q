@@ -4,6 +4,14 @@ from harpq.down_generation import checked_down, dispatch_name, verify_calls
 
 
 class DownWire(unittest.TestCase):
+    def test_live_rows_never_rewrite_prefill_from_later_full_history(self):
+        from harpq.down_generation import issued_rows
+        self.assertEqual(issued_rows(0,16),slice(0,16))
+        for step in (1,2,3):
+            self.assertEqual(issued_rows(step,16+step),slice(15+step,16+step))
+        for a,b in ((4,20),(1,16),(-1,15)):
+            with self.assertRaises(ValueError):issued_rows(a,b)
+
     def test_forecast_uses_identical_registered_rows_in_all_arms(self):
         import numpy as np
         from harpq.down_generation import cohort_forecast

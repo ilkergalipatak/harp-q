@@ -16,7 +16,7 @@ def own_control(a,e,net,state,order,idle,idx):
     from harpq.anchor_wire import decode_request
     if a.wiki.exists() or a.play.exists():raise ValueError("panel visible to oracle")
     horizon,ids,_=decode_request(sys.stdin.read(2048),"own");emitted=[]
-    calls=[];bills=[];captures={}
+    calls=[];bills=[];captures={};live_scores=[];live_choices=[]
     if getattr(a,'mc1_down',False) and horizon!=4:raise ValueError('four emissions required')
     print("READY",time.monotonic_ns(),flush=True)
     for j in range(horizon):
@@ -34,6 +34,12 @@ def own_control(a,e,net,state,order,idle,idx):
         if getattr(a,'mc1_down',False):
             calls.extend([int(n.split('.')[2]),d] for n,d in e.down_seen.items())
             bills.append([len(ids),e.read-before])
+        if getattr(a,'mc1_live_rows',False):
+            from harpq.down_generation import issued_rows
+            if not a.mc1_down:raise ValueError('MC1 full-history diagnostic only')
+            sl=issued_rows(j,len(ids))
+            live_scores.extend(y.logits[0,sl].cpu().numpy().copy())
+            live_choices.extend(np.stack([e.capture[i][0,sl] for i in range(32)],axis=1))
         if getattr(a,'mc1_rank_witness',False):
             from harpq.qlayer import micro_pages
             for t,i in e.witness.sites:
@@ -48,6 +54,7 @@ def own_control(a,e,net,state,order,idle,idx):
     choices=np.stack([e.capture[i][0] for i in range(32)],axis=1)
     pin=save(a.out,"own",scores,choices)
     extra={}
+    if live_scores:extra['issued']=save(a.out,'issued',live_scores,live_choices)
     if captures:extra['selector_widths']=captures
     if getattr(a,'mc1_down',False):
         from harpq.down_generation import PACK,verify_calls
@@ -106,6 +113,7 @@ if __name__=="__main__":
     p.add_argument("--rolling-own",action="store_true")
     p.add_argument("--mc1-down",action="store_true")
     p.add_argument("--mc1-rank-witness",action='store_true')
+    p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--free-rank-witness",action="store_true")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--prefix-only",action="store_true")
