@@ -88,3 +88,14 @@ def token_detail(delta,same):
     return dict(wins=int((d<0).sum()),ties=int((d==0).sum()),losses=len(harm),top1_agree=int(s.sum()),
                 mean_delta_nll=float(d.mean()),gross_excess_nats=gross,
                 worst_five_share=None if not gross else float(harm[-5:].sum()/gross))
+
+
+def selection_gain(delta,physical,static):
+    ref=forecast(delta)
+    h,s=(np.asarray(v,dtype='f8') for v in (physical,static))
+    if any(a.shape!=(4,) or not np.isfinite(a).all() or a.min()<0 for a in (h,s)):
+        raise ValueError('four matched nonnegative physical and static row losses required')
+    return dict(dense_point_pct=ref['dense_point_pct'],dense_upper_pct=ref['dense_upper_pct'],
+                conditional_range_pct=ref['physical_upper_pct_range'],
+                below_zero_if_faithful=ref['physical_upper_nll_range'][1]<0,
+                physical_point_pct=100*math.expm1(float((h-s).mean())),physical_window_wins=int((h<s).sum()))

@@ -4,6 +4,15 @@ import numpy as np
 
 
 class PhysicalCohortTests(unittest.TestCase):
+    def test_mechanism_reference_is_zero_not_the_external_one_percent_margin(self):
+        from harpq.physical_cohort import selection_gain
+        z=selection_gain(np.full(64,.001),[1.1,1.0,.9,.8],[1.,1.,1.,1.])
+        self.assertFalse(z['below_zero_if_faithful'])
+        self.assertEqual(z['physical_window_wins'],2)
+        self.assertAlmostEqual(z['physical_point_pct'],100*math.expm1(-.05))
+        self.assertTrue(selection_gain(np.full(64,-.01),[1]*4,[1]*4)['below_zero_if_faithful'])
+        with self.assertRaises(ValueError):selection_gain(np.zeros(64),[1]*3,[1]*4)
+
     def test_bad_tail_share_uses_gross_excess_and_does_not_remove_losses(self):
         from harpq.physical_cohort import token_detail
         v=np.zeros(256);v[:7]=[10,5,4,3,2,1,-40];same=np.ones(256,dtype=bool);same[0]=False
