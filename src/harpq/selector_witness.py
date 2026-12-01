@@ -4,6 +4,7 @@ from .qlayer import micro_choices, micro_pages
 
 
 def selected_sites(panel,length):
+    if panel=='mc1-wiki' and length in (16,17,18,19):return ((0,20),(1,20))
     if (panel,length)==('free-play',31):return ((28,28),(29,28))
     if length not in (16,64) or panel not in ('wiki','play'):
         raise ValueError("unknown selector diagnostic")
@@ -15,12 +16,13 @@ def rows_in_call(sites,layer,start,width):
     return [(t,t-start) for t,i in sites if i==layer and start<=t<start+width]
 
 
-def band_pair(energy):
+def band_pair(energy,pair=(338,390)):
     micro_choices(energy)  # same finiteness and domain checks as the reference
     if energy.shape!=(448,):raise ValueError("expected one physical band vector")
-    pair=[338,390]
+    a,b=pair
+    if a==b or not (0<=a<448 and 0<=b<448):raise ValueError('invalid band pair')
     ranks=np.argsort(np.argsort(-energy,kind='stable'))
-    return dict(energy=energy[pair].tolist(),signed_gap=float(energy[338]-energy[390]),ranks=ranks[pair].tolist())
+    return dict(energy=energy[[a,b]].tolist(),signed_gap=float(energy[a]-energy[b]),ranks=ranks[[a,b]].tolist())
 
 
 def describe(gate,perm,energy,bands,pages):

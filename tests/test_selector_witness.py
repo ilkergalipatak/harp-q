@@ -5,6 +5,14 @@ from harpq.qlayer import micro_pages
 
 
 class SelectorWitnessTests(unittest.TestCase):
+    def test_down_free4_capture_uses_first_two_positions_of_layer20_only(self):
+        from harpq.selector_witness import band_pair
+        for width in (16,17,18,19):
+            self.assertEqual(selected_sites('mc1-wiki',width),((0,20),(1,20)))
+        with self.assertRaises(ValueError):selected_sites('mc1-wiki',20)
+        e=np.arange(448,dtype='f8')
+        self.assertEqual(band_pair(e,(390,330))['signed_gap'],60.)
+
     def test_reversal_inside_top59_is_not_a_cutoff_exchange_or_a_tie(self):
         from harpq.selector_witness import band_pair
         e=np.zeros(448);e[:41]=4;e[338]=2;e[390]=3

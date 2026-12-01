@@ -301,6 +301,10 @@ def run(a):
             if not a.own_wire or teacher or not a.layer_prefill or admission!=2:
                 raise ValueError("expected isolated free16 physical rank diagnostic")
             e.witness=Capture('free-play',31)
+        if getattr(a,'mc1_rank_witness',False):
+            from micro_selector_capture import Capture
+            if e.cellop is None or admission!=2:raise ValueError('MC1 narrow-cap witness required')
+            e.witness=Capture('mc1-wiki',16)
         host_down=None
         if getattr(a,"host_down",None):
             from qhost_full import HostDown
@@ -432,6 +436,7 @@ if __name__=="__main__":
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
     p.add_argument("--mc1-down-kernel",type=Path)
+    p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
     p.add_argument("--page-probe",action="store_true")
