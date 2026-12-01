@@ -50,6 +50,16 @@ aynı ölçekli standart W6'ya göre %0,110 daha yüksek çıktı. Birleşik
 üstünlük ölçütü geçmedi; bu sürüm genel kalite veya hız adayı olarak
 ilerletilmemeli. Klasik Transformer ve MoE'ye bu sonuç aktarılmaz.
 
+[Paket seçimiyle kapı hesabını ayıran yedi koşu ve BF16 kontrolü](MISTRAL_GATE_ROUTE_CROSS.md)
+bu kararı daralttı. Son 48 konumda iki kontrole göre seçilen bantların
+%2,45'i ve %3,30'u değişti; dil kaybının baskın nedeni seçim mi, hesap mı
+ayırt edilemedi. Aynı bantlarda yalnız 32 kapıyı BF16'ya döndürmek
+PPL'yi %0,213 artırdı (%95 aralık: +%0,030 ile +%0,397). Bu, tam BF16
+model veya eşit baytlı hız karşılaştırması değildir. Mistral'de sıradaki
+soru kapıları daha da hassaslaştırmak değil, aynı aktarım bütçesini ileri
+besleme bloğunun genişleten ve daraltan matrisleri arasında nasıl bölmek
+gerektiğidir. Bu sonuç diğer iki model ailesi için kanıt sayılmaz.
+
 **Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
 makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik
 panel ile daha önceki QLang paneli birlikte aynı test dosyasındaki 60

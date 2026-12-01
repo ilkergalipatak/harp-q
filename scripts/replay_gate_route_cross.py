@@ -7,6 +7,27 @@ from pathlib import Path
 import numpy as np
 
 
+def replay_headroom(v):
+    if (v['model_stage_file'],v['extra_bf16_tensor_bytes'])!=(5880938496,3758096384):
+        raise ValueError('wrong diagnostic bill')
+    ix=np.random.Generator(np.random.PCG64(620473)).integers(0,64,(10000,64))
+    out={}
+    for phase in ('prefill','suffix'):
+        z=v['decision'][phase];w=z['windows']
+        if len(w)!=64 or not all(map(math.isfinite,w)):raise ValueError('invalid paired deltas')
+        draws=sorted(math.fsum(w[i] for i in row)/64 for row in ix)
+        def at(p):
+            q=p*(len(draws)-1);i=int(q)
+            return draws[i]+(q-i)*(draws[i+1]-draws[i])
+        lo,hi=at(.025),at(.975);mean=math.fsum(w)/64
+        label='benefit' if hi<0 else 'harm' if lo>0 else 'unresolved'
+        if (label!=z['decision'] or z['wins']!=sum(d<0 for d in w) or
+            not np.allclose([mean,lo,hi],[z['mean'],*z['ci95']],rtol=0,atol=1e-12)):
+            raise ValueError('incorrect BF16 paired interval')
+        out[phase]=dict(relative_ppl_pct=[100*math.expm1(x) for x in (mean,lo,hi)],decision=label,wins=z['wins'])
+    return out
+
+
 def replay(v):
     if v['scopes']!=7 or len(v['windows'])!=7:raise ValueError('incomplete intervention')
     ix=np.random.Generator(np.random.PCG64(620473)).integers(0,64,(10000,64))
@@ -52,6 +73,7 @@ def replay(v):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('file',type=Path);p.add_argument('pin')
+    p.add_argument('--headroom',action='store_true')
     args=p.parse_args();raw=args.file.read_bytes()
     if sha256(raw).hexdigest()!=args.pin:raise ValueError('report pin mismatch')
-    print(json.dumps(replay(json.loads(raw)),sort_keys=True))
+    print(json.dumps((replay_headroom if args.headroom else replay)(json.loads(raw)),sort_keys=True))

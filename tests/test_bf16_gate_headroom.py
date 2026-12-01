@@ -12,3 +12,13 @@ class Headroom(unittest.TestCase):
         w[::2,16:]+=.2
         self.assertEqual(verdict(w,ref)['suffix']['decision'],'unresolved')
         with self.assertRaises(ValueError):verdict(w[:,1:],ref)
+
+    def test_portable_result_rejects_changed_headroom_classification(self):
+        from scripts.replay_gate_route_cross import replay_headroom
+        from harpq.gate_headroom import verdict
+        control=np.full((64,64),2.)
+        v={'decision':verdict(control-.01,control),'model_stage_file':5880938496,
+           'extra_bf16_tensor_bytes':3758096384}
+        self.assertEqual(replay_headroom(v)['suffix']['decision'],'benefit')
+        v['decision']['suffix']['decision']='unresolved'
+        with self.assertRaises(ValueError):replay_headroom(v)

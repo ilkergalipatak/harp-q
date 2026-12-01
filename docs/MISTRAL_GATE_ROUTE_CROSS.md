@@ -56,3 +56,79 @@ interval (PCG64 620473, 10,000 resamples); below zero across the interval
 indicates recoverable loss under this fixed tape. Above zero indicates
 harm under that intervention; otherwise unresolved. Report first 16
 separately and do not use either sign to reverse the failed W6 gate.
+
+## Cross result: frequent small changes, no resolved dominant mechanism
+
+WSL2/ext4, RTX 4090 GPU 0, Mistral-7B-v0.1. Seven fresh 4 GiB/no-swap
+workers on one boot. No substitutions. All 12,288 diagonal target losses
+and all natural ordered tapes reproduced the three prior records exactly.
+The four crossed cells matched the donor selection and phase hashes at
+every layer. Each forward read 5,880,938,496 logical stage bytes; HQGT
+also read its one 4,096-byte sidecar. These are not seven independent
+quality panels and not a physical deployment clock.
+
+Suffix effects (milli-nats/target, positive = greater loss for HQGT;
+paired two-sided 95% intervals). The last column tests dominance directly.
+
+| Control | Arithmetic, averaged over both tapes | Selection, averaged over both codecs | Interaction | Arithmetic − selection |
+|---|---:|---:|---:|---:|
+| Original W6 | +1.428 [−0.501, +3.346] | +0.266 [−0.203, +0.742] | +0.030 [−0.040, +0.124] | +1.162 [−0.869, +3.145] |
+| Same-anchor ordinary W6 | +0.701 [−2.965, +4.232] | +0.401 [−0.210, +1.053] | −0.034 [−0.125, +0.060] | +0.301 [−3.539, +3.935] |
+
+The two average effects sum to the previously observed +1.694 and +1.102
+milli-nats. In the first 16 positions, arithmetic/selection were
+−2.089/+0.485 and −2.122/+0.610 respectively; both dominance intervals
+also included zero. Do not assign a definitive percentage of the loss to
+either part. Mac independently reproduced every phase/effect interval from
+the window means, using bootstrap multiplicities instead of indexed draws.
+
+| Natural pair (suffix only) | Layer/positions with different sets | Same set, order only | Replacements out of 5,799,936 selected bands |
+|---|---:|---:|---:|
+| Original vs HQGT | 83,286 / 98,304 (84.72%) | 15,018 | 141,809 (2.45%) |
+| Same-anchor vs HQGT | 90,369 / 98,304 (91.93%) | 7,935 | 191,577 (3.30%) |
+
+No suffix row was identical in the exact ranked order. Frequent set
+changes usually exchange few bands: 1.44/1.95 on average per layer/position,
+out of 59. Independent physical-address searches reproduced all set-count
+histograms. In an exploratory rank check, 135,702/141,809 and
+175,417/191,577 removed control bands came from ranks 52–59 of the donor
+control. That identifies near-cutoff sensitivity, **not** additional SSD
+traffic or the causal effect of those ranks on NLL.
+
+Reproduction: run `scripts/run_gate_route_cross_wsl.sh` in an **attached**
+WSL session. The first detached launch timed out in Windows GPU admission
+before producing a score or tape. Its directory is retained; all seven
+qualified cells are in `gate-scale-v1/table-development-v1/route-cross-v1/attached`.
+Use `scripts/audit_gate_route_cross.py` on the raw cells and
+`scripts/replay_gate_route_cross.py VERIFIED SHA256` for the portable
+arithmetic check. [Pinned sources and receipts](evidence/mistral-gate-route-cross.sha256).
+
+## Fixed requests: restoring all 32 BF16 gates did not recover suffix quality
+
+An eighth full-model worker consumed the original W6 tape, including the
+same 59 requested up bands at each layer/position. Only the values used
+for the 32 gate projections came from the BF16 checkpoint. All 224 ordered
+projections and the donor requests were verified. Relative PPL below is
+BF16 gates versus original W6 gates; positive means worse.
+
+| Phase | Targets | Relative PPL (paired two-sided 95% interval) | Windows with lower BF16 loss |
+|---|---:|---:|---:|
+| First 16 | 1,024 | −0.220% [−0.735%, +0.311%] | 37/64 |
+| Last 48 (primary) | 3,072 | +0.213% [+0.030%, +0.397%] | 28/64 |
+
+W6 gate preactivation relative L2 against BF16, evaluated on the same
+intervened hidden states, was 0.0260 / 0.0250 (first 16 / last 48).
+The original 5,880,938,496 stage bytes per oracle forward were retained
+for the diagnostic, with an **additional** 3,758,096,384 logical BF16
+tensor bytes. This is neither a matched-byte deployment nor an SSD clock.
+The independent Mac replay reproduced both window-paired intervals; use
+`scripts/replay_gate_route_cross.py VERIFIED SHA256 --headroom` on the
+pinned `bf16-fixed-original/verified.json`.
+
+Decision: stop tuning these gate tables for language on this panel.
+Restoring gate fidelity alone did not rescue this fixed selection in an
+otherwise quantized stack. This does not establish why BF16 hurt, or
+that BF16 hurts in other models. Next compare the quality bought by
+optional up vs down residual packets on existing **calibration** inputs
+outside these development windows. Match SSD and H2D byte budgets before
+advancing a candidate to a full-model test; leave the reserve unopened.

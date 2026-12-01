@@ -30,9 +30,16 @@ All three W6 model arms and the independent audit finished on PROMPT_DEV.
 HQGT vs original W6: suffix +0.170% relative PPL, upper +0.337%; vs
 same-anchor ordinary W6: +0.110%, upper +0.409%. Joint gate failed.
 Use `table-development-v1/verified.json`; Mac reproduced both bounds.
-Do not rerun the score or advance HQGT to external evaluation. Diagnose
-gate arithmetic vs actual selected up-band sets on development inputs
-only. Keep the 67-document reserve unmounted. No new downloads.
+The [seven crossed W6 runs and fixed-request BF16 control](MISTRAL_GATE_ROUTE_CROSS.md)
+are complete on WSL GPU 0. Actual suffix band turnover was 2.45% / 3.30%
+against the two controls; neither arithmetic nor selection was established
+as the dominant source of loss. Fixing original requests and restoring all
+32 BF16 gates **raised** suffix PPL by 0.213% (95% interval +0.030% to
++0.397%). Mac independently replayed the WSL intervals. Do not rerun these
+scores, keep tuning the gate table here or advance HQGT externally.
+Next: price optional up/down residuals on existing calibration inputs
+outside PROMPT_DEV, matching file and H2D budgets. Keep the 67-document
+reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /
