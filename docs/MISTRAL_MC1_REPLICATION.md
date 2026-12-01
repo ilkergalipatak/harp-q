@@ -80,3 +80,33 @@ count; other payloads are unchanged. Advance this codec toward GPU
 implementation only if its modeled savings are at least **5% of total
 warm H2D at both caps**. This is an engineering screen, not an entropy
 bound, new serving format, measured H2D, latency or quality result.
+
+**Result: stop the down-only codec.** WSL opened the authenticated MC1
+pack with O_DIRECT. All 100 active stages, 22,848 blocks, round-tripped
+exactly (8,064 blocks selected raw; zlib 1.3.1). Replaying the original
+224 projection sizes and the allocator at both caps showed that all 32
+down matrices cross H2D each warm step. Compression including headers
+would change down bytes from 1,497,366,528 to 1,406,726,257 (−6.05%),
+but total H2D from 3,803,717,632 to only 3,713,077,361 (**−2.383%**).
+This is a modeled byte reduction, not a measurement on a GPU codec.
+It failed the 5% gate; do not implement or time that down-only decoder.
+
+| Active stage across down matrices | Matrices | Original compact bytes | Screened wire bytes |
+|---|---:|---:|---:|
+| Base | 32 | 499,122,176 | 416,392,872 |
+| Second | 32 | 469,762,048 | 461,818,825 |
+| Third | 32 | 469,762,048 | 469,790,720 |
+| Fourth | 4 | 58,720,256 | 58,723,840 |
+
+The base alone accounted for 82,729,304 of the 90,640,271 saved bytes.
+This motivates a *different*, as yet untested wire: compress only base
+stages across streamed projection families, keep other stages byte-for-byte
+in their current wire. Reconstruct actual residency and charge headers
+before considering GPU work. Do not infer other families' compressibility
+from this table.
+
+`scripts/screen_down_transport.py measure PACK CRC_LIB` verifies and
+measures on WSL. The `replay STAGES_JSON STAGES_SHA MIDPOINT_STUDY
+ANCHOR_MANIFEST GROUP_JSON MC1_MANIFEST` subcommand needs only receipts
+and metadata; it gave byte-identical reports on Mac and WSL. The [pins
+file](evidence/mistral-mc1-replication.sha256) lists both archives.

@@ -20,8 +20,10 @@ any prospective independent replication separately. The
 the distinction: physical matched the first-issued oracle 1,216/1,216,
 but the final-history oracle reordered WikiText bands at (13,24).
 Joint gate failed; no clocks. Same-packet placement can save at most
-0.0138% of observed warm H2D. See the separate down-wire feasibility
-screen before investing in a GPU codec.
+0.0138% of observed warm H2D. The separate down-only wire screen also
+stopped: all 22,848 blocks were lossless, but only 2.383% total modeled
+savings against the 5% threshold. No GPU codec or speed claim. Next
+candidate on WSL: base-only wire across actual nonresident projections.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy
