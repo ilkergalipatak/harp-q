@@ -166,3 +166,11 @@ Klasik Marian'da [iki sıralı faz ölçümü](MARIAN_PHASES.md), aynı
 Bu, ölçülen tüm decoder süresinin yaklaşık %15'i. Dosya okuma ve
 doğrulama bu bölgede birlikte ölçüldü. Henüz yeni bir hız kazancı
 yok; sabit ağırlıkları önceden birleştiren kontrol hâlâ daha hızlı.
+
+[Mistral tek blok puanlaması](MISTRAL_BLOCK64.md) gerçek seçili sayfalarla
+iki metinde de aynı şekilli yoğun kuantize referansı geçti. Bilinen 64
+girdide toplam dosya okuması 2/4 GiB bütçelerde %94,86 / %89,84 düştü.
+Gelecekteki 48 girdiyi değiştirmek ilk 16 çıktıyı değiştirmedi. Bununla
+birlikte WikiText'te token-token yola göre 11 seçili küme değişti;
+Shakespeare'de sıfır. Serbest üretim kalitesinin veya hızının yerine
+bu ucuz puanlayıcıyı koymuyoruz.

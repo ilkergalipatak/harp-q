@@ -8,14 +8,17 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
 
-Current WSL queue, one RTX 4090 only: (1) finish the independently
-[qualified Granite clock](GRANITE_CERT_CLOCK.md); (2) run the registered
-[Marian phase diagnostic](MARIAN_PHASES.md) for the previously measured
-dynamic-vs-folded cost; (3) test the [64-position physical Mistral
-teacher scorer](MISTRAL_BLOCK64.md), checking both dense fidelity and
-agreement with actual online execution. These three experiments answer
-different questions. Do not turn a phase time into a latency claim or a
-teacher-scoring pass into a generation pass. The [Mistral offset screen](MISTRAL_PHYSICAL_SENTINELS.md#design-diagnostic-before-allocating-a-larger-physical-run)
+Latest WSL2 wave, one RTX 4090 only: the [Granite decode clock](GRANITE_CERT_CLOCK.md)
+passed both budgets (~46% lower mean at unchanged precision, scores and
+traffic vs the previous **internal** reader). The [Marian phase diagnostic](MARIAN_PHASES.md)
+identified obtaining packed codes, about 35% of measured fc2 and 15% of
+the whole fenced decoder call. Separate read cost from authentication
+before designing a new reader; keep the folded-static control. The
+[physical Mistral block scorer](MISTRAL_BLOCK64.md) passed dense fidelity
+and suffix controls on both rows but failed online equivalence on WikiText.
+Evaluate it separately as a known-history scorer; retain the token-by-token
+worker for generation and the externally matched latency test. The [offset
+screen](MISTRAL_PHYSICAL_SENTINELS.md#design-diagnostic-before-allocating-a-larger-physical-run)
 does not justify launching 33 TB of small-panel replication by default.
 
 The [layerwise Mistral prompt](MISTRAL_LAYER_PREFILL.md) now executes the

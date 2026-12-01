@@ -1,32 +1,27 @@
 # HARP-Q handoff
 
-**Active: Windows machine / WSL2, Granite, GPU 0 only; native Ubuntu is offline.**
-Continue in `context32-v1/cert-clock-v1`. Do **not** launch a second
-copy. Worker source `70a57cd`, auditor `a5c2b15`; the separate
-[ABBA study](GRANITE_CERT_CLOCK.md#execution-and-replay) is gated on
-all eight new-panel qualification scopes. Check `qualification-launch.log`,
-`qualification.sha256`, `qualification.json`, then `measured-launch.log`,
-`clock.sha256` and `clock.json`, in that order. Mere existence of a
-partial log or a pending JSON is not a completed study. All eight scopes
-passed on WSL (qualification ledger `75024033002d7e9010d11c0aad7519dc81daf5918148b82f8534a01cbb3fe2d9`);
-the sixteen separate timed scopes are running. Full replay and Linux tests
-are queued **after** the measured clock, to avoid timing interference.
-The [Marian same-history analysis](MARIAN_POLICY_CLOCK.md#secondary-diagnostic-does-a-cost-remain-on-gpu-only-continuation-calls)
-also reproduced on both hosts; 850 no-file/RAM-copy calls still cost 1.58×
-folded static. Only 57 all-GPU calls, too few for the registered comparison.
-Portable archive tool `10a2939`; weights remain on WSL. No new shard
-and no external speed decision in this study.
+**Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+All three queued studies finished; no worker is waiting and no new model
+shards were needed. Each Mac replay of the physical study reports
+matched WSL byte for byte. Use the original raw receipts for replay;
+do not restart these clocks to look for a better outcome.
 
-**Queued behind that clock, not parallel GPU workloads:** after the
-Granite regression passes, worker/auditor `e5c7f9d` executes four Marian
-teacher scopes in `classic-marian.wPmFHU/wmt-study/phase-cost-v1`. After
-Marian's report and Linux tests, worker/auditor `7cdb207` executes six
-Mistral scopes in `qconfirm.935ocF/causal-block64-v1`. Each writes its
-own ledger, report and portable evidence. Mac replays are also queued.
-If a scope fails, inspect the retained diagnostics before deciding what
-to do; don't start duplicate workers. The dense archived 64-window
-design exceeded the Q4 uncertainty margin in 4/8 WikiText and 5/8
-Shakespeare offsets. No larger physical cohort has been launched.
+| Study (relative to its WSL model workspace) | Result / decision |
+| --- | --- |
+| [Granite `context32-v1/cert-clock-v1`](GRANITE_CERT_CLOCK.md) | 8 qualification + 16 timed scopes; identical trained outputs and file/H2D bytes. Mean/p95 decode fell 45.94%/43.04% and 45.76%/44.11% vs the incumbent paired reader at the two host/GPU budgets. **Internal**, not external speed. Worker `70a57cd`, timing audit `a5c2b15`. |
+| [Marian `wmt-study/phase-cost-v1`](MARIAN_PHASES.md) | Four scopes, 959 matched continuation calls each. Obtaining codes was 34.98%/34.52% of fc2 in the two orders. Read+authentication was the largest nested component; split it before optimizing. No speedup or change to the static comparison. Worker/auditor `e5c7f9d`. |
+| [Mistral `qconfirm.935ocF/causal-block64-v1`](MISTRAL_BLOCK64.md) | Six scopes, both original texts passed same-shape dense and causal controls at the registered settings. WikiText failed online equivalence (11 changed sets); Shakespeare passed. Use block scoring for known histories only. Worker/auditor `7cdb207`. |
+
+WSL regressions after each study: **1,131 / 1,134 / 1,136 tests passed**.
+For native ggml tests use the real `anchor-allocate.LRK8uR/llama-build/bin`
+in the library search path. The first post-Granite suite failed to locate
+the library; the failed log is preserved separately. No GPU clock was
+replaced. The [Mistral offset diagnostic](MISTRAL_PHYSICAL_SENTINELS.md)
+does not warrant the 33 TB cohort. For outside-engine timing the
+previous whole-client VRAM requirement remains: a WSL allocator peak
+is not an admission. No external speed or universal Q1 claim.
+
+### Earlier checkpoints (superseded by the completed wave above)
 
 **WSL2 Granite — bottleneck measured, candidate qualified, new panel frozen.**
 The [two-envelope phase profile](GRANITE_PHASES.md) identified packet

@@ -40,3 +40,44 @@ passes but (2) fails, the path may proceed to independent evaluation as
 a distinct physical teacher scorer; it cannot stand in for token-by-token
 quality, TTFT or throughput. Keep failures and do not relax thresholds.
 No large cohort is authorized by this pilot.
+
+### Result: passes same-shape teacher scoring, not online equivalence
+
+All six WSL2/ext4 GPU 0 scopes completed (RTX 4090, driver 610.88,
+zero swap, no OOM). Every position used its own physically verified page
+queue; changing the last 48 inputs left all first-16 logits and ranked
+choices bit-identical in both sources. On each original row all 64
+score vectors and all 2,048 ranked selections were bit-identical between
+the 2 and 4 GiB host limits. These are **two** distinct original histories,
+not four independent texts. Maximum tracked Torch reservation was
+1,734,344,704 bytes, not a whole-client VRAM measurement.
+
+| Source | Physical NLL; difference vs archived dense (nat/token) | Same-shape dense: max abs / rel; changed sets | Online 16+48: max abs / rel; changed sets | Changed greedy IDs vs dense / online |
+| --- | ---: | ---: | ---: | ---: |
+| WikiText | 2.17059081; +0.00000118 | 0.00017834 / 0.00001021; 0 | 0.03037262 / 0.00159169; **11** | 0 / 0 |
+| Shakespeare | 3.57895523; −0.00000061 | 0.00006962 / 0.00000270; 0 | 0.00002337 / 0.00000101; 0 | 0 / 0 |
+
+Against dense, ranked lists (not sets) differed at 3 / 1 layer-positions
+for WikiText / Shakespeare; against online at 190 / 2, including the
+11 WikiText set changes (88 substituted pages). The first was at
+zero-based position 8, layer 3. The near-zero row loss gap and unchanged
+greedy IDs do not erase that failure. This scorer is qualified on these
+rows for testing **known histories**; no equivalence for online generation.
+
+| Host cap | Original 16+48 file bytes | One 64-block file bytes | Reduction |
+| --- | ---: | ---: | ---: |
+| 2 GiB | 172,714,098,688 | 8,872,001,536 | 94.86% |
+| 4 GiB | 87,364,206,592 | 8,872,001,536 | 89.84% |
+
+Per original row at either cap, H2D fell from 188,366,716,928 to
+8,758,231,040 bytes (95.35%). One cold acquisition of each mandatory
+projection replaces repeat reads; residual selections still depend on
+the current layer/position. Totals count actual requested payload, not
+physical NAND, bandwidth or a measured latency gain.
+
+Protocol `6be6458`, worker/auditor `7cdb207`. Use the [teacher64
+launcher inputs](MISTRAL_TEACHER64.md) with `--causal-block64` and a
+fresh study directory. Replay with `PYTHONPATH=src:scripts python
+scripts/audit_mistral_block64.py STUDY RECEIPTS_SHA WIKI_CONFIRMATION`.
+Mac replay matched the WSL report byte for byte; the WSL regression
+passed 1,136 tests. [Checksums](evidence/mistral-block64.sha256).
