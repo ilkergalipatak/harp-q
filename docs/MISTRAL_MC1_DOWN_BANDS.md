@@ -35,3 +35,66 @@ out substantial savings by rearranging unchanged packets alone.
   SSE **and** ≤90% of static SSE on each source, as well as the traffic
   gate. Record individual errors, mask digests and selected disk runs.
   Do not infer next-token loss, speed or cross-machine generalization.
+
+### Operator result on Windows/WSL2
+
+The registered screen passed. The WSL CPU evaluated all 1,024 real
+weight stripes (32 matrices) from the already sealed MC1 pack, in a
+1 GiB/no-swap scope, using single-thread FP64 NumPy with no CUDA
+device visible. Catalog fingerprints are in the [receipt list](evidence/mistral-mc1-down-bands.sha256).
+
+| Source (12 inputs × 32 layers) | SSE: omit final stage | SSE: fixed half | SSE: dynamic half | Dynamic / fixed | Mean contiguous data reads per matrix (modeled) |
+|---|---:|---:|---:|---:|---:|
+| WikiText | 122.3083 | 33.9965 | 17.1474 | 0.5044 | 56.67 |
+| Shakespeare | 116.6297 | 25.2650 | 13.6758 | 0.5413 | 56.82 |
+
+Frozen placement, whole-token bytes (**observed current → modeled
+candidate**): at 2 GiB host, file 3,475,251,200 → 3,236,569,088
+(−6.87%); at 4 GiB, 1,697,128,448 → 1,458,446,336 (−14.06%).
+H2D at both: 3,803,717,632 → 3,568,967,680 (−6.17%). The measured
+computation used ordinary framed weights, not these hypothetical I/O
+totals. Splitting a matrix into ~57 extents may cost latency. This
+comparison to full MC1 is not a BF16 error, language-quality or
+throughput result. Mac independently regenerated masks from authenticated
+captures and replayed the decision and both traffic tables byte-identically;
+it did not recompute the WSL weight projections.
+
+Under the existing WSL `quarters-v1/deployment32-v1/down-band-screen-v1`,
+`screen_mc1_down_bands.py measure PACK CAPTURE CRC` produces the raw
+record. Use `audit RAW SHA MID ANCHOR_MANIFEST GROUP_MANIFEST MC1_MANIFEST
+HISTORY CAPTURE` to verify the portable report.
+
+### Physical sidecar qualification and next full-model gate
+
+Before a full-model change, take exactly layers 0 (W6) and 1 (W8).
+For all 24 captures per layer, try both the dynamic and fixed masks
+with WSL/ext4 `O_DIRECT`. Require the exact set of 112 bands and bytes,
+no holes overread, and no skipped authorization of any lower source
+stage. For position 0 of each source and each policy, reconstitute all
+4,096 output rows: unselected columns must decode exactly as the lower
+prefix, selected columns as full MC1. Require the computed projection
+SSE to match its earlier raw receipt within 1e−9 relative/1e−16 absolute.
+No bandwidth or timing claim; do not change or replace the original pack.
+
+MBL1 is an opt-in experiment, not a format migration. The 4-KiB
+header is externally pinned and binds the name, geometry, depth, all
+source-stage SHA-256 identities (including the original final stage),
+and the SHA-256 of the 8-KiB directory. Each directory entry is a
+32-byte SHA-256 and 4-byte little-endian CRC32C of one band. Selected
+data are 64-KiB aligned-length row-major packed original codes with
+4-KiB aligned offsets. Missing sidecar means the already loaded lower
+prefix; corrupted selected data are rejected. The probe verifies the
+ordinary lower frames before combining them. No active KV IO or GPU
+upload is part of this CPU storage qualification.
+
+If qualified, use **only** the existing 64-window × 64-target
+development panel for the next full-model test. The full-leaf control
+must first reproduce the archived MC1 `micro` window NLLs and up
+selections. On the same 64 windows change only the down final stage,
+using each position's own activation and the frozen 112-band rule.
+Gate: upper one-sided 95% paired mean ΔNLL (candidate − full MC1)
+≤ ln(1.01); resample the 64 paired windows with replacement, PCG64
+seed 620475, 10,000 draws, linear quantile. No fit, retry, external
+scoring, or clock on failure. This is a development gate against
+MC1, not evidence against deployment Q4. The independent 3,072-target
+matched-history panel on GPU 0 uses the unchanged MC1 worker.
