@@ -12,9 +12,12 @@ def mark():
 
 
 class FencedProjection(CachedProjection):
-    def __init__(self,*args):
+    def __init__(self,*args,split_fetch=False):
         super().__init__(*args)
         self.samples=[]
+        if split_fetch:
+            from harpq.marian_fetch import monitor
+            self.fetch_records=monitor(self.reader)
         def observe(fn,slot):
             def measured(*args):
                 start=perf_counter_ns()

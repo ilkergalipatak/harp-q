@@ -82,6 +82,10 @@ class StageBands:
         parent = bytes.fromhex(self.digests[stage-1][j]) if stage else bytes(32)
         return unframe(blob, self.name, j*128, 512, stage, parent, self.checksum)
 
+    @staticmethod
+    def direct_read(fd, buf, offset):
+        return os.preadv(fd, [buf], offset)
+
     def fetch(self, band):
         if type(band) is not int or band not in range(8):
             raise ValueError("invalid Marian band")
@@ -102,7 +106,7 @@ class StageBands:
                 raise ValueError("unexpected residual file")
             if self.direct:
                 with mmap.mmap(-1, 2*size) as buf:
-                    if os.preadv(fd, [buf], offset) != 2*size:
+                    if self.direct_read(fd, buf, offset) != 2*size:
                         raise ValueError("short direct read")
                     blob = buf[:]
             else:

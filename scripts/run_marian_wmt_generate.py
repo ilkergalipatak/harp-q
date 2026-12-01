@@ -73,6 +73,8 @@ def run(a):
     policy=a.policy_period is not None
     clock=a.clock_period is not None
     phase=getattr(a,'phase_period',None)
+    split=getattr(a,'split_fetch',False)
+    if split and phase is None:raise ValueError('split fetch requires a standalone phase traversal')
     if phase is not None and (not teacher or a.cache!='wide' or policy or clock or a.static_control):
         raise ValueError('phase diagnostics require the standalone wide teacher')
     fenced=phase in (1,2)
@@ -114,7 +116,7 @@ def run(a):
             if a.cache:
                 if fenced:from marian_phase_projection import FencedProjection as CachedProjection
                 else:from marian_cached_projection import CachedProjection
-                p=CachedProjection(*args,a.cache)
+                p=CachedProjection(*args,a.cache,**({'split_fetch':True} if fenced and split else {}))
             else:p=Projection(*args)
             p.reader.checksum = checksum
         else:
@@ -170,6 +172,9 @@ def run(a):
             if any(len(p.samples)!=len(ids) for p in projs):raise ValueError('incomplete phase samples')
             entry['phase']=[list(pos) for pos in zip(*(p.samples for p in projs),strict=True)]
             for p in projs:p.samples.clear()
+            if split:
+                entry['fetch_records']=[list(p.fetch_records) for p in projs]
+                for p in projs:p.fetch_records.clear()
         if clock:entry["clock"]=dict(begin=begin,end=end,calls=calls)
         if teacher:
             entry["loss"]=loss
@@ -224,6 +229,7 @@ def run(a):
         if folded:manifest["admission"]=[p.admission for p in projs]
     if policy:manifest.update(policy_period=a.policy_period,setup_window=[setup_start,setup_end])
     if phase is not None:manifest.update(phase_period=phase,fenced=fenced)
+    if split:manifest['split_fetch']=True
     save(a.out/"manifest.json",manifest)
 
 
@@ -237,5 +243,6 @@ if __name__=="__main__":
     p.add_argument("--clock-period",type=int,choices=range(9))
     p.add_argument("--policy-period",type=int,choices=range(4))
     p.add_argument("--phase-period",type=int,choices=range(4))
+    p.add_argument("--split-fetch",action="store_true")
     p.add_argument("--static-control",choices=("cached","folded"))
     run(p.parse_args())
