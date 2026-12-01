@@ -24,6 +24,9 @@ from qswap_wire import PACKAGE,MAP,PROBE,MANIFEST,GPU,write
 
 
 class Packed:
+    def configure_reader(self,a,idx,gc,rc,reader_args):
+        return gc,rc
+
     def __init__(self,a,idx,layers,maps):
         self.mode=a.mode;self.maps=maps;self.crc=native_checksum(a.crc)
         self.micro=getattr(a,"micro",False)
@@ -84,6 +87,7 @@ class Packed:
                 self.mats=apply_catalog(self.mats,catalog(overlay,MANIFEST))
             elif overlay.exists():raise ValueError('calibrated manifest visible in control')
             self.gate_history=[]
+        gc,rc=self.configure_reader(a,idx,gc,rc,reader_args)
         self.base=DirectEngine(a.packs,self.mats,a.kernel,self.crc,plan=self.baseplan,gpu_bytes=0 if replay else gc,ram_bytes=0 if replay else rc,
                                auth_workers=4,fenced_upload=True,**reader_args)
         if replay:

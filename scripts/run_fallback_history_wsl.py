@@ -1,0 +1,58 @@
+"""Launch matched whole-model histories with full down tails and target labels inaccessible."""
+import argparse
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import numpy as np
+from harpq import qlang
+from harpq.down_generation import PACK,DOWNS
+from harpq.fallback_history import depth
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.mistral_cell_pack import wire_name
+from audit_qcompact import MANIFEST
+
+CAT='a35ca884e2c3ade64dbee910d1de1ce8cbe42b7f840d99581b34ea994b55d868'
+
+def launch(a):
+    panel=np.load(BytesIO(bound_bytes(a.panel,qlang.PINS['fit'],65536)),allow_pickle=False)
+    if panel.shape!=(32,65) or panel.dtype!=np.int64:raise ValueError('fit input')
+    names=json.loads(bound_bytes(a.original/'manifest.json',MANIFEST,1<<20))['matrices']
+    catalog=json.loads(bound_bytes(a.leaves/'catalog.json',CAT,65536))['matrices']
+    if set(catalog)!=DOWNS or sha256_file(a.mc1/'manifest.json')!=PACK:raise ValueError('sidecars')
+    if any(sha256_file(a.leaves/(n+'.mbl1'))!=catalog[n]['sha'] for n in catalog):raise ValueError('changed sidecar')
+    src=Path(__file__).resolve().parents[1];locks=Path.home()/'.cache/harpq-gpu-locks'
+    for arm in a.arms:
+        out=a.work/arm;out.mkdir(mode=0o700);(out/'tmp').mkdir()
+        cmd=['systemd-run','--user','--quiet','--scope','-p','MemoryMax=2G','-p','MemorySwapMax=0','--',
+             'bwrap','--ro-bind','/','/','--dev-bind','/dev','/dev','--proc','/proc','--tmpfs',a.root,'--unshare-net']
+        def bind(f,to=None):cmd.extend(('--ro-bind',f,to or f))
+        for f in [src,Path(sys.prefix),a.root/'lib',a.original/'manifest.json',a.shared,a.maps,a.probe,a.group,
+                  a.rows,a.queue,a.crc,a.kernel,a.band,a.leaves/'catalog.json']:bind(f)
+        if arm=='learned':bind(a.table)
+        bind(a.mc1/'manifest.json',a.original/'mc1.json')
+        for n in names:
+            dw=n in DOWNS
+            if dw:bind(a.leaves/(n+'.mbl1'))
+            root=a.mc1 if dw else a.group if n.endswith('.up_proj') else a.original
+            for j in range(depth(n)):
+                file=f'{wire_name(n) if dw else n}.{j}';bind(root/file,a.original/file)
+        cmd+=['--bind',out,out,'--bind',locks,locks,'--chdir',src,'--',sys.executable,'-u',
+              'scripts/fallback_history_device.py',arm,a.original,a.shared,a.maps,a.probe,a.group,a.rows,a.queue,
+              a.crc,a.kernel,a.band,a.leaves,a.table,out,CAT]
+        print('starting',arm,flush=True)
+        with (out/'worker.log').open('x') as f:
+            ret=subprocess.run(cmd,input=' '.join(map(str,panel[0,:64])).encode(),stdout=f,stderr=subprocess.STDOUT,
+                               env=dict(os.environ,TMPDIR=str(out/'tmp'))).returncode
+        if ret:raise RuntimeError((out/'worker.log').read_text()[-2400:])
+        print('sealed',arm,sha256_file(out/'result.json'),flush=True)
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ('work','root','original','mc1','shared','maps','probe','group','rows','queue','crc','kernel',
+              'band','leaves','table','panel'):p.add_argument(k,type=Path)
+    p.add_argument('--arms',nargs='+',choices=('ordinary','learned'),default=['ordinary','learned'])
+    launch(p.parse_args())

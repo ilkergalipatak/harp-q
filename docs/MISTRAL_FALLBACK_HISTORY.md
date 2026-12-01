@@ -29,3 +29,13 @@ One trajectory cannot show general language improvement. Forward wall
 times include validation and single-arm order: descriptive only, not
 a calibrated speed comparison. Count actual O_DIRECT successes, not
 physical NAND activity or inferred PCIe bandwidth.
+
+Secondary arithmetic check (frozen before opening first-run scores):
+for each finished arm replay its 68 actual input IDs and complete packet
+decisions through ordinary FP32 matrix multiplication, reconstructing
+from the original complete frames, never from the sparse reader. Include
+the four self-fed positions. Expect max per-position RMS logit error
+≤0.01 and the same top prediction at each free step; report any exception.
+Also compare the replay's own proposed addresses to the supplied
+addresses (descriptive, no forcing in the serving worker). This conditional
+test isolates arithmetic and cannot replace the natural-route primary.

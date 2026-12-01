@@ -1,0 +1,140 @@
+"""Stage only the requested down leaves for a complete 32-layer Mistral on one GPU."""
+from hashlib import sha256
+import argparse
+import json
+from pathlib import Path
+import sys
+import time
+import numpy as np
+import torch
+from transformers.cache_utils import DynamicCache
+from anchor_device import attach_shared
+from audit_qcompact import LIB
+from audit_qscan import LIB as QUEUE
+from budget_scope import cgroup,save,read_bytes
+from harpq import mixtral_wsl as wsl
+from harpq.anchor_residency import sizes
+from harpq.down_fallback import geometry,wire,unwire
+from harpq.down_generation import MixedReader,load_down,PACK
+from harpq.fallback_history import depth,extents
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.mc1_band_device import leaf_wire
+from harpq.mc1_band_file import fetch
+from harpq.micro_prefill import position_queue
+from harpq.mistral_cell_pack import wire_name
+from harpq.qresident import DirectRow,INDEX,NAME,ROWS
+from harpq.qscan import check_queue
+from harpq.qsmall import admission_limits
+from mc1_band_device import BandGEMV
+from qcompact_device import Packed
+from qcompact_oracle import setup
+from qualify_down_fallback import TABLE,GPU
+
+KERNEL='132bca150bd6b01eb4b2dac862a9963d73d970a9212ccb8e6ba694cb9c19a7f7'
+
+
+class Streaming(Packed):
+    def configure_reader(self,a,idx,gc,rc,reader_args):
+        self.cells=load_down(a.packs,idx);self.mats.update(self.cells)
+        self.baseplan={n:depth(n) for n in idx};reader_args['reader_type']=MixedReader
+        if (gc,rc)!=admission_limits(2)[:2]:raise ValueError('wrong slot cap')
+        return gc-(8<<20),rc-(8<<20)
+
+    def __init__(self,a,idx,layers,maps):
+        super().__init__(a,idx,layers,maps)
+        self.side=a.leaves
+        cat=json.loads(bound_bytes(self.side/'catalog.json',a.catalog,65536))
+        if cat['pack']!=PACK or set(cat['matrices'])!=set(self.cells):raise ValueError('sidecar scope')
+        self.headers=cat['matrices'];self.calls=[]
+        for n,m in self.cells.items():
+            d=depth(n)
+            if (self.headers[n]['depth']!=d+1 or (a.packs/f'{wire_name(n)}.{d}').exists() or
+                any(not (a.packs/f'{wire_name(n)}.{j}').is_file() for j in range(d))):raise ValueError('upper visible or parent missing')
+        t=bound_bytes(a.table,TABLE,4096) if a.mode_name=='learned' else wire({d:geometry(d)[0] for d in (2,3)})
+        unwire(t);self.table_hash=sha256(t).hexdigest()
+        src=torch.empty(4096,dtype=torch.uint8,pin_memory=True);src.numpy()[:]=np.frombuffer(t,'u1')
+        self.band=BandGEMV(a.band,src.cuda());self.staging=torch.empty(4096+112*65536,dtype=torch.uint8,pin_memory=True)
+        self.buf=torch.empty_like(self.staging,device='cuda');self.fence=torch.cuda.Event();self.live=False
+
+    def linear(self,n,x,prefix):
+        if n not in self.cells:return super().linear(n,x,prefix)
+        if self.gate is not None or x.ndim!=3 or x.shape[0]!=1:raise ValueError('invalid down call')
+        i=int(n.split('.')[2]);m=self.cells[n];p,d=self.base.acquire(n,x,self.baseplan)
+        if d!=depth(n) or any((n,j,m['sha'][j]) not in self.base.reader.receipts for j in range(d)):
+            raise ValueError('unverified down prefix')
+        spec=(n,4096,14336,d+1,m['sha'][:d+1]);ys=[]
+        for j,v in enumerate(x[0]):
+            rank=v.double().square().reshape(224,64).sum(-1).argsort(descending=True,stable=True)[:112]
+            ids=rank.cpu().tolist();bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,checksum=self.crc)
+            if reads!=extents(ids) or set(bodies)!=set(ids):raise ValueError('unexpected down-body read')
+            b=leaf_wire(bodies,4096,14336)
+            if len(b)!=self.staging.numel():raise ValueError('wrong packed upload')
+            if self.live:self.fence.synchronize()
+            self.staging.numpy()[:]=np.frombuffer(b,'u1');self.buf.copy_(self.staging,non_blocking=True)
+            self.fence.record();self.live=True
+            ys.append(self.band(p,self.buf,v.contiguous(),4096,14336,d+1))
+            self.calls.append((i,j,ids,len(reads),sum(z for _,z in reads),len(b)))
+        return torch.stack(ys)[None]
+
+    def close(self):
+        if self.live:self.fence.synchronize()
+        super().close()
+
+
+@torch.inference_mode()
+def run(a):
+    a.micro=True;a.mode='scan';a.budget='small';a.placement='row';a.host_gib=2
+    if [sha256_file(f) for f in (a.band,a.kernel,a.leaf_queue)]!=[KERNEL,LIB,QUEUE]:raise ValueError('kernels')
+    ids=list(map(int,sys.stdin.read(512).split()))
+    if len(ids)!=64 or min(ids)<0 or max(ids)>=32000:raise ValueError('64 inputs, no labels')
+    idle,layers,idx,maps=setup(a);cg=cgroup(2);cap=admission_limits(2)[2]
+    torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
+    e=Streaming(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
+    try:
+        net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
+        cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
+        for start in [0,*range(16,68)]:
+            count=16 if not start else 1;tokens=ids[:16] if not start else [ids[start] if start<64 else pred[-1]]
+            e.begin();e.calls=[];e.prompt_block=16 if not start else False
+            state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
+            words=np.frombuffer(b''.join(rows.read(t) for t in tokens),'<u2').copy()
+            x=torch.from_numpy(words).view(torch.bfloat16).cuda()
+            y=net(inputs_embeds=x.float().reshape(1,count,4096),past_key_values=cache,use_cache=True)
+            logits=y.logits[0].cpu().numpy();elapsed=time.monotonic_ns()-tick
+            if (y.past_key_values is not cache or state.names!=order or len(order)!=224 or
+                [k for k,*_ in e.base.history]!=order or e.gate is not None or
+                len(cache.key_cache)!=32 or len(cache.value_cache)!=32 or
+                any(not z.is_cuda or z.shape!=(1,8,start+count,128) for z in (*cache.key_cache,*cache.value_cache)) or
+                logits.shape!=(count,32000) or not np.isfinite(logits).all()):raise ValueError('incomplete forward')
+            for (n,d,f,h),tier in zip(e.base.history,e.base.sources,strict=True):
+                nf,nh=sizes(e.mats[n],depth(n));want=e.base.slots.get(n,('disk',))[0] if start else 'disk'
+                if tier!=want or (d,f,h)!=(depth(n),nf*(tier=='disk'),nh*(tier!='gpu')):raise ValueError('base placement')
+            up=np.stack([np.asarray(e.ranked[i]).reshape(count,472) for i in range(32)],axis=1)
+            for j in range(count):check_queue(up[j],position_queue(e.queue_bills,32,count,j))
+            if [(i,j) for i,j,*_ in e.calls]!=[(i,j) for i in range(32) for j in range(count)]:raise ValueError('down order')
+            down.append(np.array([z[2] for z in e.calls],'<u2').reshape(32,count,112).transpose(1,0,2))
+            steps.append(dict(start=start,count=count,kv=start+count,ns=elapsed,guest=read_bytes()-io0,
+                row=rows.bytes-before,base=e.base.history.copy(),sources=e.base.sources.copy(),up=e.queue_bills,
+                down=[z[3:] for z in e.calls]))
+            fed.extend(tokens);pred.extend(logits.argmax(1).tolist());logs.append(logits.copy());ranks.append(up)
+            if not start or start%8==0:print('positions',start+count,flush=True)
+        data=a.out/'outputs.npz'
+        with data.open('xb') as f:np.savez_compressed(f,logits=np.concatenate(logs),up=np.concatenate(ranks),down=np.concatenate(down))
+        events=dict(z.split() for z in (cg/'memory.events').read_text().splitlines())
+        record=dict(arm=a.mode_name,steps=steps,inputs=fed,predictions=pred,out=sha256_file(data),
+            gpu=GPU,idle=idle,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),scope=cg.name,
+            host_peak=int((cg/'memory.peak').read_text()),events=events,peak=torch.cuda.max_memory_reserved(),
+            pool={k:v.numel() for k,v in e.base.pools.items()},shared_file=shfile,shared_device=shdevice,
+            table=e.table_hash,table_h2d=4096,catalog=a.catalog,kernel=KERNEL,slots=e.base.slots)
+        if record['peak']>cap or record['host_peak']>2<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
+        save(a.out/'result.json',record)
+    finally:rows.close();e.close()
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned'))
+    for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
+        p.add_argument(k,type=Path)
+    p.add_argument('catalog');a=p.parse_args()
+    with wsl.gpu_lock(GPU):run(a)

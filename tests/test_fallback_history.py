@@ -25,3 +25,22 @@ class CompactHistory(unittest.TestCase):
         self.assertEqual(extents(ids),[(0,12288),(12288,56*65536),(12288+112*65536,56*65536)])
         for bad in (ids[:-1],ids[:-1]+[0],ids[:-1]+[224]):
             with self.assertRaises(ValueError):extents(bad)
+
+    def test_fidelity_checks_every_suffix_position_not_only_the_average(self):
+        from harpq.fallback_history import fidelity
+        import numpy as np
+        x=np.ones(64);y=x.copy();y[0]+=.5
+        self.assertTrue(fidelity(x,y)['passed'])
+        y[37]+=.16
+        r=fidelity(x,y);self.assertFalse(r['passed']);self.assertEqual(r['worst_position'],38)
+        y[37]=np.nan
+        with self.assertRaises(ValueError):fidelity(x,y)
+
+    def test_fixed_mask_maps_back_to_logical_columns_and_rejects_duplicates(self):
+        from harpq.fallback_history import logical_mask
+        import numpy as np
+        ids=np.array([[0,2],[2,1]],dtype='u2');p=np.array([3,2,4,7,6,1,0,5])
+        m=logical_mask(ids,4,2,p)
+        np.testing.assert_equal(np.flatnonzero(m[0]),[1,2,3,6])
+        np.testing.assert_equal(np.flatnonzero(m[1]),[1,4,6,7])
+        with self.assertRaises(ValueError):logical_mask(ids*0,4,2,p)

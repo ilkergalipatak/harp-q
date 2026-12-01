@@ -22,3 +22,26 @@ def extents(ids):
     for _,run in groupby(enumerate(sorted(ids)),lambda kv:kv[1]-kv[0]):
         bands=[b for _,b in run];out.append((12288+65536*bands[0],65536*len(bands)))
     return out
+
+
+def fidelity(physical,reference):
+    import numpy as np
+    x,y=[np.asarray(v,'f8') for v in (physical,reference)]
+    if x.shape!=(64,) or x.shape!=y.shape or not np.isfinite([x,y]).all() or min(x.min(),y.min())<0:
+        raise ValueError('need all finite matched target NLLs')
+    err=np.abs(x-y);s=err[16:]
+    return dict(suffix_mae=float(s.mean()),suffix_max=float(s.max()),worst_position=17+int(s.argmax()),
+                prefill_max=float(err[:16].max()),passed=bool(s.mean()<=.03 and s.max()<=.15))
+
+
+def logical_mask(ids,bands,width,perm=None):
+    import numpy as np
+    x=np.asarray(ids)
+    if (x.ndim!=2 or x.dtype.kind not in 'ui' or not x.size or width<=0 or x.min()<0 or x.max()>=bands or
+        np.any(np.diff(np.sort(x,axis=1),axis=1)==0)):raise ValueError('invalid fixed route')
+    m=np.zeros((len(x),bands),bool);np.put_along_axis(m,x.astype('i8'),True,axis=1)
+    m=m.repeat(width,axis=1)
+    if perm is None:return m
+    if np.asarray(perm).dtype.kind not in 'ui' or not np.array_equal(np.sort(perm),np.arange(m.shape[1])):
+        raise ValueError('invalid permutation')
+    return m[:,np.argsort(perm)]
