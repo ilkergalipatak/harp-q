@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 import numpy as np
-from budget_scope import cgroup
+from budget_scope import cgroup,save as write
 from harpq.anchor_packets import read_matrix
 from harpq.down_fallback import fields,reconstruct,unwire
 from harpq.lazy_experts import bound_bytes
@@ -11,7 +11,6 @@ from harpq.mistral_cells import decode
 from harpq.mixtral_wsl import gpu_lock,verify_admission
 from marian_encoder_stage import checksum
 from qualify_mc1_band_device import GPU,CASES,NAMES,PACK,RAW,read,array,save,runtime
-from qgroup_study import write
 
 TABLE='d84b08417f5e74613b0cc8d0e18318251e4f194e87c0dc11cb844d93d935c56f'
 GATE='f7bad2e7c5c63b78f21145e33fa52c91090997c2868470fec283ac1ca5c88472'

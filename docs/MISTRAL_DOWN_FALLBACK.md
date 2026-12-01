@@ -71,3 +71,44 @@ original sealed 100-request GPU record. Require all outputs within
 2e−5 relative and 3e−5 absolute tolerance (NumPy allclose) of FP64,
 including all four missing requests. No overhead or whole-model clock
 claim even on a pass.
+
+### Physical result and recovery
+
+Passed on the Windows/WSL2 RTX 4090 GPU 0, batch one, layers 0/W6 and
+1/W8, ext4 O_DIRECT, pinned RAM, SM89 CUDA 12.9 with GCC 12. The
+GPU worker had a 2 GiB/no-swap host limit. The 100 requests reproduced
+the baseline's exact addresses, read lengths, band IDs and H2D weight
+payloads. Total file reads 4,500,357,120 B; weight H2D 4,466,802,688 B;
+extra resident table 4,096 B H2D once, **not** per request. All four
+missing-sidecar requests read zero optional bytes. All 409,600 output
+scalars agreed with independent FP64 under the registered mixed
+tolerance (maximum absolute difference 6.513e−5). Neither the totals
+nor the timings of the worker are a per-token or full-model benchmark.
+Mac replayed the complete physical report byte-identically.
+
+For recovery under `deployment32-v1/down-fallback-v1`:
+
+- `run/fit/{weights.json,fallback.f16}`, `run/{ordinary,identity,learned}/result.json`,
+  `verified.json`: replay with `scripts/audit_down_fallback.py RUN
+  MC1_MANIFEST TABLE_SHA WEIGHTS_SHA ORDINARY_SHA IDENTITY_SHA LEARNED_SHA`.
+- `compact-v1/{ref,gpu}` and **`compact-v1/qualified.json`** are the
+  physical result; the similarly named empty `compact-v1/verified.json`
+  is not a receipt. The initial audit launcher passed a shadowed shell
+  variable instead of the reference hash; correcting the argument did
+  not require rerunning either CUDA or reference calculation.
+- Use `scripts/build_qcompact_wsl.sh STUDY COMPILER_DEBS CMAKE_DIR
+  harpq_mc1_band_gemv` with the original offline image; the WSL host
+  itself does not have a system CUDA toolkit. `qualify_down_fallback.py
+  prepare` needs the original full-frame pack and old device fixture.
+  Run `execute` in the same restricted namespace as
+  `scripts/run_mc1_band_device_wsl.sh`, also mounting the pinned table
+  and the newly built library. The final portable replay is
+  `qualify_down_fallback.py audit OLD_GPU NEW_REF NEW_GPU REF_SHA
+  RAW_SHA LIBRARY_SHA` with the [pinned identities](evidence/mistral-down-fallback.sha256).
+
+Next qualification: run the *complete* compact down path on a single
+incremental Mistral history with ordinary/learned modes matched for
+base, quota, activation/KV placement, and host/GPU limits. Include
+the table startup cost, actual bytes and per-position reference checks.
+Only then move to paired quality/latency comparisons and a frozen
+independent external panel. No use of the 67-document reserve here.

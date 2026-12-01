@@ -57,9 +57,16 @@ Do not rerun these or treat them as serving results. The [fixed-quota
 quad layout](MISTRAL_DOWN_QUAD_LAYOUT.md) regrouped four-channel units
 without changing their codes. Fit replay and real tail round-trip passed;
 on a distinct fit the suffix PPL change was −0.154% [−0.510%, +0.217%]
-versus identity. Primary unresolved: stop this layout, no clocks. Next
-ask whether the *missing-tail fallback value*, with selected weights
-unchanged, has transferable weight-only correction signal.
+versus identity. Primary unresolved: stop this layout, no clocks.
+The [missing-tail fallback](MISTRAL_DOWN_FALLBACK.md) passed both
+registered development gates: held-out parent weight SSE −15.81% (W4)
+and −4.21% (W6); same-quota qlang suffix PPL −0.306% [−0.570%, −0.023%].
+The actual two-layer compact GPU path passed 96 selected + four missing
+requests, all 409,600 FP64 comparisons, unchanged per-request weight
+reads/transfers, one extra 4 KiB upload. Mac reproduced the physical
+report exactly. WSL `down-fallback-v1/compact-v1/qualified.json`.
+Next: qualify both arms on a whole-model incremental GPU-KV history
+with real selected down reads, before clocking or external comparison.
 Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:

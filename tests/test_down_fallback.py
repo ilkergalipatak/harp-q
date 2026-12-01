@@ -42,3 +42,11 @@ class MissingTail(unittest.TestCase):
         layers[1]['new']=1.
         self.assertFalse(gate(layers)[0])
         with self.assertRaises(ValueError):gate({i:v for i,v in layers.items() if i!=21})
+
+    def test_physical_auditor_can_be_loaded_on_cpu_without_torch(self):
+        import subprocess,sys
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[1]
+        subprocess.run([sys.executable,'-c',
+            "import sys;sys.path[:0]=['src','scripts'];sys.modules['torch']=None;from qualify_down_fallback import audit"],
+            cwd=root,check=True)
