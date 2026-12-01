@@ -9,6 +9,7 @@ import sys
 import numpy as np
 from harpq import qlang
 from harpq.stream_transfer import ARMS as DEV_ARMS,inputs
+from harpq.rank_overlap_clock import validate_mode
 from harpq.physical_cohort import PROMPT_DEV
 from harpq.down_generation import PACK,DOWNS
 from harpq.fallback_history import depth
@@ -20,6 +21,7 @@ from audit_qcompact import MANIFEST
 CAT='a35ca884e2c3ade64dbee910d1de1ce8cbe42b7f840d99581b34ea994b55d868'
 
 def launch(a):
+    validate_mode(a.early_down_rank,a.arms,a.projection_clock)
     spot=a.dev_row is not None
     if a.projection_clock and not set(a.arms)<={'decode-full','decode-queue'}:raise ValueError('projection clock arms')
     if any((arm in DEV_ARMS)!=spot for arm in a.arms):raise ValueError('wrong input for arm')
@@ -56,6 +58,7 @@ def launch(a):
               a.crc,a.kernel,a.band,a.leaves,a.table,out,CAT]
         if arm=='decode-queue' or spot:cmd+=['--down-ring',a.down_ring]
         if a.projection_clock:cmd+=['--projection-clock']
+        if a.early_down_rank:cmd+=['--early-down-rank']
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
             count=24 if arm.startswith('decode-') else 16 if arm=='learned-prompt-union' else 64
@@ -71,4 +74,5 @@ if __name__=='__main__':
     p.add_argument('--arms',nargs='+',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS),default=['ordinary','learned'])
     p.add_argument('--dev-row',type=int,choices=(0,32))
     p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
+    p.add_argument('--early-down-rank',action='store_true')
     launch(p.parse_args())

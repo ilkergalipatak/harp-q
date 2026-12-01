@@ -18,6 +18,7 @@ from harpq.down_fallback import geometry,wire,unwire
 from harpq.down_generation import MixedReader,load_down,PACK,FUSED
 from harpq.fallback_history import depth,extents,union_copies
 from harpq.stream_transfer import ARMS as DEV_ARMS
+from harpq.rank_overlap_clock import validate_mode
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mc1_band_device import leaf_wire
@@ -47,6 +48,10 @@ class Streaming(Packed):
 
     def __init__(self,a,idx,layers,maps):
         super().__init__(a,idx,layers,maps)
+        self.rank_host=None;self.rank_pending=False
+        if a.early_down_rank:
+            self.rank_host=torch.empty(112,dtype=torch.int64,pin_memory=True)
+            self.rank_ready=torch.cuda.Event();self.tickets=[]
         self.side=a.leaves
         cat=json.loads(bound_bytes(self.side/'catalog.json',a.catalog,65536))
         if cat['pack']!=PACK or set(cat['matrices'])!=set(self.cells):raise ValueError('sidecar scope')
@@ -96,17 +101,31 @@ class Streaming(Packed):
         self.groups.append(dict(layer=i,reads=reads,copies=copies))
         return torch.stack(ys)[None]
 
+    @staticmethod
+    def rank(v):
+        return v.double().square().reshape(224,64).sum(-1).argsort(descending=True,stable=True)[:112]
+
     def linear(self,n,x,prefix):
         if n not in self.cells:return super().linear(n,x,prefix)
         if self.gate is not None or x.ndim!=3 or x.shape[0]!=1:raise ValueError('invalid down call')
-        i=int(n.split('.')[2]);m=self.cells[n];p,d=self.base.acquire(n,x,self.baseplan)
+        i=int(n.split('.')[2]);m=self.cells[n];early=self.rank_host is not None and x.shape[1]==1
+        if early:
+            if self.rank_pending:raise RuntimeError('rank slot still in use')
+            started=time.monotonic_ns()
+            self.rank_host.copy_(self.rank(x[0,0]),non_blocking=True);self.rank_ready.record()
+            self.rank_pending=True;issued=time.monotonic_ns()
+        p,d=self.base.acquire(n,x,self.baseplan)
+        if early:
+            returned=time.monotonic_ns();ready=self.rank_ready.query()
+            self.rank_ready.synchronize();self.rank_pending=False;ids=self.rank_host.tolist()
+            self.tickets.append([i,started,issued,returned,ready,time.monotonic_ns()])
         if d!=depth(n) or any((n,j,m['sha'][j]) not in self.base.reader.receipts for j in range(d)):
             raise ValueError('unverified down prefix')
         spec=(n,4096,14336,d+1,m['sha'][:d+1]);ys=[]
         if self.joint and x.shape[1]==16:return self.grouped(n,x,p,spec,i,d)
         for j,v in enumerate(x[0]):
-            rank=v.double().square().reshape(224,64).sum(-1).argsort(descending=True,stable=True)[:112]
-            ids=rank.cpu().tolist();phase={} if self.trial else None
+            if not early:ids=self.rank(v).cpu().tolist()
+            phase={} if self.trial else None
             bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,
                                checksum=self.crc,phase=phase,read_many=self.ring.read if self.ring else None)
             if reads!=extents(ids) or set(bodies)!=set(ids):raise ValueError('unexpected down-body read')
@@ -129,6 +148,7 @@ class Streaming(Packed):
         return torch.stack(ys)[None]
 
     def close(self):
+        if self.rank_pending:self.rank_ready.synchronize()
         if self.live:self.fence.synchronize()
         if self.ring:self.ring.close()
         super().close()
@@ -153,6 +173,7 @@ class FullUpper(Packed):
 
 @torch.inference_mode()
 def run(a):
+    validate_mode(a.early_down_rank,[a.mode_name],a.projection_clock)
     a.micro=True;a.mode='scan';a.budget='small';a.placement='row';a.host_gib=2
     full=a.mode_name in ('full','decode-full');kernel=FUSED if full else KERNEL
     trial=a.mode_name.startswith('decode-');begin=time.monotonic_ns()
@@ -205,6 +226,8 @@ def run(a):
                 steps[-1].update(projection_clock=clocks.copy(),host_bounds=[tick,tick+elapsed])
             if grouped:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
             if spot and start:steps[-1]['native']=e.native;e.native=[]
+            if a.early_down_rank and start:
+                steps[-1].update(tickets=e.tickets,bounds=[tick,tick+elapsed]);e.tickets=[]
             if trial and not full and start:
                 steps[-1]['phases']=[[i,phase,ev[0].elapsed_time(ev[1]),ev[2].elapsed_time(ev[3]),receipt]
                                      for i,phase,ev,receipt in e.phases];e.phases.clear()
@@ -220,6 +243,8 @@ def run(a):
             table=e.table_hash,table_h2d=0 if full else 4096,catalog=None if full else a.catalog,kernel=kernel,slots=e.base.slots)
         if record['peak']>cap or record['host_peak']>2<<30 or any(events[k]!='0' for k in ('oom','oom_kill')):raise ValueError('memory cap')
         if trial or spot:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if spot or a.mode_name=='decode-queue' else None)
+        if a.early_down_rank:
+            record.update(rank_schedule='same-input-before-base',rank_pinned_bytes=e.rank_host.numel()*e.rank_host.element_size())
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
@@ -228,5 +253,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS))
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
-    p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true');a=p.parse_args()
+    p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
+    p.add_argument('--early-down-rank',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

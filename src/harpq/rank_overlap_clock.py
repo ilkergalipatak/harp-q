@@ -3,6 +3,11 @@ from math import isfinite
 
 ORDER=(('queue','early','full'),('early','full','queue'),('full','queue','early'))
 
+def validate_mode(enabled,arms,projection_clock):
+    if enabled and (not arms or projection_clock or
+                    not set(arms)<={'decode-queue','dev-ordinary','dev-learned'}):
+        raise ValueError('early rank requires the unprofiled selected width-one queue')
+
 def decision(blocks):
     if len(blocks)!=3:raise ValueError('three complete orders required')
     vs={'queue':[],'full':[]}
