@@ -31,3 +31,14 @@ def summary(layers):
         out[name]=dict(count=int(n),mse=(row[1:5]/n).tolist(),bias=(row[5:9]/n).tolist(),
             sse_change_pct=(100*(row[[2,4]]/row[[1,3]]-1)).tolist())
     return out
+
+
+def down_summary(layers,depths):
+    from .mistral_cell_pack import down_levels
+    total=summary(layers)['all']['count']
+    if len(depths)!=32:raise ValueError('expected the actual 32 layer depths')
+    down_levels({f'model.layers.{i}.mlp.down_proj':v for i,v in enumerate(depths)})
+    x=np.asarray(layers,dtype='f8').sum(1);i=np.arange(32);j=np.where(np.array(depths)==3,1,3)
+    old=float(x[i,j].sum());new=float(x[i,j+1].sum())
+    if old<=0:raise ValueError('undefined distortion comparison')
+    return dict(count=total,old_mse=old/total,new_mse=new/total,change_pct=100*(new/old-1))
