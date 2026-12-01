@@ -3,6 +3,14 @@ from harpq.granite_live_ready import ticks,projection_rows
 
 
 class FullLiveReady(unittest.TestCase):
+    def test_lockstep_control_second_lane_can_hit_newly_filled_w6(self):
+        rs={0:[2,1,3,4,5,6,7,8],1:[9,1,2,4,5,6,7,8]};table=[[0]*32];table[0][2]=1
+        rows=list(projection_rows(0,0,rs,table,set(),separate=True))
+        r=[x for x in rows if x[2:4]==(2,0)]
+        self.assertEqual([x[4:8] for x in r],[(4,0,4,0),(0,3,3,1)])
+        self.assertEqual(r[1][-2:],(0,0))
+        choices=[[1]*32,[0]*32]
+        self.assertEqual(list(ticks(choices,"paired")),list(ticks(choices,"separate")))
     def test_both_arms_see_each_order_after_qualification(self):
         from harpq.granite_live_ready import clock_job
         for budget in ("tight","wide"):

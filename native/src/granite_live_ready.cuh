@@ -6,7 +6,8 @@ struct ExpertLane {
 };
 static int live_ready(char** argv){
     need(C==32,"context32 required");
-    std::string policy=argv[6];need(policy=="serial" || policy=="paired","ready policy");
+    std::string policy=argv[6];const bool separate=policy=="separate";
+    need(policy=="serial" || policy=="paired" || separate,"ready policy");
     const bool clock=std::string(argv[5])=="--ready-clock";
     int prompt[2][16],pos[2]{},next[2]{},finished=0;
     for(auto& row:prompt)for(auto& id:row)need(bool(std::cin>>id) && id>=0 && id<V,"prompt ID");
@@ -42,8 +43,8 @@ static int live_ready(char** argv){
                 cudaok(cudaMemcpy(ids[j],g.order,sizeof(ids[j]),cudaMemcpyDeviceToHost));
             }
             auto wanted=gn::ready_experts(ids,mask);
-            for(int e=0;e<32;++e){
-                const auto& u=wanted[e];int d=std::max(u.depth[0],u.depth[1]);if(!d)continue;
+            for(int e=0;e<32;++e)gn::acquisitions(wanted[e],separate,[&](const gn::ReadyExpert& u){
+                int d=std::max(u.depth[0],u.depth[1]);
                 g.cache->begin_pair(reader,l,e,d);
                 for(int p=0;p<2;++p){
                     auto f=g.cache->fetch(reader,l,e,p,d,g.data);int cols=p?512:H,last=0;
@@ -60,7 +61,7 @@ static int live_ready(char** argv){
                     if(!clock)io<<step<<' '<<l<<' '<<e<<' '<<p<<' '<<u.depth[0]<<' '<<u.depth[1]<<' '
                       <<f.actual<<' '<<f.prior<<' '<<f.file<<' '<<f.h2d<<'\n';
                 }
-            }
+            });
             for(int j=0;j<2;++j)if(mask&(1<<j)){
                 routes.write(reinterpret_cast<char*>(ids[j]),sizeof(ids[j]));
                 combine<<<4,256>>>(v[j].down,v[j].gates,g.mix);residual<<<4,256>>>(state[j].h,g.mix);

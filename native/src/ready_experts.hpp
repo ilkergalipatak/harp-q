@@ -3,6 +3,13 @@
 #include <stdexcept>
 namespace gn {
 struct ReadyExpert {int slot[2]={-1,-1},depth[2]={0,0};};
+template<class Apply> inline void acquisitions(const ReadyExpert& use,bool separate,Apply apply){
+    if(!use.depth[0] && !use.depth[1])return;
+    if(!separate || !use.depth[0] || !use.depth[1]){apply(use);return;}
+    for(int j=0;j<2;++j){
+        ReadyExpert one;one.slot[j]=use.slot[j];one.depth[j]=use.depth[j];apply(one);
+    }
+}
 inline int ready_depth(int requested,int available){
     if((requested!=3 && requested!=4) || available<1 || available>4)
         throw std::invalid_argument("missing base or unsupported expert prefix");
