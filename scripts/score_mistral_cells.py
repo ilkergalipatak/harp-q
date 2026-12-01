@@ -73,6 +73,10 @@ def score(a):
             raise ValueError('selector comparison is only for the sealed external MC1 down pack')
         selected=arms(a.selector_check,a.chunk)
     else:selected=('micro',) if a.route_source or a.external else ('staticmicro','micro')
+    if a.phase_policy:
+        if a.selector_check or a.route_source or a.role!='down' or a.mode!='cells' or a.external:
+            raise ValueError('isolated development phase arm only')
+        selected=(a.phase_policy,)
     if a.external:
         qualified=json.loads(bound_bytes(a.admission,'ea40796c07756509ad7050829a7edba84661cd1a8668af14fc0ab66efcfd2d06',65536))
         if (a.role!='down' or a.route_source or (a.external=='play')!=bool(a.second_seal)
@@ -110,12 +114,17 @@ def score(a):
     if a.route_source:e.route_tape=route_tape(a)
     for arm in selected:
         e.reset();e.depths={};state.prefix=arm;state.names.clear()
+        if a.phase_policy:e.phase_hashes={}
         if a.role=='down':e.down_seen={}
         y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
         if (state.names!=order or len(order)!=224 or e.gate is not None or y.past_key_values is not None or
                 y.logits.shape!=(64,64,32000) or e.read!=sum(sum(idx[n]['size'][:e.depths[n]]) for n in order)):
             raise ValueError('incomplete graph or unmatched bytes')
-        windows[arm]=score_windows(y.logits,ids);del y
+        if a.phase_policy:
+            target=score_windows(y.logits,ids,per_target=True)
+            windows[arm]=np.asarray(target,dtype='f8').mean(1).tolist()
+        else:windows[arm]=score_windows(y.logits,ids)
+        del y
         if a.selector_check and arm=='staticmicro' and e.selections!=fixed_plan:
             raise ValueError('actual fixed band order, number of pages or extents differs from calibration')
         if a.role=='down':down_plan[arm]=down_levels(e.down_seen)
@@ -125,6 +134,7 @@ def score(a):
     if a.role=='down':extra.update(role='down',down_depths=down_plan)
     if a.external:extra.update(external=a.external,chunk=a.chunk)
     if a.selector_check:extra['selector_check']=a.selector_check
+    if a.phase_policy:extra.update(phase_policy=a.phase_policy,target_losses=target,phase_hashes=e.phase_hashes)
     write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))
@@ -139,6 +149,7 @@ if __name__=='__main__':
     p.add_argument('--seal',type=Path);p.add_argument('--second-seal')
     p.add_argument('--admission',type=Path)
     p.add_argument('--selector-check',choices=('dynamic','fixed','repeat'))
+    p.add_argument('--phase-policy',choices=('staticmicro','micro','phase16'))
     p.add_argument('--route-source',choices=('control','cells'));p.add_argument('--tapes',type=Path)
     p.add_argument('--natural',type=Path)
     with wsl.gpu_lock(GPU):score(p.parse_args())

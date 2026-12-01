@@ -10,7 +10,12 @@ if [[ ${10:-} == down ]]; then
   pin=${HARPQ_DOWN_CELL_PIN:?sealed down pack SHA-256 required}
   [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
   extra+=(--role down)
-  if [[ $# == 12 || $# == 13 ]]; then
+  if [[ $# == 12 && ${11} == phase ]]; then
+    arm=${12}
+    [[ "$mode" == cells && ( "$arm" == staticmicro || "$arm" == micro || "$arm" == phase16 ) ]] || exit 2
+    sub="$study/static-mc1-v1/phase16-v1"; src="$sub/src"; out="$sub/$arm"
+    extra+=(--phase-policy "$arm")
+  elif [[ $# == 12 || $# == 13 ]]; then
     key=${11}; chunk=${12}
     [[ "$key" == wiki || "$key" == play ]] && [[ "$chunk" =~ ^[0-7]$ ]] || exit 2
     src="$study/external-v1/src"; out="$study/external-v1/$key-$chunk-$mode"

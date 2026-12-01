@@ -44,14 +44,20 @@ class BandEngine(Engine):
         self.depths[n]=max(stages)
         if len(stages)==1:return self.apply(n,x,stages)[stages[0]]
         fixed=arm.startswith("static")
-        if arm in ("micro","staticmicro"):
+        if arm in ("micro","staticmicro","phase16"):
             p,s=self.maps[i];perm=torch.from_numpy(p.astype("i8")).cuda()
-            if fixed:
+            if fixed or arm=='phase16':
                 votes=np.zeros(3584);votes[s]=np.arange(len(s),0,-1)
                 ix,nr=micro_choices(votes.reshape(448,8).sum(1))
                 choices=np.broadcast_to(ix,(*g.shape[:2],59))
                 ranges=int(nr)*g.shape[0]*g.shape[1]
-            else:
+            if arm=='phase16':
+                from harpq.mc1_phase_policy import bands
+                energy=torch.stack([w[16:].index_select(-1,perm).double().square().reshape(48,448,32)
+                                    .sum(-1) for w in g]).cpu().numpy()
+                choices=bands(ix,energy)
+                ranges=int(np.prod(choices.shape[:-1])+np.count_nonzero(np.diff(np.sort(choices,axis=-1))!=1))
+            elif not fixed:
                 energy=torch.stack([w.index_select(-1,perm).double().square().reshape(len(w),448,32)
                                     .sum(-1) for w in g]).cpu().numpy()
                 choices,nr=micro_choices(energy);ranges=int(nr.sum())
@@ -62,10 +68,17 @@ class BandEngine(Engine):
             bits=np.zeros((*g.shape[:2],448),dtype=bool)
             np.put_along_axis(bits,choices,True,axis=-1)
             mask=torch.from_numpy(bits[...,np.argsort(p)//32]).cuda()
-            src=votes if fixed else (g[0,0].cpu().numpy().astype("f8")[p]**2).reshape(3584,4).sum(1)
+            src=votes if fixed or arm=='phase16' else (g[0,0].cpu().numpy().astype("f8")[p]**2).reshape(3584,4).sum(1)
             best=sorted(range(0,3584,8),key=lambda h:-src[h:h+8].sum())[:59]
             rows=np.sort(np.concatenate([p[4*h:4*h+32] for h in best]))
             if not np.array_equal(rows,np.flatnonzero(mask[0,0].cpu().numpy())):raise ValueError("micro reference")
+            if arm=='phase16':
+                # Check the actual W6 rows admitted at the first dynamic input, not a pure-run rank tape.
+                sample=(g[0,16].cpu().numpy().astype('f8')[p]**2).reshape(448,32).sum(1)
+                ranked=np.argsort(-sample,kind='stable')[:59]
+                live_rows=np.sort(p.reshape(448,32)[ranked].ravel())
+                if not np.array_equal(live_rows,np.flatnonzero(mask[0,16].cpu().numpy())):
+                    raise ValueError('first adaptive position did not consume the live gate')
             if not fixed and getattr(self,'route_tape',None) is not None:
                 forced=self.route_tape(i,choices)
                 if forced is not None:
@@ -75,6 +88,9 @@ class BandEngine(Engine):
                     ranges=int(np.prod(choices.shape[:-1])+np.count_nonzero(np.diff(np.sort(choices,axis=-1))!=1))
             self.selections[i]=dict(pages=int(np.prod(g.shape[:2]))*472,ranges=ranges,
                                     hash=sha256(choices.astype("<u2").tobytes()).hexdigest())
+            if hasattr(self,'phase_hashes'):
+                self.phase_hashes[i]=[sha256(v.astype('<u2').tobytes()).hexdigest()
+                                      for v in (choices[:,:16],choices[:,16:])]
             if hasattr(self,"capture"):self.capture[i]=micro_pages(choices)
         elif size==472:
             mask=self.select(i,g,"static" if fixed else "dynamic",size)

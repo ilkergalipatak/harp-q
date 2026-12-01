@@ -328,3 +328,45 @@ On expansion keep the same two bounds per source and the +1% external
 Q4 margin, original 32 strata/seed. Any physical claim for the hybrid
 requires its own executed I/O, score fidelity and fresh clocks. The phase
 policy has **not** been measured by the pure-selector comparison.
+
+### Phase-16 development: both prespecified gates failed
+
+Three fresh GPU-0 full-model forwards on the original 64 × 64
+development targets (same pack, 224 projections, 472 pages per
+layer/position, isolated 4 GiB host and zero swap). Pure fixed and dynamic
+reproduced **all** previous window losses, bands and down depths exactly.
+The hybrid's 1,024 prompt target losses were bit-identical to fixed;
+all 32 prompt band hashes matched the calibration. The following 3,072
+targets used live activations from that hybrid history; suffix rank
+hashes differed from pure dynamic at 31/32 layers. This is a causal
+teacher-forced forward, not generated text or a timed KV-cache traversal.
+
+| Targets | PPL dynamic / fixed / hybrid | Hybrid vs dynamic (one-sided 95% upper) | Hybrid vs fixed (upper) |
+|---|---|---:|---:|
+| All 4,096 | 18.0697 / 18.2406 / 18.2345 | +0.912% (+1.403%) | −0.034% (+0.159%) |
+| First 16 per window | 59.4093 / 61.5024 / 61.5024 | +3.523% (+5.536%) | 0% (0%) |
+| Next 48 per window | 12.1521 / 12.1643 / 12.1589 | +0.056% (+0.132%) | −0.045% (+0.212%) |
+
+Hybrid beat dynamic on 22/64 windows, fixed on 35/64. Of the whole-window
++0.009077 nat/target gap vs dynamic, +0.008656 (95.37%) came from the
+prompt and +0.000420 from the continuation. Later adaptive decisions
+cannot change earlier losses already incurred. The +0.5% upper dynamic
+margin and negative fixed-relative upper bound **both failed**: no
+external expansion and no hybrid GPU serving clock. Do not optimize the
+cutoff on these rows. WSL and Mac produced identical audit JSON; 1,391
+Linux tests passed, Mac had 33 explicit platform skips plus native CPU checks.
+Use `scripts/audit_mc1_phase.py PHASE_STUDY DOWN LANG RECEIPTS_SHA`.
+[Evidence](evidence/mistral-mc1-phase.sha256).
+
+**One separate causal diagnostic, frozen before running its missing cell.**
+Complete the two-by-two development contrast: prompt (first 16) and
+continuation (remaining 48) independently fixed or dynamic. Reuse FF,
+FD and DD above; execute DF (dynamic prompt / fixed continuation) once
+on the same model and rows. Require all DF prompt target bits/ranks to
+reproduce DD and every fixed suffix band to reproduce FF, at unchanged
+depths, graph and bytes. Compare the 48-target suffix NLL within each
+prompt policy, within each suffix policy, and report the difference of
+differences DD−DF−FD+FF with a descriptive paired two-sided 95% window
+bootstrap (10,000 draws, seed 620472). Keep whole-window PPLs visible.
+No performance gate, promotion, held-out expansion, retuning or speed
+claim from this post-primary diagnosis.
