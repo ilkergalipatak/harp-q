@@ -1,5 +1,10 @@
 find_package(CUDAToolkit REQUIRED)
 
+add_library(harpq_base_inflate SHARED EXCLUDE_FROM_ALL ../src/base_inflate.cu)
+target_compile_features(harpq_base_inflate PRIVATE cuda_std_17)
+target_link_libraries(harpq_base_inflate PRIVATE CUDA::cudart)
+set_target_properties(harpq_base_inflate PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+
 add_library(harpq_marian_unpack SHARED EXCLUDE_FROM_ALL ../src/marian_unpack.cu)
 target_compile_features(harpq_marian_unpack PRIVATE cuda_std_17)
 target_link_libraries(harpq_marian_unpack PRIVATE CUDA::cudart)

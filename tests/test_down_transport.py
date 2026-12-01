@@ -3,6 +3,14 @@ import unittest
 
 
 class DownTransport(unittest.TestCase):
+    def test_wire_upload_has_an_end_offset_and_charges_it(self):
+        from harpq.down_transport import BLOCK,stage_upload,measure_stage
+        body=b'aa'*BLOCK+b'end'
+        blob,offsets=stage_upload(body)
+        self.assertEqual((offsets[0],offsets[-1],len(offsets)),(0,len(blob),4))
+        self.assertTrue(all(a<b for a,b in zip(offsets,offsets[1:])))
+        self.assertEqual(len(blob),measure_stage(body)['wire'])
+
     def test_base_reader_authenticates_mc1_name_without_fetching_the_residual(self):
         import hashlib
         import tempfile

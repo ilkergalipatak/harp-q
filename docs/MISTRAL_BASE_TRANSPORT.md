@@ -44,3 +44,28 @@ and all per-stage counts and SHA-256s to match the frozen size report.
 Also check raw, stored, fixed and dynamic inputs, a short final block
 and rejection of damaged compressed data. Use only authenticated packets.
 Do not measure model latency or infer a speedup from this qualification.
+
+Both scopes passed. The first nonresident layers are 0 for down/gate/up
+and 4 for K/O/Q/V. The GPU reconstructed **57,933,824 bytes** (884 records)
+per cap from 48,553,107 record bytes and 3,564 bytes of offsets. All seven
+output hashes and all bytes matched; malformed controls were rejected.
+Peak PyTorch reservation was 32 MiB in these operator-only workers.
+For all 123 nonresident bases the offset table costs 96,780 bytes per
+step; net modeled saving **254,299,149 bytes (6.686%)**. No end-to-end
+codec-enabled Mistral forward was run.
+
+## Separate matched operator clock, frozen before timing
+
+Only after replaying both qualified GPU scopes, use new 2/4-GiB no-swap
+workers and the same seven cases, same binary and GPU 0. Preallocate both
+arms, with inputs already encoded in pinned memory. Raw copies the
+original stage to device; wire copies records and offsets, then launches
+the qualified decoder on the same stream. One warm-up per arm and case;
+four paired measurements per matrix. Raw first in rounds 0 and 3 at 2
+GiB, reverse at 4 GiB. Record CUDA-event H2D and total time; verify the
+output SHA after each measured arm outside its event span. No disk I/O,
+host compression, model compute or D2H verification in the timed span.
+Advance this binary only if the sum of the seven wire operator times
+beats the sum of the seven raw times in every round at both caps.
+Report per-cap paired sums, including negative results. These are seven
+operators, not a token or a speed limit on other decoder implementations.

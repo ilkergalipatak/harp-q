@@ -8,22 +8,35 @@ HEADER=Struct('<I')
 RAW=1<<31
 
 
+def encode_record(chunk):
+    encoded=zlib.compress(chunk,1)
+    raw=len(encoded)>=len(chunk)
+    payload=chunk if raw else encoded
+    return HEADER.pack(len(payload)|(RAW if raw else 0))+bytes(payload)
+
+
+def stage_upload(body):
+    data=memoryview(body).cast('B')
+    if not 0<len(data)<=32<<20:raise ValueError('expected one compact base')
+    blob=bytearray();offsets=[0]
+    for i in range(0,len(data),BLOCK):
+        blob.extend(encode_record(data[i:i+BLOCK]));offsets.append(len(blob))
+    return blob,offsets
+
+
 def measure_stage(body):
     data=memoryview(body).cast('B')
     if not data:raise ValueError('missing stage')
     wire=blocks=raw_blocks=0
     for i in range(0,len(data),BLOCK):
         chunk=data[i:i+BLOCK]
-        encoded=zlib.compress(chunk,1)
-        raw=len(encoded)>=len(chunk)
-        payload=chunk if raw else encoded
-        record=HEADER.pack(len(payload)|(RAW if raw else 0))+bytes(payload)
+        record=encode_record(chunk)
         word,=HEADER.unpack_from(record)
         out=record[HEADER.size:]
         if (word & ~RAW)!=len(out):raise ValueError('wrong encoded length')
         if not word & RAW:out=zlib.decompress(out)
         if out!=chunk:raise ValueError('lossless wire failed')
-        wire+=len(record);blocks+=1;raw_blocks+=int(raw)
+        wire+=len(record);blocks+=1;raw_blocks+=int(bool(word & RAW))
     return dict(plain=len(data),wire=wire,blocks=blocks,raw_blocks=raw_blocks,sha=sha256(data).hexdigest())
 
 
