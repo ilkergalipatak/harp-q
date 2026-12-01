@@ -1,0 +1,71 @@
+"""One isolated model, two ready prompts; emit tokens before evidence serialization."""
+import json,os,sys,time
+from unittest.mock import patch
+import numpy as np
+import torch
+from transformers.cache_utils import DynamicCache
+from anchor_device import attach_shared
+from budget_scope import cgroup,read_bytes
+from harpq.anchor_residency import expected_step
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.qresident import DirectRow,NAME,INDEX,ROWS,capacity
+from harpq.two_ready import decode_pair,Lanes
+from qcompact_oracle import setup,save
+from qswap_wire import MANIFEST,MAP,PACKAGE,GPU,PROBE,write
+from two_ready_model import LaneKV,ReadyProjector,mistral,split_attention
+
+
+def run(a,Packed):
+    if (a.host_gib not in (2,4) or a.wiki.exists() or a.play.exists() or a.placement!='row' or
+            a.mode!='scan' or a.budget!='small' or not a.micro or not a.leaf_queue or torch.get_num_threads()!=8):
+        raise ValueError('requires the isolated eight-thread admitted worker')
+    requests=Lanes(decode_pair(sys.stdin.read(1024)));cg=cgroup(a.host_gib)
+    idle,layers,idx,maps=setup(a);_,_,cap=capacity('small','row')
+    torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
+    e=Packed(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
+    try:
+        proj=ReadyProjector(e);net,state,order,_,shared=attach_shared(a.shared,idx,proj,stream_input=True)
+        state.prefix=e.baseplan;caches=[DynamicCache(),DynamicCache()]
+        head=net.lm_head.forward;logits=[[],[]];choices=[[],[]];steps=[]
+        if net.config._attn_implementation!='eager':raise ValueError('unregistered attention path')
+        with patch.object(mistral,'eager_attention_forward',split_attention(mistral.eager_attention_forward)), \
+             patch.object(net.lm_head,'forward',lambda h:torch.cat([head(a) for a in h.split(1)])):
+            torch.cuda.synchronize();print('READY',time.monotonic_ns(),flush=True)
+            while active:=requests.next(a.two_ready):
+                idxs=[i for i,_ in active];count=len(active[0][1])
+                proj.start();state.names.clear();before=rows.bytes;io=read_bytes()
+                ids=[v for _,v in active]
+                z=np.frombuffer(b''.join(rows.read(t) for v in ids for t in v),dtype='<u2').copy()
+                x=torch.from_numpy(z).view(torch.bfloat16).cuda().float().reshape(len(active),count,4096)
+                kv=LaneKV([caches[i] for i in idxs])
+                y=net(inputs_embeds=x,past_key_values=kv,use_cache=True)
+                if y.past_key_values is not kv or state.names!=order or set(proj.records)!=set(range(32)):
+                    raise ValueError('wrong graph or KV')
+                predicted=y.logits[:,-1].argmax(-1).tolist()
+                for i,t in zip(idxs,predicted,strict=True):
+                    requests.accept(i,t);print('TOKEN',i,len(requests.tokens[i])-1,t,time.monotonic_ns(),flush=True)
+                base=list(map(sum,zip(*[v[2:] for v in e.base.history])))
+                if base!=expected_step(e.mats,e.baseplan,e.base.slots,bool(steps)):raise ValueError('wrong mandatory bill')
+                trace=[];lengths=[]
+                for j,i in enumerate(idxs):
+                    logits[i].extend(y.logits[j].cpu().numpy().copy())
+                    rec=[proj.records[l][j] for l in range(32)]
+                    choices[i].extend(np.stack([p[0] for p in rec],axis=1))
+                    trace.append([q for _,_,b in rec for q in b])
+                    length=15+len(requests.tokens[i]);lengths.append(length)
+                    tensors=[*caches[i].key_cache,*caches[i].value_cache]
+                    if len(tensors)!=64 or any(not v.is_cuda or v.shape!=(1,8,length,128) for v in tensors):
+                        raise ValueError('lost private, growing GPU KV')
+                if len(active)==2 and any(u.data_ptr()==v.data_ptr() for u,v in zip(
+                        caches[0].key_cache+caches[0].value_cache,caches[1].key_cache+caches[1].value_cache,strict=True)):
+                    raise ValueError('KV aliases across requests')
+                steps.append(dict(lanes=idxs,inputs=ids,emitted=predicted,kv=lengths,base=e.base.history.copy(),
+                                  sources=e.base.sources.copy(),queues=trace,row=rows.bytes-before,guest=read_bytes()-io))
+        archives=[save(a.out,'lane'+str(i),logits[i],choices[i]) for i in range(2)]
+        write(a.out/'result.json',dict(policy=a.two_ready,gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,fit=PROBE,
+              package=PACKAGE,kernel=sha256_file(a.kernel),leaf=sha256_file(a.leaf_queue),index=INDEX,
+              threads=torch.get_num_threads(),shared=shared,pool={k:v.numel() for k,v in e.base.pools.items()},
+              tokens=requests.tokens,archives=archives,steps=steps,gpu_cap=cap,torch_peak=torch.cuda.max_memory_reserved(),
+              host_peak=int((cg/'memory.peak').read_text()),scope=cg.name))
+    finally:rows.close();e.close()

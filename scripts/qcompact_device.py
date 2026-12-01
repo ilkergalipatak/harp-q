@@ -221,6 +221,9 @@ class Packed:
 
 @torch.inference_mode()
 def run(a):
+    if getattr(a,'two_ready',None):
+        from two_ready_worker import run as serve
+        return serve(a,Packed)
     wire=None
     teacher=getattr(a,"teacher64",False)
     block=getattr(a,"causal_block64",False)
@@ -412,6 +415,7 @@ if __name__=="__main__":
     p.add_argument("--micro",action="store_true")
     p.add_argument("--host-gib",type=int,choices=(2,4),help="explicit host-envelope study only")
     p.add_argument("--own-wire",action="store_true",help="receive prompt only, emit greedy tokens live")
+    p.add_argument("--two-ready",choices=('paired','serial'))
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--causal-block64",action="store_true")
     p.add_argument("--layer-replay",action="store_true")

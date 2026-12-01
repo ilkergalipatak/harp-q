@@ -50,6 +50,22 @@ def launch(a):
     if witness and not teacher:raise ValueError("selector diagnostic requires teacher64")
     if prefix_only and not teacher:raise ValueError("prefix-only is a teacher64 oracle diagnostic")
     free=a.mode=="free16"
+    pair=getattr(a,'two_ready',None)
+    if pair and (not free or a.cold_fixture or prefix_only):raise ValueError('two requests require registered free16')
+    if pair:
+        from harpq.layer_replay import verify_replication_env
+        from harpq.two_ready import encode_pair,schedule
+        from harpq.micro_generation import registered_prompt
+        verify_replication_env(os.environ)
+        pair_prompts=[registered_prompt(path,k) for path,k in zip(a.quality_panels,('wiki','play'),strict=True)]
+        prev=a.quality_panels[0].parents[1]/'free16-v1/verified.json'
+        if not json.loads(bound_bytes(prev,'749f7c255d253e6c6af7070c9b77b224572849f5fe8ac41153ad73a22447b349',1<<20))['passed']:
+            raise ValueError('unqualified serial histories')
+        if pair=='clock':
+            if not a.pair_gate:raise ValueError('two-ready clock requires qualified result')
+            path,pin=a.pair_gate
+            from harpq.two_ready import require_qualification
+            require_qualification(json.loads(bound_bytes(Path(path),pin,1<<20)))
     if (teacher or free)!=bool(getattr(a,"quality_panels",None)):raise ValueError("sealed panels required for teacher64/free16 only")
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
@@ -102,6 +118,8 @@ def launch(a):
     elif clamp:
         from harpq.page_clamp import JOBS
         jobs=[(f'g2-{arm}-{key}',"small","scan",0,"row") for arm,key in JOBS]
+    elif pair:
+        jobs=[(f'g{g}-p{j}-{arm}',"small","scan",int(rev),"row") for j,(g,arm,rev) in enumerate(schedule(pair=='clock'))]
     elif wire:
         jobs=[(f"g4-oracle-{key}",None,None,0,None) for key in ("wiki","play") if teacher or free or a.mode=="prompt-wire"]
         if not prefix_only:
@@ -187,7 +205,10 @@ def launch(a):
         cmd+=["--chdir",src,"--"]
         if admission or wire:cmd+=["/usr/bin/python3","scripts/micro_scope.py",str(host_gib),out]
         stream={"stdin":subprocess.DEVNULL}
-        if teacher:
+        if pair:
+            arm=tag.rsplit('-',1)[1];cmd+=['--two-ready',arm];argv+=['--two-ready',arm]
+            stream={'input':encode_pair(pair_prompts[::-1] if j else pair_prompts).encode('ascii')}
+        elif teacher:
             from harpq.micro_teacher import panel_row
             key=tag.rsplit("-",1)[1]
             row=int(tag.split('-')[1][-3:]) if sentinels or cohort else 0
@@ -243,6 +264,8 @@ def launch(a):
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16"))
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
+    p.add_argument("--two-ready",choices=('qualify','clock'))
+    p.add_argument("--pair-gate",nargs=2,metavar=('RESULT','SHA256'))
     p.add_argument("--oracle-prefix-only",action="store_true")
     p.add_argument("--selector-witness",action="store_true")
     p.add_argument("--page-clamp",action="store_true",help="oracle-aided control, not autonomous inference")

@@ -7,7 +7,7 @@ import time
 from budget_scope import cgroup
 from harpq.qsmall import attempt_status
 
-def observe(argv,request):
+def observe(argv,request,pair=None):
     from harpq.anchor_wire import score_events
     raw=dict(request=request,launch=time.monotonic_ns(),events=[])
     with subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
@@ -19,7 +19,11 @@ def observe(argv,request):
             raw["events"].append([line.decode("ascii").rstrip("\n"),received])
         raw["rc"]=proc.wait()
     if not raw["rc"]:
-        try:raw["scores"]=score_events(raw["launch"],raw["events"],request,"own")
+        try:
+            if pair:
+                from harpq.two_ready import event_clock
+                raw["scores"]=event_clock(request,raw["events"],pair,raw["launch"])
+            else:raw["scores"]=score_events(raw["launch"],raw["events"],request,"own")
         except ValueError as e:raw["observation_error"]=str(e)
     return raw
 
@@ -59,7 +63,7 @@ def observe_client(argv,request,gib,out,mode,library,seal,fixture=None,fixture_s
     return raw
 
 
-def supervise(gib,out,argv,*,wire=False,client=None,teacher=False):
+def supervise(gib,out,argv,*,wire=False,client=None,teacher=False,pair=None):
     cg=cgroup(gib)
     def save(name,r):
         with (out/name).open("x") as f:json.dump(r,f,sort_keys=True)
@@ -72,8 +76,8 @@ def supervise(gib,out,argv,*,wire=False,client=None,teacher=False):
     if client:
         proof=observe_client(argv,sys.stdin.read(2048),gib,out,*client)
         save("client.json",proof);rc=proof.get('rc',1) or int('error' in proof)
-    elif wire:
-        observation=observe(argv,sys.stdin.read(2048))
+    elif wire or pair:
+        observation=observe(argv,sys.stdin.read(2048),pair)
         save("stream.json",observation);rc=observation["rc"] or int("observation_error" in observation)
     else:rc=subprocess.run(argv,stdin=None if teacher else subprocess.DEVNULL).returncode
     delta={k:v-initial[k] for k,v in events().items()}
@@ -84,7 +88,8 @@ def supervise(gib,out,argv,*,wire=False,client=None,teacher=False):
 if __name__=="__main__":
     wire=sys.argv[3]=="--wire"
     teacher=sys.argv[3]=="--teacher64"
+    pair=sys.argv[4] if sys.argv[3]=="--two-ready" else None
     lengths={'--client':3,'--cold-client':5,'--native-cold-client':7}
     client=sys.argv[4:4+lengths[sys.argv[3]]] if sys.argv[3] in lengths else None
-    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4+len(client) if client else 4 if wire or teacher else 3:],
-                       wire=wire,client=client,teacher=teacher))
+    sys.exit(supervise(int(sys.argv[1]),Path(sys.argv[2]),sys.argv[4+len(client) if client else 5 if pair else 4 if wire or teacher else 3:],
+                       wire=wire,client=client,teacher=teacher,pair=pair))
