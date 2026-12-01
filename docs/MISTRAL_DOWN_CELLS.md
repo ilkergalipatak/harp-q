@@ -53,3 +53,36 @@ authenticated down packs; recompute MSE separately at W6/W8. Also
 aggregate the original/new SSE at the **actual depth recorded for each
 layer**, rather than averaging W6 and W8 percentages. Distortion cannot
 override either language-quality gate.
+
+The scan covered 1,879,048,192 original BF16 down weights. At the **actual
+28 W6 / 4 W8 layer depths**, MSE fell from 1.301015e−8 to 6.388464e−9
+(−50.90%). Forcing all 32 layers to W6 or all to W8 for this diagnostic
+would give −49.24% / −89.44%, respectively. The Mac replay recomputed
+these values from the 32 sealed original/candidate SSE tables, not from
+a rounded mean of percentages.
+
+**File-layer check, not an end-to-end benchmark.** The trained MC1 frame
+identity is prefixed with `MC1-`; the existing logical stage reader
+intentionally disallows hyphens in tensor names. `CellReader` preserves
+the logical allowlist and derives the on-disk filename and frame identity
+from the validated name. It does not switch the serving kernel. On
+WSL/ext4, the real down matrices of layers 0 and 1 each passed four
+O_DIRECT prefix reads and the missing-base failure check. The compact
+payload's SHA-256 matched independent verified stage bodies. The fixture
+withholds only its own links, leaves the original pack untouched, and
+places invalid later files beyond the first gap to detect unsafe skipping.
+
+| Available prefix | Aligned guest file bytes per matrix | Compact bytes delivered to host |
+|---|---:|---:|
+| W2 | 15,728,640 | 15,597,568 |
+| W4 | 30,539,776 | 30,277,632 |
+| W6 | 45,350,912 | 44,957,696 |
+| W8 | 60,162,048 | 59,637,760 |
+
+See the [evidence pins](evidence/mistral-down-cells.sha256). Use the two
+existing model shards with `scripts/build_mistral_cells.py --role down`,
+`scripts/audit_mistral_down_cells.py` for the development result,
+`scripts/measure_mistral_cell_distortion.py --down-admission` for the
+weight scan, and `scripts/check_down_cell_direct.py PACK SCRATCH CRC_LIB`
+for direct reads on the same filesystem. None of these file checks proves
+low SSD bytes/token or measured inference latency.
