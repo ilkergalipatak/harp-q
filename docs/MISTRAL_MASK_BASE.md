@@ -28,3 +28,24 @@ If it passes, use the seven previously fixed nonresident family representatives
 and all four prefixes for a fused, no-materialization GPU correctness check.
 An operator speed claim additionally needs a fresh matched H2D + projection
 clock at the actually active depths, not an isolated copy or a CPU time.
+
+**Byte screen passed.** WSL read and losslessly reconstructed all 224
+admitted bases. Each of the 123 warm nonresident matrices used masked
+mode. Their 1,577,582,592 input bytes became 1,380,808,840 bytes. With
+2,226,135,040 bytes unchanged the step estimate falls from 3,803,717,632
+to 3,606,943,880 bytes (−196,773,752; 5.173%). The four source/cap
+cells agree. Mac reproduced the WSL summary from the independent ledgers.
+
+GPU operator admission: previous seven representatives (MLP at layer 0;
+attention at layer 4), two fresh 2/4-GiB no-swap scopes. Use a fixed
+FP32 input per geometry (seed 24166 + input width), batch one.
+For each W2/W4/W6/W8 prefix require bit-identical output to the established
+CUDA op and numerical agreement with independent float64 accumulation of
+the NumPy dequantizer (max row-vector relative L2 ≤1e−5 and
+`allclose(rtol=3e-5, atol=5e-5)`). Uniform W6/W8 for grouped up are
+operator tests: re-permute the actual original authenticated stage tails
+with the frozen grouping map. Separately exercise its actual mixed
+W4+selected W6 path from WikiText row 256, position 16, layer 0. Verify
+the group base/low and selected direct-read page bodies. Never substitute
+uniform up for mixed serving. No dense weight tensor or standalone weight
+decode in the MB1 GPU path. Record output digests and cross-cap parity.
