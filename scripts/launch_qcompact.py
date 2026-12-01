@@ -20,6 +20,17 @@ def launch(a):
     block=getattr(a,'causal_block64',False)
     replay=getattr(a,'layer_replay',False)
     qual=getattr(a,'qualified_layer_replay',None)
+    cohort=getattr(a,'quality_first_slice',None)
+    if cohort:
+        if not teacher or not replay or any((sentinels,block,qual,clamp,witness,prefix_only)):
+            raise ValueError('registered physical slice only; cannot combine controls')
+        from harpq.physical_cohort import EIGHT,jobs as slice_jobs,identities,input_view,panel
+        from harpq.layer_replay import verify_replication_env
+        verify_replication_env(os.environ)
+        eight=json.loads(bound_bytes(cohort,EIGHT,65536))
+        if not eight['online_exact'] or len(eight['periods'])!=8:raise ValueError('unqualified scorer')
+        cohort_ids={k:panel(path,k) for k,path in zip(('wiki','play'),a.quality_panels,strict=True)}
+        identities(cohort_ids)
     if bool(qual)!=(replay and sentinels):raise ValueError('eight replay histories require the qualified six-scope report')
     if qual:
         from harpq.layer_replay import require_exact_qualification,verify_replication_env
@@ -69,6 +80,8 @@ def launch(a):
         jobs=[(f"g{g}-r{rep}-{arm}-{key}","small","scan",rep,"row") for rep,g,arm,key in clock_jobs()]
     elif client:
         jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
+    elif cohort:
+        jobs=[(f'g{g}-slice{i:03d}-{k}',"small","scan",0,"row") for g,k,i in slice_jobs()]
     elif replay and sentinels:
         from harpq.layer_replay import replication_jobs
         jobs=[(f'g4-replay{row:03d}-{key}',"small","scan",0,"row") for key,row in replication_jobs()]
@@ -170,9 +183,11 @@ def launch(a):
         if teacher:
             from harpq.micro_teacher import panel_row
             key=tag.rsplit("-",1)[1]
-            row=int(tag.split('-')[1][-3:]) if sentinels else 0
-            ids=panel_row(a.quality_panels[("wiki","play").index(key)],key,row)
-            if block or replay:
+            row=int(tag.split('-')[1][-3:]) if sentinels or cohort else 0
+            if cohort:
+                ids=input_view(cohort_ids,host_gib,key,row);argv+=['--layer-replay']
+            else:ids=panel_row(a.quality_panels[("wiki","play").index(key)],key,row)
+            if (block or replay) and not cohort:
                 from harpq.micro_teacher import block_history
                 ids=block_history(ids,'-reverse-' in tag);argv+=['--layer-replay' if replay else '--causal-block64']
             stream={"input":" ".join(map(str,ids[:64])).encode("ascii")}
@@ -226,6 +241,8 @@ if __name__=="__main__":
     p.add_argument("--sentinel-rows",action="store_true",help="eight autonomous teacher64 physical histories with dense controls")
     p.add_argument("--causal-block64",action="store_true",help="one causal physical scoring block, known history only")
     p.add_argument("--layer-replay",action="store_true",help="original online shapes with one layer of compressed residence")
+    p.add_argument("--quality-first-slice",type=Path,metavar='EIGHT_RESULT',
+                   help="only the registered 16 quality scopes, prior pinned eight-history result required")
     p.add_argument("--qualified-layer-replay",nargs=2,metavar=('RESULT','SHA256'),
                    help="six-scope exact qualification, only with --layer-replay --sentinel-rows")
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)

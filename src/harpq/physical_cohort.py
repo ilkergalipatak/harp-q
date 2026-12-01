@@ -1,0 +1,70 @@
+"""Fixed quality design; no timers, losses or model outputs enter the row draw."""
+import hashlib
+import math
+from io import BytesIO
+
+import numpy as np
+
+from .lazy_experts import bound_bytes
+from .micro_teacher import PANELS,SENTINELS
+
+EXCLUDE=frozenset((0,*SENTINELS))
+EIGHT='1cf43f30d4c5a8e903deb7b50203ec0d49532e4a644854c1aee33fa3cc123df9'
+ROW_BILL=(8872001536,8758231040)
+
+
+def draw(key):
+    if key not in PANELS:raise ValueError('unknown panel')
+    def rank(i):
+        return hashlib.sha256(f'harpq-quality-cohort-v1:{key}:{i}'.encode('ascii')).digest(),i
+    return [i for s in range(32) for i in sorted(set(range(16*s,16*s+16))-EXCLUDE,key=rank)[:2]]
+
+
+def jobs():
+    return [(g,k,draw(k)[q*16]) for q in range(4)
+            for k in (('wiki','play') if q%2==0 else ('play','wiki'))
+            for g in ((2,4) if q%2==0 else (4,2))]
+
+
+def input_view(panels,g,key,i):
+    if (g,key,i) not in jobs():raise ValueError('only the registered first slice can run')
+    return panels[key][i,:64].tolist()
+
+
+def bill(n):
+    if type(n)!=int or n<1:raise ValueError('expected a positive number of histories')
+    return [n*b for b in ROW_BILL]
+
+
+def panel(path,key):
+    a=np.load(BytesIO(bound_bytes(path,PANELS[key],1<<20)),allow_pickle=False)
+    if a.shape!=(512,65) or a.dtype!=np.int64 or a.min()<0 or a.max()>=32000:
+        raise ValueError('wrong physical cohort panel')
+    return a
+
+
+def identities(panels):
+    if set(panels)!=set(PANELS):raise ValueError('both original sources required')
+    def digest(key,i):
+        return hashlib.sha256(panels[key][i,:64].astype('<u2').tobytes()).hexdigest()
+    used={digest(k,i) for k in panels for i in EXCLUDE};out={}
+    for k in panels:
+        out[k]=[]
+        for i in draw(k):
+            h=digest(k,i)
+            if h in used:raise ValueError('duplicate or previously streamed physical history; do not redraw')
+            used.add(h);out[k].append([i,h])
+    return out
+
+
+def forecast(delta):
+    d=np.asarray(delta,dtype='f8')
+    if d.shape!=(64,) or not np.isfinite(d).all():raise ValueError('need 32 complete paired strata')
+    idx=np.random.default_rng(620433).integers(0,32,(10000,32))
+    upper=float(np.quantile(d.reshape(32,2).mean(1)[idx].mean(1),.95))
+    interval=[upper-1e-4,upper+1e-4];limit=math.log1p(.01)
+    return dict(dense_point_pct=100*math.expm1(float(d.mean())),dense_upper_nll=upper,
+                dense_upper_pct=100*math.expm1(upper),physical_upper_nll_range=interval,
+                physical_upper_pct_range=[100*math.expm1(v) for v in interval],
+                decision='incompatible' if interval[0]>limit else
+                         'within_if_faithful' if interval[1]<=limit else 'indeterminate')
