@@ -1,0 +1,35 @@
+# Same-byte Mistral up-projection refinement: nested magnitude cells
+
+Development-only preregistration. HQRA's W6 correction in units of the
+stored scale is one of −1/2, −1/4, 0, +1/4. Test **one** alternative for
+all 32 up projections only. Keep the RTN anchor, common learned channel
+order, scales, stage sizes, alignment, all other tensors and quotas.
+Within the clipped W4 cell [max(0,q−1/2),min(7,q+1/2)] split into four
+equal bins for W6; split the selected bin into four for W8. Reconstruct
+at the subcell center except at the two outermost global bins, which
+reconstruct exactly 0 and 7. Clip the original magnitude before binning;
+an internal boundary belongs to the upper bin. This is a uniform nested
+scalar control, **not** a claim of inventing subcell quantization.
+
+Use only the existing 64 × 64 development targets (WikiText train).
+No external or held-out IDs, new weights, model downloads, timing or
+March through confirmation chunks. First bind both source shards, all
+32 original up matrices' four stage files, and CRC/digest/parent chains
+for the alternative. Prove the W2/W4 bodies identical on every stripe,
+all prefix reconstructions finite and the four aligned stage bills
+identical for every projection. No new scales, tables, or codebooks.
+The experimental namespace is distinct; never silently reinterpret HQRA.
+
+Run four full 224-projection forwards on GPU 0: original fixed and
+dynamic, then candidate fixed and dynamic. Require old development
+losses and page hashes reproduced exactly. Require identical selected
+pages for the fixed control, same selector and 59 eight-page bands per
+token/layer for the natural dynamic route; its later choices may change.
+Report both paired NLL changes, relative PPL, wins/ties/losses, aligned
+reference read bills and affected layer selection hashes. On the 64
+development windows use 10,000 paired bootstrap draws (PCG64 620472,
+one-sided 95% upper). Advance only if both means improve, the natural
+dynamic mean relative PPL improves at least 0.2% and its upper NLL
+change is <0. Otherwise stop this candidate without opening external
+data. Passing would warrant a preregistered external test, **not** a
+serving, accuracy-noninferiority, or speed claim.
