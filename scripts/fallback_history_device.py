@@ -165,11 +165,17 @@ def run(a):
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     e=(FullUpper if full else Streaming)(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     try:
+        clocks=None
+        if a.projection_clock:
+            if a.mode_name not in ('decode-queue','decode-full'):raise ValueError('clock requires Q or F')
+            from harpq.projection_clock import attach
+            clocks=attach(e)
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
         for start in ([0] if joint else [0,*range(16,24 if trial else 64 if spot else 68)]):
             count=16 if not start else 1;tokens=ids[:16] if not start else [ids[start] if start<64 else pred[-1]]
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
+            if clocks is not None:clocks.clear()
             state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
             words=np.frombuffer(b''.join(rows.read(t) for t in tokens),'<u2').copy()
             x=torch.from_numpy(words).view(torch.bfloat16).cuda()
@@ -195,6 +201,8 @@ def run(a):
             steps.append(dict(start=start,count=count,kv=start+count,ns=elapsed,guest=read_bytes()-io0,
                 row=rows.bytes-before,base=e.base.history.copy(),sources=e.base.sources.copy(),up=e.queue_bills,
                 down=[] if grouped else [z[3:] for z in e.calls]))
+            if clocks is not None:
+                steps[-1].update(projection_clock=clocks.copy(),host_bounds=[tick,tick+elapsed])
             if grouped:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
             if spot and start:steps[-1]['native']=e.native;e.native=[]
             if trial and not full and start:
@@ -220,5 +228,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode_name',choices=('ordinary','learned','full','learned-prompt-union','decode-serial','decode-queue','decode-full',*DEV_ARMS))
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
-    p.add_argument('catalog');p.add_argument('--down-ring',type=Path);a=p.parse_args()
+    p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
