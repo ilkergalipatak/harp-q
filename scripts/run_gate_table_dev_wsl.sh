@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # One newly created no-swap scope per arm; hide all unrelated data under ROOT.
 set -euo pipefail
+cross=()
+if [[ "${1:-}" == --cross ]]; then
+  cross=("$2" "$3" "$4"); shift 4
+fi
 (( $# >= 11 )) || exit 2
 r=$1; src=$2; out=$3; arm=$4; py=$5; panel=$6; model=$7; original=$8; crc=$9
 maps=${10}; mc1=${11}; shift 11
@@ -12,6 +16,10 @@ case "$arm:$#" in
   table:4) sources+=("$1" "$2" "$3"); extra+=(--fit "$1" --overlay "$2" --witness "$3" --pin "$4");;
   *) exit 2;;
 esac
+if (( ${#cross[@]} )); then
+  sources+=("${cross[1]}"); extra+=(--cross "${cross[0]}" --roster "${cross[1]}")
+  if [[ ${cross[2]} != - ]]; then sources+=("${cross[2]}"); extra+=(--tapes "${cross[2]}"); fi
+fi
 mkdir -m700 "$out" "$out/tmp"
 export TMPDIR="$out/tmp" PYTHONPATH="$src/src:$src/scripts" PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8

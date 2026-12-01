@@ -25,10 +25,11 @@ WITNESS = '7748817699a0d9f234dc767939963d28d3d1705a330e165de75f4f360ae382c0'
 PAGE = '70c82fdac15bad046375d35720810490a054107822db6b2b3df442a984e75372'
 
 
-def worker(a, ledger):
+def worker(a, ledger, route_hook=None):
     class GateW6(Cells):
         def __init__(self, packs, idx, crc):
             super().__init__(packs,idx,crc)
+            if route_hook is not None:self.route_tape=route_hook
             root=a.packs
             gates={n:idx[n] for n in GATES}
             if a.arm!='original':
@@ -73,14 +74,27 @@ def run(a):
     for k,v in dict(mode='cells',role='down',cellpin=PACK,phase_policy='micro',external=None,
                     selector_check=None,route_source=None,external_targets=False).items():setattr(a,k,v)
     ledger={}
-    with wsl.gpu_lock(GPU):score(a,worker(a,ledger))
+    hook=None;experiment={}
+    if getattr(a,'cross',None) is not None:
+        from harpq.gate_route_cross import CELLS,PACK as CROSS_PACK,ROSTER,RouteTape
+        if f'{a.arm}-{a.cross}' not in CELLS or (a.arm=='table' and a.pin!=CROSS_PACK):
+            raise ValueError('unregistered route cross')
+        capture=a.arm==a.cross
+        if capture!=(a.tapes is None):raise ValueError('wrong tape source')
+        directory=a.out/'tapes' if capture else a.tapes
+        if capture:directory.mkdir()
+        hashes=json.loads(bound_bytes(a.roster,ROSTER,8192))[a.cross]
+        hook=RouteTape(directory,hashes,capture)
+        experiment=dict(route=a.cross,roster=ROSTER)
+    with wsl.gpu_lock(GPU):score(a,worker(a,ledger,hook))
+    if hook is not None and hook.count!=32:raise ValueError('missing crossed layer')
     raw=a.out/'result.json'
     with raw.open() as f: v=json.load(f)
     if (list(ledger)!=[f'model.layers.{i}.mlp.gate_proj' for i in range(32)] or
         v['batches'][0]['dense_file_bytes']!=5396496384+32*(46333952-31195136) or
         any(z[2]!=(4096 if a.arm=='table' else 0) for z in ledger.values())):
         raise ValueError('incomplete development traversal')
-    write(a.out/'admission.json',dict(arm=a.arm,raw=sha256_file(raw),gates=ledger,
+    write(a.out/'admission.json',dict(**experiment,arm=a.arm,raw=sha256_file(raw),gates=ledger,
         gate_stage_file=sum(z[0] for z in ledger.values()),table_file=max(z[2] for z in ledger.values()),
         gate_manifest={'original':MANIFEST,'anchor':FIT,'table':a.pin}[a.arm]))
 
@@ -91,4 +105,6 @@ if __name__=='__main__':
     for k in ('panel','model','packs','crc','maps','cellroot','out'):p.add_argument(k,type=Path)
     for k in ('fit','overlay','witness'):p.add_argument('--'+k,type=Path)
     p.add_argument('--pin')
+    p.add_argument('--cross',choices=('original','anchor','table'))
+    p.add_argument('--roster',type=Path);p.add_argument('--tapes',type=Path)
     run(p.parse_args())
