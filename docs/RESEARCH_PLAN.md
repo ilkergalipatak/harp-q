@@ -8,6 +8,17 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
 
+At 64 positions the [expanded Granite verification](GRANITE_FULL64_AHEAD.md)
+found that correct generated IDs can conceal wrong full logits and expert
+routes. The original four workers failed and were never timed. The first
+divergence was isolated to a single gate coefficient. Qualify the corrected
+worker against the frozen oracle on both caps and both fetch modes before
+revisiting clocks; test the unseen-at-64 requests separately. On the
+classic Transformer, the [first-step Marian band](MARIAN_SENTENCE_BAND.md)
+screen failed on development traces (460 vs 427 disagreements); no WMT run
+or quality claim for that rule. Neither result changes the dense Mistral
+throughput/latency tradeoff or its external quality gate.
+
 At [post-first-token arrival](GRANITE_STAGGERED.md) Granite saved real
 file/H2D bytes in both budgets, but wide throughput lost in one order
 and mean/p95 ongoing ITL rose. For a single request, [certified-reader

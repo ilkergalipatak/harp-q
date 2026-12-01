@@ -96,3 +96,12 @@ admissions without clocks; additionally require the two repeated warmup
 oracle histories to match their original 64-position captures. Use the
 same compiled executables as the ten-request regression run. A passing
 confirmation does not change the roster for the separately registered clocks.
+
+Reproduce the original negative result using the [pinned manifest](evidence/granite-full64-ahead.sha256):
+run `scripts/audit_granite_full64_ahead.py STUDY COMMON_SHA QUAL_SHA` and
+`scripts/granite_long_boundary.py STUDY STUDY/boundary-v2 --audit PERIOD_SHA`
+with `PYTHONPATH=src:scripts`. Both return the identical archived WSL JSON
+on independent Mac replay. The small `gate-cause.json` came from a separate
+GPU-only intervention after the portable archive was sealed (it is not in
+that tarball). `scripts/granite_gate_cause.py STUDY` reproduces it on GPU 0
+with the locally pinned publisher assets and the 6-GiB oracle scope.
