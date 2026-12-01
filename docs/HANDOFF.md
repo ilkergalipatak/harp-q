@@ -11,8 +11,11 @@ caps. Use `fused-v1/verified.json`; portable pins are in the study.
 Full 32-block `full-free4-v1`: four generated IDs per source matched at
 both caps, and no selected page changed. WikiText position 0/layer 20
 exchanged ranks 32/33; strict ordered gate **failed**. Do not clock or
-expand the physical panel. Replay the pinned full report; the registered
-diagnostic is limited to two positions of that layer.
+expand the physical panel. The follow-ups reproduced the parent outputs:
+the WikiText rank change occurs inside the dense oracle at width 19;
+against first-issued dense decisions both physical sources matched all
+1,216 ordered decisions. See `rank-v1` and `issued-v1`, then register
+any prospective independent replication separately.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

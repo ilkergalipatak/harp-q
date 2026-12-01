@@ -266,3 +266,29 @@ separate 19-position tape to the already sealed physical runs and to the
 oracle's own final 19-position history, across all 32 layers. Keep the
 original primary failed even if this exploratory comparison passes.
 No second physical workload, no timing gate or speed claim.
+
+**Secondary result.** Both fresh oracles reproduced their previous final
+logits and choices bit-for-bit. Against the reference at the moment the
+position was first processed, the physical worker matched all 608 ordered
+decisions per source (1,216 distinct decisions across sources), selected
+sets and greedy predictions. Peak absolute / row-relative score errors
+were 4.20e−5 / 1.51e−6 for WikiText and 6.25e−5 / 4.18e−6 for Shakespeare.
+The only ordered change between the oracle's initial decisions and its
+own final-history recomputation was WikiText (0,20). This explains the
+failed primary on these two prompts; it does not retroactively pass it.
+Do not run clocks or claim generalization on that basis.
+
+Reproduce the isolated experiment with `scripts/launch_qcompact.py
+down-free4 … --down-study DOWN_STUDY --quality-panels WIKI_IDS PLAY_IDS`.
+Separate new output directories and `--mc1-rank-witness` /
+`--mc1-live-rows` enable only the registered diagnostic workers. The
+offline auditors are `scripts/audit_free_rank_witness.py … --mc1-down`
+(add `--cross-on-gpu` only on admitted GPU 0) and
+`scripts/audit_down_issued.py ISSUED_STUDY RECEIPTS_SHA`.
+
+**Next decision.** Keep both reference definitions visible. Test their
+repeatability prospectively on a separate small fixed pair (not used
+in the MC1 rank investigation), same precision, request length and
+hardware. Do not use an old version's timing or choose a new pair after
+seeing its ranks. This would be a new systems qualification, not a
+rescoring of the primary result or authorization for a large panel.

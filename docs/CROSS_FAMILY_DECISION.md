@@ -17,7 +17,12 @@ iyileştirme paketlerinin kodlaması değişti; bayt bütçesi aynı kaldı.
 karşı iyileşme hem de Q4_K_M'ye karşı %1 kalite marjı koşulunu geçti.
 Q4'e göre tek yönlü üst sınırlar WikiText'te +%0,030, Shakespeare'de
 −%0,353. WikiText'te Q4'ten üstünlük kanıtlanmadı. Aynı adayın tam
-modelde eş-bütçeli gecikmesi henüz ölçülmedi.
+modelde eş-bütçeli gecikmesi henüz ölçülmedi. İki istemde de dört token
+ve fiziksel olarak seçilen paketlerin tamamı referansla eşleşti. Son
+geçmişi baştan hesaplayan referans, WikiText'te kendi ilk sırasını bir
+kez değiştirdi; birincil sıralama şartı bu yüzden başarısız. Kararın
+verildiği andaki referansla 1.216/1.216 sıra eşleşti. Bu ikincil
+tanı aynı iki istem hakkındadır, bağımsız bir hız deneyi değildir.
 
 **Önceki aday:** Mistral'de ilk 16 tokenla iki yerleşim arasından seçim,
 geliştirmedeki kazanımı iki kaynağa taşımadı. Q4_K_M'ye karşı tek yönlü

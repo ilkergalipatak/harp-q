@@ -46,8 +46,11 @@ Its direct-file/pinned-RAM/fused-GPU down projection now matches the CPU
 oracle on two trained layers at every prefix and on both host caps.
 The **whole model** then reproduced four greedy tokens per source and
 exact cross-cap outputs. One intra-set rank exchange on WikiText failed
-the strict gate. Isolate the position-0/layer-20 permutation; no external
-clock, no weaker success criterion. The previously excluded Shakespeare
+the strict gate. The isolated permutation reproduces within the dense
+oracle's own final-history recomputation; the two sources' physical
+decisions matched their first-issued dense ranks. A separate prospective
+replication is needed; no external clock or weaker primary criterion.
+The previously excluded Shakespeare
 cohort is now conditionally feasible, not physically validated.
 For MoE, the new [per-request coverage ledger](GRANITE_REQUEST_COVERAGE.md)
 separates the token's sparse selection from a 64-position request's

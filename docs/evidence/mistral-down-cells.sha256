@@ -36,3 +36,14 @@ e081dc31901ad907a8424d288e424179d72423cfbc58dfc11e9650f0931f1fc4  fused-v1/cap-4
 1cf08b013f34ff0ec704d7062a1e6c9761ada255b9d2dea56bdb8056e879d793  full-free4-v1/cohort.tgz
 bd94f0d83c5a0860a43b5585ebcbd53b09f76822a10dbb439ee189a618a72227  full-free4-v1/cohort.json
 4196b9141d4971c098b93740383da180e5647dbe7c974318bf74ecdc2784fca7  full-free4-v1/replay.tgz
+f87267bbe7d4af4b4f3ac612bdf52ea1b617ec4c723e7b464dea4ff551f602b8  full-free4-v1/rank-v1/source.tgz
+3e5b7b571c9df34fa0419cda5dd55ee2daf6aa06802177c2bcf4b04a2938a5b0  full-free4-v1/rank-v1/audit.tgz
+ff8acd43903dd13cc0a52414c546f7c87f7797614a424b4d02e41b0afd2a305c  full-free4-v1/rank-v1/receipts.sha256
+db245605cc2792d67b885c00638d94d6b7ce0fb063c01f468b820a2e48283f29  full-free4-v1/rank-v1/verified.json
+6d84d69ccdc314288d47dc3bce0a587ea4eef024e827d540cbf3ab7dc584a5d7  full-free4-v1/rank-v1/crossed.json
+725871d5269ef6193efa84eb52657f9fdaf1b722b40cca36cab5c45ab4f5b777  full-free4-v1/rank-v1/replay.tgz
+7f009e44b33b0faf8bae3e3ee2aef0e3864c7905ea9770855ea54f4d72349b43  full-free4-v1/issued-v1/source.tgz
+f7eb88b8768ee915a9646b12713a9bfff7ffa9c2a15c5d2407df0de4fd0ef6cc  full-free4-v1/issued-v1/audit.tgz
+54eaaab6d4830d62dde4bf2618ffe2185952c17db90875c2e181eab3558c6822  full-free4-v1/issued-v1/receipts.sha256
+e92552eeab91f4884001164c542178ddf74c1a9bf97e780a1eddbb2c589850ca  full-free4-v1/issued-v1/verified.json
+66b9319bbe191d9ea23abdc7a0b9c2f904646c4fd0a8c7ee0faeed73a52a746f  full-free4-v1/issued-v1/replay.tgz
