@@ -132,3 +132,16 @@ outputs independently. Before a new language run require ≥5% oracle
 reduction vs energy, ≥25% recovery of that gap by the proxy, ≥8/12
 sentence wins vs energy and pooled improvement vs fixed. This is a
 counterfactual on the *old* trajectory, not a corrected model rollout.
+
+**Result: do not promote this selector.** A CPU-only WSL replay, 1 GiB
+host cap, no GPU device, using the authenticated earlier GPU inputs.
+The model/outputs were not regenerated. On 606 layer-position choices
+the oracle disagreed with energy on 206, but total squared error fell
+only **0.669%** (10,703.46 → 10,631.89). The fitted proxy changed 56
+choices and **raised** squared error 1.651% to 10,880.22. It beat fixed
+(11,369.87), but won against energy on only 1/12 sentences and recovered
+−246.99% of the available gap. No new WMT language or timing run for
+this proxy. Do not interpret these squared errors as translation quality.
+Replay `scripts/screen_marian_choice.py replay RAW_JSON RAW_SHA`; local
+weight proxy bound: `scripts/fit_marian_local_parent.py gain-screen FIT_DIR
+FIT_RAW_SHA`. Source `8fa656b`, [seals](evidence/rank-budget-marian-choice.sha256).

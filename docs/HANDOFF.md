@@ -1,6 +1,23 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)
+passed: two development prompts × two real no-swap host caps. Q and E
+produced identical logits/ranks/greedy histories and warm byte bills;
+early scheduling cut mean 14.35–16.78%, p95 14.55–20.66%. At the same
+GPU cap, 2→4 GiB RAM cut selected-path guest-file bytes/token 47.62%;
+weight H2D did not fall. Do not extrapolate this internal speed benefit
+to llama.cpp, full-upper, cold launch or language quality. The supervisor
+hashes 470,155,264 sidecar bytes before the timed worker. Next WSL
+engineering check: separate package-install verification from cold
+request admission, prove selected integrity/fallback and measure launch
+through first token, before making any cold-start comparison. Closed
+67-document reserve stays closed. No active GPU worker. Study
+`rank-budget-v1`; raw replays matched on Mac.
+The [Marian same-input selector screen](MARIAN_LOCAL_PARENT.md) failed:
+at most 0.669% exact local error reduction on this activation tape, and
+the gain-weighted policy **increased** error. No WMT or timing escalation.
+
 The [early down-rank handoff](MISTRAL_RANK_OVERLAP.md) passed its fixed
 short-history speed gate: same requests and score bits, mean −13.43% to
 −15.99% and p95 −19.90% to −21.17% vs the original queue across three
@@ -13,8 +30,7 @@ Opt-in `--early-down-rank` does not select future weights or increase the
 GPU cap. Three integrated WSL runs matched 4,864,000 logits, actual bands
 and bytes against their own controls, including two different 48-step
 decode suffixes. All three studies replayed on Mac. Keep publication
-documents closed. Next: matched longer-history clocks and physical 4 GiB
-host admission; the forecast is not a real second-budget time. No live job.
+documents closed. Its predicted second-budget bytes are now tested above.
 The [incremental Mistral transfer check](MISTRAL_FALLBACK_STREAM_TRANSFER.md)
 is complete: four full-model sessions, two preselected windows, 96 paired
 decode targets. The streamed effect reproduced the dense oracle (gap
