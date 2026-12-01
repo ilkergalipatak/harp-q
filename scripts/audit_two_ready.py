@@ -5,22 +5,21 @@ import numpy as np
 from audit_micro_teacher import archive,check_queue,ledger,position_queue,read,require,verify_scope
 from audit_micro_wire import GPU,MAP,MANIFEST,FIT,verify_admission
 from harpq.lazy_experts import bound_bytes
-from harpq.micro_generation import registered_prompt
 from harpq.qsmall import admission_limits
-from harpq.two_ready import Lanes,encode_pair,event_clock,mandatory_tables,require_qualification,schedule
-
-FREE='749f7c255d253e6c6af7070c9b77b224572849f5fe8ac41153ad73a22447b349'
+from harpq.two_ready import Lanes,encode_pair,event_clock,mandatory_tables,pair_reference,require_qualification,schedule
 
 
-def report(root,study,pin,gate=None):
+def report(root,study,pin,gate=None,systems_history=None):
     clock=gate is not None
-    if clock:require_qualification(read(root/'two-ready-v2/result.json',gate))
-    old=root/'free16-v1';ref=read(old/'verified.json',FREE);prior=ledger(old/'receipts.sha256',ref['ledger'])
+    old,ref,inputs,history=pair_reference(root,systems_history)
+    if clock:
+        qual=root/('two-ready-systems-v1' if systems_history else 'two-ready-v2')
+        require_qualification(read(qual/'result.json',gate),prior=history)
+    prior=ledger(old/'receipts.sha256',ref['ledger'])
     receipts=ledger(study/'receipts.sha256',pin);jobs=schedule(clock)
     tags=[f'g{g}-p{j}-{p}' for j,(g,p,_) in enumerate(jobs)]
     require(set(receipts)=={t+'/'+s+'.json' for t in tags for s in ('scope-start','scope-end','stream','result')})
-    keys=['wiki','play'];inputs={k:registered_prompt(path/'panels/ids.npy',k) for k,path in
-                                 zip(keys,(root,root/'second-source-score-v1'),strict=True)}
+    keys=['wiki','play']
     periods={};previous=0;seen=set()
     for (g,policy,rev),tag in zip(jobs,tags,strict=True):
         d=study/tag;order=keys[::-1] if rev else keys;raw=[inputs[k] for k in order];wire=encode_pair(raw)
@@ -82,11 +81,11 @@ def report(root,study,pin,gate=None):
             timing={k:v for k,v in tm.items() if k!='tokens'} if clock else None)
     passed=all(all(v['exact']) for v in periods.values())
     from harpq.two_ready_stats import compare_clock
-    return dict(ledger=pin,prior=FREE,gate=gate,clock=clock,periods=periods,passed=passed,
+    return dict(ledger=pin,prior=history,gate=gate,clock=clock,periods=periods,passed=passed,
                 comparison=compare_clock(periods) if clock and passed else None)
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('study',type=Path)
-    p.add_argument('pin');p.add_argument('--gate');a=p.parse_args()
+    p.add_argument('pin');p.add_argument('--gate');p.add_argument('--systems-history');a=p.parse_args()
     print(json.dumps(report(**vars(a)),allow_nan=False,sort_keys=True))

@@ -51,6 +51,8 @@ def launch(a):
     if prefix_only and not teacher:raise ValueError("prefix-only is a teacher64 oracle diagnostic")
     free=a.mode=="free16"
     pair=getattr(a,'two_ready',None)
+    systems_history=getattr(a,'systems_history',None)
+    if systems_history is not None and not pair:raise ValueError('systems history is for two-ready only')
     new_pair=None
     if getattr(a,'systems_replication',False):
         if not free or pair or not a.quality_panels or a.cold_fixture:
@@ -60,18 +62,19 @@ def launch(a):
     if pair and (not free or a.cold_fixture or prefix_only):raise ValueError('two requests require registered free16')
     if pair:
         from harpq.layer_replay import verify_replication_env
-        from harpq.two_ready import encode_pair,schedule
-        from harpq.micro_generation import registered_prompt
+        from harpq.two_ready import encode_pair,pair_reference,schedule
         verify_replication_env(os.environ)
-        pair_prompts=[registered_prompt(path,k) for path,k in zip(a.quality_panels,('wiki','play'),strict=True)]
-        prev=a.quality_panels[0].parents[1]/'free16-v1/verified.json'
-        if not json.loads(bound_bytes(prev,'749f7c255d253e6c6af7070c9b77b224572849f5fe8ac41153ad73a22447b349',1<<20))['passed']:
-            raise ValueError('unqualified serial histories')
+        if not a.quality_panels:raise ValueError('two-ready requires its sealed panels')
+        root=a.quality_panels[0].parents[1]
+        if list(a.quality_panels)!=[root/'panels/ids.npy',root/'second-source-score-v1/panels/ids.npy']:
+            raise ValueError('two-ready requires the two registered panel paths')
+        _,_,prompts,prior=pair_reference(root,systems_history)
+        pair_prompts=[prompts[k] for k in ('wiki','play')]
         if pair=='clock':
             if not a.pair_gate:raise ValueError('two-ready clock requires qualified result')
             path,pin=a.pair_gate
             from harpq.two_ready import require_qualification
-            require_qualification(json.loads(bound_bytes(Path(path),pin,1<<20)))
+            require_qualification(json.loads(bound_bytes(Path(path),pin,1<<20)),prior=prior)
     if (teacher or free)!=bool(getattr(a,"quality_panels",None)):raise ValueError("sealed panels required for teacher64/free16 only")
     client=a.mode in ("layer-client-identity","layer-client-cap")
     fixture=a.cold_fixture
@@ -273,6 +276,7 @@ if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16"))
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
+    p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")
     p.add_argument("--systems-replication",action="store_true",help="use the fixed second single-request systems pair")
     p.add_argument("--pair-gate",nargs=2,metavar=('RESULT','SHA256'))
     p.add_argument("--oracle-prefix-only",action="store_true")

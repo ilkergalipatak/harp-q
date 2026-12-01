@@ -3,6 +3,39 @@ from harpq.two_ready import decode_pair,encode_pair,Lanes,schedule,event_clock,r
 
 
 class TwoReady(unittest.TestCase):
+    @staticmethod
+    def systems_history():
+        rows={}
+        for k in ('wiki','play'):
+            common=dict(tokens=[7]*16,positions=31,stop='horizon')
+            rows['g4-oracle-'+k]=common.copy()
+            for cap in (2,4):
+                rows[f'g{cap}-physical-{k}']=dict(**common,full_pass=True,
+                    strict_common=dict(passed=True,rank_differences=0))
+        return dict(passed=True,systems_replication={'wiki':1,'play':2},
+                    physical_exact={'wiki':True,'play':True},periods=rows)
+
+    def test_two_ready_admission_rejects_wrong_pair_early_stop_and_rank_change(self):
+        from harpq.two_ready import require_systems_history
+        require_systems_history(self.systems_history())
+        at_limit=self.systems_history()
+        for tag,row in at_limit['periods'].items():
+            if tag.endswith('wiki'):
+                row['tokens']=[7]*15+[2];row['stop']='eos'
+        require_systems_history(at_limit)
+        for path,value in [(('systems_replication','play'),128),(('physical_exact','wiki'),False),
+                           (('periods','g4-oracle-play','stop'),'eos'),
+                           (('periods','g2-physical-play','strict_common','rank_differences'),1),
+                           (('periods','g4-physical-play','tokens'),[8]*16)]:
+            r=self.systems_history();v=r
+            for key in path[:-1]:v=v[key]
+            v[path[-1]]=value
+            with self.assertRaises(ValueError):require_systems_history(r)
+        q=dict(passed=True,clock=False,prior='older',periods={
+            f'g{g}-p{j}-{p}':dict(tokens=32,exact=[True,True]) for j,(g,p,_) in enumerate(schedule(False))})
+        require_qualification(q,prior='older')
+        with self.assertRaises(ValueError):require_qualification(q,prior='newer')
+
     def test_future_tokens_and_duplicate_prompts_rejected(self):
         a,b=list(range(16)),list(range(20,36))
         self.assertEqual(decode_pair(encode_pair([a,b])),[a,b])

@@ -61,9 +61,49 @@ def event_clock(request,events,policy,launch):
                 completion_ns=[v[-1]-ready for v in arrivals],itl_ns=[[b-a for a,b in zip(v,v[1:])] for v in arrivals])
 
 
-def require_qualification(r):
+def require_systems_history(r):
+    keys=('wiki','play')
+    periods=r.get('periods',{})
+    tags={s+k for s in ('g4-oracle-','g2-physical-','g4-physical-') for k in keys}
+    if (r.get('passed') is not True or r.get('systems_replication')!={'wiki':1,'play':2}
+            or r.get('physical_exact')!={k:True for k in keys} or set(periods)!=tags):
+        raise ValueError('need the exact six-scope systems cohort')
+    for key in keys:
+        oracle=periods['g4-oracle-'+key]
+        for role in ('g4-oracle-','g2-physical-','g4-physical-'):
+            row=periods[role+key]
+            if (row['positions']!=31 or len(row['tokens'])!=16 or row['tokens']!=oracle['tokens']
+                    or 2 in row['tokens'][:-1] or row['stop']!=('eos' if row['tokens'][-1]==2 else 'horizon')):
+                raise ValueError('the matched 16-emission service cohort did not qualify')
+            if role!='g4-oracle-':
+                proof=row['strict_common']
+                if not (row['full_pass'] and proof['passed'] and proof['rank_differences']==0):
+                    raise ValueError('page ordering or numerical qualification failed')
+
+
+def pair_reference(root,systems_pin=None):
+    from .lazy_experts import bound_bytes
+    from .micro_generation import load_systems_pair,registered_prompt
+    paths=[root/'panels/ids.npy',root/'second-source-score-v1/panels/ids.npy']
+    if systems_pin is None:
+        pin='749f7c255d253e6c6af7070c9b77b224572849f5fe8ac41153ad73a22447b349'
+        d=root/'free16-v1'
+        ref=json.loads(bound_bytes(d/'verified.json',pin,1<<20))
+        if ref['passed'] is not True:raise ValueError('unqualified original isolated cohort')
+        prompts={k:registered_prompt(path,k) for k,path in zip(('wiki','play'),paths,strict=True)}
+    else:
+        pin=systems_pin
+        d=root/'free16-systems-v1'
+        ref=json.loads(bound_bytes(d/'ordered/verified.json',pin,1<<20))
+        require_systems_history(ref)
+        prompts=load_systems_pair(*paths)
+    return d,ref,prompts,pin
+
+
+def require_qualification(r,*,prior=None):
     tags={f'g{g}-p{j}-{a}' for j,(g,a,_) in enumerate(schedule(False))}
-    if (r.get('clock') is not False or r.get('passed') is not True or set(r.get('periods',{}))!=tags or
+    if ((prior is not None and r.get('prior')!=prior) or r.get('clock') is not False
+            or r.get('passed') is not True or set(r.get('periods',{}))!=tags or
             any(v.get('exact')!=[True,True] or v.get('tokens')!=32 for v in r['periods'].values())):
         raise ValueError('four bit-exact two-request scopes required')
 
