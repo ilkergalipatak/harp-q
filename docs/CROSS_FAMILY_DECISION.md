@@ -13,6 +13,15 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 
 ## İki hazır istek: mimariler arası sınır
 
+**Tek istek için en güçlü ölçüm farklı bir mekanizmadan geliyor.**
+[Granite'in 64 konumlu deneyinde](GRANITE_FULL64_AHEAD.md) yönlendiricinin
+zaten seçtiği sıradaki uzmanın dosya okumasını mevcut hesapla örtüştürmek,
+aynı baytları ve aynı çıktıları koruyarak iki bütçede ortalama token adımı
+gecikmesini %24,94 / %21,51 düşürdü. Buna karşılık, [yalnız ilk 16 tokenla
+bellekteki uzmanları değiştirmek](GRANITE_PROMPT_SLOTS.md) dört koşulun
+hiçbirinde %5 dosya tasarrufuna ulaşmadı. Ne bu simülasyon ne de tek GPU'daki
+ölçüm Mistral veya Marian için aynı sonucu gösterir.
+
 Bu soru tek kullanıcının token gecikmesinden farklı: aynı anda hazır iki
 istek aynı fiziksel ağırlık önekini istiyorsa, ikinci kopyayı okumamak
 toplam üretimi artırıyor mu?

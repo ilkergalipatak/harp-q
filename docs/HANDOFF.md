@@ -17,14 +17,17 @@ failed its development screen; do not open WMT or a GPU trial for that rule.
 The first test wrapper took a lock also required by 14 tests and was
 rejected without starting clocks. With each test retaining its own GPU
 guard, WSL 1,245/1,245 passed; Mac has 30 explicit Python skips and 15/35
-native tests executed. `harpq-granite-gate8-clock-r2` **started** the
-eight registered GPU-0 clocks only after independently replaying both
-qualifications and checking the boot. Do not report timing until the final
-audit. Do not run competing WSL workloads or copy raw archives during the
-clocks. After the final period, transfer the confirmation and clock evidence
-and replay on Mac; the original repair qualification already replayed. Inspect
-`result.sha256` in each study and `clock-result.sha256` in the repair
-directory; do not restart completed or partially completed periods in place.
+native tests executed at admission. Eight registered GPU-0 clocks finished
+in one boot after independently replaying both qualifications: mean ongoing
+step −24.94% / −21.51%, p95 −26.60% / −24.59%, exact scores, routes and
+guest traffic, unchanged tracked device peaks. Mac reproduced the primary
+and all three position bins from the sealed files. Archive
+`full64-gate8-repair-v1/clock-portable-v1`; use the [clock pins](evidence/granite-full64-clock.sha256).
+[Prompt-conditioned slot placement](GRANITE_PROMPT_SLOTS.md) failed all four
+trace gates; keep the serving map. The [new Mistral systems pair](MISTRAL_FREE16_REPLICATION.md)
+uses only pre-existing stratum-0 windows; six separate GPU-0 processes in
+`qconfirm.935ocF/free16-systems-v1`. Do not redirect to native Ubuntu or
+restart completed periods in place.
 
 The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected
 qualifications and eight separate clocks. Exact single-request score/rank

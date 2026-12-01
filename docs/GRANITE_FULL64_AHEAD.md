@@ -173,3 +173,42 @@ adjacent mean ratios and the pooled p95 ratio are below one in each third
 at both budgets. No causal interpretation of position (routes and histories
 change too), no extrapolation beyond position 63, and no rescue of a failed
 primary criterion.
+
+## Eight counterbalanced clocks: both 64-position latency gates passed
+
+On the WSL2/ext4 RTX 4090 above, eight fresh processes finished in one
+boot. The numbers below are milliseconds per ongoing host-observed decoder
+step, not time to the first token. Within each cap/mode there were two
+periods of eight scored prompts × 48 steps after two excluded warmups.
+The paired uncertainty resamples **eight prompts**, not 3,072 independent texts.
+
+| Host / tracked GPU cap (MiB) | Mean serial → ahead (ms) | p95 serial → ahead (ms) | Adjacent mean A/S, both orders | Upper 95% paired mean A/S | Prompt wins |
+|---|---:|---:|---:|---:|---:|
+| 224 / 288 | 253.74 → 190.45 (−24.94%) | 276.18 → 202.71 (−26.60%) | 0.7509 / 0.7502 | 0.7524 | 8/8 |
+| 384 / 320 | 222.87 → 174.93 (−21.51%) | 247.69 → 186.77 (−24.59%) | 0.7884 / 0.7814 | 0.7886 | 8/8 |
+
+Each period reproduced 640/640 full score rows and 15,360/15,360 ordered
+layer routes, the same eligible submissions/consumptions and the exact
+per-cap continuation read counts, file/H2D bytes and tracked GPU peaks in
+the **same-roster repair** table. Tight host peak was 234,881,024 B in
+all four periods; wide peaks were 386,330,624–389,103,616 B across the
+four. Advance only the next expert already selected by the current layer;
+this is a reduction in exposed waiting, **not** a reduction in SSD bytes
+or total WDDM memory. Shared weights stay resident and active KV stays on GPU.
+
+The secondary position split also passed. Each cell has 256 observations
+per mode, and all eight prompt means improved in each cell.
+
+| Continuation input position | Tight mean / p95 A/S | Tight adjacent mean A/S | Wide mean / p95 A/S | Wide adjacent mean A/S |
+|---|---:|---:|---:|---:|
+| 16–31 | 0.750 / 0.738 | 0.754 / 0.745 | 0.786 / 0.759 | 0.788 / 0.784 |
+| 32–47 | 0.750 / 0.735 | 0.748 / 0.751 | 0.777 / 0.741 | 0.778 / 0.775 |
+| 48–63 | 0.752 / 0.728 | 0.751 / 0.754 | 0.792 / 0.769 | 0.798 / 0.785 |
+
+Use the [clock digests](evidence/granite-full64-clock.sha256) with
+`scripts/audit_granite_full64_ahead.py STUDY COMMON_SHA QUAL_SHA --clock CLOCK_SHA`
+and `scripts/granite_long_clock_thirds.py STUDY CLOCK_RESULT_MANIFEST_SHA`.
+Mac checked the archive contents and independently reproduced both WSL JSON
+reports byte-for-byte. No model or GPU clock was run on Mac. This is an
+internal serial/overlap comparison on a fixed short workload, not a BF16
+quality test, an external-engine comparison or a result beyond position 63.

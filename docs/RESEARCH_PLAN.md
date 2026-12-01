@@ -11,9 +11,13 @@ on-demand packet mechanism. Do not infer a universal quality or latency win.
 At 64 positions the [expanded Granite verification](GRANITE_FULL64_AHEAD.md)
 found that correct generated IDs can conceal wrong full logits and expert
 routes. The original four workers failed and were never timed. The first
-divergence was isolated to a single gate coefficient. Qualify the corrected
-worker against the frozen oracle on both caps and both fetch modes before
-revisiting clocks; test the unseen-at-64 requests separately. On the
+divergence was isolated to a single gate coefficient. The corrected worker
+matched the frozen oracle on 18 distinct requests at both caps and both
+fetch modes. Eight counterbalanced GPU-0 clocks then found **24.94% /
+21.51% lower mean** and **26.60% / 24.59% lower p95** ongoing step time
+at unchanged guest file and H2D bytes. In contrast, choosing retained
+expert slots once from the prompt [failed all four traffic gates](GRANITE_PROMPT_SLOTS.md);
+do not promote that placement policy. On the
 classic Transformer, the [first-step Marian band](MARIAN_SENTENCE_BAND.md)
 screen failed on development traces (460 vs 427 disagreements); no WMT run
 or quality claim for that rule. Neither result changes the dense Mistral
@@ -30,9 +34,9 @@ and physical expert traffic (mean −25.78% / −21.84%). Eight disjoint
 prompts replicated this (−24.96% / −21.10%). All 16 prompt means improved
 at both caps. The [dedicated counterbalanced crossover](GRANITE_BALANCED_CAPS.md)
 confirmed the small-ahead vs large-serial result on all four adjacent
-pairs, with lower actual peaks. Do not extend the claim to 64 positions:
-the [independent attention screen](GRANITE_CONTEXT64_ADMISSION.md) failed
-on late QK and AV products, before full-model timing. This is an internal
+pairs, with lower actual peaks. That specific cross-budget comparison
+was not timed at 64 positions. The [initial long attention screen](GRANITE_CONTEXT64_ADMISSION.md)
+failed before the later repairs and same-budget clocks above. This is an internal
 latency comparison, not improved perplexity or external speed parity.
 [Cross-family transfer](READ_AHEAD_TRANSFER.md) depends on when the next
 required data becomes known: on Marian's existing measured miss windows
