@@ -447,3 +447,37 @@ A prefix report deliberately has no clock eligibility. The complete
 report checks all 48 scopes; timing a prompt/cap requires both policy
 gates and bit-identical physical scores and ranks across caps per policy.
 Any excluded prompt/cap stays in the reported denominator.
+
+**First two prompts (12 of 48 scopes, not a broad result).** Shakespeare
+row 64 fixed-retain passed at both caps (max logit error 0.00003052).
+Dynamic-retain generated the same four tokens as its dense reference at
+both caps, yet failed numerical admission: max absolute 0.02207565
+(limit 0.003), max row-relative L2 0.00112036 (limit 0.0001). Of 19
+position/layer rank mismatches, two changed the set. At zero-based input
+position 8 the physical worker read band 81 instead of 172 at layer 20,
+and 75 instead of 398 at layer 21: eight different pages each. The other
+17 mismatches changed order only. The peak error was at position 8;
+the largest absolute error for the three incremental inputs was 0.00001240.
+This localizes the first observed page-set change, not the reason for a
+rank crossing. Exclude both Shakespeare row-64 cap pairs from clocks;
+do not redraw or relax the gate. WSL and Mac independently produced the
+same 12-scope report. Do not treat a successful clock on a qualified
+subset as latency for the excluded requests or as general fidelity.
+
+**Clock execution.** `scripts/finish_mc1_quarters_wsl.sh` indexes the
+48 completed scopes and calls the qualification auditor. Its physical
+clock launcher requires the SHA-256 of the full report and recomputes it
+before executing. Missing or zero admitted pairs cannot open clocks.
+If any qualify, run two counterbalanced fresh-process passes. For each
+source/cap report the mean of the two repeats *within each prompt*,
+then average prompts with equal weight. Report wins/compared and the
+qualified rows out of four; a one-token EOS has no decode interval.
+Compare file payload and submitted H2D, not inferred NAND/PCIe bytes;
+cold weight slots do not imply a cold filesystem or SSD. Rerun the
+clock audit with `scripts/audit_mc1_quarter_clock.py CLOCK QUAL MIDROOT
+CONFIRM LANG QUAL_SHA CLOCK_LEDGER_SHA SOURCE_SHA`.
+Environment: GPU 0 RTX 4090 (24,564 MiB reported), Windows driver
+610.88, PyTorch 2.7.1+cu126 / CUDA 12.6, WSL2 kernel
+6.6.87.2-microsoft-standard-WSL2, guest ext4, eight compute threads;
+one request per fresh process, 16 input IDs, horizon four, no warm-up
+forward, initialization excluded from READY-to-token intervals.

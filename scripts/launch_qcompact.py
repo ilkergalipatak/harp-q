@@ -58,6 +58,8 @@ def launch(a):
     selector=getattr(a,'mc1_selector',None)
     selector_clock=getattr(a,'mc1_selector_clock',None)
     quarters=getattr(a,'mc1_quarters',False)
+    quarter_clock=getattr(a,'mc1_quarter_clock',None)
+    if quarter_clock and not quarters:raise ValueError('quarter clocks require the registered eight prompts')
     if quarters:
         from harpq.mc1_quarter import cases,files
         from harpq.layer_replay import verify_replication_env
@@ -73,6 +75,15 @@ def launch(a):
             raise ValueError('unqualified selector weights')
         quarter_prompts=files(*a.quality_panels)
         quarter_jobs={t:(row,key,arm,role) for t,g,row,key,arm,role in cases()}
+        if quarter_clock:
+            from audit_mc1_quarter import audit
+            from harpq.mc1_quarter_clock import schedule as quarter_schedule
+            root=external/'physical-v1/quarters-v1'
+            proof=json.loads(bound_bytes(root/'verified.json',quarter_clock,1<<20))
+            if (not proof['eligible_pairs'] or proof!=audit(root,downroot/'replicate-midpoint-v1',
+                    a.quality_panels[0].parents[1],a.lang,proof['ledger'])):
+                raise ValueError('quarter clocks need a complete reproduced qualification')
+            quarter_jobs={t:(row,key,arm,'physical') for t,g,key,row,arm in quarter_schedule(proof['eligible_pairs'])}
     if selector or selector_clock:
         from harpq.mc1_physical_selector import QUALITY as SELECT_QUALITY, SCREEN, policy
         from harpq.layer_replay import verify_replication_env
@@ -418,6 +429,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--mc1-midpoint",action='store_true')
     p.add_argument("--mc1-quarters",action='store_true',help='separate eight-prompt selector qualification, no clocks')
+    p.add_argument("--mc1-quarter-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-selector-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))

@@ -67,7 +67,13 @@ before timing; no hybrid cutoff search. The new WSL study is
 completed scopes (WikiText row 64) matched their references at both
 caps, independently replayed on Mac. Check the existing launcher and
 scope receipts rather than launching a second copy. Partial reports
-do not admit clocks. [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
+do not admit clocks. At the 12-scope checkpoint Shakespeare row 64
+dynamic failed both caps despite matching all emitted IDs (19 rank
+differences, two true set changes); fixed passed both. Mac replayed
+this negative result too. A one-shot WSL follow-up waits on the original
+launcher, then gates fresh clocks on the complete independent audit.
+Check its live process and `followup.log` before starting any work on
+GPU 0. [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
