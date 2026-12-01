@@ -11,6 +11,17 @@ from harpq.granite_full64_ahead import cohort,clock_metrics
 
 
 class LongAheadTest(unittest.TestCase):
+    def test_position_thirds_do_not_hide_a_late_reversal_or_swap_arms(self):
+        from harpq.granite_full64_ahead import thirds
+        s=np.full((8,48),100000000,dtype="i8")
+        a=s.copy();a[:,:32]//=2;a[:,32:]*=2
+        for cap,cells in (("tight",[s,a,a,s]),("wide",[a,s,s,a])):
+            out=thirds(cells,cap)
+            self.assertEqual([w["mean_ratio"] for w in out["bins"]],[.5,.5,2.])
+            self.assertEqual([w["prompt_wins"] for w in out["bins"]],[8,8,0])
+            self.assertFalse(out["consistent"]);self.assertEqual(out["n_per_arm_per_bin"],256)
+        self.assertTrue(thirds([s,s//2,s//2,s],"tight")["consistent"])
+        with self.assertRaises(ValueError):thirds([s[:,:32]]*4,"tight")
     def test_negative_qualification_is_publishable_but_never_opens_a_clock(self):
         from audit_granite_full64_ahead import numerical_gate
         good=dict(exact_scores=640,ordered_layer_routes=15360,exact_consumed_ids=640,exact_argmax=640)

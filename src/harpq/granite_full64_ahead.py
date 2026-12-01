@@ -24,3 +24,12 @@ def clock_metrics(periods,budget):
     result["cluster_upper95"]=float(np.quantile(ahead[idx].sum(1)/serial[idx].sum(1),.95))
     result["steps_per_period"]=384
     return result
+
+
+def thirds(periods,budget):
+    x=np.asarray(periods);primary=compare(x,budget,steps=48)
+    bins=[compare(part,budget,steps=16) for part in np.split(x,3,axis=-1)]
+    if not np.allclose(np.mean([t["mean_ms"] for t in bins],axis=0),primary["mean_ms"],rtol=1e-12,atol=0):
+        raise ValueError("position strata do not reconstruct the primary arm means")
+    return dict(bins=bins,n_per_arm_per_bin=2*8*16,
+                consistent=all(max(r["adjacent_ratios"])<1 and r["p95_ratio"]<1 for r in bins))
