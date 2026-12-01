@@ -103,3 +103,25 @@ at **either** tested cap. No crossover was observed at 320 MiB. A
 320 MiB. The all-device and external baselines were not rerun here;
 these results do not rank model quality or infer speed. A matched warm
 TTFT/continuation comparison is needed before choosing a latency policy.
+
+## Registered warm latency comparison at both limits
+
+Clock only the two already qualified physical implementations. H is the
+three selective host slots; G is H plus demand-retained GPU block 1.
+Eight independent, nonoverlapping worker processes on the same RTX 4090:
+320-H,G then 336-G,H in canonical source order; 336-H,G then 320-G,H in
+reverse source order. Two canonical warm-ups per worker before its 256
+measured segments. Exclude setup and warm-ups from time/byte estimates;
+include them in verification. Use the existing monotonic host timestamp of
+each greedy emission, no full-vocabulary readback inside the clock.
+
+Primary gate: mean TTFT G/H ≤0.90 in **each** round at **both** caps,
+upper bound of the paired two-sided 95% document bootstrap ratio <1
+and pooled p95 no worse than H at each cap. Report p50 as well. Apply
+the same 5,000 document resamples (seed 620429) to continuation ms/token
+and total ms/source as descriptive endpoints. Do not claim a win if
+either cap misses; do not infer file latency from a device hit that also
+avoids host authentication. Receipts must match qualified token IDs,
+stops, bands, uploaded payloads and direct extents; H/G warm encoder
+reads must be 768/512 and uploads 1,536/1,280 per period. No other
+changes to caps, prompts, decoder, hardware or locks. No new downloads.
