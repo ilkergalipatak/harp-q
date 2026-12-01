@@ -10,10 +10,16 @@ if [[ ${10:-} == down ]]; then
   pin=${HARPQ_DOWN_CELL_PIN:?sealed down pack SHA-256 required}
   [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
   extra+=(--role down)
-  if [[ $# == 12 ]]; then
+  if [[ $# == 12 || $# == 13 ]]; then
     key=${11}; chunk=${12}
     [[ "$key" == wiki || "$key" == play ]] && [[ "$chunk" =~ ^[0-7]$ ]] || exit 2
     src="$study/external-v1/src"; out="$study/external-v1/$key-$chunk-$mode"
+    if [[ $# == 13 ]]; then
+      tag=${13}
+      [[ "$mode" == cells && ( "$tag" == fixed || ( "$chunk" == 0 && ( "$tag" == dynamic || "$tag" == repeat ) ) ) ]] || exit 2
+      sub="$study/static-mc1-v1/external-v1"; src="$sub/src"; out="$sub/$key-$chunk-$tag"
+      extra+=(--selector-check "$tag")
+    fi
     seal="$(dirname "$panel")/seal.json"; mounts+=("$seal" "$study/verified.json")
     extra+=(--external "$key" --chunk "$chunk" --seal "$seal" --admission "$study/verified.json")
     if [[ "$key" == play ]]; then extra+=(--second-seal "${HARPQ_SECOND_SEAL:?bound Shakespeare seal required}"); fi

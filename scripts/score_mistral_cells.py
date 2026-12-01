@@ -67,6 +67,12 @@ def score(a):
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
     pin=prompt_pins('dev')[0]
+    if a.selector_check:
+        from harpq.mc1_selector_contrast import arms,fixed_receipt
+        if not a.external or a.role!='down' or a.mode!='cells' or a.route_source:
+            raise ValueError('selector comparison is only for the sealed external MC1 down pack')
+        selected=arms(a.selector_check,a.chunk)
+    else:selected=('micro',) if a.route_source or a.external else ('staticmicro','micro')
     if a.external:
         qualified=json.loads(bound_bytes(a.admission,'ea40796c07756509ad7050829a7edba84661cd1a8668af14fc0ab66efcfd2d06',65536))
         if (a.role!='down' or a.route_source or (a.external=='play')!=bool(a.second_seal)
@@ -81,6 +87,8 @@ def score(a):
     e=Cells(a.packs,idx,native_checksum(a.crc));e.new={};e.sizes=[472]*32
     with np.load(BytesIO(bound_bytes(a.maps,MAP,2<<20)),allow_pickle=False) as z:
         for i,(p,s) in enumerate(zip(z['p'],z['s'],strict=True)):layout(p,s,14336,924);e.maps[i]=(p,s)
+    if a.selector_check:
+        fixed_plan={i:fixed_receipt(e.maps[i][1]) for i in range(32)}
     if a.mode=='cells':
         m=json.loads(bound_bytes(a.cellroot/'manifest.json',a.cellpin,65536))
         e.new=m['matrices'];e.cellroot=a.cellroot
@@ -100,7 +108,7 @@ def score(a):
     net,state,order,_,_=attach_model(a.model,idx,e);batches=[];windows={};down_plan={}
     if a.role=='down' and a.route_source:raise ValueError('up-only tape cannot be applied to down experiment')
     if a.route_source:e.route_tape=route_tape(a)
-    for arm in (('micro',) if a.route_source or a.external else ('staticmicro','micro')):
+    for arm in selected:
         e.reset();e.depths={};state.prefix=arm;state.names.clear()
         if a.role=='down':e.down_seen={}
         y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
@@ -108,12 +116,15 @@ def score(a):
                 y.logits.shape!=(64,64,32000) or e.read!=sum(sum(idx[n]['size'][:e.depths[n]]) for n in order)):
             raise ValueError('incomplete graph or unmatched bytes')
         windows[arm]=score_windows(y.logits,ids);del y
+        if a.selector_check and arm=='staticmicro' and e.selections!=fixed_plan:
+            raise ValueError('actual fixed band order, number of pages or extents differs from calibration')
         if a.role=='down':down_plan[arm]=down_levels(e.down_seen)
         batches.append(dict(arm=arm,calls=len(order),dense_file_bytes=e.read,selections=e.selections))
         print('completed',arm,flush=True)
     extra=dict(route_source=a.route_source,natural=CELL_SCORES[a.route_source]) if a.route_source else {}
     if a.role=='down':extra.update(role='down',down_depths=down_plan)
     if a.external:extra.update(external=a.external,chunk=a.chunk)
+    if a.selector_check:extra['selector_check']=a.selector_check
     write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))
@@ -127,6 +138,7 @@ if __name__=='__main__':
     p.add_argument('--external',choices=('wiki','play'));p.add_argument('--chunk',type=int,choices=range(8))
     p.add_argument('--seal',type=Path);p.add_argument('--second-seal')
     p.add_argument('--admission',type=Path)
+    p.add_argument('--selector-check',choices=('dynamic','fixed','repeat'))
     p.add_argument('--route-source',choices=('control','cells'));p.add_argument('--tapes',type=Path)
     p.add_argument('--natural',type=Path)
     with wsl.gpu_lock(GPU):score(p.parse_args())

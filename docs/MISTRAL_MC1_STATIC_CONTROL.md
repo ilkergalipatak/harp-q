@@ -60,3 +60,79 @@ using `scripts/audit_mc1_selector_development.py DOWN`.
 [Evidence](evidence/mistral-down-cells.sha256). The existing external
 study scored only the dynamic MC1 arm: the comparative result over
 both 512-window panels remains **open**.
+
+## How to reproduce the external control
+
+Use the original two sealed panels, original MC1 pack, layer depths and
+calibration map from the [external down experiment](MISTRAL_DOWN_CELLS.md).
+On the isolated GPU 0 WSL host set `HARPQ_DOWN_CELL_PIN` and
+`HARPQ_SECOND_SEAL` to the published pack and Shakespeare seal.
+`DOWN/static-mc1-v1/external-v1/src` is the frozen worker checkout.
+Each chunk contains 64 rows of 65 IDs (64 inputs and 64 shifted targets).
+Use the registered order from `harpq.mc1_selector_contrast.jobs()`; never
+reuse an output directory. The following is the command for **one** arm:
+
+```sh
+bash scripts/run_mistral_cells_wsl.sh cells "$ROOT" "$DOWN" "$PANEL" \
+  "$MODEL" "$ORIGINAL_PACKS" "$CRC_SO" "$LANG/fit/maps.npz" "$PY" \
+  down "$SOURCE" "$CHUNK" "$TAG"
+```
+
+`SOURCE` is `wiki` or `play`; binary panels come respectively from
+`CONFIRM/panels` or `CONFIRM/second-source-score-v1/panels`. Seal the
+worker source archive and all six control receipts into `controls.sha256`
+before releasing the remaining chunks. The `--controls` audit requires
+all six, with byte-bound historical references, matching ordered band
+hashes, per-window scores and down depths in distinct cgroups. A duplicate
+is an identity check, not additional evidence for a quality sample.
+Then seal the source archive and the full 20 result receipts in
+`scores.sha256`. Keep the pinned development JSON alongside these ledgers.
+The CPU auditor needs the historical receipts and maps, not model weights:
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_mc1_static_external.py \
+  "$DOWN" "$EXPERIMENT" "$CONFIRM" "$LANG" "$ANCHOR" "$CONTROLS_SHA" --controls
+PYTHONPATH=src:scripts python scripts/audit_mc1_static_external.py \
+  "$DOWN" "$EXPERIMENT" "$CONFIRM" "$LANG" "$ANCHOR" "$SCORES_SHA"
+```
+
+## Physical comparison: what to expect before timing
+
+Replaying the [sealed row-256 midpoint generations](MISTRAL_MC1_REPLICATION.md)
+gives a concrete prediction for two real 16-token prompts and up to four
+emissions. These are **not** the 1,024 quality windows. On each physical
+tape price one 1,933,312-byte compressed scratch slot for **both** selectors.
+A hit requires the same layer, authenticated W4 ancestry and entire sorted
+set of 472 pages. Sharing a subset is not a hit. No added file, no second
+slot, no retention across requests. No active KV goes to storage.
+
+The existing dynamic worker really loaded 512 optional bundles in prefill
+and 32 per decode. Its observed sets give **zero** hits even if allowed
+the slot. On the fixed plan the same request order gives 32 misses and
+480 hits during prefill, then 32 misses and **zero hits on every decode
+step**: the next use of a layer is separated by the other 31 layers.
+Conditionally on the same work geometry, prefill file/H2D would be
+4,974,051,328 / 4,860,280,832 bytes vs measured dynamic
+5,902,041,088 / 5,788,270,592; a difference of 927,989,760 bytes
+(885 MiB) in each direction. Forecast steady-decode difference: zero
+payload bytes, **not** necessarily zero time; extent count and selecting
+the rows still cost time. No physical fixed read, latency or new quality
+result is obtained by this calculation.
+
+Repeat with `scripts/screen_mc1_selector_slot.py DOWN CONFIRM LANG ANCHOR`.
+It revalidates the four archived physical tapes and the two original
+oracles, including the distinction between decisions at issue time and
+recomputing the full history. Mac and WSL reproduced the same report.
+
+Next physical qualification: keep row 256, 16 prompt IDs and the four-token
+horizon; allow natural EOS and disclose any shortened or divergent trajectory.
+Run a fixed dense independent oracle per source, forced-reload fixed
+as the numerical control, and fixed/dynamic with the same one-slot allowance
+at 2/4 GiB host, zero swap and the original 1,728 MiB Torch allocator
+ceiling. Check every ordered page, issued score against its **own** oracle,
+per-phase queue receipts, actual file/H2D charge and peak memory. Require
+fixed retained vs reload bit equality at both caps and no change to the
+old dynamic outputs. Do **not** require fixed and dynamic to emit the same
+text. Only after this admission compare fresh counterbalanced READY-to-token
+clocks; report prefill, first token, subsequent intervals and completion
+separately. Keep this two-prompt systems evidence distinct from corpus quality.
