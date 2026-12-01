@@ -1,0 +1,65 @@
+import unittest
+import tempfile
+from hashlib import sha256
+from pathlib import Path
+import numpy as np
+
+from harpq.anchor_packets import encode_stripe, decode_stripe, frame, read_matrix
+from harpq.integrity import crc32c
+from harpq.mistral_gate_scale import encode, decision
+
+
+class GateScale(unittest.TestCase):
+    def test_strict_w4_fit_at_same_budget(self):
+        rng = np.random.default_rng(90)
+        w = rng.normal(size=(128, 256)).astype('f4')
+        w[0] = 0
+        old, new = encode_stripe(w), encode(w)
+        self.assertEqual(list(map(len, old)), list(map(len, new)))
+        self.assertEqual(encode(w), new)
+        for d in range(1, 5):
+            self.assertTrue(np.isfinite(decode_stripe(new[:d], 256)).all())
+        def errors(parts):
+            return ((decode_stripe(parts[:2], 256).astype('f8')-w)**2).reshape(-1,128).sum(1)
+        self.assertTrue((errors(new) <= errors(old)).all())
+        self.assertLess(errors(new).sum(), errors(old).sum())
+        zeros = np.zeros_like(w)
+        self.assertEqual(encode(zeros), encode_stripe(zeros))
+        # Exact codes must not change even when a candidate scale ties.
+        exact = np.tile(np.arange(128) % 8, (128,2)).astype('f4')
+        self.assertEqual(encode(exact), encode_stripe(exact))
+        for bad in (w[:1], w[:, :129], w*np.nan):
+            with self.assertRaises(ValueError): encode(bad)
+
+    def test_paired_decision(self):
+        x = np.ones((64,64))
+        self.assertFalse(decision(x,x)['pass'])
+        self.assertTrue(decision(x*.9,x)['pass'])
+        bad=x*.9;bad[:,:16]=2
+        self.assertFalse(decision(bad,x)['pass'])
+        for a in (x[:32], x*np.nan, -x):
+            with self.assertRaises(ValueError): decision(a,x)
+
+    def test_sealed_stage_files_and_missing_leaf(self):
+        from harpq.mistral_gate_scale import pack_matrix
+        w=np.random.default_rng(7).normal(size=(128,128)).astype('f4')
+        n='model.layers.0.mlp.gate_proj'
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); dest=root/'fit';dest.mkdir()
+            h=bytes(32);meta=dict(shape=[128,128],size=[],sha=[])
+            for i,body in enumerate(encode_stripe(w)):
+                blob=frame(n,0,128,i,h,body)
+                (root/f'{n}.{i}').write_bytes(blob);h=sha256(blob).digest()
+                meta['size'].append(len(blob));meta['sha'].append(h.hex())
+            new,stats=pack_matrix(n,root,meta,lambda row:w,dest,crc32c)
+            self.assertEqual(meta['size'],new['size'])
+            self.assertEqual(stats['weights'],w.size)
+            self.assertLess(stats['candidate_sse'][1],stats['original_sse'][1])
+            (_,parts,_),=list(read_matrix(dest,n,new,4))
+            self.assertEqual(parts,encode(w))
+            (dest/f'{n}.3').unlink()
+            (_,parts,_),=list(read_matrix(dest,n,new,4))
+            self.assertEqual(parts,encode(w)[:3])
+            other=root/'wrong';other.mkdir()
+            with self.assertRaises(ValueError):
+                pack_matrix(n,root,meta,lambda row:-w,other,crc32c)

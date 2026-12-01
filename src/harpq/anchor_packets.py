@@ -49,13 +49,20 @@ def _pack(digits):
     return (v[:,0] | (v[:,1]<<2) | (v[:,2]<<4) | (v[:,3]<<6)).tobytes()
 
 
-def encode_stripe(weight):
+def _groups(weight):
     w=np.asarray(weight,dtype='f4')
     if w.ndim!=2 or w.shape[0]!=128 or not np.isfinite(w).all():
         raise ValueError('expected a finite 128-row stripe')
     length(w.shape[1],0)
-    g=w.reshape(-1,128)
-    scale=(np.abs(g).max(1)/7).astype('<f2')
+    return w.reshape(-1,128)
+
+
+def encode_stripe(weight):
+    g=_groups(weight)
+    return _encode_groups(g,(np.abs(g).max(1)/7).astype('<f2'))
+
+
+def _encode_groups(g,scale):
     if not np.isfinite(scale).all(): raise ValueError('FP16 scale overflow')
     s=scale.astype('f4')[:,None]
     magnitude=np.abs(g)/np.where(s>0,s,1)
