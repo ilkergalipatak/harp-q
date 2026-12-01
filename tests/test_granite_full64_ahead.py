@@ -11,6 +11,14 @@ from harpq.granite_full64_ahead import cohort,clock_metrics
 
 
 class LongAheadTest(unittest.TestCase):
+    def test_negative_qualification_is_publishable_but_never_opens_a_clock(self):
+        from audit_granite_full64_ahead import numerical_gate
+        good=dict(exact_scores=640,ordered_layer_routes=15360,exact_consumed_ids=640,exact_argmax=640)
+        bad=dict(good,exact_scores=631)
+        self.assertFalse(numerical_gate([good,good,bad,good],False))
+        with self.assertRaises(ValueError):numerical_gate([good,good,bad,good],True)
+        with self.assertRaises(ValueError):numerical_gate([good]*3,False)
+        self.assertTrue(numerical_gate([good]*4,True))
     def test_panel_is_disjoint_from_old_pilot_and_keeps_original_prefix_witness_indices(self):
         rows=[[i]*16 for i in range(18)]
         panel=dict(warmups=rows[:2],prompts=rows[2:])

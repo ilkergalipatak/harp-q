@@ -18,6 +18,14 @@ def cells(clock):
             yield b,f"{tag}-{arm}",arm
 
 
+def numerical_gate(arms,require_pass):
+    require(len(arms)==4,"incomplete qualifications")
+    fields=("exact_scores","ordered_layer_routes","exact_consumed_ids","exact_argmax")
+    passed=all(tuple(x[k] for k in fields)==(640,15360,640,640) for x in arms)
+    if require_pass:require(passed,"numerical no-go; no clock admission")
+    return passed
+
+
 def audit(d,common_pin,qual_pin,clock_pin=None):
     def roster(name,pin,expected):
         p=d/(name+".sha256");require(sha256_file(p)==pin,"changed "+name+" roster")
@@ -32,6 +40,7 @@ def audit(d,common_pin,qual_pin,clock_pin=None):
     phases=[(False,"qual",qual_pin)]
     if clock_pin:phases.append((True,"clock",clock_pin))
     for clock,phase,pin in phases:
+        if clock:numerical_gate(arms.values(),True)
         expected={b+"/"+tag+s for b,tag,_ in cells(clock) for s in ("-idle.json","/period.json")}
         seals=roster(phase,pin,expected)
         for b,tag,arm in cells(clock):
@@ -40,7 +49,7 @@ def audit(d,common_pin,qual_pin,clock_pin=None):
             require(boot in (None,epoch),"boot changed");boot=epoch
             x,r,t=worker(d,b,tag,common|seals,inputs,ahead=arm=="ahead")
             fields=("exact_scores","ordered_layer_routes","exact_consumed_ids","exact_argmax")
-            require(tuple(x[k] for k in fields)==(640,15360,640,640),f"{label} vs oracle: {x}")
+            if clock:require(tuple(x[k] for k in fields)==(640,15360,640,640),f"{label} vs oracle: {x}")
             lo,hi=r["interval_ns"];gg=r["group"]
             require(gg.startswith("run-") and gg not in groups and stop<=lo<hi
                     and read_scope(d/label,r),"reused worker, missing certificate, or overlapping periods")
@@ -51,7 +60,8 @@ def audit(d,common_pin,qual_pin,clock_pin=None):
             arms[label]=dict(**x,group=gg,interval=[lo,hi],period=seals[label+"/period.json"])
     require(identity["tight"][:2]==identity["wide"][:2] and identity["tight"][3]==identity["wide"][3],
             "different model outputs across caps")
-    result=dict(exact=True,boot=boot,common=common_pin,qualification=qual_pin,workers=arms)
+    passed=numerical_gate([x for label,x in arms.items() if "/q-" in label],bool(clock_pin))
+    result=dict(exact=passed,boot=boot,common=common_pin,qualification=qual_pin,workers=arms)
     if clock_pin:
         budgets={b:clock_metrics(ts,b) for b,ts in times.items()}
         result.update(clock=clock_pin,budgets=budgets,passes=all(v["passes"] for v in budgets.values()))
