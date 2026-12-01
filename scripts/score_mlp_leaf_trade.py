@@ -50,9 +50,12 @@ class Trade(Engine):
             ri,rm=select(x[b,t:t+1].cpu().numpy(),width,k,p)
             if not (np.array_equal(ri[0],ids[b,t]) and np.array_equal(rm[0],mask[b,t].cpu().numpy())):
                 raise ValueError('independent route mismatch')
+        self.record(i,key,ids)
+        return mask
+
+    def record(self,i,key,ids):
         self.routes[f'{i}-{key}']=dict(shape=list(ids.shape),sha=sha256(ids.tobytes()).hexdigest(),
                                        last=ids[0,63].tolist())
-        return mask
 
     def linear(self,n,x,arm):
         i=int(n.split('.')[2])
