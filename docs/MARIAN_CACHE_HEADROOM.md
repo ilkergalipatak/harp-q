@@ -47,3 +47,31 @@ unavoidable; if that floor rules out the registered 10% saving vs warm
 serial then do not spend a GPU trial on replacements for this two-cap
 joint policy. Applies only to the scheduled streams, arenas and byte units
 specified above; not to fusion, changed batching, compression or precision.
+
+## Compulsory-fill result
+
+Both orders, both histories and both budgets passed the independent checks.
+With one GPU slot, every change of selected band in a given layer requires
+one upload; the achieved H2D bytes **equal** the minimum for each schedule.
+The paired schedule **increases** narrow H2D vs warm serial: free
++2.843% / +2.889%, teacher +1.992% / +1.957% (forward / reverse).
+No replacement rule on those arenas can cut both tiers by 10% at both
+budgets for this schedule and comparator. Do not launch that GPU trial.
+
+| History / GPU,host slots | Max file savings vs warm serial LRU, forward / reverse | Max H2D savings, forward / reverse |
+|---|---:|---:|
+| Free, 1/2 | 20.66% / 20.56% | −2.84% / −2.89% |
+| Teacher, 1/2 | 21.29% / 21.12% | −1.99% / −1.96% |
+| Free, 2/4 | 38.10% / 38.06% | 20.66% / 20.56% |
+| Teacher, 2/4 | 38.86% / 38.77% | 21.29% / 21.12% |
+
+Positive values are optimistic, independent one-tier ceilings, not a
+deployable joint policy. Across all eight cells the paired *floor* is
+higher than the serial *floor* for each tier. Thus the wide-budget headroom
+against serial **LRU** need not come from pairing. No new translation or
+speed measurement; no use of future IDs in the serving code.
+
+Worker `c003d43`, same WSL directory; run
+`scripts/screen_marian_retention_floor.py WMT_STUDY`, then rerun with
+`--mandatory-against RELAXED_JSON`. Results were byte-identical between
+WSL and Mac. [Code and output hashes](evidence/marian-retention-floor.sha256).

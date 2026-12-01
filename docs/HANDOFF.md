@@ -39,10 +39,19 @@ met the absolute PPL gate, not the improvement gate on A. The
 margin on A/B; vs old dynamic its upper changes were −0.332% / +0.127%,
 so no joint promotion. Keep old serving interpretation. Do not open new
 held-out data on these failed comparative gates. No pending GPU worker.
-Next diagnostic: on existing centroid and midpoint development records,
-localize the B-panel token loss differences vs changes in router choices;
-an association is not a causal route intervention. No downloads needed.
-Latest WSL suite 1,197/1,197; Mac 1,197 cases, 30 platform skips, native
+The [crossed Granite tapes](GRANITE_CENTROID_ROUTING.md) recovered both
+natural paths bit-exactly. B mean change −0.00257 nats/target, of which
+−0.00233 follows the route tape; both intervals include zero. Keep the
+comparator and normal serving path unchanged.
+The [actual-slot Marian floor](MARIAN_CACHE_HEADROOM.md) makes the previous
+joint 10% traffic target infeasible: at one GPU slot every H2D copy is
+forced and pairing increases it. No replacement-only GPU trial.
+Next systems question: with Granite's unchanged serving weights, do selected
+expert prefixes still save traffic when lane 2 enters after lane 1's
+first emitted token? Screen staggered vs serial under both existing caps,
+verify the simultaneous-arrival physical bills first, and keep predicted
+bytes separate from latency. Reuse existing records only.
+Latest WSL suite 1,204/1,204; Mac 1,204 cases, 30 platform skips, native
 14 executed / 20 explicit skips. No model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
