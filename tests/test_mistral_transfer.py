@@ -1,0 +1,31 @@
+import unittest
+import numpy as np
+from harpq.mistral_transfer import split_ids, decision
+
+
+class Transfer(unittest.TestCase):
+    def test_worker_wire_excludes_every_final_label_and_document_id(self):
+        rows=[[str(i),str(i),'speech',[i]*64+[31999]] for i in range(64)]
+        wire,labels=split_ids(rows)
+        x=np.frombuffer(wire,'<i4').reshape(64,64)
+        np.testing.assert_array_equal(x[:,63],np.arange(64))
+        self.assertFalse((x==31999).any())
+        self.assertTrue((labels[:,-1]==31999).all())
+        self.assertEqual(labels.shape,(64,64))
+        rows[-1][0]=rows[0][0]
+        with self.assertRaises(ValueError):split_ids(rows)
+
+    def test_score_uses_suffix_only_and_bootstraps_documents(self):
+        losses=np.full((64,64),3.)
+        fit=losses.copy();fit[:,:16]+=3;fit[:,16:]-=.2
+        fit[::2,16:]+=.2
+        out=decision(fit,losses,losses)
+        self.assertTrue(out['advance'])
+        self.assertAlmostEqual(out['original']['mean_nll'],-.1)
+        # The lower 5% binomial count is 26 of 64, each worth −0.2 nat.
+        self.assertAlmostEqual(out['original']['upper95_nll'],-26*.2/64)
+        self.assertFalse(decision(losses,losses,losses)['advance'])
+        self.assertFalse(decision(fit,losses,fit-.03)['advance'])
+        with self.assertRaises(ValueError):decision(fit[:63],losses,losses)
+        fit[1,24]=np.nan
+        with self.assertRaises(ValueError):decision(fit,losses,losses)
