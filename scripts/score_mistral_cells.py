@@ -1,4 +1,4 @@
-"""Four full forwards on training windows only; reuse the unmodified page selector."""
+"""Score the sealed development panel, or an explicitly registered external down-cell chunk."""
 import argparse
 from io import BytesIO
 import json
@@ -18,6 +18,7 @@ from harpq.mistral_spec import SHARDS,names
 from harpq.physical_cohort import prompt_pins
 from harpq.qlang import layout
 from harpq.qswap import MAP
+from harpq.qconfirm import chunk_pin
 from qgroup_study import CRC,GPU,MANIFEST,write
 from qlayer_model import BandEngine,attach_model,score_windows
 
@@ -65,7 +66,15 @@ def score(a):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
-    pin=prompt_pins('dev')[0];ids=np.load(BytesIO(bound_bytes(a.panel,pin,65536)),allow_pickle=False)
+    pin=prompt_pins('dev')[0]
+    if a.external:
+        qualified=json.loads(bound_bytes(a.admission,'ea40796c07756509ad7050829a7edba84661cd1a8668af14fc0ab66efcfd2d06',65536))
+        if (a.role!='down' or a.route_source or (a.external=='play')!=bool(a.second_seal)
+                or qualified['advance'] is not True or qualified['pack']!=a.cellpin
+                or (a.external=='play' and a.second_seal!='72a31c551fd75caf44ab3671b53f89eb8cd3ea56c7592dd2f6c04a23b5099541')
+                or (a.mode=='control' and a.chunk!=0)):raise ValueError('unregistered external configuration')
+        pin=chunk_pin(a.seal,a.chunk,a.second_seal)
+    ids=np.load(BytesIO(bound_bytes(a.panel,pin,65536)),allow_pickle=False)
     original=json.loads(bound_bytes(a.packs/'manifest.json',MANIFEST,1<<20));idx=original['matrices']
     if ids.shape!=(64,65) or ids.dtype!=np.int64 or set(idx)!=names(True)[0] or sha256_file(a.crc)!=CRC:
         raise ValueError('wrong development inputs')
@@ -91,7 +100,7 @@ def score(a):
     net,state,order,_,_=attach_model(a.model,idx,e);batches=[];windows={};down_plan={}
     if a.role=='down' and a.route_source:raise ValueError('up-only tape cannot be applied to down experiment')
     if a.route_source:e.route_tape=route_tape(a)
-    for arm in (('micro',) if a.route_source else ('staticmicro','micro')):
+    for arm in (('micro',) if a.route_source or a.external else ('staticmicro','micro')):
         e.reset();e.depths={};state.prefix=arm;state.names.clear()
         if a.role=='down':e.down_seen={}
         y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
@@ -104,6 +113,7 @@ def score(a):
         print('completed',arm,flush=True)
     extra=dict(route_source=a.route_source,natural=CELL_SCORES[a.route_source]) if a.route_source else {}
     if a.role=='down':extra.update(role='down',down_depths=down_plan)
+    if a.external:extra.update(external=a.external,chunk=a.chunk)
     write(a.out/'result.json',dict(**extra,mode=a.mode,pack=a.cellpin,original=MANIFEST,map=MAP,panel=pin,gpu=GPU,
           idle=idle,scope=cg.name,peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),batches=batches,windows=windows))
@@ -114,6 +124,9 @@ if __name__=='__main__':
     for k in ('panel','model','packs','crc','maps','cellroot','out'):p.add_argument(k,type=Path)
     p.add_argument('cellpin')
     p.add_argument('--role',choices=('up','down'),default='up')
+    p.add_argument('--external',choices=('wiki','play'));p.add_argument('--chunk',type=int,choices=range(8))
+    p.add_argument('--seal',type=Path);p.add_argument('--second-seal')
+    p.add_argument('--admission',type=Path)
     p.add_argument('--route-source',choices=('control','cells'));p.add_argument('--tapes',type=Path)
     p.add_argument('--natural',type=Path)
     with wsl.gpu_lock(GPU):score(p.parse_args())
