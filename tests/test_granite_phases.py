@@ -3,6 +3,13 @@ from harpq.granite_phases import phases,rows
 
 
 class PhaseTests(unittest.TestCase):
+    def test_trained_frame_mode_has_no_legacy_terminal_rehash(self):
+        v=[380,350,400,50,0,100,384,240]
+        self.assertEqual(phases(1000,v,certified=True)["validate"],350)
+        with self.assertRaises(ValueError):phases(1000,v)
+        v[4]=1
+        with self.assertRaises(ValueError):phases(1000,v,certified=True)
+
     def test_disjoint_host_times_and_separate_device_timeline(self):
         result=phases(1000,[380,350,400,50,30,100,384,240])
         self.assertEqual(result,dict(file_read=350,file_metadata=30,validate=350,

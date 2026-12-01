@@ -1,7 +1,8 @@
 """Disjoint host buckets; nested W8 and CUDA stream measurements are not additive."""
-def phases(wall,raw):
+def phases(wall,raw,*,certified=False):
     io,read,stage,copy,terminal,h2d,count,gpu=raw
-    if (any(type(v) is not int or v<=0 for v in (wall,*raw)) or count!=384 or
+    if (any(type(v) is not int or v<=0 for v in (wall,io,read,stage,copy,h2d,count,gpu))
+            or type(terminal) is not int or (terminal!=0 if certified else terminal<=0) or count!=384 or
             read>io or terminal+copy>stage or io+stage+h2d>wall):
         raise ValueError("incomplete or overlapping expert phase accounting")
     return dict(file_read=read,file_metadata=io-read,validate=stage-copy,assemble=copy,

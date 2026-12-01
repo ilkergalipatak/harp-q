@@ -11,9 +11,15 @@ from harpq.integrity import sha256_file
 from harpq.mixtral_wsl import verify_admission
 
 
-def audit(ctx,d,pin):
-    old=ctx/'paired-native-v1'
-    sealed=ledger(Path(__file__).resolve().parents[1]/'docs/evidence/granite-paired-native.sha256')
+def audit(ctx,d,pin,*,certified=False):
+    old=ctx/('frame-cert-v1' if certified else 'paired-native-v1')
+    if certified:
+        from audit_granite_cert import CERT
+        require(sha256_file(old/'receipts.sha256')=='e693c1e57dd27ad313f7ff8769b5ec06b1997076e5f98d93010f44389eedf34d'
+                and sha256_file(old/'verified.json')=='c52befb6f6ee1f03a311445d509abbf2d09707c3ecfef761a0bbb2dfb3c562e4',
+                'wrong certified control')
+        sealed={**ledger(old/'receipts.sha256'),'receipts.sha256':sha256_file(old/'receipts.sha256')}
+    else:sealed=ledger(Path(__file__).resolve().parents[1]/'docs/evidence/granite-paired-native.sha256')
     require(sha256_file(old/'receipts.sha256')==sealed['receipts.sha256']
             and sha256_file(d/'receipts.sha256')==pin,'ledger')
     pins=ledger(d/'receipts.sha256')
@@ -32,6 +38,9 @@ def audit(ctx,d,pin):
                                             'map_sha','input_mode','layout')),'changed workload or physical output')
         table=slot_map(ranks,True,width=1 if b=='tight' else 2)
         log,peak,_=scope(here,r,table,5,pins[exe],tight=b=='tight')
+        if certified:
+            require(ref['frame_certificate_sha256']==r['frame_certificate_sha256']==CERT and
+                    [line for line in log if line.startswith('GNCERT')]==['GNCERT HQGF0001 1572904'],'frame table')
         start,finish=r['interval_ns']
         require(r['group'].startswith('run-') and r['group'] not in groups and end<=start<finish
                 and json.loads((here/'scope.json').read_text())==
@@ -48,7 +57,7 @@ def audit(ctx,d,pin):
         require(ranges==rows(oldlog,'GNRANGE',5) and all(a[1:3]==o[1:3] and
                 a[0]>=v[3] and v[0]==2 and v[1]==v[2]>0 and v[3]>0 for
                 a,o,v in zip(cache,baseline,ranges,strict=True)),'read count/file or slot divergence')
-        records=[phases(v[-1],t) for v,t in zip(cache,raw,strict=True)]
+        records=[phases(v[-1],t,certified=certified) for v,t in zip(cache,raw,strict=True)]
         times=[];per_prompt=[];file=0;baseline_ns=0
         for j in range(2,10):
             sl=slice(j*32+16,(j+1)*32);batch=records[sl];times.extend(batch)
@@ -58,9 +67,16 @@ def audit(ctx,d,pin):
         out[b]=dict(positions=len(times),means_ms=means,per_prompt_ms=per_prompt,
                     baseline_wall_ms=baseline_ns/128e6,file_bytes=file,
                     host_peak=r['peak'],tracked_gpu_peak=peak,scope=r['group'],period=pins[key])
-    return dict(ledger=pin,budgets=out)
+    result=dict(ledger=pin,budgets=out)
+    if certified:
+        for v in out.values():
+            def share(m):return m['file_read']/m['wall']
+            v['read_share']=share(v['means_ms']);v['prompt_read_shares']=list(map(share,v['per_prompt_ms']))
+        result.update(certificate=CERT,admit_overlap_trial=all(v['read_share']>=.1 for v in out.values()),speed_test=False)
+    return result
 
 
 if __name__=='__main__':
     p=ArgumentParser(description=__doc__);p.add_argument('context',type=Path);p.add_argument('study',type=Path)
-    p.add_argument('pin');a=p.parse_args();print(json.dumps(audit(a.context,a.study,a.pin),sort_keys=True,allow_nan=False))
+    p.add_argument('pin');p.add_argument('--certified',action='store_true');a=p.parse_args()
+    print(json.dumps(audit(a.context,a.study,a.pin,certified=a.certified),sort_keys=True,allow_nan=False))
