@@ -30,6 +30,13 @@ class Packed:
         self.fixed_policy=getattr(a,'physical_fixed_bands',None)
         from harpq.fixed_band_slot import OneBundle,calibrated_pages
         self.bundle=OneBundle() if self.fixed_policy=='retain' else None
+        self.selector_slot=False
+        if getattr(a,'mc1_selector',None):
+            from harpq.mc1_physical_selector import policy
+            selector,self.selector_slot=policy(a.mc1_selector)
+            if self.fixed_policy or not a.mc1_down_kernel:raise ValueError('mixed selector experiment')
+            self.fixed_policy=selector=='staticmicro'
+            self.bundle=OneBundle() if self.selector_slot else None
         if self.micro and not getattr(a,"leaf_queue",None):raise ValueError("band clock requires exact queued reads")
         self.baseplan={n:(2 if n.endswith(".up_proj") else 4 if n.endswith(".down_proj") and
                        int(n.split(".")[2]) in layers else depth(n,"full")) for n in idx}
@@ -401,6 +408,8 @@ def run(a):
         if block:result['causal_block']=64
         if replay:result['layer_replay']=[16,48]
         if fixed:result['fixed_bands']=dict(policy=fixed,slot_bytes=e.tmp.numel())
+        if getattr(a,'mc1_selector',None):
+            result['selector']=dict(policy=a.mc1_selector,slot_bytes=e.tmp.numel()*e.tmp.element_size())
         if placement:
             result.update(placement=placement,index=INDEX if rows is not None else None,
                 gpu_allocator_cap=cap,gpu_allocated_peak=torch.cuda.max_memory_allocated(),
@@ -436,6 +445,7 @@ if __name__=="__main__":
     p.add_argument("budget");p.add_argument("mode");p.add_argument("rep",type=int)
     p.add_argument("--placement",choices=("row","full"));p.add_argument("--row-index",type=Path)
     p.add_argument("--mc1-down-kernel",type=Path)
+    p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")

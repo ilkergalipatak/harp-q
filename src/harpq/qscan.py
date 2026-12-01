@@ -15,18 +15,27 @@ def account(rows,wall):
     if rest<0:raise ValueError("overlapping CPU spans")
     return dict(**totals,other_wall=rest)
 
-def check_queue(choices,rows):
+def check_queue(choices,rows,*,resident_previous=None):
     import numpy as np
     if choices.shape!=(32,472) or len(rows)!=32:raise ValueError("incomplete queue trace")
     v=np.sort(choices.astype("i8"),axis=1);gaps=np.diff(v,axis=1)
     if v.min()<0 or v.max()>=3584 or (gaps<=0).any():raise ValueError("invalid selected pages")
     extents=1+np.count_nonzero(gaps!=1,axis=1)
+    hits=np.zeros(32,dtype=bool)
+    if resident_previous is not None:
+        # Only valid for adjacent positions of one layer with a single verified base acquisition.
+        if resident_previous.shape!=choices.shape:raise ValueError("wrong preceding bundle shape")
+        hits=np.all(v==np.sort(resident_previous,axis=1),axis=1)
     for i,(e,row) in enumerate(zip(extents,rows,strict=True)):
         if len(row)!=6 or any(type(z)!=int for z in row):raise ValueError("invalid queue counters")
         layer,calls,sub,pk,n,cqe=row
+        if hits[i]:
+            if row!=[i,0,0,0,0,0]:raise ValueError("hit claimed extra I/O")
+            continue
         if (layer!=i or calls!=e or cqe!=calls or n!=472*4096 or not 1<=pk<=min(e,64)
                 or not (e+pk-1)//pk<=sub<=e):raise ValueError("unaccounted read or impossible depth")
-    return [32*472*4096,32*472*4096,int(extents.sum())]
+    size=int((~hits).sum())*472*4096
+    return [size,size,int(extents[~hits].sum())]
 
 class OneAhead:
     """One scratch buffer; caller may resubmit only after consuming/copying its data."""

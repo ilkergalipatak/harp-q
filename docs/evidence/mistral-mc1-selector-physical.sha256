@@ -1,0 +1,8 @@
+# WSL static-mc1-v1/external-v1/physical-v1. Full-model midpoint, GPU 0.
+377ab14a52c54f6482a4b51c5dc9e3cdc7e10f955d8eea8c83a9d602a9b5d248  worker.tgz
+c3fd8d60170f581f8922950a97eb6eeeb769e0d76d7d5d4497389723fb3cd3d1  audit.tgz
+2dc09a43b9ad53f9b719d4951fc2a8b9e15f54ba873c9363841e198f0c53364c  receipts.sha256
+dfc2451b373c92e2715c8a8ae3f5abfefd44bafae31475c8a7df64369ebe9e3a  verified.json
+0b2b273418e6b5d210b36db14f985a1560de262d95ed95f16c33ff0fefb7ffa0  replay.tgz
+01ddaab21e60961aab7620c0a6957a35fc15438ff92643d8cffb1f26f5393704  clock-source.tgz
+d1d6a73c6de52c71fed40ed3921f46b7e3841c97865aae5c12d06621f3be275a  clock-v1/audit.tgz

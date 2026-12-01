@@ -55,6 +55,28 @@ def launch(a):
     downrank=getattr(a,'mc1_rank_witness',False)
     live=getattr(a,'mc1_live_rows',False)
     mid=getattr(a,'mc1_midpoint',False)
+    selector=getattr(a,'mc1_selector',None)
+    selector_clock=getattr(a,'mc1_selector_clock',None)
+    if selector or selector_clock:
+        from harpq.mc1_physical_selector import QUALITY as SELECT_QUALITY, SCREEN, policy
+        from harpq.layer_replay import verify_replication_env
+        if selector:policy(selector)
+        verify_replication_env(os.environ)
+        if not (mid and down and downroot) or any((a.two_ready,live,downrank,fixed,a.delay_second,a.mixed_position)):
+            raise ValueError('registered single-request midpoint selector study only')
+        qualified=downroot/'static-mc1-v1/external-v1'
+        if (not json.loads(bound_bytes(qualified/'verified.json',SELECT_QUALITY,65536))['quality_gate']
+                or not json.loads(bound_bytes(qualified/'slot-extents.json',SCREEN,65536))['modeled']):
+            raise ValueError('selector not admitted')
+        if selector_clock:
+            from audit_mc1_physical_selector import report
+            from harpq.mc1_selector_clock import schedule as clock_schedule
+            phys=qualified/'physical-v1'
+            previous=json.loads(bound_bytes(phys/'verified.json',selector_clock,1<<20))
+            if (selector or not previous['qualified'] or previous!=report(phys,previous['ledger'],downroot,
+                    qualified,a.quality_panels[0].parents[1],a.lang)):
+                raise ValueError('physical selector not qualified for clocks')
+            clock_cases={tag:arm for tag,_,_,arm in clock_schedule()}
     delayed=getattr(a,'delay_second',False)
     mixed=getattr(a,'mixed_position',False)
     if mixed and not (delayed and mid and down and a.two_ready in ('qualify','clock')):
@@ -212,7 +234,10 @@ def launch(a):
         jobs=[(f"{prefix}-{j}-{path}","large","scan",j,"row") for j,order in
               enumerate((arms,arms[::-1])) for path in order]
     else:jobs=[(*v,None) for v in jobs]
+    if selector_clock:jobs=[(tag,'small','scan',0,'row') for tag in clock_cases]
     for tag,b,m,j,placement in jobs:
+        if selector_clock:selector=clock_cases[tag]
+        if selector and selector!='fixed-reload' and b is None:continue
         if live and b is not None:continue
         if downrank and tag not in ('g4-oracle-wiki','g2-physical-wiki'):continue
         if rank_witness and tag not in ('g4-oracle-play','g2-physical-play'):continue
@@ -332,6 +357,7 @@ def launch(a):
                     argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
                     if downrank:argv+=['--mc1-rank-witness']
                     if live or (mid and b is None):argv+=['--mc1-live-rows']
+                    if selector:argv+=['--mc1-selector',selector]
                 else:
                     prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
                             if new_pair is None else new_pair[key])
@@ -368,6 +394,8 @@ if __name__=="__main__":
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--mc1-midpoint",action='store_true')
+    p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
+    p.add_argument("--mc1-selector-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
     p.add_argument("--delay-second",action='store_true')

@@ -200,3 +200,70 @@ old dynamic outputs. Do **not** require fixed and dynamic to emit the same
 text. Only after this admission compare fresh counterbalanced READY-to-token
 clocks; report prefill, first token, subsequent intervals and completion
 separately. Keep this two-prompt systems evidence distinct from corpus quality.
+
+### Clock design frozen before the fresh timing runs
+
+The admission run uses two independent fixed rolling-dense oracles, four
+forced-reload fixed workers and eight one-slot workers (fixed/dynamic ×
+two sources × two caps). Preserve the real issued rows rather than using a
+later recomputation of the prompt as its online oracle. Only if all 14 scopes
+qualify, time **16 fresh** one-request scopes: within each cap/source compare
+fixed-retain and dynamic-retain back to back, reverse both global order and
+arm order on the second pass. All scopes start with empty weight slots/KV.
+No additional warm-up forward. Clocks use parent-observed READY to first
+token, three subsequent token intervals when present, and READY to final
+token. Report model initialization separately, not inside the READY-to-token
+clock. Record the worker's measured prefill interval separately; it is not
+identical to client TTFT. Recheck scores, ordered pages, output IDs, read
+counts and byte bills against each arm's own qualifying run. Multiple
+clocks on the same two prompts are repeats, not a general latency distribution.
+No post-hoc margin or p95 claim; report wins out of four paired comparisons
+per cap and mean time for both arms, including any regressions.
+
+### Physical admission passed at both host budgets
+
+All 14 fresh WSL GPU-0 scopes qualified. No original model shards were
+downloaded or mounted in the physical worker. Its 224 projectors fetched
+the required authenticated prefixes through the existing compressed
+GPU/RAM placement; active KV stayed on CUDA. Both selectors used the
+same 1,933,312-byte optional GPU scratch, no optional RAM cache, no
+additional weight files. Fixed retention publishes a hit only for the
+same layer, verified parent chain and entire sorted set. The dynamic
+worker was permitted exactly the same hit. No clock from these scopes
+enters the separate timing study.
+
+For each source, the 19 × 32,000 FP32 score bits, all 608 ordered layer
+selections and four generated IDs of fixed-retain matched fixed-reload
+at both caps. Dynamic-retain reproduced the previous physical MC1
+trajectory bit for bit at each cap. Against each policy's independent
+issued dense oracle, no greedy, set or order differences; worst maximum
+absolute logit error 1.345e−4, worst row-relative L2 1.026e−5. The
+two policies happened to emit the same four IDs on both prompts; this
+was not required and does not overturn the 65,536-target quality result.
+All physical workers peaked at 1,717,567,488 Torch-reserved bytes, not
+whole-device VRAM. Separate hard host caps: 2 / 4 GiB, no swap.
+
+| Phase per request | Dynamic-retain: file / H2D bytes | Fixed-retain: file / H2D bytes |
+|---|---:|---:|
+| 16-token prefill, either cap | 5,902,041,088 / 5,788,270,592 | 4,974,051,328 / 4,860,280,832 |
+| Each next decode, 2 GiB | 3,475,251,200 / 3,803,717,632 | 3,475,251,200 / 3,803,717,632 |
+| Each next decode, 4 GiB | 1,697,128,448 / 3,803,717,632 | 1,697,128,448 / 3,803,717,632 |
+
+The 885 MiB prefill saving, 480 fixed hits and all misses on subsequent
+decode are now **physical** results. The forecast extent counts above
+also matched every ring request/completion: 526 fixed vs 1,138–1,353
+dynamic per decode step; no claim of fewer bytes in steady decode.
+Four of 48 process read-byte deltas exceeded requested file payload,
+at most 131,072 B; the remaining 44 matched. H2D counts bytes submitted
+to copy, not PCIe hardware counters. Same GPU, driver, software and
+eight-thread settings as the external study. Mac reproduced the full
+14-scope audit byte for byte including every score/selection archive.
+
+To reproduce, use the previously qualified midpoint launch with
+`--mc1-midpoint --mc1-selector fixed-reload`, then `fixed-retain` and
+`dynamic-retain`, each with a fresh study directory. Use the original
+`rows.sha`, leaf queue and fused CUDA library. With the three arm
+directories below `PHYS`, audit via `scripts/audit_mc1_physical_selector.py
+PHYS RECEIPTS_SHA DOWN EXTERNAL CONFIRM LANG`. The fresh clock uses
+`--mc1-midpoint --mc1-selector-clock QUALIFICATION_SHA` in another empty
+directory. Its parent recomputes admission before allowing any clock.

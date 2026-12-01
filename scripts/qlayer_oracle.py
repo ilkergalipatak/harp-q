@@ -74,6 +74,10 @@ def run(a):
     else:e=BandEngine(a.packs,idx,native_checksum(a.crc))
     e.capture={};e.maps=maps;e.depths={};e.sizes=[472]*32
     net,state,order,_,_=attach_shared(a.shared,idx,e);state.prefix="micro"
+    if getattr(a,'mc1_selector',None):
+        if a.mc1_selector!='fixed-reload' or not a.mc1_down or not a.mc1_live_rows:
+            raise ValueError('fixed calibrated full-history oracle only')
+        state.prefix='staticmicro'
     if getattr(a,"teacher64",False):
         import sys
         from harpq.micro_teacher import oracle_inputs
@@ -112,6 +116,7 @@ if __name__=="__main__":
     p.add_argument("--own-wire",action="store_true")
     p.add_argument("--rolling-own",action="store_true")
     p.add_argument("--mc1-down",action="store_true")
+    p.add_argument("--mc1-selector",choices=('fixed-reload',))
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--free-rank-witness",action="store_true")

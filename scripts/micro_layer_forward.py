@@ -31,7 +31,9 @@ def forward(wire,net,e,rows,state,order,cache,*,count=16):
     if len(kv)!=64 or any(not z.is_cuda or z.shape!=(1,8,count,128) for z in kv):raise ValueError("prefill KV")
     choices=np.stack([e.ranked[i] for i in range(32)],axis=1)
     pages=np.asarray([e.bills[i] for i in range(32)]).sum(0).tolist()
-    if any(check_queue(c,position_queue(e.queue_bills,32,count,j))!=pages[j] for j,c in enumerate(choices)):
+    if any(check_queue(c,position_queue(e.queue_bills,32,count,j),
+            resident_previous=choices[j-1] if j and getattr(e,'selector_slot',False) else None)!=pages[j]
+            for j,c in enumerate(choices)):
         raise ValueError("read receipt does not describe this position's requested pages")
     measured=dict(inputs=ids,predictions=predictions,ns=wall,guest_read_bytes=guest,base_history=e.base.history.copy(),
                   sources=e.base.sources.copy(),pages=pages,leaf_queue=e.queue_bills,
