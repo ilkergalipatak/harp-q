@@ -11,6 +11,22 @@ def jobs():
     return [(0,'control'),(0,'fit'),(63,'fit'),(63,'control')]
 
 
+def spans():
+    return [(0,16)]+[(j,j+1) for j in range(16,64)]
+
+
+def fidelity(x,y,ids):
+    import numpy as np
+    from .mistral_quality import token_losses
+    if x.ndim!=2 or x.shape!=y.shape or x.shape[0]!=64 or np.shape(ids)!=(65,):
+        raise ValueError('incomplete reference comparison')
+    h,r=(token_losses(v[None],ids[None,1:])[0] for v in (x,y))
+    rms=np.sqrt(np.mean((x.astype('f8')-y)**2,axis=1))
+    mae=float(np.abs(h-r)[16:].mean())
+    return dict(suffix_nll_mae=mae,suffix_nll_max_abs=float(np.abs(h-r)[16:].max()),max_logit_rms=float(rms.max()),
+                rms_within=int((rms<=.01).sum()),**{'pass':bool(mae<=.01 and (rms<=.01).mean()>=.99)})
+
+
 def stage_sources(name,arm):
     from .down_generation import DOWNS,dispatch_name
     from .qlang import depth

@@ -39,3 +39,16 @@ class GateHistory(unittest.TestCase):
                                        ('up',0,'group','',2)]:
             n=f'model.layers.{l}.mlp.{role}_proj'
             self.assertEqual(stage_sources(n,'fit'),[(root,prefix+n+'.'+str(i)) for i in range(total)])
+
+    def test_reference_history_and_numerical_gate(self):
+        import numpy as np
+        from harpq.mistral_gate_history import spans,fidelity
+        self.assertEqual(spans(),[(0,16)]+[(s,s+1) for s in range(16,64)])
+        ids=np.tile(np.arange(65)%7,(1,1))
+        x=np.random.default_rng(42).normal(size=(64,7)).astype('f4')
+        self.assertTrue(fidelity(x,x,ids[0])['pass'])
+        bad=x.copy();bad[-1]+=1
+        self.assertFalse(fidelity(x,bad,ids[0])['pass'])  # RMS gate even if NLL invariant
+        bad=x.copy();bad[17:,0]+=3
+        self.assertFalse(fidelity(x,bad,ids[0])['pass'])
+        with self.assertRaises(ValueError):fidelity(x,np.full_like(x,np.nan),ids[0])
