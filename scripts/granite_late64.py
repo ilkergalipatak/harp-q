@@ -8,7 +8,7 @@ import sys
 
 from audit_marian_bands import GPU, read, require
 from audit_granite_pair import ledger
-from harpq.granite_vendor_witness import cases, compare, summarize_late
+from harpq.granite_vendor_witness import LATE_SEEDS, cases, compare, summarize_late
 from harpq.integrity import sha256_file
 from harpq.mixtral_wsl import check_idle, gpu_lock, verify_admission, verify_cuda_mask
 
@@ -19,7 +19,7 @@ def exe(d,b):
     return d/b/"build/native/cuda/harpq_granite_compact_witness"
 
 
-def run(root,d):
+def run(root,d,seed=None):
     src=Path(__file__).resolve().parent; paths=[]
     def idle(tag):
         p=d/(tag+"-idle.json")
@@ -29,7 +29,12 @@ def run(root,d):
     require(os.environ.get("CUDA_VISIBLE_DEVICES")==GPU,"wrong GPU mask")
     with gpu_lock(GPU):
         idle("oracle");gold=d/"golden";gold.mkdir()
-        subprocess.run([sys.executable,src/"granite_vendor_oracle.py",gold,"--late64"],check=True)
+        options=[] if seed is None else ["--seed",str(seed)]
+        subprocess.run([sys.executable,src/"granite_vendor_oracle.py",gold,"--late64",*options],check=True)
+        if seed is not None:
+            recipe=d/"recipe.json"
+            with recipe.open("x") as f:json.dump(dict(seed=seed,oracle=sha256_file(src/"granite_vendor_oracle.py")),f,sort_keys=True)
+            paths.append(recipe)
         paths.extend((gold/"reference",gold/"operands"));operand=sha256_file(gold/"operands")
         for b in BUDGETS:
             binary=exe(d,b);pin=sha256_file(binary);idle(b)
@@ -44,6 +49,7 @@ def audit(d,pin,*,portable=False):
     require(sha256_file(d/"receipts.sha256")==pin,"changed ledger")
     seals=ledger(d/"receipts.sha256")
     expected={"golden/reference","golden/operands","oracle-idle.json"}
+    if "recipe.json" in seals:expected.add("recipe.json")
     for b in BUDGETS:
         expected.update([b+"-idle.json",str(exe(d,b).relative_to(d))])
         expected.update(f"{b}/compact-late64-1/{s}" for s in ("native.log","scope","unit","output"))
@@ -82,7 +88,8 @@ def audit(d,pin,*,portable=False):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="mode",required=True)
     r=s.add_parser("run");r.add_argument("root",type=Path);r.add_argument("study",type=Path)
+    r.add_argument("--seed",type=int,choices=LATE_SEEDS)
     a=s.add_parser("audit");a.add_argument("study",type=Path);a.add_argument("pin");a.add_argument("--portable",action="store_true")
     args=p.parse_args()
-    if args.mode=="run":run(args.root,args.study)
+    if args.mode=="run":run(args.root,args.study,args.seed)
     else:print(json.dumps(audit(args.study,args.pin,portable=args.portable),sort_keys=True,allow_nan=False))

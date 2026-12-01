@@ -1,4 +1,4 @@
-// Research-only BF16 BMM at Granite's batch=16, width=64, keys=1..32.
+// Research-only BF16 BMM at Granite's batch=16, width=64, keys=1..64.
 // Frozen scalar schedules from the cancellation panel; only 24-key AV uses WMMA.
 #pragma once
 #include <cuda_bf16.h>
@@ -15,14 +15,15 @@ __global__ void scalar(const B* m,const B* v,B* out,int n){
     if(i>=width)return;
     int lanes;bool strided;
     if(QK){
-        lanes=n==1?2:(n>16 && n%2==0 && n%8!=0?16:4);
+        if(n>44 && n%8!=0)lanes=8;
+        else lanes=n==1?2:(n>16 && n%2==0 && n%8!=0?16:4);
         strided=n%8==0;
     }else{
-        lanes=n<=8 || n==32?2:(n<=16?4:8);
+        lanes=n>32?16:(n<=8 || n==32?2:(n<=16?4:8));
         strided=n<=7 || n==10 || n==12 || n==14;
     }
-    // AV's odd 17..23 lengths use the next power-of-two logical span.
-    int chunk=!QK && n>16 && n<24?4:(k+lanes-1)/lanes;
+    // Fixed four-element AV groups (last groups can be partial or empty).
+    int chunk=!QK && ((n>16 && n<24) || n>32)?4:(k+lanes-1)/lanes;
     float sums[16]={};
     for(int part=0;part<lanes;++part){
         int first=strided?part:part*chunk,last=strided?k:min(k,first+chunk),hop=strided?lanes:1;

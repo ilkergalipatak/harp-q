@@ -1,5 +1,28 @@
 """Frozen schedule and strict bitwise comparison for the isolated attention worker."""
+import re
 import numpy as np
+
+
+LATE_SEEDS = (620452, 620453)
+
+
+def repair_gate(old_digests, panels):
+    """Both budgets must reproduce both independent references, including signed zero."""
+    if len(panels) != 2:
+        raise ValueError("expected original and fresh panels")
+    seen = set()
+    for i, (seed, panel) in enumerate(zip(LATE_SEEDS, panels)):
+        if not isinstance(panel, dict) or not {"seed", "operands", "reference", "outputs"} <= panel.keys():
+            raise ValueError("incomplete panel")
+        pins = (panel["operands"], panel["reference"])
+        if (panel["seed"] != seed or
+                not all(isinstance(h, str) and re.fullmatch(r"[a-f0-9]{64}", h) for h in pins) or
+                len(set(pins)) != 2 or seen.intersection(pins) or
+                (i == 0 and pins != tuple(old_digests)) or
+                panel["outputs"] not in ((pins[1], pins[1]), [pins[1], pins[1]])):
+            raise ValueError("invalid identity, repeated panel, or inexact output")
+        seen.update(pins)
+    return True
 
 
 def cases(*, late64=False):

@@ -5,16 +5,18 @@ import json
 import os
 from pathlib import Path
 import numpy as np
-from harpq.granite_vendor_witness import cases, compare
+from harpq.granite_vendor_witness import LATE_SEEDS, cases, compare
 
 
-def generate(folder, *, late64=False):
+def generate(folder, *, late64=False, seed=None):
     import torch
     from audit_granite_control import GPU
     if os.environ.get("CUDA_VISIBLE_DEVICES") != GPU or torch.cuda.device_count() != 1:
         raise ValueError("requires GPU 0 only")
     torch.use_deterministic_algorithms(True)
-    rng = np.random.default_rng(620452 if late64 else 620426)
+    if seed is not None and (not late64 or seed not in LATE_SEEDS):
+        raise ValueError("seed override only supported for the declared late panels")
+    rng = np.random.default_rng((seed or LATE_SEEDS[0]) if late64 else 620426)
     perms = list(itertools.permutations((2.**22, -2.**22, .03125)))
     def gpu(x):
         return torch.from_numpy(np.ascontiguousarray(x)).to('cuda', torch.bfloat16)
@@ -54,6 +56,7 @@ if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('folder',type=Path);p.add_argument('--compare',type=Path)
     p.add_argument('--late64',action='store_true',help='independent 32..64 length diagnostic panel')
+    p.add_argument('--seed',type=int,choices=LATE_SEEDS)
     a=p.parse_args()
     if a.compare:
         with (a.folder/'reference').open('rb') as ref, a.compare.open('rb') as got:
@@ -62,4 +65,4 @@ if __name__ == '__main__':
         print(json.dumps(dict(products=2*len(rows),outputs=sum(16*(n+64) for n,_ in cases(late64=a.late64)),
                               differences=bad),sort_keys=True))
         raise SystemExit(bool(bad))
-    generate(a.folder,late64=a.late64)
+    generate(a.folder,late64=a.late64,seed=a.seed)
