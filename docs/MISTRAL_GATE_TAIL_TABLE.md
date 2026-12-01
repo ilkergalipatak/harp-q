@@ -32,3 +32,40 @@ Also reproduce the original fitted packet SSE per scored layer. Check that
 the 2-bit W6 and W8 labels can be packed and unpacked and that W8 is only
 decoded under its own W6 parent. An empirical pass invites a versioned
 operator experiment, not an inference quality, Pareto or novelty claim.
+
+## Result on the 16 layers not used to fit the table
+
+The shared 320-byte table passed the registered **weight-only** gate.
+Both tail depths beat their original SSE in all 16 odd-indexed gates
+(939,524,096 BF16 weights). The table was sealed after fitting the other
+16 layers and before evaluating these. Both lower-stage bodies were reused.
+
+| Squared weight error vs BF16, summed across held-out gates | W6 | W8 |
+|---|---:|---:|
+| Original HQRA scales and tails | 16.858898 | 4.922388 |
+| Calibrated W4 anchor with ordinary HQRA tails | 23.482698 | 13.446783 |
+| Same calibrated anchor with the shared conditional table | **6.840048** | **0.444138** |
+
+This is 59.43% / 90.98% less SSE than original HQRA at W6 / W8; the
+improvement versus the calibrated pack's own tails is 70.87% / 96.70%.
+The compact layer totals were independently recomputed on Mac. Other
+layers of one model are not other models or language-test documents.
+This alternative has exactly the previous W4 predictions at W4; it
+cannot reverse the [negative calibration decision](MISTRAL_DOCUMENT_RESERVE.md#result-q4-tolerance-passes-calibration-superiority-does-not).
+All [evidence pins](evidence/mistral-gate-reach.sha256) are relative to
+`deployment32-v1`. We did not measure CUDA output or throughput here.
+
+## Next operator qualification, fixed before running it
+
+Keep the ordinary base and W4 frames byte-identical; give the optional
+tail frames a distinct table-bound identity and a versioned manifest.
+The 320-byte table must be integrity-checked, 4 KiB framed and charged
+separately for a cold transfer (a warm hit is not another SSD read).
+Do not silently reinterpret original HQRA tails. Qualify fallback when
+the table or an intermediate stage is absent; corruption is not absence.
+First operator witnesses: gates 1 and 31, all four depths, a zero row,
+a signed impulse and seeded nonzero rows, plus missing-table and
+missing-stage W8 requests. Verify O_DIRECT → pinned → device, the actual
+files/bytes opened and fused FP32 output against a separately expanded
+FP64 reference (rtol 2e−5, atol 3e−5; nonzero-row relative L2 ≤1e−5).
+No WMT documents or published language scores belong in this qualification.

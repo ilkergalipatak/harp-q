@@ -4,3 +4,6 @@ da0752103a42e6c0e4d58d74d86f8f87d660dd701ad66b786457b22dca5caea0  mistral-gate-r
 83ab8c66337deca3b67dabc4e950e0ec7f294ac119dfa195aef1be5a1ca3c74a  gate-scale-v1/prefix-guard-v1/out/verified.json
 a56d1314fc309aafc8b1ae42cd35f60d72fc0bae2cffb0b423fab18cb0b07e5e  gate-scale-v1/prefix-guard-v1/out/pack/manifest.json
 ecf35d761a1d80ec1cc0d6b224e01c2f74a6a9c567774729fc63e5d7980ab6da  mistral-gate-tail-table-v1.tgz
+c8fe65da162cbe6e24499f4a27b34ae4c36f44b40d6f66e165564e2678b945d4  gate-scale-v1/conditional-tail-v1/out/train.json
+c01bc74420206c79a95eb545160feb67e7df4c5e66e48b7da5d2965862e5538c  gate-scale-v1/conditional-tail-v1/out/table.f16
+9ce2db6b6ac1a3a2e363813aba0d23e7bac469ab07440c4c02bb93837d4c72c5  gate-scale-v1/conditional-tail-v1/out/verified.json
