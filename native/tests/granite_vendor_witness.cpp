@@ -45,21 +45,23 @@ void transfer(void* p,size_t elements,bool input) {
 int main(int argc,char** argv) try {
     check(argc==2,"mode");
 #ifdef HARPQ_GRANITE_COMPACT_WITNESS
-    bool compact=!std::strcmp(argv[1],"compact");
+    bool late=!std::strcmp(argv[1],"compact-late64");
+    bool compact=late || !std::strcmp(argv[1],"compact");
 #else
-    bool compact=false;
+    bool compact=false,late=false;
 #endif
     check(compact || !std::strcmp(argv[1],"vendor") || !std::strcmp(argv[1],"control"),"mode");
     bool vendor=!std::strcmp(argv[1],"vendor");
     constexpr size_t mib=1UL<<20,cap=HARPQ_GRANITE_CAP_MIB*mib;
-    constexpr size_t ballast=259940464+(HARPQ_GRANITE_CAP_MIB==288?24:48)*1277952;
+    const size_t ballast=259940464+(HARPQ_GRANITE_CAP_MIB==288?24:48)*1277952
+                         +(late?32*24*2*512*sizeof(unsigned short):0);
     check(gx_probe(),"device guard preflight");auto empty=available();Buffer resident(ballast);
     auto base=available();size_t low=base;
     std::fprintf(stderr,"GNBALLAST %zu %zu %zu\n",ballast,empty,base);
     auto sample=[&](const char* stage) {auto now=available();low=std::min(low,now);
         std::fprintf(stderr,"GNBMM %s %zu %zu\n",stage,base,now);};
     // Conservatively charge even q/ctx, which are already live in the real decoder.
-    Buffer workspace(mib), matrix(2*16*32*64),vec(2*16*64),out(2*16*64);
+    Buffer workspace(mib), matrix(2*16*(late?64:32)*64),vec(2*16*64),out(2*16*64);
     sample("buffers");
     cublasHandle_t handle{};void* lib=nullptr;
     using Gemm=cublasStatus_t(*)(cublasHandle_t,cublasOperation_t,cublasOperation_t,
@@ -80,7 +82,7 @@ int main(int argc,char** argv) try {
     }
     int byte,cases=0;float one=1,zero=0;
     while((byte=std::fgetc(stdin))!=EOF){
-        int n=byte;check(n>=1 && n<=32 && cases<280,"bad operand length");
+        int n=byte;check(late?(cases<264 && n==32+cases/8):(n>=1 && n<=32 && cases<280),"bad operand length");
         for(bool qk:{true,false}){
             int m=qk?n:64,k=qk?64:n;
             transfer(vec.p,16*k,true);transfer(matrix.p,16*n*64,true);
@@ -96,7 +98,7 @@ int main(int argc,char** argv) try {
         }
         ++cases;
     }
-    check(!std::ferror(stdin) && cases==280 && !std::fflush(stdout),"operand schedule/output");
+    check(!std::ferror(stdin) && cases==(late?264:280) && !std::fflush(stdout),"operand schedule/output");
     if(vendor){bl(symbol<decltype(&cublasDestroy)>(lib,"cublasDestroy_v2")(handle));sample("destroy");dlclose(lib);}
     std::fprintf(stderr,"GNDELTA %zu %zu %zu %d\n",ballast,cap-ballast,base-low,cases);
     gx_report();return 0; // Physical delta is evaluated separately; never call this a model admission.

@@ -7,6 +7,11 @@ from harpq.granite_vendor_witness import cases, compare
 
 
 class VendorWitnessTests(unittest.TestCase):
+    def test_long_extension_keeps_32_sentinel_and_every_late_length(self):
+        panel=list(cases(late64=True))
+        self.assertEqual(panel,[(n,rep) for n in range(32,65) for rep in range(8)])
+        self.assertEqual(sum(16*(n+64) for n,_ in panel),473088)
+
     def test_fixed_panel_covers_all_lengths_and_six_same_coordinate_permutations(self):
         panel = list(cases())
         self.assertEqual(len(panel), 32 * 8 + 4 * 6)

@@ -8,13 +8,13 @@ import numpy as np
 from harpq.granite_vendor_witness import cases, compare
 
 
-def generate(folder):
+def generate(folder, *, late64=False):
     import torch
     from audit_granite_control import GPU
     if os.environ.get("CUDA_VISIBLE_DEVICES") != GPU or torch.cuda.device_count() != 1:
         raise ValueError("requires GPU 0 only")
     torch.use_deterministic_algorithms(True)
-    rng = np.random.default_rng(620426)
+    rng = np.random.default_rng(620452 if late64 else 620426)
     perms = list(itertools.permutations((2.**22, -2.**22, .03125)))
     def gpu(x):
         return torch.from_numpy(np.ascontiguousarray(x)).to('cuda', torch.bfloat16)
@@ -23,7 +23,7 @@ def generate(folder):
     def emit(f, t):
         f.write(t.contiguous().view(torch.uint16).cpu().numpy().astype('<u2', copy=False).tobytes())
     with (folder/'operands').open('xb') as src, (folder/'reference').open('xb') as ref:
-        for n, rep in cases():
+        for n, rep in cases(late64=late64):
             k, v = terms((8,n,64)), terms((8,64,n))
             if rep % 2:
                 for x in (k,v):
@@ -53,12 +53,13 @@ def generate(folder):
 if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('folder',type=Path);p.add_argument('--compare',type=Path)
+    p.add_argument('--late64',action='store_true',help='independent 32..64 length diagnostic panel')
     a=p.parse_args()
     if a.compare:
         with (a.folder/'reference').open('rb') as ref, a.compare.open('rb') as got:
-            rows=compare(ref,got,cases())
+            rows=compare(ref,got,cases(late64=a.late64))
         bad=[r for r in rows if r['qk'] or r['av']]
-        print(json.dumps(dict(products=2*len(rows),outputs=sum(16*(n+64) for n,_ in cases()),
+        print(json.dumps(dict(products=2*len(rows),outputs=sum(16*(n+64) for n,_ in cases(late64=a.late64)),
                               differences=bad),sort_keys=True))
         raise SystemExit(bool(bad))
-    generate(a.folder)
+    generate(a.folder,late64=a.late64)

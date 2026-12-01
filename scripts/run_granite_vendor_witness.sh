@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
 # One fresh model-free worker scope; run twice per mode for the free-memory screen.
 set -euo pipefail
-[[ $# == 6 ]] || { echo 'ROOT WITNESS_DIR tight|wide|diagnostic control|vendor|compact REPEAT EXE_SHA' >&2; exit 2; }
+[[ $# == 6 || $# == 7 ]] || { echo 'ROOT WITNESS_DIR BUDGET MODE REPEAT EXE_SHA [LATE64_OPERANDS_SHA]' >&2; exit 2; }
 r=$1; d=$2; budget=$3; mode=$4; rep=$5; pin=$6
 build=$budget
 case $budget in tight) host=224;; wide) host=384;; diagnostic) host=1536; build=tight;; *) exit 2;; esac
-[[ $mode == control || $mode == vendor || $mode == compact ]] && [[ $rep == 1 || $rep == 2 ]] || exit 2
+if [[ $mode == compact-late64 ]]; then
+  [[ $# == 7 && $7 =~ ^[a-f0-9]{64}$ && $budget != diagnostic && $rep == 1 ]] || exit 2
+else
+  [[ $# == 6 && ($mode == control || $mode == vendor || $mode == compact) && ($rep == 1 || $rep == 2) ]] || exit 2
+fi
 exe="$d/$build/build/native/cuda/harpq_granite_vendor_witness"
-if [[ $mode == compact ]]; then exe="$d/$build/build/native/cuda/harpq_granite_compact_witness"; fi
+if [[ $mode == compact* ]]; then exe="$d/$build/build/native/cuda/harpq_granite_compact_witness"; fi
 lib="$r/model-venv/lib/python3.12/site-packages/nvidia/cublas/lib"
 check() { [[ $(sha256sum "$1" | cut -c1-64) == "$2" ]]; }
 check "$exe" "$pin"
 bind=()
-if [[ $mode != compact ]]; then
+if [[ $mode != compact* ]]; then
   check "$lib/libcublas.so.12" d9343511e1d2ed51e4d65fa94a25cb8f73b0ebc5ae5487da794e18e6950c98dc
   check "$lib/libcublasLt.so.12" a4ddaed1410acc604815f0e84cdd6c4a70c61cfd2b95dc96360f0799169f0374
   for so in libcublas.so.12 libcublasLt.so.12; do bind+=(--ro-bind "$lib/$so" "$lib/$so"); done
 fi
-check "$d/golden/operands" db1576d9b4689ccc96cdbecbab76afce8cfe5d97f4780da39bde9d6c27779bbd
+check "$d/golden/operands" "${7:-db1576d9b4689ccc96cdbecbab76afce8cfe5d97f4780da39bde9d6c27779bbd}"
 out="$d/$budget/$mode-$rep"; mkdir -p "$d/$budget"; mkdir "$out"
 unit="harpq-bmm-$budget-$mode-$rep-$$.scope"; echo "$unit" >"$out/unit"
 rc=0

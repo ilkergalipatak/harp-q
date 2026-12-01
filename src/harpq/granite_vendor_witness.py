@@ -2,7 +2,10 @@
 import numpy as np
 
 
-def cases():
+def cases(*, late64=False):
+    if late64:
+        yield from ((n,r) for n in range(32,65) for r in range(8))
+        return
     for n in range(1, 33):
         for rep in range(8):
             yield n, rep
