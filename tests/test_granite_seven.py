@@ -3,6 +3,13 @@ from harpq.granite_seven import pair_view, jobs
 
 
 class SevenPairs(unittest.TestCase):
+    def test_pre_restart_forward_ratio_uses_all_elapsed_time(self):
+        from granite_seven_forward import aggregate
+        obs={(h,a):(2,100 if a=="paired" or h!=7 else 800) for h in range(1,8) for a in ("serial","paired")}
+        self.assertEqual(aggregate(obs),dict(tokens=14,pooled_ratio=2.,pair_wins=1))
+        obs[1,"paired"]=(1,100)
+        with self.assertRaises(ValueError):aggregate(obs)
+
     def test_only_registered_epoch_cut_can_reset_monotonic_time(self):
         from audit_granite_seven import chronology
         order=[(7,10),(10,14),(2,5),(5,9)]
