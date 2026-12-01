@@ -14,7 +14,7 @@ PRIOR={'prefix':('teacher64-prefix-v1','d151f3b33fdaf1941a9e22eb86bb7f637d22bcca
        'full':('teacher64-v1','7efd2f866b87e9a2e893cc126bfd91e69736b67d2e79b2ee98117b9c9279afee')}
 
 
-def crossed(row,t):
+def crossed(row,t,widths=(16,64)):
     # Recreate both production expressions. Reductions are per band, never across tokens;
     # fill the other rows with identical input to give the dense reduction its original shape.
     import torch
@@ -26,7 +26,7 @@ def crossed(row,t):
                     max_energy_delta=float(np.abs(e-energy).max()))
     es=x.double().square().index_select(-1,p).reshape(448,32).sum(-1)
     out={'physical':stats(es.cpu().numpy(),es.argsort(descending=True,stable=True)[:59].cpu().numpy())}
-    for n in (16,64):
+    for n in widths:
         w=x.repeat(n,1)
         ev=w.index_select(-1,p).double().square().reshape(n,448,32).sum(-1).cpu().numpy()
         choices,_=micro_choices(ev);j=t%n

@@ -5,6 +5,14 @@ from harpq.qlayer import micro_pages
 
 
 class SelectorWitnessTests(unittest.TestCase):
+    def test_reversal_inside_top59_is_not_a_cutoff_exchange_or_a_tie(self):
+        from harpq.selector_witness import band_pair
+        e=np.zeros(448);e[:41]=4;e[338]=2;e[390]=3
+        self.assertEqual(band_pair(e),dict(energy=[2.,3.],signed_gap=-1.,ranks=[42,41]))
+        e[338]=3
+        self.assertEqual(band_pair(e)['ranks'],[41,42])
+        with self.assertRaises(ValueError):band_pair(e[:400])
+
     def test_rolling_capture_uses_absolute_coordinates_not_local_decode_row(self):
         from harpq.selector_witness import rows_in_call
         sites=selected_sites('free-play',31)

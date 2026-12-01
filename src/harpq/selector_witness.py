@@ -15,6 +15,14 @@ def rows_in_call(sites,layer,start,width):
     return [(t,t-start) for t,i in sites if i==layer and start<=t<start+width]
 
 
+def band_pair(energy):
+    micro_choices(energy)  # same finiteness and domain checks as the reference
+    if energy.shape!=(448,):raise ValueError("expected one physical band vector")
+    pair=[338,390]
+    ranks=np.argsort(np.argsort(-energy,kind='stable'))
+    return dict(energy=energy[pair].tolist(),signed_gap=float(energy[338]-energy[390]),ranks=ranks[pair].tolist())
+
+
 def describe(gate,perm,energy,bands,pages):
     if (gate.dtype!=np.float32 or gate.shape!=(14336,) or not np.isfinite(gate).all()
         or perm.dtype.kind not in 'iu' or not np.array_equal(np.sort(perm),np.arange(14336))
