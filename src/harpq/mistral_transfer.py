@@ -4,6 +4,7 @@ import numpy as np
 from .lazy_experts import bound_bytes
 
 SCREEN='8901b156b86bee78b387858e6bc7e8cdade28912d533eee2d4cc7a2e3ecabb0a'
+INPUTS='869d1f53d4031377925f0d49315ab4f9bbc1681f9c68f90461a0186844c99ae7'
 
 
 def split_ids(rows):
@@ -24,6 +25,16 @@ def model_ids(path,pin):
     x=np.frombuffer(bound_bytes(path,pin,64*64*4),'<i4').reshape(64,64)
     if x.min()<0 or x.max()>=32000:raise ValueError('invalid worker ID')
     return x.astype(np.int64)
+
+
+def physical_inputs(path,view):
+    if view=='transfer':return model_ids(path,INPUTS)
+    if view!='development':raise ValueError('unknown physical cohort')
+    from io import BytesIO
+    from .physical_cohort import PROMPT_DEV
+    ids=np.load(BytesIO(bound_bytes(path,PROMPT_DEV,65536)),allow_pickle=False)
+    if ids.shape!=(64,65) or ids.dtype!=np.int64:raise ValueError('development geometry')
+    return ids[:,:64]
 
 
 def q4_schedule():

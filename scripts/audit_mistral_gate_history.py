@@ -34,7 +34,7 @@ def audit(root,panel,pin):
     def doc(p):return json.loads(bound_bytes(root/p,hashes[p],2<<20))
     ids=np.load(BytesIO(bound_bytes(panel,PROMPT_DEV,65536)),allow_pickle=False)
     require(ids.shape==(64,65) and ids.dtype==np.int64)
-    losses={str(i):{} for i in (0,63)};periods={};seen=set();last=0;common=None
+    losses={str(i):{} for i in (0,63)}
     ref={a:doc(f'ref-{a}/result.json') for a in ('control','fit')}
     for a,v in ref.items():
         verify_admission(GPU,v['idle']);require((v['gpu'],v['arm'],v['mc1'],v['panel'],v['map'],v['pack'])==
@@ -48,6 +48,14 @@ def audit(root,panel,pin):
         x=np.frombuffer(bound_bytes(d/f'p{j}.f32',v['raw'],64*32000*4),'<f4').reshape(1,64,32000)
         loss=token_losses(x,ids[i:i+1,1:])[0].tolist()
         require(losses[str(i)].setdefault('q4',loss)==loss and (j<2 or q['periods'][3-j]['raw']==v['raw']))
+    def reference(arm,i):return archive(root/f'ref-{arm}'/f'r{i:02}.npz',ref[arm]['archives'][str(i)],64)
+    periods=physical_periods(root,doc,ids,reference,losses)
+    return dict(ledger=pin,panel=PROMPT_DEV,periods=periods,target_nll=losses,quality=summary(losses),
+                qualified=all(p['fidelity']['pass'] for p in periods.values()),timing=False)
+
+
+def physical_periods(root,doc,ids,reference,losses):
+    periods={};seen=set();last=0;common=None
     for i,arm in jobs():
         tag=f'r{i:02}-{arm}';a,b,r=(doc(f'{tag}/{k}.json') for k in ('scope-start','scope-end','result'))
         require(verify_scope(a,b,2,last,seen)=='finished');last=b['end'];seen.add(b['scope'])
@@ -63,7 +71,7 @@ def audit(root,panel,pin):
         g=r['development_gates'];require((g['arm'],g['pack'])==(arm,FIT if arm=='fit' else MANIFEST))
         check_calls(g['calls'])
         traj=r['panels']['teacher'];f=traj['prefill'];x,c=archive(root/tag/'teacher.npz',traj['archive'],64)
-        xr,cr=archive(root/f'ref-{arm}'/f'r{i:02}.npz',ref[arm]['archives'][str(i)],64)
+        xr,cr=reference(arm,i)
         require(f['inputs']==ids[i,:16].tolist() and f['predictions']==x[:16].argmax(1).tolist() and len(traj['steps'])==48
                 and f['sources']==['disk']*224 and len(f['base_history'])==224 and f['embedding']==[16*8192]*2)
         for t in range(16):
@@ -89,8 +97,7 @@ def audit(root,panel,pin):
                 top1_agree=int((x.argmax(1)==xr.argmax(1)).sum()),read_extents=reads,decode_file_h2d=bill,
                 prefill_file_h2d=pre['file_h2d'],scope=b['scope'],host_peak=b['peak'],reserved=r['peak_reserved'])
     for i in (0,63):require(periods[f'r{i:02}-fit']['prefill_file_h2d']==periods[f'r{i:02}-control']['prefill_file_h2d'])
-    return dict(ledger=pin,panel=PROMPT_DEV,periods=periods,target_nll=losses,quality=summary(losses),
-                qualified=all(p['fidelity']['pass'] for p in periods.values()),timing=False)
+    return periods
 
 
 if __name__=='__main__':

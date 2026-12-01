@@ -61,3 +61,16 @@ At freeze time **neither split had a Mistral score**. WSL path:
 `deployment32-v1/gate-scale-v1/document-reserve-v1/`. Verify `seal.json`,
 `screen.json` and `reserve.json` against the [published hashes](evidence/mistral-gate-history.sha256).
 Do not mount the reserve when implementing or scoring the screen.
+
+### Physical spot check (fixed before inspecting any screen score)
+
+Use the first and last documents of the frozen order, indices 0 and 63,
+irrespective of the 64-document result. Run original/fit on 0, fit/original
+on 63 in four fresh 2 GiB/no-swap workers. Give the launcher only the
+64-input-ID wire (SHA-256
+`869d1f53d4031377925f0d49315ab4f9bbc1681f9c68f90461a0186844c99ae7`).
+Check actual logits, selected pages, CUDA KV and file/H2D counters with the
+same gates as the [incremental development qualification](MISTRAL_GATE_HISTORY.md).
+Do not treat these two documents as extra independent samples or let their
+results change the primary 64-document decision. The other 62 histories
+are numerical comparisons, not direct file-traffic measurements.

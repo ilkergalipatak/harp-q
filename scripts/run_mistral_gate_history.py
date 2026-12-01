@@ -1,12 +1,10 @@
 """Launch only the four registered 2 GiB production histories; BF16, labels and other gates hidden."""
 import argparse
-from io import BytesIO
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-import numpy as np
 from audit_qcompact import GPU,LIB,MANIFEST
 from audit_qscan import LIB as QUEUE
 from harpq.down_generation import PACK,FUSED
@@ -15,7 +13,7 @@ from harpq.layer_replay import verify_replication_env
 from harpq.lazy_experts import bound_bytes
 from harpq.mistral_gate_history import FIT,PHYSICAL,catalog,jobs,stage_sources
 from harpq.mistral_spec import names
-from harpq.physical_cohort import PROMPT_DEV
+from harpq.mistral_transfer import physical_inputs
 from harpq.qresident import INDEX
 from screen_k_attest import CRC
 
@@ -31,9 +29,9 @@ def launch(a):
     if (check['scalars']!=2293760 or check['pack']!=FIT or
         [sha256_file(v) for v in (row,queue,a.kernel,a.crc,dlib,mc1/'manifest.json')]!=[INDEX,QUEUE,LIB,CRC,FUSED,PACK]):
         raise ValueError('unqualified component')
-    ids=np.load(BytesIO(bound_bytes(a.panel,PROMPT_DEV,65536)),allow_pickle=False)
+    ids=physical_inputs(a.panel,a.view)
     mats=json.loads(bound_bytes(packs/'manifest.json',MANIFEST,1<<20))['matrices']
-    if set(mats)!=names(True)[0] or ids.dtype!=np.int64 or ids.shape!=(64,65):raise ValueError('inventory')
+    if set(mats)!=names(True)[0]:raise ValueError('inventory')
     roots=dict(original=packs,mc1=mc1,group=group,fit=fit)
     src=Path(__file__).resolve().parents[1]
     for i,arm in jobs():
@@ -65,4 +63,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('work','root','original','down','swap','lang','shared','kernel','crc','gate','prior','panel'):
         p.add_argument(k,type=Path)
+    p.add_argument('--view',choices=('development','transfer'),default='development')
     launch(p.parse_args())

@@ -42,6 +42,13 @@ class Transfer(unittest.TestCase):
     def test_q4_visits_screen_once_then_repeats_both_endpoints(self):
         self.assertEqual(q4_schedule(),[*range(64),63,0])
 
+    def test_physical_reader_rejects_relabelled_or_alternative_panels(self):
+        from harpq.mistral_transfer import physical_inputs
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp)/'other.i32';p.write_bytes(bytes(64*64*4))
+            for view in ('transfer','development','unknown'):
+                with self.assertRaises(ValueError):physical_inputs(p,view)
+
     def test_two_independent_target_reductions_survive_logit_offset(self):
         logits=np.array([[1000.,1001.,995.],[-999.,-997.,-998.]],dtype='f4')
         y=np.array([1,0])
