@@ -13,6 +13,10 @@ def launch(a):
     chunk=getattr(a,"chunk",None)
     second=getattr(a,"second_seal",None)
     hybrid=getattr(a,"hybrid_q4",False)
+    split=a.job in ('prompt-choice','prompt-score')
+    proof=getattr(a,'prefix_proof',None)
+    if (a.job=='prompt-score')!=bool(proof):raise ValueError('scoring requires the sealed prefix decision')
+    if proof and sha256_file(a.study/'prompt-choice/result.json')!=proof:raise ValueError('prefix report changed')
     if hybrid and (a.job!="external" or chunk is None):raise ValueError("hybrid Q4 requires a locked chunk")
     if second is not None and chunk is None:raise ValueError("second-source worker needs a sealed chunk")
     if chunk is not None and a.job not in ("external","micro"):raise ValueError("no training on confirmation IDs")
@@ -21,6 +25,10 @@ def launch(a):
     if chunk is not None:
         seal=a.study/"panels/seal.json";pin=chunk_pin(seal,chunk,second)
         panel=seal.parent/f"chunk-{chunk}.npy";fitpin="none";extra=[]
+    elif split:
+        from harpq.physical_cohort import PROMPT_DEV,PROMPT_VIEW
+        prefix=a.job=='prompt-choice';panel=a.study/'micro-panels'/('prefix.npy' if prefix else 'dev.npy')
+        pin=PROMPT_VIEW if prefix else PROMPT_DEV;fitpin="none";extra=[]
     elif a.job=="probe":
         panel=a.swap/"panels/fit.npy";pin=PINS["fit"];fitpin="none";extra=[]
     elif a.job in ("micro","external"):
@@ -31,7 +39,7 @@ def launch(a):
         panel=a.study/"panels/dev.npy";pin=a.panel_pin;fitpin=a.fit_pin;extra=[fit]
     cmd=["systemd-run","--user","--quiet","--scope","-p","MemoryMax=4G","-p","MemorySwapMax=0","--",
          "bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",a.parent]
-    if second is not None or hybrid:cmd.append("--unshare-net")
+    if second is not None or hybrid or split:cmd.append("--unshare-net")
     paths=[src,Path(sys.prefix),a.parent/"lib",panel]
     if a.job=="external":
         exe=a.external/"score-control";gguf=a.external/"gguf-exact/mistral-q4_k_m.gguf"
@@ -47,6 +55,7 @@ def launch(a):
         worker+=["--seal",seal,"--chunk",str(chunk)]
         if hybrid:worker+=["--hybrid-q4"]
         if second is not None:worker+=["--second-seal",second]
+    if proof:worker+=['--prefix-proof',proof]
     cmd+=["--chdir",src,"--",sys.executable,"-u",*worker]
     with (out/"log").open("x") as f:
         ret=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
@@ -56,7 +65,8 @@ def launch(a):
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("job",choices=("probe","screen","micro","external"))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("job",choices=("probe","screen","micro","external","prompt-choice","prompt-score"))
+    p.add_argument('--prefix-proof',help='SHA-256 of the finished decision report; never mounted into scoring')
     for k in ("parent","study","swap","lang","model","packs","crc"):p.add_argument(k,type=Path)
     p.add_argument("--fit-pin",default="");p.add_argument("--panel-pin",default="");p.add_argument("--external",type=Path)
     p.add_argument("--chunk",type=int,choices=range(8))

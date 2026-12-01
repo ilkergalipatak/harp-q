@@ -11,6 +11,31 @@ from .micro_teacher import PANELS,SENTINELS
 EXCLUDE=frozenset((0,*SENTINELS))
 EIGHT='1cf43f30d4c5a8e903deb7b50203ec0d49532e4a644854c1aee33fa3cc123df9'
 ROW_BILL=(8872001536,8758231040)
+PROMPT_DEV='b106bd7447817bd8b756529e4f4aed2b935ff57202f360cfc8d2707d7525bff0'
+PROMPT_VIEW='2dd532b17d9a953a9b080395757f15521cac50bda4a75f4f21757b9713df193f'
+
+
+def _matched_losses(dynamic,fixed,width):
+    d,f=(np.asarray(v,dtype='f8') for v in (dynamic,fixed))
+    if any(v.shape!=(64,width) or not np.isfinite(v).all() or v.min()<0 for v in (d,f)):
+        raise ValueError('incomplete development loss panel')
+    return d,f
+
+
+def prompt_choices(dynamic,fixed):
+    d,f=_matched_losses(dynamic,fixed,15)
+    return f.mean(1)<d.mean(1)
+
+
+def prompt_policy_result(choices,dynamic,fixed):
+    d,f=_matched_losses(dynamic,fixed,49);m=np.asarray(choices)
+    if m.shape!=(64,) or m.dtype!=bool:raise ValueError('need all sealed boolean decisions')
+    delta=(np.where(m[:,None],f,d)-d).mean(1)
+    ix=np.random.default_rng(620471).integers(0,64,(10000,64))
+    upper=float(np.quantile(delta[ix].mean(1),.95));mean=float(delta.mean())
+    return dict(switches=int(m.sum()),wins_ties_losses=[int(v.sum()) for v in (delta<0,delta==0,delta>0)],
+                targets=d.size,delta_nll=mean,ppl_change_pct=100*math.expm1(mean),upper_nll=upper,
+                advance=bool(m.sum()>=4 and upper<0))
 
 
 def draw(key):

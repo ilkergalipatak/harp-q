@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 from io import BytesIO
 import json
+import time
 from pathlib import Path
 import numpy as np
 import torch
@@ -105,14 +106,20 @@ class BandEngine(Engine):
 
 @torch.inference_mode()
 def run(a):
+    start=time.monotonic_ns()
     cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
     if sha256_file(a.crc)!=CRC:raise ValueError("CRC library")
     probe=a.job=="probe"
+    split=a.job in ('prompt-choice','prompt-score')
+    if split:
+        from harpq.physical_cohort import PROMPT_DEV,PROMPT_VIEW,prompt_choices
+        if a.panel_pin!=(PROMPT_VIEW if a.job=='prompt-choice' else PROMPT_DEV):
+            raise ValueError('development data only')
     if probe and a.panel_pin!=PINS["fit"]:raise ValueError("probe must be training-only")
     ids=np.load(BytesIO(bound_bytes(a.panel,a.panel_pin,65536)),allow_pickle=False)
-    if ids.shape!=(32 if probe else 64,65) or ids.dtype!=np.int64:raise ValueError("IDs")
+    if ids.shape!=(32 if probe else 64,16 if a.job=='prompt-choice' else 65) or ids.dtype!=np.int64:raise ValueError("IDs")
     m=json.loads(bound_bytes(a.packs/"manifest.json",MANIFEST,1<<20));idx=m["matrices"]
     if m["format"]!="HQRA0001" or set(idx)!=names(True)[0] or m["shards"]!={k:list(v) for k,v in SHARDS.items()}:
         raise ValueError("manifest provenance")
@@ -125,13 +132,15 @@ def run(a):
 
     def forward(arm,table):
         e.reset();e.depths={};state.prefix=arm;state.names.clear()
-        y=net(input_ids=torch.from_numpy(table[:,:64].copy()).cuda(),use_cache=False)
+        width=min(table.shape[1],64)
+        y=net(input_ids=torch.from_numpy(table[:,:width].copy()).cuda(),use_cache=False)
         if (state.names!=order or e.gate is not None or y.past_key_values is not None or
-            y.logits.shape!=(len(table),64,32000) or e.read!=sum(sum(idx[n]["size"][:e.depths[n]]) for n in order)):
+            y.logits.shape!=(len(table),width,32000) or e.read!=sum(sum(idx[n]["size"][:e.depths[n]]) for n in order)):
             raise ValueError("full graph, read or output mismatch")
-        if not probe and (sum(e.sizes)!=15104 or any(e.selections[i]["pages"]!=len(table)*64*k
+        if not probe and (sum(e.sizes)!=15104 or any(e.selections[i]["pages"]!=len(table)*width*k
                 for i,k in enumerate(e.sizes) if k not in (0,3584))):raise ValueError("selection accounting")
-        window=score_windows(y.logits,table)
+        window=(score_windows(y.logits[:,:table.shape[1]-1],table,per_target=True) if split
+                else score_windows(y.logits,table))
         result["batches"].append(dict(arm=arm,calls=len(order),dense_file_bytes=e.read,selections=e.selections))
         print("completed",arm,flush=True)
         return window
@@ -146,6 +155,17 @@ def run(a):
                 base=w[0].tolist()
             else:evidence.extend(w.tolist())
         result.update(control=base,probes=evidence,order=layer_order(base,evidence))
+    elif split:
+        e.sizes=[472]*32
+        result['losses']={arm:forward(arm,ids) for arm in ('staticmicro','micro')}
+        if a.job=='prompt-choice':
+            result['fixed']=prompt_choices(result['losses']['micro'],result['losses']['staticmicro']).tolist()
+        cg=cgroup(4)
+        result['scope']=cg.name;result['host_peak']=int((cg/'memory.peak').read_text())
+        result['interval']=[start,time.monotonic_ns()]
+        result['boot']=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        result['prefix_proof']=a.prefix_proof
+        result['events']=(cg/'memory.events').read_text()
     elif a.job=="micro":
         e.sizes=[472]*32
         windows={arm:forward(arm,ids) for arm in ("staticmicro","dynamic472","micro")}
@@ -166,7 +186,8 @@ def run(a):
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("job",choices=("probe","screen","micro"))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("job",choices=("probe","screen","micro","prompt-choice","prompt-score"))
     for k in ("panel","model","packs","crc","maps","fit"):p.add_argument(k,type=Path)
     p.add_argument("panel_pin");p.add_argument("fit_pin");p.add_argument("out",type=Path)
+    p.add_argument("--prefix-proof")
     with wsl.gpu_lock(GPU):run(p.parse_args())

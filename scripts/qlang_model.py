@@ -100,7 +100,7 @@ def restore(e,fit):
     return r["maps"]
 
 
-def score_windows(logits,ids):
+def score_windows(logits,ids,*,per_target=False):
     window=[]
     for j in range(0,len(ids),2):
         z=logits[j:j+2];labels=ids[j:j+2,1:]
@@ -108,7 +108,7 @@ def score_windows(logits,ids):
         use=z.double();ix=torch.from_numpy(labels.copy()).cuda().unsqueeze(-1)
         gpu=(use.logsumexp(-1)-use.gather(-1,ix).squeeze(-1)).cpu().numpy()
         if not np.allclose(gpu,losses,rtol=0,atol=1e-10):raise ValueError("FP64 scorer")
-        window.extend(losses.mean(1).tolist())
+        window.extend((losses if per_target else losses.mean(1)).tolist())
     return window
 
 
