@@ -2,6 +2,11 @@
 from itertools import groupby
 import re
 
+def leaf_size(path):
+    size=path.stat().st_size
+    if size!=12288+224*65536:raise ValueError('incomplete or oversized MBL1')
+    return size
+
 def depth(n):
     m=re.fullmatch(r'model\.layers\.(\d+)\.(mlp\.(?:up|gate|down)_proj|self_attn\.[qkvo]_proj)',n)
     if not m or not 0<=int(m[1])<32:raise ValueError('not a Mistral projection')

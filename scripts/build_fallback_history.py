@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from budget_scope import cgroup,save
 from harpq.anchor_packets import read_matrix
-from harpq.fallback_history import depth
+from harpq.fallback_history import depth,leaf_size
 from harpq.integrity import sha256_file
 from harpq.mc1_band_file import publish,fetch
 from harpq.mistral_cell_pack import wire_name
@@ -27,7 +27,7 @@ def build(a):
             got,_=fetch(dest,spec,header,list(range(j,j+32)),direct=True,checksum=crc)
             for b in range(j,j+32):
                 if got[b]!=codes[:,16*b:16*b+16].tobytes():raise ValueError('physical layout mismatch')
-        rows[n]=dict(sha=h,header=header,bytes=dest.stat().st_size(),depth=d)
+        rows[n]=dict(sha=h,header=header,bytes=leaf_size(dest),depth=d)
         if (i+1)%8==0:print('verified',i+1,'sidecars',flush=True)
     save(a.out/'catalog.json',dict(format='MBL1',pack=PACK,prior=IO,matrices=rows))
 

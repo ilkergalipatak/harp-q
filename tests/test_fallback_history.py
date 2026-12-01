@@ -2,6 +2,16 @@ import unittest
 from harpq.fallback_history import depth,extents
 
 class CompactHistory(unittest.TestCase):
+    def test_catalog_checks_complete_file_size(self):
+        from harpq.fallback_history import leaf_size
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t)/'weights'
+            with p.open('xb') as f:f.truncate(12288+224*65536)
+            self.assertEqual(leaf_size(p),14692352)
+            with p.open('ab') as f:f.write(b'x')
+            with self.assertRaises(ValueError):leaf_size(p)
     def test_parent_depth_and_gate_depth_are_not_the_older_gate_w4_plan(self):
         self.assertEqual(depth('model.layers.0.mlp.gate_proj'),3)
         self.assertEqual(depth('model.layers.0.mlp.down_proj'),2)
