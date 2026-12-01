@@ -7,7 +7,10 @@ using B=__nv_bfloat16;
 __device__ inline float as_bf(float x){return __bfloat162float(__float2bfloat16_rn(x));}
 __global__ void rotate(B* v,int pos){
     int k=threadIdx.x,j=blockIdx.x*64+k;
-    float theta=pos/powf(1500000.f,k/32.f),cs=as_bf(cosf(theta)),sn=as_bf(sinf(theta));
+    // Match position * inv_freq, not position / base**exponent: the intermediate
+    // FP32 rounding changes a BF16 sine even within the first 64 positions.
+    float inv=__fdiv_rn(1.f,powf(1500000.f,k/32.f));
+    float theta=__fmul_rn(float(pos),inv),cs=as_bf(cosf(theta)),sn=as_bf(sinf(theta));
     float a=__bfloat162float(v[j]),b=__bfloat162float(v[j+32]);
     v[j]=__float2bfloat16_rn(as_bf(a*cs)+as_bf(-b*sn));
     v[j+32]=__float2bfloat16_rn(as_bf(b*cs)+as_bf(a*sn));

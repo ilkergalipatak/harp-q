@@ -11,6 +11,18 @@ finally:
 
 
 class CausalBitsTest(unittest.TestCase):
+    def test_repair_requires_every_boundary_and_an_effective_control_per_seed(self):
+        from granite_causal64 import repair_exact, SEEDS, FRESH
+        def panel(ok=True, early=0, late=100):
+            return dict(chain={"first":None if ok else [1,2,3,"q",0]},
+                        control={"early":{"prob":[early,100]},"late":{"prob":[late,100]}})
+        items={str(s):panel() for s in (*SEEDS,*FRESH)}
+        self.assertTrue(repair_exact(items,0))
+        self.assertFalse(repair_exact(items,1))
+        self.assertFalse(repair_exact(dict(list(items.items())[:3]),0))
+        for changed in (panel(False),panel(early=1),panel(late=0)):
+            self.assertFalse(repair_exact({**items,str(FRESH[1]):changed},0))
+
     def test_counts_signed_zero_and_first_divergence_at_late_position(self):
         rows = [(1,0,32),(1,0,33)]
         count=lambda n:1024+512+2*16*n+1024
