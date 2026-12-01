@@ -1,6 +1,11 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [gate-only W4 fit](MISTRAL_GATE_SCALE.md) passed its fixed-byte development
+comparison (suffix relative PPL −0.669%, upper −0.223% versus MC1).
+Versus same-panel Q4_K_M the suffix was +0.813% (upper +1.652%).
+Do not substitute this for an independent or incremental external result,
+or silently reuse the fit at W6/W8. WSL: `deployment32-v1/gate-scale-v1`.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

@@ -22,6 +22,12 @@ genel kalite veya hız üstünlüğü değil. WikiText farkının büyük kısm�
 yoğun referansta da var. Sonraki kalite değişikliği geliştirme verisinde
 sınanmalı. Daha az bayt okuyan başka bir sürümün kazancı bu modele yazılamaz.
 
+[Yalnız W4 gate ölçeklerinin kalibrasyonu](MISTRAL_GATE_SCALE.md) bu açığı
+geliştirme verisinde daralttı: aynı baytla son 48 konumda eski MC1'e göre
+PPL −%0,669 (üst −%0,223). Aynı konumlarda Q4_K_M'ye göre ortalama
++%0,813, üst +%1,652. Bu, dış kalite/eşit bellek/gecikme kapısını açmaz;
+özellikle bu ölçeklerle W6 ve W8 ağırlık hatası daha yüksektir.
+
 **Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
 makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik
 panel ile daha önceki QLang paneli birlikte aynı test dosyasındaki 60

@@ -1,0 +1,9 @@
+413f0cb85bea1a0fed11e143a0c1e562ce1eb47fe1f416ffec3d0c8080e0761d  gate-scale-73e5bdb.tar.gz
+a0d924a31eff0380ce8b04bb35029e649049a89bc4667df5f9c27f52592ec0d1  gate-scale-scorer-v1.tar.gz
+a657262254651ce698047c41074db683fc8fdc7b25df9321642ef5b24354b5a2  gate-scale-audit-v1.tar.gz
+b75b0894b83bad7d99c876c59ab81631c6af14bf8838bf3d3f15469300c3a85d  gate-scale-v1/build-out/pack/manifest.json
+b08a7063099a2331b99dc765f68c598984f50975cc57865798d26b1d0224ed43  gate-scale-v1/build-out/pack/weights.json
+f923ebd31fa3ae419ab69dc3b871cbbbd12dfbd14e0286fd0a9bca872c3059a7  gate-scale-v1/receipts.sha256
+0df3aae90f83ad22868f412d1e7e87a5a89f84ced084453a994882e121768321  gate-scale-v1/audit-out/q4.json
+9f80741e3e7c3471b83499aa732fdda6fd8dfc38c415bb0a64dce8de163d9ba6  gate-scale-v1/audit-out/verified.json
+8452794ee9867842fbddf5ea17b74ae84045f2b18eb4703a07d236b6b62182c2  gate-scale-v1/audit-out/gate-evidence.tgz

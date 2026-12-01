@@ -37,3 +37,45 @@ both HARP arms against this control on prompt, suffix and full context;
 do not substitute it for the registered primary or label it held-out.
 The panel is `qlayer.cxf0UF/micro-panels/dev.npy`, **not** the identically
 named file in `panels/`. Only the registered SHA is accepted.
+
+## Development result (Windows / WSL2, RTX 4090 GPU 0)
+
+Both forwards completed under separate 4 GiB/no-swap host scopes. The
+fresh control reproduced all 4,096 historical target losses and band
+selections. All 32 calibrated gate matrices were actually used at W4:
+998,244,352 gate bytes within the unchanged 5,396,496,384-byte oracle
+bill. The choice tape changed in all 32 layers, not necessarily at every
+position. Primary and secondary records replayed on Mac; a separate
+bootstrap using resampling multiplicities reproduced the upper bound.
+
+| Relative perplexity (lower is better) | First 16 | Last 48 | Last 48 upper 95% | Full 64 |
+|---|---:|---:|---:|---:|
+| Calibrated vs original MC1 | −0.172% | −0.669% | −0.223% | −0.545% |
+| Original MC1 vs development Q4_K_M | −3.906% | +1.492% | +2.305% | +0.115% |
+| Calibrated vs development Q4_K_M | −4.071% | +0.813% | +1.652% | −0.431% |
+
+41/64 windows improved on the suffix. The registered improvement over
+MC1 passed; the suffix upper bound **against Q4_K_M still exceeds +1%**.
+These are dense teacher-forced positions on a development panel, not
+incremental KV decode or an independent external victory.
+
+Of 1,879,048,192 gate weights, 14,666,823 of 14,680,064 group scales
+changed. SSE ratios versus original W2/W4/W6/W8 were respectively
+0.8608 / 0.8289 / 1.3935 / 2.7342. Fitting W4 made the higher
+prefixes worse against BF16: do **not** deploy this scale table as
+a universal replacement. Keep this artifact gate-only at W4.
+
+Artifacts: `deployment32-v1/gate-scale-v1` on WSL; only small receipts
+and source belong in Git. See the [evidence ledger](evidence/mistral-gate-scale.sha256).
+
+## Physical operator follow-up (fixed before execution)
+
+Use this exact sealed gate pack, the existing ordinary HQRA fused CUDA
+kernel, ext4 O_DIRECT and one reusable pinned/device staging pair. Read
+W4 for every gate, layer order 0..31, with a seeded normal, a zero,
+an endpoint impulse and a second normal input. Also test W2/W6/W8 for
+layers 0 and 31; request W8 with stage 1 missing but later files present
+for both. Compare every output with the stripe-wise FP64 reference:
+allclose rtol 2e-5, atol 3e-5; nonzero row norm relative error ≤1e-5.
+Reconcile every file/H2D byte and require W2 fallback without later reads.
+This is an operator qualification, not a full-model history or a clock.
