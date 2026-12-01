@@ -7,7 +7,8 @@ template<class F> static void reject(F fn,const std::string& error){
     throw std::runtime_error("unexpected success: "+error);
 }
 int main(int argc,char** argv)try{
-    if(argc!=6)return 2;
+    bool ahead=argc==7 && std::string(argv[6])=="--ahead";
+    if(argc!=6 && !ahead)return 2;
     fs::path dir=argv[5];gn::need(fs::create_directory(dir),"fixture exists");
     auto file=dir/"l00_e00";gn::Reader old(argv[1],argv[2]),r(argv[3],dir.string(),false,true,true);
     reject([&]{r.begin_pair(0,0,0,2);},"extent open");
@@ -33,11 +34,27 @@ int main(int argc,char** argv)try{
     int tail=gn::CompactCatalog::boundary(3);flip(tail);r.begin_pair(0,0,0,3);
     reject([&]{r.begin_pair(0,0,3,4);},"authenticity");flip(tail);flip(0);
     reject([&]{r.begin_pair(0,0,0,3);},"authenticity");flip(0);
+    if(ahead){
+        r.enable_ahead();
+        before=r.calls;r.stage_pair(0,0,3,4);
+        reject([&]{r.begin_pair(0,1,3,4);},"staged identity");
+        r.begin_pair(0,0,3,4);
+        for(int p=0;p<2;++p)gn::need(r.extend_w6(0,0,p,held[p]).body==old.extend_w6(0,0,p,oldheld[p]).body,"staged suffix");
+        gn::need(r.issued==1 && r.consumed==1 && r.calls.bytes-before.bytes==393216 &&
+            r.calls.reads-before.reads==1 && r.calls.offsets-before.offsets==1277952,"staged physical range");
+        flip(tail);r.stage_pair(0,0,3,4);reject([&]{r.begin_pair(0,0,3,4);},"authenticity");
+        reject([&]{r.extend_w6(0,0,0,held[0]);},"pair identity");flip(tail);
+        fs::resize_file(file,tail);r.stage_pair(0,0,0,4);r.begin_pair(0,0,0,4);
+        for(int p=0;p<2;++p)gn::need(r.load(0,0,p,4).body==old.load(0,0,p,3).body,"staged fallback");
+        before=r.calls;r.stage_pair(0,0,3,4);r.begin_pair(0,0,3,4);
+        gn::need(r.extend_w6(0,0,1,held[1]).depth==3 && r.calls.reads==before.reads,"staged held fallback");
+    }
     fs::resize_file(file,tail+4096);reject([&]{r.begin_pair(0,0,3,4);},"extent length");
     for(int d=3;d>=1;--d){fs::resize_file(file,gn::CompactCatalog::boundary(d));r.begin_pair(0,0,0,4);
         for(int p=0;p<2;++p)gn::need(r.load(0,0,p,4).body==old.load(0,0,p,d).body,"fallback");}
     fs::rename(file,dir/"unmounted");before=r.calls;r.begin_pair(0,0,3,4);
     gn::need(r.extend_w6(0,0,0,held[0]).depth==3 && r.calls.reads==before.reads,"held fallback");
     std::puts("PASS HQGC0001 four prefixes, held-parent tail range, rejection and fallback");
+    if(ahead)std::puts("PASS HQGC0001 selected read-ahead, physical tail, staged corruption and truncation");
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 3;}

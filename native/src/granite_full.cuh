@@ -123,9 +123,11 @@ int main(int argc,char** argv)try {
     if(argc==10 && (std::string(argv[5])=="--ready-full" || std::string(argv[5])=="--ready-clock"))
         return live_ready(argv);
     bool reset_only=argc==6 && std::string(argv[5])=="--reset-only";
-    bool ahead=argc==10 && std::string(argv[5])=="--generate-certified-ahead";
-    bool certified=ahead || (argc==10 && std::string(argv[5])=="--generate-certified");
-    bool compact=argc==9 && std::string(argv[5])=="--generate-compact";
+    bool framed_ahead=argc==10 && std::string(argv[5])=="--generate-certified-ahead";
+    bool compact_ahead=argc==9 && std::string(argv[5])=="--generate-compact-ahead";
+    bool ahead=framed_ahead || compact_ahead;
+    bool certified=framed_ahead || (argc==10 && std::string(argv[5])=="--generate-certified");
+    bool compact=compact_ahead || (argc==9 && std::string(argv[5])=="--generate-compact");
     bool paired=certified || compact || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32 && C!=64)return 2;

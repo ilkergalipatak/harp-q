@@ -81,11 +81,11 @@ def run(a):
     compact=a.layout=='compact'
     if compact:
         path=a.capture/'compact.idx'
-        if (not a.prompt_only or a.positions!=64 or not getattr(a,'long_panel',False) or cert or ahead or
+        if (not a.prompt_only or a.positions!=64 or not getattr(a,'long_panel',False) or cert or
                 digest(path)!='e3dfb953698fa4e9d248fc7c14ffb6e526995ebba515174b5e32a52e8558a63b'):
             raise ValueError('unsupported compact service or catalog')
         cmd[1]=path
-    if ahead and (not cert or not a.prompt_only or a.layout!="paired"):
+    if ahead and not compact and (not cert or not a.prompt_only or a.layout!="paired"):
         raise ValueError("read-ahead requires the certified prompt-only worker")
     if cert and (not a.prompt_only or a.layout!='paired' or
                  digest(cert)!='c9ca197ff0466c68a4aaf4d40142b8867a1418017041a9e3b2b89700c9fc76d3'):
@@ -112,7 +112,7 @@ def run(a):
         if a.slots:
             if a.prompt_only:mode="--generate-certified" if cert else "--generate-"+a.layout
             else:mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
-            if ahead:mode="--generate-certified-ahead"
+            if ahead:mode="--generate-compact-ahead" if compact else "--generate-certified-ahead"
             slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
             if cert:cmd.append(cert)
             rows=data.splitlines(keepends=True)

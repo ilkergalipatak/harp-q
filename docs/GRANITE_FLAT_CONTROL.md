@@ -276,3 +276,36 @@ elapsed times from the non-counterbalanced serial qualifications above.
    mean ratios <1 and ≥6/8 prompt means improve. A negative result retains
    the byte saving, not a latency claim. No TTFT, external-engine, total
    WDDM VRAM, NAND, or general model-quality claim follows from this test.
+
+### Selected-read-ahead execution and replay
+
+WSL `flat-control-v1/compact-v1/ahead-v1`, separate from `native-v1`.
+The compact worker uses the existing persistent one-slot I/O thread; it
+cannot submit a second expert while the slot is outstanding. It accepts
+a completed range only for the requested layer, expert, starting depth
+and desired depth. Compact bytes in the slot remain unusable until the
+pair's stage CRC32C and SHA-256 have been checked on the consuming thread.
+The archived previously qualified framed-ahead executable is the control
+at each cap; do not rebuild a slower control or time serial in its place.
+
+The new corruption test failed with the prior reader and passed on an
+owned copy of a real trained WSL file after the change (wrong expert,
+altered staged tail, truncated whole stage, held W6 fallback). Neither
+this probe nor the 1,358-test WSL run is a timing result.
+
+With the earlier sealed context and compact serial directories present:
+
+```sh
+python scripts/granite_compact_overlap.py AHEAD_DIR CONTEXT32 SERIAL_DIR --run
+# Require the externally recorded acceptance ledger; independently re-read
+# all four outputs before starting the eight new timed workers.
+python scripts/granite_compact_overlap.py AHEAD_DIR CONTEXT32 SERIAL_DIR --run --clock --qualification-sha QUAL_SHA
+# With raw artifacts, no GPU needed:
+python scripts/granite_compact_overlap.py AHEAD_DIR CONTEXT32 SERIAL_DIR --clock --qualification-sha QUAL_SHA --clock-sha CLOCK_SHA
+```
+
+Portable replay may add `--portable` to the last command: per-worker raw
+scores, routes and projection traces can be supplied by hard link from
+the *same representation* only if their digests match those recorded by
+the new worker. Its own native log, physical range/staging counters, clock
+samples, idle/scope and period receipts must still be provided.

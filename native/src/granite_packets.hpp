@@ -126,17 +126,24 @@ public:
 #ifdef HARPQ_GRANITE_PHASES
         throw std::logic_error("phase counters require serial input");
 #endif
-        need(paired && !trained_frames.empty() && !worker,"read-ahead requires certified pairs");
-        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,pair_end(4)),"read-ahead slot");spare.reset(static_cast<Byte*>(ptr));
+        need(paired && (!trained_frames.empty() || !compact.bytes.empty()) && !worker,"read-ahead requires certified pairs");
+        void* ptr=nullptr;need(!posix_memalign(&ptr,4096,compact.bytes.empty()?pair_end(4):CompactCatalog::boundary(4)),"read-ahead slot");
+        spare.reset(static_cast<Byte*>(ptr));
         worker=std::make_unique<OneRead>();
     }
     bool ahead()const{return bool(worker);}
+private:
+    std::string pair_path(int l,int e)const{
+        auto m=matrix(l,e,0);
+        return root+"/"+(compact.bytes.empty()?m+".hqgp1":m.substr(0,7));
+    }
+public:
     void stage_pair(int l,int e,int start,int want){
         need(worker && !pending && (start==0||start==3) && start<want && want<=4,"staging request");
-        auto path=root+"/"+matrix(l,e,0)+".hqgp1";
+        auto path=pair_path(l,e);
         staged={l,e,start,want};
         worker->submit([this,path=std::move(path),start,want]{
-            staged_calls={};staged_stop=read_extent(path,0,start,want,spare.get(),staged_calls);
+            staged_calls={};staged_stop=read_extent(path,0,start,want,spare.get(),staged_calls,!compact.bytes.empty());
         });
         pending=true;++issued;
     }
@@ -149,11 +156,9 @@ public:
             worker->finish();raw.swap(spare);active_stop=staged_stop;++consumed;
             calls.opens+=staged_calls.opens;calls.reads+=staged_calls.reads;
             calls.bytes+=staged_calls.bytes;calls.offsets+=staged_calls.offsets;
-        }else if(!compact.bytes.empty()){
-            const auto key=matrix(l,e,0).substr(0,7);
-            active_stop=read_extent(root+"/"+key,0,start,want,raw.get(),calls,true);
-            compact.verify(raw.get(),l,e,start,active_stop);
-        }else active_stop=read_extent(root+"/"+matrix(l,e,0)+".hqgp1",0,start,want,raw.get(),calls);
+        }else active_stop=read_extent(pair_path(l,e),0,start,want,raw.get(),calls,!compact.bytes.empty());
+        // A staged read is not a verified projection: check the entire pair before publication.
+        if(!compact.bytes.empty())compact.verify(raw.get(),l,e,start,active_stop);
         active_l=l;active_e=e;active_start=start;active_want=want;
     }
     Projection load(int l,int e,int p,int depth){
