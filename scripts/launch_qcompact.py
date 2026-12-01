@@ -57,8 +57,8 @@ def launch(a):
     mid=getattr(a,'mc1_midpoint',False)
     delayed=getattr(a,'delay_second',False)
     mixed=getattr(a,'mixed_position',False)
-    if mixed and not (delayed and mid and down and a.two_ready=='qualify'):
-        raise ValueError('mixed positions currently require delayed MC1 qualification')
+    if mixed and not (delayed and mid and down and a.two_ready in ('qualify','clock')):
+        raise ValueError('mixed positions require a registered delayed MC1 study')
     if delayed and not (down and mid and a.two_ready in ('qualify','clock')):
         raise ValueError('delayed release requires the registered MC1 midpoint pair')
     if mid and (not down or live or downrank or not a.quality_panels):
@@ -135,7 +135,10 @@ def launch(a):
         if pair=='clock':
             if not a.pair_gate:raise ValueError('two-ready clock requires qualified result')
             path,pin=a.pair_gate
-            if down:
+            if mixed:
+                from audit_two_ready import admit_mixed_clock
+                admit_mixed_clock(root,downroot,Path(path),pin)
+            elif down:
                 from audit_two_ready import admit_delayed_clock
                 admit_delayed_clock(root,downroot,Path(path),pin)
             else:

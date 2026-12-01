@@ -5,8 +5,8 @@ QUAL='3764808531691191420ad51c9f541f18e6448bef07dc5c2070ee88ce1481de40'
 RECEIPTS='6467e36ca99815a2f51fb0dffbb8f1f42f79e0eae9372170976921b5eea8eae8'
 
 
-def timing(raw,wire,policy):
-    verify(raw,wire,policy)
+def timing(raw,wire,policy,*,mixed=False):
+    verify(raw,wire,policy,mixed=mixed)
     ready=raw['events'][1][1];starts=(ready,raw['writes'][1][1]);arrivals=[[],[]]
     for line,rx in raw['events']:
         fields=line.split()

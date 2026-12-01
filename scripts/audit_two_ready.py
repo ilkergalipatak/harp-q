@@ -17,12 +17,20 @@ def admit_delayed_clock(root,down,path,pin):
     require(prior['advance'] and prior==report(root,expected,RECEIPTS,mc1_down=down,delayed=True))
 
 
+def admit_mixed_clock(root,down,path,pin):
+    expected=down/'two-ready-mid-v1/mixed-qual-v1'
+    require(path==expected/'verified.json')
+    prior=read(path,pin)
+    require(prior['advance'] and prior['physical_exact'] and prior['clock'] is False and
+            prior==report(root,expected,prior['ledger'],mc1_down=down,delayed=True,mixed=True))
+
+
 def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=False,mixed=False):
     clock=gate is not None
     horizon=4 if mc1_down else 16
     if mixed:
         from harpq.mc1_mixed_position import MixedPosition,SCREEN as MIXED_SCREEN,check_layers
-        require(delayed and mc1_down and not clock)
+        require(delayed and mc1_down)
         proposed=read(study/'mixed-screen.json',MIXED_SCREEN)['tapes']
     if delayed:
         from harpq.mc1_delayed import LateLanes,SCREEN,compare_bills,verify
@@ -34,7 +42,9 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
         require((not clock or delayed) and systems_history is None)
         old,ref,inputs,history=paired_controls(root,mc1_down)
     else:old,ref,inputs,history=pair_reference(root,systems_history)
-    if clock and delayed:
+    if clock and mixed:
+        admit_mixed_clock(root,mc1_down,mc1_down/'two-ready-mid-v1/mixed-qual-v1/verified.json',gate)
+    elif clock and delayed:
         admit_delayed_clock(root,mc1_down,mc1_down/'two-ready-mid-v1/late-v1/verified.json',gate)
     elif clock:
         qual=root/('two-ready-systems-v1' if systems_history else 'two-ready-v2')
@@ -55,7 +65,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
         require(w['scores']==tm and w['rc']==0 and w['request']==wire)
         if delayed and clock:
             from harpq.mc1_late_clock import timing
-            tm=dict(tm,**timing(w,wire,policy))
+            tm=dict(tm,**timing(w,wire,policy,mixed=mixed))
         r=json.loads(bound_bytes(d/'result.json',receipts[tag+'/result.json'],3<<20));verify_admission(GPU,r['idle'])
         require((r['gpu'],r['manifest'],r['map'],r['fit'],r['policy'],r['threads'])==(GPU,MANIFEST,MAP,FIT,policy,8)
                 and r['scope']==stop['scope'] and 0<r['host_peak']<=stop['peak'] and
@@ -126,7 +136,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
                 require((measured,total,optional,embedding)==(expected['geometry'],expected['file_h2d'],
                         expected['private_refinement_page_bytes'],expected['row_bytes']))
     passed=all(all(v['exact']) for v in periods.values())
-    if mixed:
+    if mixed and not clock:
         reuse={}
         for g in (2,4):
             for order in (keys,keys[::-1]):
@@ -150,6 +160,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=F
             caps[str(g)]=dict(traffic=traffic,clock=clock_gate(pairs))
         exact=passed and all(v['advance'] for c in caps.values() for v in c['traffic'])
         return dict(ledger=pin,qualification=gate,prior=history,pack=PACK,fused=FUSED,horizon=4,
+                    **(dict(mixed_screen=MIXED_SCREEN) if mixed else {}),
                     release_after=2,clock=True,physical_exact=exact,periods=periods,caps=caps,
                     advance=exact and all(c['clock']['passes'] for c in caps.values()))
     if mc1_down:

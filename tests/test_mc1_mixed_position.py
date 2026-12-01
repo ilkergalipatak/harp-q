@@ -19,6 +19,9 @@ class MixedPosition(unittest.TestCase):
                  events=[[f'{s} {10*i+9}',10*i+10] for i,s in enumerate(labels)])
         self.assertTrue(verify(raw,wire,'paired',mixed=True)['mixed'])
         with self.assertRaises(ValueError):verify(raw,wire,'paired')
+        from harpq.mc1_late_clock import timing
+        t=timing(raw,wire,'paired',mixed=True)
+        self.assertEqual((t['ttft_ns'],t['completion_ns'],t['first_lane_stall_ns']),([10,28],[60,68],20))
 
     def test_second_write_is_still_required_but_catch_up_is_not(self):
         from harpq.mc1_mixed_position import MixedPosition
