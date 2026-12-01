@@ -39,11 +39,16 @@ def original(d):
 
 def capture(d,out):
     import torch
+    with torch.inference_mode():return _capture(d,out)
+
+
+def _capture(d,out):
+    import torch
     from granite_past_run import build_model
     from granite_selected_cal import start
     o,_,_=original(d);pr=d.parent.parent.parent;assets=pr.parent/"assets"
     start(assets);model,plans=build_model(SimpleNamespace(assets=assets,arm="dynamic",label="A",fit=pr/"rtn-mixed-v1/w6-B/result.json"))
-    with torch.inference_mode(),(out/"boundary.bin").open("xb") as f,(out/"router.bin").open("xb") as rz:
+    with (out/"boundary.bin").open("xb") as f,(out/"router.bin").open("xb") as rz:
         seen=[]
         def emit(x,target):target.write(x.detach().contiguous().view(torch.uint16).cpu().numpy().astype("<u2",copy=False).tobytes())
         def hook(l,k):
