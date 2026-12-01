@@ -536,3 +536,35 @@ with `scripts/contrast_mc1_quarter_histories.py ROOT MIDROOT CONFIRM
 LANG QUALIFICATION_SHA --through 24`. This groups each site only once
 and compares only common input histories. Mac and WSL reproduced the
 report byte-for-byte. It is not a third timed policy.
+
+### One-slot partial-retention transport screen (prospective, not a clock)
+
+The current retain path reuses a **whole identical selection**; a
+partial overlap causes all 59 bands to be fetched again. Prior
+[layer-major analysis](MISTRAL_FIXED_BANDS.md) counted recurring pages
+but did not price the destination copies needed by this MC1 request
+schedule. Freeze the following screen before opening the full result.
+Use all eight physical histories, including rejected ranks, both policies
+and both host caps. Do not change which pages the model requested.
+Report unique (layer, band) coverage separately from repeated traffic.
+
+Model one 59-band GPU slot and its same-size pinned host mirror. Within
+the same verified layer acquisition, leave common bands at their old
+addresses; assign sorted new band IDs to sorted free slots. Reset at
+every layer/acquisition boundary. Count exact coalesced source extents
+with no overread; this assumes packed aligned reads into existing host
+staging and scatter of verified bytes to the mirror. Price at most four
+H2D copies over dirty destinations, including clean gaps copied again.
+For a fixed slot placement the minimum-byte four-span cover excludes the
+three largest clean gaps. Also disclose a one-span control, the actual
+whole-bundle file/H2D bills and copy counts. No new packet storage, no
+inter-token residual retention across layers, no change to active KV.
+
+Only propose a physical transport experiment if the four-span plan
+lowers **total prefill file and H2D bytes by at least 5% each** without
+increasing source extent count on every dynamic prompt/cap. Fixed-retain
+and subsequent decode phases must remain unchanged in modeled payload.
+This is an engineering screen, not a quality or speed gate: it excludes
+host scatter, directory updates, fencing, authentication and submission
+costs. Reproduce with `scripts/screen_mc1_partial_slot.py QUAL MIDROOT
+CONFIRM LANG QUAL_SHA`. It re-audits the original physical receipts.
