@@ -106,7 +106,7 @@ or clock. Append `--delay-second` to the launch above and `--delayed` to
 the audit. The Mac audit rechecked the actual frames, scores and ledgers
 and reproduced the WSL result byte-for-byte.
 
-### Next: prospective delayed-pair latency clock (not yet measured)
+### Prospective delayed-pair latency clock
 
 Use only the unchanged MC1 pack, fused worker, two previously qualified
 prompts and the delayed four-token protocol. Do not read timing values
@@ -134,3 +134,68 @@ means), both order-matched pairs improve in each cap, and mean first-lane
 completion regresses by no more than 10% at either cap. Report each
 component even if the joint gate fails. No single-client latency,
 population p95, independent quality or external-engine superiority claim.
+
+### Result: both requests finish sooner, but the first request waits for the second
+
+All eight fresh WSL2/ext4 GPU 0 workers finished. RTX 4090, driver
+610.88, eight CPU threads, eager FP32 activations, 1,728 MiB Torch
+allocator ceiling, 2/4 GiB no-swap host caps; two independent 16-ID
+prompts, four generated tokens each. Timing starts at model READY;
+packet caches empty for the first traversal, no flush between requests.
+Input and output equality passed: all token IDs, 1,216 ordered layer
+selections and 1,216,000 score words per worker matched the qualified
+physical references. Actual mandatory traversals 8→6. Requested file
+bytes fell 21.91% / 17.48% and submitted H2D bytes fell 22.44% at
+both caps. These are not physical NAND counters.
+
+Seconds; means of the two prompt orders at each cap, serial → shared:
+
+| Host cap | Both finished | First request finished | Second request finished, from arrival | First / second TTFT | First request token 2→3 |
+|---|---:|---:|---:|---:|---:|
+| 2 GiB | 24.867 → 21.556 | 15.531 → 21.556 | 13.115 → 9.738 | 9.781 → 9.813 / 7.519 → 3.919 | 1.871 → 7.790 |
+| 4 GiB | 22.924 → 20.066 | 14.671 → 20.066 | 11.305 → 8.341 | 9.917 → 9.981 / 6.706 → 3.514 | 1.508 → 6.710 |
+
+Both order-matched races improved at both caps; mean makespan fell
+13.31% / 12.47%. First-client completion **regressed 38.80% / 36.77%**
+against the preregistered 10% ceiling. **The joint gate failed.** The
+increase in the token-2→3 interval accounts for 5.919 / 5.202 seconds,
+98.2% / 96.4% of first-client excess time. This is measured waiting in
+the equal-position schedule, not attribution to any one CUDA or SSD
+operation. Do not promote catch-up sharing for latency-sensitive service.
+The experiment has two prompts; do not turn the individual token gaps
+into a population p95. No Q4 client ran in these clocks.
+
+WSL `two-ready-mid-v1/clock-late-v1`. [Evidence hashes](evidence/mistral-mc1-two-ready.sha256).
+Reuse the qualified launch command with `--delay-second --two-ready clock
+--pair-gate LATE/verified.json QUAL_SHA`. Seal all 32 worker receipts.
+Replay both the original physical audit and the separate client-time
+decomposition:
+
+```sh
+python scripts/audit_two_ready.py PANEL_ROOT CLOCK_DIR RECEIPTS_SHA --mc1-down DOWN --delayed --gate QUAL_SHA
+python scripts/mc1_late_service.py CLOCK_DIR VERIFIED_SHA
+```
+
+Mac rechecked the full score arrays and original parent timestamps;
+both reports matched WSL byte for byte. 1,371 WSL tests, no skips.
+
+### Separate candidate: share the current weight, not the token position
+
+Keep the same second write after token two. When both requests are
+ready, serve the next real query of **each** in the same weight
+traversal, even when sequence positions or query lengths differ. This
+would replace two catch-up-only traversals before the first client's
+next token with two shared traversals, leaving the second client's last
+two traversals private. No new precision, weights, prompts, speculative
+reads, token padding, widened caps, cache merger or wall-clock claim.
+
+First verify from the eight sealed clock tapes that this regrouping is
+causal, preserves each lane's actual tokens, private ordered fetches
+and independent KV lengths, and prices exactly the qualified shared
+file/H2D bill at both caps and both orders. This is a conditional
+traffic screen: it does **not** establish numerical equivalence or
+latency. If it passes, qualify an unpadded mixed-shape GPU path against
+each original serial score bit and ordered selection; the two shared
+steps have query lengths (1,16), then (1,1) with different KV offsets.
+Only a fully qualified path may have fresh clocks with the unchanged
+10% makespan and 10% first-client completion gates.

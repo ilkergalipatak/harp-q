@@ -14,3 +14,11 @@ d01fff96880bf974b0c3340c95ba175614db76d8f14e5976c0ef7dc526d9106d  audit.tgz
 3764808531691191420ad51c9f541f18e6448bef07dc5c2070ee88ce1481de40  late-v1/verified.json
 f5fd09dd183fea6fcc21cea811f2a81b177f675e504de376da2c2098d3ebbf12  late-v1/archive-files.sha256
 cdcaf9ffcb999e0f1ac0e5315b132ac763cc3837a8d8c558c210fa9f3a9299bf  late-v1/replay.tgz
+# Eight fresh parent clocks. Launch and audit 7f21d6c; independent client decomposition 6586156.
+b4da5f5ee0ac3ec0d14197a59e65a51bb2fc7e04d2f05b1d7ee9596d6b097c05  clock-late-v1/source.tgz
+428b20e8d927072c6a6b688a0d4b064e76ede79b6d41c01742087a9477853aaf  clock-late-v1/client-audit.tgz
+93fdf450f89238733c379b80245800f3e5aa0ed80d400bd4f28e327d59bc21b8  clock-late-v1/receipts.sha256
+291f1482dd02cdfecadf11e0ddcf6e18f62b00eb571d75438ed5595e00a20e7a  clock-late-v1/verified.json
+5c5ffd5015a857c92759a9008b856972fbb630529a2f91383ad44d4e7b4e4211  clock-late-v1/service.json
+98ec52f6c6d5b4f8e189c907967e41ef9e5eecbd5463e2c9035d55348e3aba19  clock-late-v1/replay.tgz
+74ea4ddd3e326b02d05aa17dd3e7c99ea283dbb7024dc52d5b9329cc786def25  clock-late-v1/linux.log

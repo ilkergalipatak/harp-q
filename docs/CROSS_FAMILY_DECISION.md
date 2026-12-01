@@ -136,6 +136,12 @@ toplam üretimi artırıyor mu?
   Bu ikinci deneyde hız ölçülmedi; önceki sürümün zamanını MC1'e atfetmeyin.
   İkinci istem gerçekten iki token sonra gönderildiğinde aynı doğrulukla
   altı geçiş gerekti; dosya %21,91 / %17,48, H2D %22,44 azaldı.
+  Aynı gecikmiş geliş düzeninde sekiz yeni MC1 ölçümü, iki isteğin bitişini
+  2/4 GiB'de %13,31 / %12,47 öne çekti. Ancak ilk istemin bitişi
+  %38,80 / %36,77 gecikti; önceden konan %10 sınırı geçilemedi.
+  Zaman farkının %98,2 / %96,4'ü ilk istemin ikinci ve üçüncü tokenı
+  arasındaydı. Bu, toplam hizmet süresi ile tek istemin gecikmesinin
+  neden ayrı raporlanması gerektiğine ilişkin aynı-sürüm kanıtıdır.
 - [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
   yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
   rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun

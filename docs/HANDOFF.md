@@ -30,8 +30,10 @@ the fixed-route screen and modeled 7.46–7.49% file savings on its own
 live GPU routes. All four incremental vs dynamic quality margins passed;
 both B placements failed the absolute BF16 gate. No held-out or clock.
 Six sealed GPU arms, independent Mac replay, 1,368 green WSL tests.
-Next systems test: the unchanged [delayed Mistral MC1 pair](MISTRAL_MC1_TWO_READY.md),
-not a new Granite quota. No new assets needed.
+The [delayed Mistral MC1 clock](MISTRAL_MC1_TWO_READY.md) finished: aggregate
+time −13.31% / −12.47%, first-client completion +38.80% / +36.77%.
+Keep the failure. Next: screen mixed-position weight sharing on the
+same sealed tapes before a new physical kernel or clock. No new assets.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
@@ -80,7 +82,8 @@ bit-exact, 8 → 4 mandatory traversals. File −43.82% / −34.96%, H2D
 The actual [late MC1 exchange](MISTRAL_MC1_TWO_READY.md#follow-up-a-genuinely-late-second-request)
 passed all four workers: withheld prompt #2 until token #2, eight → six
 traversals, unchanged scores/pages, H2D −22.44% and file −21.91% /
-−17.48%. Both hosts reproduced the report. No timing claim.
+−17.48%. Both hosts reproduced the qualification. The independent eight
+clocks above used that identical release protocol and failed the first-client gate.
 On the [classic Marian encoder](MARIAN_STREAMED_ENCODER.md), 12 sources /
 72 layer outputs were bit-exact with one physical FP32 block slot. Encoder
 peak allocated fell 60.13 MiB, at 75,669,504 file B per source.
