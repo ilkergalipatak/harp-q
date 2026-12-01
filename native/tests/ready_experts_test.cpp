@@ -1,5 +1,8 @@
 #include "../src/ready_experts.hpp"
 int main() {
+    if(gn::eligible_lanes(0,false,true,15)!=1 || gn::eligible_lanes(0,false,true,16)!=3 ||
+       gn::eligible_lanes(1,false,true,16)!=2 || gn::eligible_lanes(0,true,false,16)!=1 ||
+       gn::eligible_lanes(0,false,false,0)!=3)return 9;
     const int r[2][8]={{7,6,5,4,3,2,1,0},{15,7,6,5,4,3,2,1}};
     auto q=gn::ready_experts(r);
     if(q[6].depth[0]!=4 || q[6].depth[1]!=3 || q[6].slot[0]!=6 || q[6].slot[1]!=5

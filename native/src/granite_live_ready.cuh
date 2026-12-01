@@ -7,7 +7,8 @@ struct ExpertLane {
 static int live_ready(char** argv){
     need(C==32,"context32 required");
     std::string policy=argv[6];const bool separate=policy=="separate";
-    need(policy=="serial" || policy=="paired" || separate,"ready policy");
+    const bool staggered=policy=="staggered",serial=policy=="serial";
+    need(serial || policy=="paired" || separate || staggered,"ready policy");
     const bool clock=std::string(argv[5])=="--ready-clock";
     int prompt[2][16],pos[2]{},next[2]{},finished=0;
     for(auto& row:prompt)for(auto& id:row)need(bool(std::cin>>id) && id>=0 && id<V,"prompt ID");
@@ -26,7 +27,7 @@ static int live_ready(char** argv){
     std::vector<float> row(V);
     auto epoch=std::chrono::steady_clock::now();
     for(int step=0;finished!=3;++step){
-        int mask=3^finished;if(policy=="serial")mask&=-mask;
+        int mask=gn::eligible_lanes(finished,serial,staggered,pos[0]);
         B* w=shared.bank+V*H;int token[2]{};
         auto prior=reader.calls;auto before=read_bytes();size_t h2d=0;
         for(int j=0;j<2;++j)if(mask&(1<<j)){

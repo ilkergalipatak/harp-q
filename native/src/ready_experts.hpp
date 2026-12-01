@@ -2,6 +2,10 @@
 #include <array>
 #include <stdexcept>
 namespace gn {
+inline int eligible_lanes(int finished,bool serial,bool staggered,int first_position){
+    int mask=3^finished;
+    return serial || (staggered && first_position<16) ? mask&-mask : mask;
+}
 struct ReadyExpert {int slot[2]={-1,-1},depth[2]={0,0};};
 template<class Apply> inline void acquisitions(const ReadyExpert& use,bool separate,Apply apply){
     if(!use.depth[0] && !use.depth[1])return;
