@@ -9,9 +9,14 @@ from harpq.qsmall import admission_limits
 from harpq.two_ready import Lanes,encode_pair,event_clock,mandatory_tables,pair_reference,require_qualification,schedule
 
 
-def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
+def report(root,study,pin,gate=None,systems_history=None,mc1_down=None,delayed=False):
     clock=gate is not None
     horizon=4 if mc1_down else 16
+    if delayed:
+        from harpq.mc1_delayed import LateLanes,SCREEN,compare_bills,verify
+        require(mc1_down and not clock)
+        forecast=read(mc1_down/'two-ready-mid-v1/delay-screen.json',SCREEN)
+        require(forecast['advance'])
     if mc1_down:
         from harpq.down_generation import FUSED,PACK,check_lane_calls,paired_controls,reuse_result
         require(not clock and systems_history is None)
@@ -32,7 +37,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
         require(verify_scope(start,stop,g,previous,seen)=='finished' and stop['peak']<=g<<30 and
                 start['begin']<=w['launch']<=w['events'][0][1]<=w['events'][-1][1]<=stop['end'])
         previous=stop['end'];seen.add(stop['scope'])
-        tm=event_clock(wire,w['events'],policy,w['launch'],horizon=horizon)
+        tm=verify(w,wire,policy) if delayed else event_clock(wire,w['events'],policy,w['launch'],horizon=horizon)
         require(w['scores']==tm and w['rc']==0 and w['request']==wire)
         r=json.loads(bound_bytes(d/'result.json',receipts[tag+'/result.json'],3<<20));verify_admission(GPU,r['idle'])
         require((r['gpu'],r['manifest'],r['map'],r['fit'],r['policy'],r['threads'])==(GPU,MANIFEST,MAP,FIT,policy,8)
@@ -60,8 +65,10 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
                                rank_diff=int(np.count_nonzero(c[:common]!=p[:common])),common=common,
                                max_abs=float(np.max(np.abs(x[:common]-y[:common])))))
         warm,sources=mandatory_tables(cold,*admission_limits(g)[:2]);require(len(cold)==224)
-        m=Lanes(raw,horizon=horizon);total=[0,0];base_sum=[0,0];optional=0;embedding=0;guest=0;calls=0
+        m=LateLanes(raw[0]) if delayed else Lanes(raw,horizon=horizon)
+        total=[0,0];base_sum=[0,0];optional=0;embedding=0;guest=0;calls=0
         for j,step in enumerate(r['steps']):
+            if delayed and m.prompts[1] is None and len(m.tokens[0])==2:m.admit(raw[1])
             ready=m.next(policy);lanes=step['lanes'];ids=step['inputs']
             require(ready and ready==list(zip(lanes,ids,strict=True)) and step['row']==sum(map(len,ids))*8192 and
                     step['base']==(warm if j else cold) and step['sources']==(sources if j else ['disk']*224))
@@ -78,7 +85,7 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
             for i in range(2):base_sum[i]+=b[i];total[i]+=b[i]+p+step['row']
         require(not m.next(policy) and m.tokens==r['tokens'])
         probes=r.get('norm_probe',[]);first=None
-        if r.get('lane_rms') and not clock and policy=='paired':
+        if r.get('lane_rms') and not clock and not delayed and policy=='paired':
             names=[f'model.layers.{i}.{n}' for i in range(32) for n in ('input_layernorm','post_attention_layernorm')]
             require([v[0] for v in probes]==names+['model.norm'] and all(0<=v[1]<=8192 and v[2]>=0 for v in probes))
             first=next((v for v in probes if v[1]),None)
@@ -92,9 +99,13 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
         if mc1_down:periods[tag]['mc1_projections']=calls
     passed=all(all(v['exact']) for v in periods.values())
     if mc1_down:
-        reuse={str(g):reuse_result(*(next(v for k,v in periods.items()
-              if k.startswith(f'g{g}-') and k.endswith('-'+p)) for p in ('serial','paired'))) for g in (2,4)}
+        reuse={}
+        for g in ('2','4'):
+            arms=[next(v for k,v in periods.items() if k.startswith(f'g{g}-') and k.endswith('-'+p))
+                  for p in ('serial','paired')]
+            reuse[g]=compare_bills(*arms,forecast['caps'][g]['offsets']) if delayed else reuse_result(*arms)
         return dict(ledger=pin,prior=history,pack=PACK,fused=FUSED,horizon=4,clock=False,periods=periods,
+                    **(dict(delay_screen=SCREEN,release_after=2) if delayed else {}),
                     physical_exact=passed,reuse=reuse,advance=passed and all(r['advance'] for r in reuse.values()))
     from harpq.two_ready_stats import compare_clock
     return dict(ledger=pin,prior=history,gate=gate,clock=clock,periods=periods,passed=passed,
@@ -104,5 +115,5 @@ def report(root,study,pin,gate=None,systems_history=None,mc1_down=None):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('study',type=Path)
     p.add_argument('pin');p.add_argument('--gate');p.add_argument('--systems-history')
-    p.add_argument('--mc1-down',type=Path);a=p.parse_args()
+    p.add_argument('--mc1-down',type=Path);p.add_argument('--delayed',action='store_true');a=p.parse_args()
     print(json.dumps(report(**vars(a)),allow_nan=False,sort_keys=True))

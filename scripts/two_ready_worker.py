@@ -21,7 +21,12 @@ def run(a,Packed):
             a.mode!='scan' or a.budget!='small' or not a.micro or not a.leaf_queue or torch.get_num_threads()!=8):
         raise ValueError('requires the isolated eight-thread admitted worker')
     mc1=bool(a.mc1_down_kernel)
-    requests=Lanes(decode_pair(sys.stdin.read(1024)),horizon=4 if mc1 else 16);cg=cgroup(a.host_gib)
+    cg=cgroup(a.host_gib)
+    if a.delay_second:
+        from harpq.mc1_delayed import LateLanes,ack,receive
+        if not mc1 or a.pair_norm_probe:raise ValueError('unregistered late admission')
+        first=receive(sys.stdin,0);requests=LateLanes(first);print(ack(0,first),time.monotonic_ns(),flush=True)
+    else:requests=Lanes(decode_pair(sys.stdin.read(1024)),horizon=4 if mc1 else 16)
     idle,layers,idx,maps=setup(a);_,_,cap=capacity('small','row')
     torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     e=Packed(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
@@ -79,6 +84,10 @@ def run(a,Packed):
                     from harpq.down_generation import check_lane_calls,FUSED,PACK
                     check_lane_calls(e.down_calls,len(active))
                     steps[-1]['mc1_calls']=e.down_calls.copy()
+                if a.delay_second and requests.prompts[1] is None and len(requests.tokens[0])==2:
+                    second=receive(sys.stdin,1);requests.admit(second)
+                    if sys.stdin.read(1):raise ValueError('trailing prompt data')
+                    print(ack(1,second),time.monotonic_ns(),flush=True)
         archives=[save(a.out,'lane'+str(i),logits[i],choices[i]) for i in range(2)]
         write(a.out/'result.json',dict(policy=a.two_ready,gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,fit=PROBE,
               package=PACKAGE,kernel=sha256_file(a.kernel),leaf=sha256_file(a.leaf_queue),index=INDEX,

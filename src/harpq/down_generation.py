@@ -90,12 +90,12 @@ def paired_controls(root,down):
     return study,v,midpoint_files(root/'panels/ids.npy',root/'second-source-score-v1/panels/ids.npy'),pin
 
 
-def reuse_result(serial,paired):
+def reuse_result(serial,paired,*,delayed=False):
     savings=[a-b for a,b in zip(serial['file_h2d'],paired['file_h2d'],strict=True)]
     ok=(all(r['exact']==[True,True] and r['tokens']==8 and r['mc1_projections']==256 and
             r['file_h2d']==[n+r['optional']+r['embedding'] for n in r['mandatory']]
             for r in (serial,paired))
-        and (serial['traversals'],paired['traversals'])==(8,4)
+        and (serial['traversals'],paired['traversals'])==(8,6 if delayed else 4)
         and all(serial[k]==paired[k]>0 for k in ('optional','embedding'))
         and len(savings)==2 and min(savings)>0 and serial['guest']>paired['guest'])
     return dict(advance=ok,saved_file_h2d=savings,guest_saved=serial['guest']-paired['guest'])

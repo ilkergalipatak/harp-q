@@ -8,6 +8,10 @@ from budget_scope import cgroup
 from harpq.qsmall import attempt_status
 
 def observe(argv,request,pair=None):
+    if '--delay-second' in argv:
+        from harpq.mc1_delayed import observe as observe_late
+        if pair not in ('paired','serial') or '--mc1-down-kernel' not in argv:raise ValueError('unregistered late worker')
+        return observe_late(argv,request,pair)
     from harpq.anchor_wire import score_events
     raw=dict(request=request,launch=time.monotonic_ns(),events=[])
     with subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:

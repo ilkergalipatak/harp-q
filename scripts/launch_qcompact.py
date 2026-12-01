@@ -55,6 +55,9 @@ def launch(a):
     downrank=getattr(a,'mc1_rank_witness',False)
     live=getattr(a,'mc1_live_rows',False)
     mid=getattr(a,'mc1_midpoint',False)
+    delayed=getattr(a,'delay_second',False)
+    if delayed and not (down and mid and a.two_ready=='qualify'):
+        raise ValueError('delayed release is only registered for MC1 midpoint qualification')
     if mid and (not down or live or downrank or not a.quality_panels):
         raise ValueError('midpoint replication requires unmixed down-free4 mode')
     if live and (not down or downrank):raise ValueError('time-aligned MC1 diagnostic is separate from capture')
@@ -110,6 +113,10 @@ def launch(a):
         if down:
             from harpq.down_generation import paired_controls
             _,_,prompts,prior=paired_controls(root,downroot)
+            if delayed:
+                from harpq.mc1_delayed import SCREEN
+                q=json.loads(bound_bytes(downroot/'two-ready-mid-v1/delay-screen.json',SCREEN,65536))
+                if not q['advance']:raise ValueError('offset-2 traffic screen not admitted')
         else:_,_,prompts,prior=pair_reference(root,systems_history)
         pair_prompts=[prompts[k] for k in ('wiki','play')]
         if pair=='clock':
@@ -268,7 +275,8 @@ def launch(a):
         if pair:
             arm=tag.rsplit('-',1)[1];cmd+=['--two-ready',arm];argv+=['--two-ready',arm]
             if down:argv+=['--mc1-down-kernel',downlib,'--own-wire','--layer-prefill']
-            if pair=='qualify' and arm=='paired':argv+=['--pair-norm-probe']
+            if delayed:argv+=['--delay-second']
+            elif pair=='qualify' and arm=='paired':argv+=['--pair-norm-probe']
             stream={'input':encode_pair(pair_prompts[::-1] if j else pair_prompts).encode('ascii')}
         elif teacher:
             from harpq.micro_teacher import panel_row
@@ -340,6 +348,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-midpoint",action='store_true')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
+    p.add_argument("--delay-second",action='store_true')
     p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")
     p.add_argument("--systems-replication",action="store_true",help="use the fixed second single-request systems pair")
     p.add_argument("--free-rank-witness",action="store_true",help="two isolated Shakespeare runs, positions 28/29 only")
