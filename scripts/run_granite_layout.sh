@@ -11,8 +11,9 @@ case "$budget" in
 esac
 posargs=(); extra_mount=()
 case "$phase" in
-  selected-ahead32) [[ $# == 9 && ($7 == ahead || $7 == serial) && $8 == 0 && $9 =~ ^(q|p[0-3])$ ]] || exit 2
+  selected-ahead32) [[ $# == 9 && ($7 == ahead || $7 == serial) && ($8 == 0 || $8 == 1) && $9 =~ ^(q|p[0-3])$ ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/selected-read-ahead-v1/$budget"; cert="$ww/frame-cert-v1/frames.hqgf1"
+    if [[ $8 == 1 ]]; then d="$ww/selected-read-ahead-repeat-v1/$budget"; fi
     posargs=(--positions 32 --prompt-only --frame-cert "$cert"); extra_mount=(--ro-bind "$cert" "$cert")
     if [[ $7 == ahead ]]; then posargs+=(--read-ahead); fi;;
   fresh-clock32) [[ $# == 9 && ($7 == A || $7 == B) && ($8 == 0 || $8 == 1) && $9 =~ ^(q|p[0-3])$ ]] || exit 2
@@ -78,7 +79,7 @@ wave() {
     "$exe" "$gn/capture" "$pack" "$out" "$pin" --shared "$gn/full-v1/shared" --slots "$slots" \
     --pairs 5 --histories "$ids" --history-sha "$idpin" --layout "$layout" --host "$mib" "${posargs[@]}"
 }
-if [[ $phase == selected-ahead32 ]]; then wave paired "$9-$7" 0 0; exit 0; fi
+if [[ $phase == selected-ahead32 ]]; then wave paired "$9-$7" "$8" 0; exit 0; fi
 if [[ $phase == fresh-clock32 ]]; then
   if [[ $9 == q ]]; then wave paired "q$7" "$8" 0; else wave paired "$9" "$8" "$(( ${9#p}%2 ))"; fi; exit 0
 fi

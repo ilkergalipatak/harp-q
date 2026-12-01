@@ -14,7 +14,8 @@ from run_granite_ahead import EXE, jobs
 
 def report(ctx, d, pin):
     final = read(d / "final.json", pin)
-    require(final == audit(ctx, d, final["ledger"], final["qualification"]), "primary replay")
+    require(final == audit(ctx, d, final["ledger"], final["qualification"], pilot_pin=final.get("pilot")),
+            "primary replay")
     times = {b: [] for b in EXE}
     pressure = {}
     for budget, arm, period in jobs(True):

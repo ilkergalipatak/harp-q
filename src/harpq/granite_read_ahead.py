@@ -1,6 +1,12 @@
 """Independent eligibility and registered batch-one time comparisons."""
 import numpy as np
 
+def admit_repeat(passed, original, replication):
+    if (passed is not True or len(original)!=10 or len(replication)!=10
+            or original[:2]!=replication[:2] or len(set(original))!=10
+            or len(set(replication))!=10 or set(original[2:]) & set(replication[2:])):
+        raise ValueError("replication requires a passing pilot and eight disjoint scored prompts")
+
 def expected_staged(raw,order):
     # (..., layer, sorted expert, projection, receipt columns)
     if order.shape[-1]!=8 or raw.shape!=order.shape+(2,8):

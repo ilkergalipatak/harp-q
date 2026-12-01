@@ -2,6 +2,15 @@ import unittest
 import numpy as np
 
 class AheadStudy(unittest.TestCase):
+    def test_replication_requires_a_passing_pilot_and_disjoint_scored_prompts(self):
+        from harpq.granite_read_ahead import admit_repeat
+        original=list(range(10));other=[0,1,*range(10,18)]
+        self.assertIsNone(admit_repeat(True,original,other))
+        for passed,panel in ((False,other),(True,other[:-1]),(True,[*other[:-1],2]),
+                             (True,[*other[:-1],10]),(True,[1,0,*other[2:]])):
+            with self.subTest(passed=passed,panel=panel), self.assertRaises(ValueError):
+                admit_repeat(passed,original,panel)
+
     def test_exclude_layer_first_and_w6_hits_but_include_held_w8(self):
         from harpq.granite_read_ahead import expected_staged
         # Sorted execution order; W8 for experts 7 and 0.

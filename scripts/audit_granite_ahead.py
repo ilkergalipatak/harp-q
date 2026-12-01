@@ -8,23 +8,30 @@ from audit_granite_native_cache import scope
 from audit_granite_pair import ledger,read,require,SLOTS,slot_map
 from granite_self_feed import feed_history,prompts,verify_choices
 from harpq.granite_phases import rows
-from harpq.granite_read_ahead import compare,expected_staged
+from harpq.granite_read_ahead import admit_repeat,compare,expected_staged
 from harpq.integrity import sha256_file
 from harpq.mixtral_wsl import verify_admission
 from run_granite_ahead import EXE,GPU,jobs
 
 ORIGINAL="c52befb6f6ee1f03a311445d509abbf2d09707c3ecfef761a0bbb2dfb3c562e4"
-def audit(ctx,d,pin,qpin=None):
+def pilot_end(ctx,pilot_pin):
+    base=ctx/"selected-read-ahead-v1";p=read(base/"final.json",pilot_pin)
+    require(p==audit(ctx,base,p["ledger"],p["qualification"]),"primary pilot replay")
+    admit_repeat(p["passes"],prompts(ctx,0).splitlines(),prompts(ctx,1).splitlines())
+    return p["last"]
+
+def audit(ctx,d,pin,qpin=None,*,pilot_pin=None):
     old=ctx/"frame-cert-v1";refs=read(old/"verified.json",ORIGINAL)["workers"];clock=qpin is not None
+    wave=int(pilot_pin is not None)
     require(all((d/f"control-{a}-v2.log").read_text()==PASS for a in ("serial","ahead")),"corruption controls")
     f=d/("clock.sha256" if clock else "qualification.sha256");require(sha256_file(f)==pin,"cohort ledger")
-    seals=ledger(f);workers={};times={b:[] for b in EXE};groups=set();end=0;keys=set()
+    seals=ledger(f);workers={};times={b:[] for b in EXE};groups=set();end=pilot_end(ctx,pilot_pin) if wave else 0;keys=set()
     if clock:
-        q=read(d/"qualification.json",qpin);require(q==audit(ctx,d,q["ledger"]),"invalid qualification")
+        q=read(d/"qualification.json",qpin);require(q==audit(ctx,d,q["ledger"],pilot_pin=pilot_pin),"invalid qualification")
         end=q["last"];groups.update(v["group"] for v in q["workers"].values())
     original={};ranks=read(ctx.parent.parent/"rtn-cache-v1/ranks.json",SLOTS)["frequency"]
     for b in EXE:
-        prior=refs[b+"/w0"];base=old/b/"w0";r=read(base/"period.json",prior["period"])
+        prior=refs[f"{b}/w{wave}"];base=old/b/f"w{wave}";r=read(base/"period.json",prior["period"])
         for name,key in (("io.txt","io"),("routes.bin","routes"),("native.log","log")):
             require(sha256_file(base/name)==r[key],"wrong physical control")
         raw=np.loadtxt(base/"io.txt",dtype="i8").reshape(10,32,24,8,2,8)
@@ -45,7 +52,7 @@ def audit(ctx,d,pin,qpin=None):
                 json.loads((out/"scope.json").read_text())=={k:r[k] for k in ("group","host_cap","swap","exe")}
                 and [s for s in log if s.startswith("GNCERT")]==["GNCERT HQGF0001 1572904"],"invalid scope or device growth")
         lo,hi=r["interval_ns"];require(end<=lo<hi,"chronology");end=hi;groups.add(r["group"])
-        full,choices=feed_history(prompts(ctx,0),log,32,49152)
+        full,choices=feed_history(prompts(ctx,wave),log,32,49152)
         require(sha256(full).hexdigest()==r["history_sha"] and full.decode().splitlines()==r["inputs"],"feedback drift")
         verify_choices(np.memmap(out/"scores.bin","<f4","r").reshape(10,32,49152),choices)
         cache=np.array(rows(log,"GNCACHE",4));obs=np.array(rows(log,"GNRANGE",5))
@@ -62,6 +69,7 @@ def audit(ctx,d,pin,qpin=None):
                           decode=prior["decode"],interval=[lo,hi])
     require(set(seals)==keys,"wrong roster")
     result=dict(ledger=pin,workers=workers,last=end,exact=True,control=ORIGINAL)
+    if wave:result.update(wave=wave,pilot=pilot_pin)
     if clock:
         v={b:compare(t,b) for b,t in times.items()}
         result.update(qualification=qpin,budgets=v,passes=all(x["passes"] for x in v.values()),external_claim=False)
@@ -70,4 +78,5 @@ def audit(ctx,d,pin,qpin=None):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("context",type=Path);p.add_argument("study",type=Path);p.add_argument("pin");p.add_argument("--qual")
-    a=p.parse_args();print(json.dumps(audit(a.context,a.study,a.pin,a.qual),sort_keys=True,allow_nan=False))
+    p.add_argument("--pilot",help="verified primary final SHA, only for disjoint wave 1")
+    a=p.parse_args();print(json.dumps(audit(a.context,a.study,a.pin,a.qual,pilot_pin=a.pilot),sort_keys=True,allow_nan=False))
