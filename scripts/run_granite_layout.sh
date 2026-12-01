@@ -11,9 +11,13 @@ case "$budget" in
 esac
 posargs=(); extra_mount=()
 case "$phase" in
-  selected-ahead32) [[ $# == 9 && ($7 == ahead || $7 == serial) && ($8 == 0 || $8 == 1) && $9 =~ ^(q|p[0-3])$ ]] || exit 2
+  selected-ahead32|balanced-caps32) [[ $# == 9 && ($7 == ahead || $7 == serial) && ($8 == 0 || $8 == 1) ]] || exit 2
     ww="$gn/context32-v1"; d="$ww/selected-read-ahead-v1/$budget"; cert="$ww/frame-cert-v1/frames.hqgf1"
     if [[ $8 == 1 ]]; then d="$ww/selected-read-ahead-repeat-v1/$budget"; fi
+    if [[ $phase == balanced-caps32 ]]; then
+      [[ $9 =~ ^p[0-7]$ && ( ($budget == tight && $7 == ahead) || ($budget == wide && $7 == serial) ) ]] || exit 2
+      d="$ww/balanced-caps-v1/$budget"; phase=selected-ahead32
+    else [[ $9 =~ ^(q|p[0-3])$ ]] || exit 2; fi
     posargs=(--positions 32 --prompt-only --frame-cert "$cert"); extra_mount=(--ro-bind "$cert" "$cert")
     if [[ $7 == ahead ]]; then posargs+=(--read-ahead); fi;;
   fresh-clock32) [[ $# == 9 && ($7 == A || $7 == B) && ($8 == 0 || $8 == 1) && $9 =~ ^(q|p[0-3])$ ]] || exit 2
