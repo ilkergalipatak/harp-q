@@ -101,7 +101,15 @@ def run(a):
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
             if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions,prompt_only=a.prompt_only)
-    else:cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16",scores,io))
+    else:
+        bc=getattr(a,'boundary_cert',None)
+        if bc:
+            if a.host!=384 or digest(bc)!='c9ca197ff0466c68a4aaf4d40142b8867a1418017041a9e3b2b89700c9fc76d3':
+                raise ValueError('unqualified boundary certificate')
+            cmd.insert(1,'--two-ready')
+        cmd.extend((a.capture/"inputs.u16",a.capture/"routers.u16"))
+        if bc:cmd.append(bc)
+        cmd.extend((scores,io))
     with log.open("xb") as f:
         marks=None
         if getattr(a,'observe_start',False):
@@ -116,6 +124,7 @@ def run(a):
                 child_blocks=resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock,
                 scores=digest(scores) if scores.exists() else None,io=digest(io) if io.exists() else None)
     if marks is not None:result.update(startup=marks,supervisor_table_ns=cert_check_ns)
+    if getattr(a,'boundary_cert',None):result['boundary_cert']=digest(a.boundary_cert)
     if a.shared:
         result["inputs"]=data.decode().splitlines()
         result["routes"]=digest(a.out/"routes.bin") if (a.out/"routes.bin").is_file() else None
@@ -143,6 +152,7 @@ if __name__=="__main__":
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--prompt-only",action="store_true")
     p.add_argument("--frame-cert",type=Path)
+    p.add_argument("--boundary-cert",type=Path)
     p.add_argument("--observe-start",action="store_true")
     p.add_argument("--layout",choices=("stages","extents","paired"))
     p.add_argument("--positions",type=int,choices=(7,32),default=7)

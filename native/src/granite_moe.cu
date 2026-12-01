@@ -130,7 +130,9 @@ static void routed(Engine& g,gn::Reader& reader,int l,B* router,int (&ids)[8],st
 #ifdef HARPQ_GRANITE_FULL
 #include "granite_full.cuh"
 #else
+#include "granite_ready_boundary.cuh"
 int main(int argc,char** argv)try {
+    if(argc==9 && std::string(argv[1])=="--two-ready")return ready_boundary(argv);
     if(argc==9 && std::string(argv[1])=="prefix"){
         gn::Reader r(argv[2],argv[3]);auto x=gn::small(argv[4],336*2048,"d381b0795c06ff77aff69319ea51545812f9b4f9933199aa89fa85bce7cb5b85");
         need(gx_probe(),"GPU probe");Engine g;send(g.x,x.data(),1024);
