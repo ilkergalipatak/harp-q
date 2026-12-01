@@ -43,3 +43,35 @@ own full autoregressive numerical/quality checks and two-budget *physical*
 packet/cache/latency tests: a different pair of experts can change realized
 bytes under the same two-suffix quota. All 28 counterfactuals may be built
 in development RAM; that is not the proposed deployment footprint.
+
+## Result: close the within-layer two-expert selector
+
+WSL2/ext4 RTX 4090 GPU 0, driver 610.88, deterministic BF16 PyTorch,
+one 64-position teacher-forced window at a time, no KV, 6 GiB host scope,
+zero swap, no network. This was an offline quality **diagnostic**:
+BF16 and both decoded packet banks coexisted for counterfactuals, not
+a serving or performance measurement. The packet reader authenticated
+all HQRG3201 frames; W6 used exactly the first three stages. In all 16
+windows the actual selected W6/W8 mixture reconstructed every live MoE
+block output; ordered routes, token predictions and per-target NLL
+matched the old full-model dynamic reference exactly.
+
+| Panel (8 windows, 12,288 token/layer observations each) | Native / best pair / other-panel proxy squared error | Best-pair reduction | Windows improved by proxy |
+|---|---:|---:|---:|
+| A | 277,041.70 / 276,748.08 / 277,322.45 | 0.106% | 0/8 |
+| B | 208,343.64 / 208,025.53 / 208,675.53 | 0.153% | 0/8 |
+
+The best pair differed from router top two on 46.98% / 46.44% of
+layer/positions, but the *aggregate* attainable improvement was tiny.
+The practical proxy instead raised error in all 16 windows, closing
+−95.62% / −104.33% of that small gap. Neither panel passed. No new
+PPL, held-out, bandwidth or latency run for this selector. This bound
+holds for this fixed-input, fixed-route, exactly-two local objective;
+it does not bound changes in final token loss.
+
+WSL `progressive-1/refine-headroom.BTtTiL`, capture `f872572`, auditor
+`3562884`. Given the original half-precision words and sealed prior
+references, run `scripts/audit_granite_headroom.py STUDY CAPTURE_SHA
+--reduce A` (and B) then `--compact COMPACT_LEDGER_SHA`. Independent
+Mac replay of all compact errors, fits and picks reproduced the WSL JSON
+byte-for-byte. [Evidence hashes](evidence/granite-headroom.sha256).
