@@ -54,3 +54,23 @@ scopes' start/end/stream/result JSONs. Run `scripts/audit_two_ready.py
 PANEL_ROOT STUDY RECEIPTS_SHA --mc1-down DOWN` with the eight lane
 archives; Mac reproduced the WSL report byte for byte. [Evidence
 pins](evidence/mistral-mc1-two-ready.sha256).
+
+### Follow-up: a genuinely late second request
+
+Freeze this arrival policy before a delayed GPU run. The parent releases
+the second 16-ID prompt **after receiving the first request's second
+emitted token**, never before. Serial finishes the first request before
+serving the second. Sharing lets the second catch up (its prefill and
+first decode); only equal-position remaining decode calls may share
+mandatory packets. No forecast of later tokens, no shared KV, no
+optional-page merging. Queue delay for the first request is possible.
+Same four emissions, orders, caps and physical references as above.
+
+Before implementation, replay the complete horizons and all five release
+offsets (0…4) on sealed traffic receipts. One cold traversal; the rest
+warm. Keep all private bytes. Require offset 0 to reproduce physical
+simultaneous and offset 4 to reproduce warm serial exactly; advance the
+fixed offset 2 only if modeled reductions in both requested file and H2D
+payload are at least 10% at both caps. No selecting a better release
+offset. Require an actual two-message parent/child exchange and physical
+verification before reporting results for late arrivals.
