@@ -4,6 +4,7 @@ from .qlayer import micro_choices, micro_pages
 
 
 def selected_sites(panel,length):
+    if (panel,length)==('quarter-play64',16):return ((8,19),(8,20),(8,21),(8,22))
     if panel=='mc1-wiki' and length in (16,17,18,19):return ((0,20),(1,20))
     if (panel,length)==('free-play',31):return ((28,28),(29,28))
     if length not in (16,64) or panel not in ('wiki','play'):

@@ -26,6 +26,11 @@ def own_control(a,e,net,state,order,idle,idx):
             from micro_selector_capture import Capture
             if not a.mc1_down:raise ValueError('MC1 down-only witness')
             e.witness=Capture('mc1-wiki',len(ids))
+        probe=getattr(a,'mc1_quarter_probe',False) and j==0
+        if probe:
+            from micro_selector_capture import Capture
+            if not a.mc1_down or not a.mc1_live_rows or a.mc1_selector:raise ValueError('dynamic MC1 issued prefill only')
+            e.witness=Capture('quarter-play64',len(ids))
         y=net(input_ids=torch.tensor([ids],device="cuda"),use_cache=False)
         if (state.names!=order or len(order)!=224 or len(e.capture)!=32 or e.gate is not None
                 or e.read-before!=sum(sum(idx[n]["size"][:e.depths[n]]) for n in order)):
@@ -46,6 +51,8 @@ def own_control(a,e,net,state,order,idle,idx):
                 if not np.array_equal(micro_pages(e.witness.rows[f't{t}l{i}']['bands']),e.capture[i][0,t]):
                     raise ValueError('capture did not describe the observed full-history ranks')
             dest=a.out/f'width-{len(ids)}';dest.mkdir();captures[str(len(ids))]=e.witness.save(dest)
+        if probe:
+            quarter_capture=e.witness.save(a.out);e.witness=None
         print("TOKEN",j,ids[-1],pred,time.monotonic_ns(),flush=True)
         if pred==2 or j+1==horizon:break
         ids.append(pred)
@@ -56,6 +63,7 @@ def own_control(a,e,net,state,order,idle,idx):
     extra={}
     if live_scores:extra['issued']=save(a.out,'issued',live_scores,live_choices)
     if captures:extra['selector_widths']=captures
+    if getattr(a,'mc1_quarter_probe',False):extra['quarter_capture']=quarter_capture
     if getattr(a,'mc1_down',False):
         from harpq.down_generation import PACK,verify_calls
         verify_calls(calls,len(emitted));extra['mc1']=dict(pack=PACK,calls=calls,forwards=bills)
@@ -117,6 +125,7 @@ if __name__=="__main__":
     p.add_argument("--rolling-own",action="store_true")
     p.add_argument("--mc1-down",action="store_true")
     p.add_argument("--mc1-selector",choices=('fixed-reload',))
+    p.add_argument("--mc1-quarter-probe",action='store_true')
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--free-rank-witness",action="store_true")

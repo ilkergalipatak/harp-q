@@ -481,3 +481,39 @@ Environment: GPU 0 RTX 4090 (24,564 MiB reported), Windows driver
 6.6.87.2-microsoft-standard-WSL2, guest ext4, eight compute threads;
 one request per fresh process, 16 input IDs, horizon four, no warm-up
 forward, initialization excluded from READY-to-token intervals.
+
+**Half-panel checkpoint (24 scopes, four of eight prompts).** The two
+row-192 prompts produced different outcomes from Shakespeare row 64.
+Both policies reproduced their own four greedy outputs at both caps.
+For the dynamic worker **no selected page changed** on either row-192
+request. WikiText position 15, layer 17, swapped bands 400/181 at
+one-based ranks 24/25; Shakespeare position 14, layer 0, swapped
+281/389 at ranks 40/41. File addresses are read in sorted order. Peak
+logit errors were 0.00004363 and 0.00013447 respectively; the separate
+ordered-rank gate still failed. In the whole checkpoint, fixed passed
+8/8 physical runs; dynamic passed 2/8, failed 4/8 on ordering only
+and failed 2/8 with actual set changes. All 16 matched their own
+emitted IDs; score and rank bits matched across caps for each policy
+and prompt. The paired denominator is four distinct prompts, **not**
+16 independent prompts. This is not the final admission or a clock.
+Mac reproduced the WSL report (see the quarter-study ledger).
+
+**Registered diagnostic of the first true set exchange, not a repair.**
+Replay only Shakespeare row 64, dynamic-retain: fresh dense 4 GiB and
+physical 2 GiB scopes, after the clocks. Observe the 16-input prefill
+*as issued* at position 8, layers 19–22 (preceding control, two
+exchanges, following order-only site). Save the model's actual FP32
+gate vector, channel permutation, FP64 band energies and ordered 59
+bands after each decision. Do not feed any witness or external ranks
+back into the forward. Reject the diagnosis if instrumentation changes
+any output bit, rank or observed packet bill; the physical policy and
+quota must be unchanged. On the same GPU, cross the dense-width-16
+and single-position reduction/sort on **each** captured input.
+For a one-band exchange, report physical vs dense band IDs, both
+cutoff gaps and the signed energy difference for the same pair under
+each input. Same-input agreement would locate the discrepancy upstream
+of selection, not identify which upstream kernel first changed a bit.
+This is post-hoc, with no effect on the locked gate, denominator or
+clock eligibility. Run `scripts/finish_mc1_quarter_probe_wsl.sh` only
+after the previous pipeline exits. The numerical auditor has an
+independent CPU replay and a separate real `--cross-on-gpu` report.

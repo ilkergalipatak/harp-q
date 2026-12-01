@@ -312,6 +312,11 @@ def run(a):
             from micro_selector_capture import Capture
             if e.cellop is None or admission!=2:raise ValueError('MC1 narrow-cap witness required')
             e.witness=Capture('mc1-wiki',16)
+        if getattr(a,'mc1_quarter_probe',False):
+            from micro_selector_capture import Capture
+            if a.mc1_selector!='dynamic-retain' or e.cellop is None or admission!=2 or not a.layer_prefill:
+                raise ValueError('quarter capture requires the original dynamic streamed configuration')
+            e.witness=Capture('quarter-play64',16)
         host_down=None
         if getattr(a,"host_down",None):
             from qhost_full import HostDown
@@ -421,7 +426,8 @@ def run(a):
             if result["threads"]!=8:raise ValueError("matched 8-thread study required")
         if e.queue:result["leaf_queue_kernel"]=sha256_file(a.leaf_queue)
         if e.micro:result["up_band_pages"]=8
-        if getattr(e,'witness',None):result['selector']=e.witness.save(a.out)
+        if getattr(e,'witness',None):
+            result['quarter_capture' if getattr(a,'mc1_quarter_probe',False) else 'selector']=e.witness.save(a.out)
         if getattr(e,'clamp',None):
             arm,key,plan=a.page_clamp;dest=a.out/'natural.bands'
             with dest.open('xb') as f:f.write(e.clamp.finish())
@@ -447,6 +453,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-down-kernel",type=Path)
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-rank-witness",action='store_true')
+    p.add_argument("--mc1-quarter-probe",action='store_true')
     p.add_argument("--capture-down",action="store_true",help="untimed boundary capture; not a clock arm")
     p.add_argument("--host-down",type=Path);p.add_argument("--host-study",action="store_true")
     p.add_argument("--page-probe",action="store_true")

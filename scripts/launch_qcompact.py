@@ -59,6 +59,9 @@ def launch(a):
     selector_clock=getattr(a,'mc1_selector_clock',None)
     quarters=getattr(a,'mc1_quarters',False)
     quarter_clock=getattr(a,'mc1_quarter_clock',None)
+    quarter_probe=getattr(a,'mc1_quarter_probe',False)
+    if quarter_probe and (not quarters or quarter_clock):
+        raise ValueError('quarter capture cannot run as a clock')
     if quarter_clock and not quarters:raise ValueError('quarter clocks require the registered eight prompts')
     if quarters:
         from harpq.mc1_quarter import cases,files
@@ -75,6 +78,12 @@ def launch(a):
             raise ValueError('unqualified selector weights')
         quarter_prompts=files(*a.quality_panels)
         quarter_jobs={t:(row,key,arm,role) for t,g,row,key,arm,role in cases()}
+        if quarter_probe:
+            from harpq.mc1_quarter_probe import DENSE,PHYSICAL,PREFIX
+            old=json.loads(bound_bytes(external/'physical-v1/quarters-v1/prefix-12/verified.json',PREFIX,1<<20))
+            if old['periods'][PHYSICAL]['oracle']['flips']!=[[8,20,8],[8,21,8]]:
+                raise ValueError('wrong quarter set-exchange witness parent')
+            quarter_jobs={t:quarter_jobs[t] for t in (DENSE,PHYSICAL)}
         if quarter_clock:
             from audit_mc1_quarter import audit
             from harpq.mc1_quarter_clock import schedule as quarter_schedule
@@ -390,6 +399,7 @@ def launch(a):
                     else:prompt=mid_pair[key] if mid else first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
                     argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
                     if downrank:argv+=['--mc1-rank-witness']
+                    if quarter_probe:argv+=['--mc1-quarter-probe']
                     if live or ((mid or quarters) and b is None):argv+=['--mc1-live-rows']
                     if selector:argv+=['--mc1-selector',selector]
                 else:
@@ -430,6 +440,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-midpoint",action='store_true')
     p.add_argument("--mc1-quarters",action='store_true',help='separate eight-prompt selector qualification, no clocks')
     p.add_argument("--mc1-quarter-clock",metavar='QUALIFICATION_SHA256')
+    p.add_argument("--mc1-quarter-probe",action='store_true',help='observation-only replay of Shakespeare row 64')
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-selector-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))

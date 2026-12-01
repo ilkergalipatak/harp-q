@@ -73,7 +73,13 @@ differences, two true set changes); fixed passed both. Mac replayed
 this negative result too. A one-shot WSL follow-up waits on the original
 launcher, then gates fresh clocks on the complete independent audit.
 Check its live process and `followup.log` before starting any work on
-GPU 0. [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
+GPU 0. At 24 scopes, both row-192 prompts had one ordering-only
+disagreement and no set change for dynamic at both caps. Four unique
+prompts total; no interim clock eligibility. WSL/Mac replay identical.
+A separate one-shot diagnostic waits for the clock pipeline before
+observing the two true exchanges on Shakespeare row 64 (not a repair
+or a second speed run); see `probe-followup.log`, then `cutoff-probe-v1`.
+[Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
