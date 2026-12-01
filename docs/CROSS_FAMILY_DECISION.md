@@ -11,6 +11,31 @@ aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 | Sisteme faydası var mı? | Kaliteyi geçen **aynı** sürümle gerçek SSD→RAM→GPU üretimi, iki bütçede aynı dış kontrole karşı ölçüm. | Farklı sürümlerin en iyi hız ve kalite değerlerini birleştirmek |
 | Aktarılabiliyor mu? | Klasik yoğun Transformer ve farklı eğitilmiş MoE'de tam model deneyleri; ikinci GPU/depolama yapılandırması. | Aynı mimariyi başka hosta kurmak veya sentetik iz oynatmak |
 
+## İki hazır istek: mimariler arası sınır
+
+Bu soru tek kullanıcının token gecikmesinden farklı: aynı anda hazır iki
+istek aynı fiziksel ağırlık önekini istiyorsa, ikinci kopyayı okumamak
+toplam üretimi artırıyor mu?
+
+- [Yoğun Mistral](MISTRAL_TWO_READY.md): HARP-Q'nun aynı önbellekli
+  seri hizmetine göre iki bütçede toplam token/s arttı. Tek isteğin
+  ardışık token gecikmesi düşmedi. Dış Q4 kalite deneyi ayrı ve kapalı.
+- [Granite MoE](GRANITE_SEVEN_PAIRS.md): pilot hariç yedi çiftin
+  yedisinde iki istek sırasıyla da kazanç var; aynı logit ve uzman
+  rotalarıyla toplam üretim +%21,9 / +%15,3. Dosya tasarrufunun
+  %94,5 / %92,8'i W6 önekinden. Tek isteğin token aralığı uzuyor.
+  Bunlar BF16 kalite eşdeğerliği veya dış motor üstünlüğü değil.
+- [Klasik encoder–decoder Marian](MARIAN_TWO_READY.md): 256 çevirinin
+  doğrulanmış izlerinde aynı bandı istemek tek başına yetmedi.
+  Sıcak seri önbelleğe karşı dört senaryonun hiçbiri iki yönlü %10
+  trafik eşiğini geçmedi. Bu yerleşim için çift-istek GPU hız deneyi
+  açılmadı. Bu, çeviri kalitesi hakkında yeni bir ölçüm değil.
+
+Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
+paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir
+“hızlanma” ortalamasında birleştirmeyin. Eşit kalitede dış karşılaştırma,
+uzun istekler ve bağımsız donanım doğrulaması hâlâ ayrı gereksinimler.
+
 ## Tam yoğun Mistral karşılaştırması
 
 - Birincil dış kontrol: aynı checkpoint'ten üretilmiş, sürümü sabitlenmiş

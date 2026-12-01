@@ -75,3 +75,52 @@ Report this as a two-epoch recovery, not 56 uninterrupted clocks. As a
 sensitivity check show ratios from the forward request order alone
 (periods 0–1, all 7 pairs, both policies,
 all before restart); do not pool this check as additional observations.
+
+### Result: the internal throughput gate passed at both budgets
+
+Full 24-layer Granite-3.1-1B-A400M-Base, two ready prompts, 16 input IDs
+and up to 16 emitted IDs/lane, WSL2/ext4, RTX 4090 GPU 0, driver 610.88,
+CUDA 12.9 / SM89 / GCC 12. No timed warm-up or cold startup. All 14
+qualifications and 56 clocks match the single-request scores bit-for-bit,
+including every ordered top-eight route. There were 448 emitted IDs per
+arm and budget, including the order repeats (not 448 independent prompts).
+Cache-retaining serial is the baseline, not an external engine.
+
+| Host / tracked-device MiB | Token/s serial → paired | Paired ratio / one-sided lower 95% | Expert file / H2D reduction | Within-lane mean / p95 ITL, serial → paired |
+|---|---:|---:|---:|---:|
+| 224 / 288 | 2.145 → 2.614 | 1.219× / 1.196× | 14.48% / 16.15% | 243 / 276 → 414 / 469 ms |
+| 384 / 320 | 2.500 → 2.883 | 1.153× / 1.130× | 13.09% / 15.13% | 206 / 237 → 372 / 426 ms |
+
+All seven pairs improved throughput in **both** orders and saved both
+types of bytes in each budget. Forward-order-only pre-restart gains:
+1.189× / 1.178×, 7/7 at both caps. These are short requests on one
+GPU/storage configuration, with a small descriptive cluster bootstrap.
+The result does not require treating the two boot epochs as one clock.
+
+| Budget | TTFT seconds by service position, serial → paired | Completion seconds by position, serial → paired | File bytes serial → paired | H2D bytes serial → paired |
+|---|---|---|---:|---:|
+| Tight | 3.70, 11.11 → 6.03, 6.03 | 7.17, 14.92 → 12.24, 12.24 | 217,244,172,288 → 185,795,870,720 | 212,845,068,288 → 178,477,989,888 |
+| Wide | 3.27, 9.53 → 5.52, 5.52 | 6.19, 12.80 → 11.10, 11.10 | 183,771,660,288 → 159,713,853,440 | 199,406,125,056 → 169,230,729,216 |
+
+The second ready request finishes earlier; the first finishes later.
+Peak host / tracked-device bytes: 198,037,504 / 292,415,616 (tight),
+257,826,816 / 323,086,464 (wide); zero swap. File counts are native
+direct expert reads, not physical NAND telemetry. Guest read bytes equaled
+file bytes except tight serial (+36,864 B). H2D counts compact expert
+payload, not all PCIe traffic. Not an entire-client VRAM cap claim.
+
+The blinded W6/W8 forecast matched every pair, budget and order exactly.
+Of saved file bytes, W6 accounted for **94.48% / 92.78%** (tight / wide);
+of saved H2D, **95.67% / 95.07%**. The remainder was a shared W8 suffix
+when both lanes selected the expert in their top two. Byte arithmetic is
+not a causal decomposition of wall time; see the
+[matched-schedule control](GRANITE_LOCKSTEP_CONTROL.md).
+
+Replay: `scripts/audit_granite_seven.py STUDY QUAL_SHA CLOCK_SHA --recovered`;
+then `scripts/granite_seven_forward.py STUDY FINAL_SHA` and
+`scripts/audit_granite_seven_planes.py STUDY --check FINAL_SHA FORECAST_SHA`.
+WSL `context32-v1/live-seven-recovery-v1`, original
+`context32-v1/live-seven.zv6SBc`; [pins](evidence/granite-seven.sha256).
+Independent Mac replay of raw WSL receipts produced byte-identical
+primary, pre-restart sensitivity and stage attribution JSON. No Mac time
+was used as an NVIDIA measurement.

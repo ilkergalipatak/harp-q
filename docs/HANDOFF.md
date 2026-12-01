@@ -15,9 +15,17 @@ WSL `native-granite-v1/context32-v1/live-ready.Pnsf8n`, worker `40e34dc`.
 This is distinct from the cold operator boundary's 25.37% file reduction.
 The independent `context32-v1/live-clock.xrrtTF` clocks passed all eight
 audits. Aggregate throughput +14.0% / +15.8%; mean ongoing ITL and mean
-request completion worsened. No external superiority claim. Next: validate
-the trade-off on the other seven frozen pairs without choosing by overlap.
-Latest WSL suite 1,176/1,176; Mac 1,176 cases, 30 platform skips, native
+request completion worsened. No external superiority claim. The
+[seven remaining pairs](GRANITE_SEVEN_PAIRS.md) then passed on GPU 0:
+serial → joint throughput +21.86% / +15.32%, less file and H2D in every
+pair, but higher per-lane ITL. Fourteen qualifications, 56 clocks. WSL
+restarted: 45 valid clocks retained, three unusable attempts preserved,
+11 clocks in a second epoch. A forward-order-only pre-restart check won
+7/7 on both caps. Use `context32-v1/live-seven-recovery-v1`; do not
+restart or overwrite `live-seven.zv6SBc`. The cross-request
+[Marian screen](MARIAN_TWO_READY.md) passed 0/4 traffic gates on 256
+existing WMT24++ segments; no Marian two-request GPU speed claim.
+Latest WSL suite 1,186/1,186; Mac 1,186 cases, 30 platform skips, native
 14 executed / 20 explicit skips. No model download or active KV on disk.
 
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
