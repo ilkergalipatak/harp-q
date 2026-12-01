@@ -21,7 +21,7 @@ from prepare_marian_bands import save
 FIT="9c74f5df1c90934782657d79e2367c054f87a17e0c38c1d1cc347e5ae9864648"
 
 @torch.inference_mode()
-def run(a):
+def build_banks(a):
     fit=read(a.fit/"fit.json",FIT)
     require(fit["passes"] and fit["interpretation"]=="HQRG3201-W6Centroid-v1"
             and fit==report(a.fit,fit["moments"]),"unqualified W6 table")
@@ -49,6 +49,11 @@ def run(a):
     require(elements==1207959552,"incomplete bit witness")
     save(a.out/"weights.json",dict(interpretation=fit["interpretation"],fit=FIT,manifest=MANIFEST,
                                    matrices=len(banks)*32,elements=elements,exact=True))
+    return model,banks,plans
+
+@torch.inference_mode()
+def run(a):
+    model,banks,plans=build_banks(a)
     for arm in ("midpoint","centroid"):
         if arm=="centroid":
             for b in banks:b.low,b.alternate=b.alternate,b.low
