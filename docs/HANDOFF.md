@@ -66,6 +66,15 @@ zero / LRU / selective = 63.77 / 66.07 / 57.52. Fewer file reads and
 shorter waits, but **no joint ≥10% TTFT win**: forward selective/zero
 was 0.9099. No consistent continuation improvement. Mac reproduced the
 entire result. Keep the byte saving; do not retune on the same panel.
+The subsequent [one demand-retained device block](MARIAN_ONE_GPU_BLOCK.md)
+passed all 256 full-score translations at 336 MiB. Host slots 0/2/4
+unchanged, extra block 1 costs a 12,609,536 B private device payload.
+Encoder reads / H2D uploads fell from 771 / 1,536 to 516 / 1,281;
+GPU reservation rose 314 → 328 MiB. At 320 MiB, both fresh workers also
+finished all 256; identical score/traffic witnesses. The retained-block
+worker reserved 320 MiB, not 328, with unchanged 299.31 MiB allocated.
+Both reports replayed identically on Mac. No latency measurement of this
+pair; no extrapolation to other workloads or GPUs.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

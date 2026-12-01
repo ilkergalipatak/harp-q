@@ -126,6 +126,17 @@ toplam üretimi artırıyor mu?
   koyduğumuz %10 eşiğine ulaşmadı. **Birleşik hız koşulu geçilmedi.**
   Sonraki tokenlar için tutarlı hızlanma yok. Sonuç: akışlı modelin
   dosya gereksinimi azaldı; tamamen GPU'da duran modeli geçti demiyoruz.
+  [Ayrı bir yerleşim deneyinde](MARIAN_ONE_GPU_BLOCK.md) RAM'deki üç
+  bloğu değiştirmeden blok 1'i ilk talepten sonra GPU'da tuttuk.
+  336 MiB sınırında referansın tüm skorları ve paket kararları korundu.
+  256 cümlede encoder okuması 771 → 516, RAM→GPU kopyası 1.536 →
+  1.281 oldu. Decoder dahil dosya baytı %28,10, H2D %14,96 azaldı.
+  Tepe ayrılmış GPU belleği 314 → 328 MiB; bu kez aynı tavan altında
+  **daha fazla bellek kullanıldı**. Bu iki yerleşim arasında henüz
+  gecikme ölçülmedi. Sınır 320 MiB'ye indirildiğinde ikisi de yine
+  256/256 çeviriyi aynı skorlar ve aynı aktarım sayılarıyla bitirdi.
+  Blok 1 GPU'dayken tepe rezervasyon bu kez tam 320 MiB oldu.
+  Daha uzun bağlam veya başka bir GPU için aynı sonucu varsayamayız.
 
 Yayın için savunulabilir aday iddia, *hangi erişim deseninde aynı
 paketi iki kere okumamanın işe yaradığıdır*. Üç aileyi tek bir
