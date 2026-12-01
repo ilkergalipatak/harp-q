@@ -62,3 +62,32 @@ selected intermediate vectors, router order, gates and mix) bit-for-bit
 against its original independent native output. Verify file reads, requested
 identities and weight-copy payloads against per-expert geometry, including
 at least one mixed-depth case. No new latency or full-generation claim.
+
+### Native boundary result: only the selected union was read
+
+WSL2/ext4, RTX 4090 GPU 0, driver 610.88, CUDA 12.9 / GCC 12 / SM89.
+The C++/CUDA operator loaded one expert's authenticated paired input/output
+prefix, reused its compact GPU buffer, and ran each lane at the requested
+depth. All **336** independent records matched bit-for-bit: router scores,
+ordered IDs, gates, up, activation, down and final expert mixture. Across
+168 layer pairs there were 698 shared occurrences, 164 at different
+depths. The 1,990 actual direct reads were precisely the selected union;
+no unselected expert was read. The union read 3,188,064,256 file bytes
+and copied 2,760,572,928 expert bytes H2D. Independent cold requests for
+the same routes require 4,271,898,624 / 3,699,376,128 bytes: **25.37% /
+25.38% less**. The Linux process file counter agreed exactly.
+
+Scope: 384 MiB host, no swap; 140,746,752 B peak. Native tracked GPU
+model allocation 4,874,432 B under a 320 MiB ceiling, not total VRAM.
+No prior expert residency and no end-to-end timing. Do not transfer this
+25% to the separate cache-aware 16-prompt trace screen above. No model
+download. Next: integrate the selected union into the actual two-request
+full Granite decoder with private live KV, prefix cache budgets and real
+stops; qualify full-vocabulary scores and routes before timing.
+
+Reproduce the private compiler and runtime mounts with
+`bash scripts/run_granite_ready_boundary.sh build|run ROOT SRC NATIVE_STUDY FRESH_STUDY`
+(invoke build and run separately, run only after GPU 0 idle/lock check).
+Audit with `PYTHONPATH=src:scripts python scripts/audit_granite_ready_boundary.py
+NATIVE_STUDY FRESH_STUDY PERIOD_SHA IDLE_SHA`. Source `985369f`; Mac
+reproduced the WSL report byte-for-byte. [Checksums](evidence/granite-ready-boundary.sha256).

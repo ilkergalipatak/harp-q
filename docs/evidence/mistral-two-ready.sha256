@@ -1,0 +1,13 @@
+# Relative to qconfirm.935ocF. Raw scores stay outside Git.
+1b2ac9f452c1d9f82be5df77b9dfc5c7a36eacd330e021df3af8214a7c695d51  two-ready-v1/receipts.sha256
+60f66db8d522df043caa7360384b49a3bf96a7541df9a8c3a52a2fa60a672689  two-ready-v1/result.json
+072bf5f00ab448a4ea350c6818d1f417beacbca53c0c5a10ccc9f8f88f1aabf3  two-ready-v1/norm.json
+42b3b10168e710eb738e84474f9380fc5d9e9731c32f1092c3c02ded589cffcd  two-ready-v1/replay.tgz
+d47cf262937b361d5ffcebeb139ac5a0217439a9cb1d6464f79efb05183c9bfb  two-ready-v2/receipts.sha256
+1d83c6c0043a8b846a1c0dd62e752b18ec8d537fbd14f40e997f637fc479002f  two-ready-v2/result.json
+ac3c1d182d0166e0e18a509ae65491f4c3fccbcc366759822c473fa6a6240cf2  two-ready-v2/replay.tgz
+6dc1d971c9780a212dc678ad70f51d397dcadf7bd4e69c6eef719b2a8ec81e8e  two-ready-v2/clock-v1/receipts.sha256
+79b666946987cd85e66fdb29584ec2926c8d9ec644267275b06fdf628354e455  two-ready-v2/clock-v1/result.json
+1c87ba242653947bff5e00221da39f2227513b5e656d19dc0434479a037f5680  two-ready-v2/clock-v1/clock-final.json
+51cc3023dfb2eed86bbc81df12d81b7daecf0c0611a763ceaaccf4d703f603e5  two-ready-v2/clock-v1/replay.tgz
+7d558df23b3d012defeda1857112b6bde6ba81ae78ebb274dfb9469dc0622f77  two-ready-v2/clock-v1/final-regression.log

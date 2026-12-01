@@ -1,6 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [two-ready Mistral service](MISTRAL_TWO_READY.md) passed four corrected
+qualifications and eight separate clocks. Exact single-request score/rank
+bits; aggregate 1.650× / 1.559× serial throughput at 2/4 GiB. Ongoing
+inter-token latency **increased**; two already-ready prompts only. Use
+`qconfirm.935ocF/two-ready-v2/clock-v1/clock-final.json`, not v1 (failed
+batch-shaped normalization) or the earlier mislabeled seconds summaries.
+The [Granite two-ready boundary](GRANITE_TWO_READY.md) passed 336 trained
+operator records, 164 mixed-depth shared experts, 25.37% less cold file
+traffic; actual full MoE serving is **not** demonstrated. WSL
+`native-granite-v1/context32-v1/two-ready-boundary-v1`; worker `985369f`.
+Both final reports replayed identically on Mac. No pending GPU jobs;
+latest WSL suite 1,173/1,173, Mac 1,173 cases with 30 platform skips,
+14 native tests executed and 20 explicit native skips. Next on GPU 0:
+two prompt-only **full Granite generations**, with real prefix caches and
+separate live KV, vs two serial requests; gate timings on exact outputs.
+
 The [physical Mistral fixed-band control](MISTRAL_FIXED_BANDS.md) is complete:
 8 forced reloads and 16 resident runs, all bit-exact across policies of
 residence and RAM caps. Per known history the resident fixed policy read
@@ -9,10 +25,8 @@ on WikiText and 1.510% on Shakespeare (4 windows/source). No live latency
 or Q4 win. WSL `qconfirm.935ocF/fixed-bands-v1`; worker `7f66268`,
 auditor `1c4217c`, secondary trace analysis `b81babd`. In earlier live
 decode mandatory bytes dominate: removing all optional reads could save
-at most 1.78% / 3.65% of file bytes at 2 / 4 GiB there. Next on WSL:
-test sharing mandatory acquisitions across two **independent, ready**
-prompt-only requests, with separate KV, per-request quality and latency
-and aggregate throughput vs serial, at equal budgets.
+at most 1.78% / 3.65% of file bytes at 2 / 4 GiB there. Its subsequent
+two-request mandatory-sharing experiment is reported above.
 
 The [Mistral external quality cohort](MISTRAL_PHYSICAL_COHORT.md) is
 closed at the preregistered 16-scope slice. **Do not launch the 2.27 TB
