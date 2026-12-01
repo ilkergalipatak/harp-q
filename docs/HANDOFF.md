@@ -14,8 +14,14 @@ cohorts under both host/engine caps: 640 score rows and 15,360 ordered layer
 routes exact per worker. Compact file reads per decode fell 13.42–13.43%;
 unchanged expert H2D, successful read count and engine peak. The 224 MiB
 host reached its hard cap. See the [native receipts](evidence/granite-compact-native.sha256).
-Next: qualify compact selected read-ahead against the same cohorts before
-fresh counterbalanced clocks against framed read-ahead. Not the serving default.
+Compact selected read-ahead qualified on both cohorts/caps too: 55,988 /
+49,142 and 55,957 / 49,261 correctly issued and consumed reads over 384
+scored decode positions per arm; all scores, routes and traffic exact.
+Mac independently reproduced the [qualification](evidence/granite-compact-ahead.sha256).
+Eight fresh counterbalanced clocks dispatched in WSL `compact-v1/ahead-v1`,
+systemd user unit `harpq-granite-flat-compact-ahead-clock-v1`: inspect
+its state, `clock.log`, then `clock-result.json` and `portable-clock/replay.tgz`;
+do not relaunch based on an SSH timeout. Not the serving default.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**

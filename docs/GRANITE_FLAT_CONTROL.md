@@ -315,3 +315,28 @@ samples, idle/scope and period receipts must still be provided.
 Create this allowlisted archive with
 `scripts/export_granite_overlap_evidence.py AHEAD_DIR NEW_ARCHIVE QUAL_RESULT_SHA`
 (add `--clock-result-sha CLOCK_RESULT_SHA` for the completed clock).
+
+### Four compact-ahead qualifications passed
+
+Code `fc59ee4`, portable replay `7c14397`. On GPU 0 all four arms
+matched the independent quantized reference on 640/640 full-vocabulary
+rows, consumed IDs and greedy choices, and 15,360/15,360 ordered layer
+routes **per arm**. The raw scores/routes and complete per-projection
+I/O traces matched the compact serial worker for each arm. At every
+position the issued and consumed counts both matched the independently
+eligible selected reads; no unmatched request was credited as overlap.
+
+| Cohort | Host / engine cap MiB | Staged and consumed / expert reads (384 decode steps) |
+|---|---:|---:|
+| Regression | 224 / 288 | 55,988 / 64,042 |
+| Regression | 384 / 320 | 49,142 / 56,315 |
+| Confirmation | 224 / 288 | 55,957 / 64,080 |
+| Confirmation | 384 / 320 | 49,261 / 56,456 |
+
+Tracked device peaks remained 278.65 and 307.90 MiB respectively;
+zero swap or OOM in any scope. Both tight workers reached their host
+cap. Eligible reads are about 87% of decode file operations; this is
+**not** the fraction of I/O time hidden by computation. Final WSL suite:
+1,359 tests without skips. The Mac independently reproduced the full
+qualification JSON byte-for-byte from the [sealed evidence](evidence/granite-compact-ahead.sha256).
+Only the eight separate registered periods can determine latency.
