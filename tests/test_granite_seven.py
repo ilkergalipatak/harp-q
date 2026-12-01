@@ -3,6 +3,20 @@ from harpq.granite_seven import pair_view, jobs
 
 
 class SevenPairs(unittest.TestCase):
+    def test_ram_shares_w6_copy_not_file_and_both_w8_only_shares_suffix(self):
+        from harpq.granite_seven_planes import stage_bills
+        # Counts by W6 placement (disk/GPU/RAM), then both-W6 / mixed / both-W8.
+        v=stage_bills([[1,2,3],[4,5,6],[7,8,9]],(100,80),(40,30))
+        self.assertEqual(v["w6_file_h2d"],[6*100,30*80])
+        self.assertEqual(v["w8_file_h2d"],[18*40,18*30])
+        with self.assertRaises(ValueError):stage_bills([[0,0,0]],(100,80),(40,30))
+
+    def test_plane_tally_excludes_trailing_solo_steps_and_uses_rank_per_lane(self):
+        import numpy as np
+        from harpq.granite_seven_planes import tally
+        ranks=np.array([[[list(range(8))],[list(range(8))]],[[[3,0,2,1,4,5,6,7]],[list(range(8))]]])
+        table=np.zeros((1,32),int);table[0,0]=1;table[0,3]=2
+        self.assertEqual(tally(ranks,table,1).tolist(),[[5,1,0],[0,0,1],[0,1,0]])
     def test_both_oracle_waves_skip_warmups_and_pilot(self):
         panel=list(range(16))
         self.assertEqual(pair_view(panel,1),([2,3],0,4))
