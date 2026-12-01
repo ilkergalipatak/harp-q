@@ -15,7 +15,10 @@ def same_bits(pair,other):
     return np.array_equal(pair[0].view('u4'),other[0].view('u4')) and np.array_equal(pair[1],other[1])
 
 
-def verified_row(d,r,a,g,stop,ids,layer_replay):
+def verified_row(d,r,a,g,stop,ids,layer_replay,*,fixed_policy=None):
+    if fixed_policy is None:require('fixed_bands' not in r)
+    else:require(layer_replay and fixed_policy in ('reload','retain') and
+                 r['fixed_bands']==dict(policy=fixed_policy,slot_bytes=472*4096))
     require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT)
             and all(r[k]==a[k] for k in ('kernel','index','package','static_gpu','shared_gpu',
                 'host_cap','swap_cap','host_study','host_kernel','leaf_queue_kernel','gpu_allocator_cap'))
@@ -36,9 +39,16 @@ def verified_row(d,r,a,g,stop,ids,layer_replay):
     else:base=verified_base(f['base_history'],f['sources'],cold)
     require(panel['steps']==[] and f['inputs']==ids and f['predictions']==x.argmax(axis=1).tolist()
             and f['embedding']==[64*8192]*2 and len(f['pages'])==64)
-    for j,paid in enumerate(f['pages']):require(check_queue(c[j],position_queue(f['leaf_queue'],32,64,j))==paid)
+    for j,paid in enumerate(f['pages']):
+        receipts=position_queue(f['leaf_queue'],32,64,j)
+        if fixed_policy:
+            from harpq.fixed_band_evidence import checked_receipt
+            expected=checked_receipt(c[j],receipts,c[j-1] if j else None,fixed_policy)
+        else:expected=check_queue(c[j],receipts)
+        require(expected==paid)
     bill=[base[i]+f['embedding'][i]+sum(t[i] for t in f['pages']) for i in (0,1)]
-    require(bill==[8872001536,8758231040] and f['guest_read_bytes']>=bill[0])
+    require(bill==([4974444544,4860674048] if fixed_policy=='retain' else [8872001536,8758231040])
+            and f['guest_read_bytes']>=bill[0])
     info=dict(file_h2d=bill,host_peak=stop['peak'],torch_peak=r['peak_reserved'])
     return x,c,info
 
