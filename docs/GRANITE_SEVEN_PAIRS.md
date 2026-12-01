@@ -55,3 +55,23 @@ was still running, without reading any of its workers or the new
 qualification: SHA-256 `9221789546c283b5bfd5f60cbe6382fff89bf2fdba553dbf7f34a4933bd685e2`.
 Only the old single-request reference logits (to determine EOS), routes
 and frozen W6 placement enter `scripts/audit_granite_seven_planes.py CTX`.
+
+### Technical interruption (before the second epoch)
+
+The WSL guest restarted in the final period. Its console listed 47 clock
+receipts, but the last **two** scope JSONs were zero bytes after restart;
+one further directory had no receipt. Hashing all four files of every
+earlier successful worker found 14 intact qualifications and exactly 45
+intact clocks. No completed measurement was inspected for performance
+or selected for a retry. Preserve the original directory and log
+(`cadc99ab57f543650d1f6bd1ba4648d52b1c2c91855c2c38e213571234ce7cbd`).
+Use a fresh sibling folder, copy the intact records unchanged, retain the
+three unusable attempts under `interruption/`, and execute only positions
+46–56 in the original order on GPU 0. No changed model, map, binary or
+cap. Check unique process scopes and preserved raw witnesses throughout;
+monotonic ordering is checked separately on either side of this one
+registered reset. Do not splice monotonic timestamps across boots.
+Report this as a two-epoch recovery, not 56 uninterrupted clocks. As a
+sensitivity check show ratios from the forward request order alone
+(periods 0–1, all 7 pairs, both policies,
+all before restart); do not pool this check as additional observations.

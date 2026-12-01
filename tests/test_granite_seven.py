@@ -3,6 +3,14 @@ from harpq.granite_seven import pair_view, jobs
 
 
 class SevenPairs(unittest.TestCase):
+    def test_only_registered_epoch_cut_can_reset_monotonic_time(self):
+        from audit_granite_seven import chronology
+        order=[(7,10),(10,14),(2,5),(5,9)]
+        chronology(order,6,cut=2)
+        for cut in (None,1,3):
+            with self.assertRaises(ValueError):chronology(order,6,cut=cut)
+        with self.assertRaises(ValueError):chronology([(7,10),(8,9),(2,5)],6,cut=2)
+
     def test_ram_shares_w6_copy_not_file_and_both_w8_only_shares_suffix(self):
         from harpq.granite_seven_planes import stage_bills
         # Counts by W6 placement (disk/GPU/RAM), then both-W6 / mixed / both-W8.
