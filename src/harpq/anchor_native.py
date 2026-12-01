@@ -13,6 +13,10 @@ class CompactReader:
     length=staticmethod(length)
     unframe=staticmethod(unframe)
 
+    @staticmethod
+    def frame_name(logical):
+        return logical
+
     def __init__(self, root, index, *, direct=True, checksum=crc32c, auth_workers=1):
         if type(auth_workers)!=int or auth_workers not in (1,4):raise ValueError('auth_workers must be 1 or 4')
         if direct and not hasattr(os,'O_DIRECT'):raise RuntimeError('O_DIRECT unavailable on this platform')
@@ -68,10 +72,10 @@ class CompactReader:
                 not out.flags.c_contiguous or not out.flags.writeable or
                 len(out)<sum(stripes*self.length(c,i) for i in range(start,depth))):
             raise ValueError('invalid output buffer or prefix')
-        total=offset=0;used=start
+        total=offset=0;used=start;physical=self.frame_name(name)
         for i in range(start,depth):
             flags=os.O_RDONLY|os.O_NOFOLLOW|(getattr(os,'O_DIRECT',0) if self.direct else 0)
-            try:fd=os.open(self.root/f'{name}.{i}',flags)
+            try:fd=os.open(self.root/f'{physical}.{i}',flags)
             except FileNotFoundError:
                 if i==0:raise
                 break
@@ -92,7 +96,7 @@ class CompactReader:
                 links=[]
                 for j in range(stripes):
                     blob=bytes(raw[j*F:(j+1)*F])
-                    self.unframe(blob,name,j*128,c,i,bytes(32) if parents is None else parents[j],self.checksum)
+                    self.unframe(blob,physical,j*128,c,i,bytes(32) if parents is None else parents[j],self.checksum)
                     links.append(sha256(blob).digest())
                 self.receipts[key]=links
             parents=self.receipts[key]
