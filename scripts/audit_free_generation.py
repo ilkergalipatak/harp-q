@@ -52,11 +52,15 @@ def physical(r,prior,end,g,ids,x,c):
     return dict(prefill_file_h2d=pre,decode_file_h2d=post,torch_reserved=r['peak_reserved'])
 
 
-def audit(root,pin,parent,manifest):
+def audit(root,pin,parent,manifest,*,replicate=False):
     pins=ledger(root/'receipts.sha256',pin);old=parent/'teacher64-v1'
     prior=ledger(old/'receipts.sha256',PRIOR);bill=dense_bytes(manifest)
     keys=('scope-start','scope-end','result','stream')
     require(set(pins)=={f'{tag}/{k}.json' for tag in PERIODS for k in keys})
+    new_pair=None
+    if replicate:
+        from harpq.micro_generation import load_systems_pair
+        new_pair=load_systems_pair(parent/'panels/ids.npy',parent/'second-source-score-v1/panels/ids.npy')
     dense={};seen=set();previous=0;periods={};first={};cross={}
     for tag in PERIODS:
         h,role,key=tag.split('-');g=int(h[1:]);path=root/tag
@@ -65,7 +69,8 @@ def audit(root,pin,parent,manifest):
         previous=b['end'];seen.add(b['scope']);verify_admission(GPU,r['idle'])
         require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT))
         panel=parent if key=='wiki' else parent/'second-source-score-v1'
-        prompt=registered_prompt(panel/'panels/ids.npy',key);req=encode_request(prompt,16,'own')
+        prompt=registered_prompt(panel/'panels/ids.npy',key) if new_pair is None else new_pair[key]
+        req=encode_request(prompt,16,'own')
         require(wire['rc']==0 and wire['request']==req and
                 a['begin']<=wire['launch']<wire['events'][-1][1]<=b['end'])
         ev=score_events(wire['launch'],wire['events'],req,'own');require(ev==wire['scores'])
@@ -90,14 +95,17 @@ def audit(root,pin,parent,manifest):
         else:
             before,z,choices=first[key]
             cross[key]=bool(tokens==before and np.array_equal(x.view('u4'),z.view('u4')) and np.array_equal(c,choices))
-    return dict(ledger=pin,periods=periods,physical_exact=cross,dense_bytes_per_forward=bill,
+    result=dict(ledger=pin,periods=periods,physical_exact=cross,dense_bytes_per_forward=bill,
                 passed=set(cross)=={'wiki','play'} and all(cross.values())
                 and all(s['full_pass'] for tag,s in periods.items() if '-physical-' in tag))
+    if replicate:result["systems_replication"]={"wiki":1,"play":2}
+    return result
 
 
 if __name__=='__main__':
     p=ArgumentParser(description=__doc__)
     p.add_argument('study',type=Path);p.add_argument('pin')
     p.add_argument('confirmation',type=Path);p.add_argument('manifest',type=Path)
+    p.add_argument('--systems-replication',action='store_true')
     a=p.parse_args()
-    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest),sort_keys=True,allow_nan=False))
+    print(json.dumps(audit(a.study,a.pin,a.confirmation,a.manifest,replicate=a.systems_replication),sort_keys=True,allow_nan=False))

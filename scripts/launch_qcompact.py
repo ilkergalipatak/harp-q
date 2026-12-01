@@ -51,6 +51,12 @@ def launch(a):
     if prefix_only and not teacher:raise ValueError("prefix-only is a teacher64 oracle diagnostic")
     free=a.mode=="free16"
     pair=getattr(a,'two_ready',None)
+    new_pair=None
+    if getattr(a,'systems_replication',False):
+        if not free or pair or not a.quality_panels or a.cold_fixture:
+            raise ValueError("systems replication is an isolated single-request free16 run")
+        from harpq.micro_generation import load_systems_pair
+        new_pair=load_systems_pair(*a.quality_panels)
     if pair and (not free or a.cold_fixture or prefix_only):raise ValueError('two requests require registered free16')
     if pair:
         from harpq.layer_replay import verify_replication_env
@@ -234,7 +240,8 @@ def launch(a):
             key=tag.rsplit("-",1)[1]
             if free:
                 from harpq.micro_generation import registered_prompt
-                prompt=registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
+                prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
+                        if new_pair is None else new_pair[key])
                 if b is None:argv+=["--rolling-own"]
                 else:argv+=["--layer-prefill"]
             else:
@@ -266,6 +273,7 @@ if __name__=="__main__":
     p=ArgumentParser(description=__doc__);p.add_argument("mode",choices=("oracle","clock","residency","capture-down","host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-oracle","band-clock","band-scan","small-band","host-admission","prompt-wire","layer-prefill","layer-clock","layer-client-identity","layer-client-cap","teacher64","free16"))
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))
     p.add_argument("--two-ready",choices=('qualify','clock'))
+    p.add_argument("--systems-replication",action="store_true",help="use the fixed second single-request systems pair")
     p.add_argument("--pair-gate",nargs=2,metavar=('RESULT','SHA256'))
     p.add_argument("--oracle-prefix-only",action="store_true")
     p.add_argument("--selector-witness",action="store_true")

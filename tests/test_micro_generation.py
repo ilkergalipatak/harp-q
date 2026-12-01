@@ -31,6 +31,18 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(prompt128(ids),list(range(20,36)))
         with self.assertRaises(ValueError):prompt128(ids[:1])
 
+    def test_replication_uses_only_the_old_first_stratum_prompt_not_the_continuation(self):
+        from harpq.micro_generation import systems_pair
+        a=np.zeros((512,65),np.int64);b=a.copy()
+        a[1]=np.arange(65)+40;b[2]=np.arange(65)+140
+        a[128]=np.arange(65)+240;b[128]=np.arange(65)+340
+        expected={"wiki":list(range(40,56)),"play":list(range(140,156))}
+        self.assertEqual(systems_pair(a,b),expected)
+        a[1,16:]=13;b[2,16:]=17
+        self.assertEqual(systems_pair(a,b),expected)
+        b[128,:16]=a[1,:16]
+        with self.assertRaises(ValueError):systems_pair(a,b)
+
     def test_rolling_requires_one_new_position_and_a_full_weight_read_per_emission(self):
         self.assertEqual(verify_rolling([[16,16,100]],1,100),100)
         self.assertEqual(verify_rolling([[16,16,100],[1,17,100]],2,100),200)
