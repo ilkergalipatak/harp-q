@@ -49,3 +49,20 @@ W4+selected W6 path from WikiText row 256, position 16, layer 0. Verify
 the group base/low and selected direct-read page bodies. Never substitute
 uniform up for mixed serving. No dense weight tensor or standalone weight
 decode in the MB1 GPU path. Record output digests and cross-cap parity.
+
+**GPU qualification passed.** All 29 conditions per cap (28 uniform and
+one actual grouped path) matched the archived CUDA controls bit for bit.
+Worst relative L2 against NumPy: 2.019e-7. Mac reproduced the WSL report.
+
+**Freeze before clock:** keep the same seven matrices, fixed FP32 inputs
+and active depths from the qualified plan. Measure each original / MB1
+pair four times per cap, after one warm-up each. Order R/M, M/R, M/R,
+R/M at 2 GiB; reverse at 4 GiB. One stream, preallocated pinned source
+and GPU buffers; copy the full active prefix including unchanged tails,
+and additionally copy all 472 detached 4-KiB pages for grouped up in
+each arm. Inputs and identical slot map already resident. Record CUDA
+events for H2D and H2D + projection; check output digest after every arm,
+outside timing. Sum across seven matrices within each paired round.
+Advance only if combined time is strictly lower in all four rounds
+at each cap. No SSD I/O, host encoding, allocation, D2H verification,
+KV or whole-token latency in the timed interval. Do not tune on losses.

@@ -5,6 +5,9 @@
 #include <cstdint>
 
 namespace {
+#ifdef HARPQ_MB1
+#include "mask_lookup.cuh"
+#endif
 constexpr int threads = 128;
 __device__ float sum_warp(float v) {
   for (int step=16; step; step/=2) v+=__shfl_down_sync(0xffffffffu,v,step);
@@ -14,18 +17,37 @@ __device__ int signed_digit(unsigned v) { return (v&2u) ? int(v)-4 : int(v); }
 
 template<int D, bool cells=false>
 __global__ void project(const unsigned char* data,const float* x,float* y,int rows,int cols,
-                        const unsigned char* pages=nullptr,const int* slots=nullptr,int page_count=0) {
+                        const unsigned char* pages=nullptr,const int* slots=nullptr,int page_count=0
+#ifdef HARPQ_MB1
+                        ,size_t mb_bytes=0,int mb_mode=0
+#endif
+                        ) {
   const int row=blockIdx.x, token=blockIdx.y, stripe=row/128, subrow=row%128, words=cols/4;
   const size_t base_size=34ull*cols, res_size=32ull*cols, count=rows/128;
+#ifdef HARPQ_MB1
+  if(*reinterpret_cast<const unsigned*>(data)!=unsigned(mb_mode)){
+    if(!threadIdx.x)y[row]=__int_as_float(0x7fc00000);return;
+  }
+  const bool masked=mb_mode!=0;
+  const auto* base=data+4+stripe*(masked?size_t(2)*cols:base_size);
+  const auto* residual=data+mb_bytes;
+#else
   const auto* base=data+stripe*base_size;
   const auto* residual=data+count*base_size;
+#endif
   const size_t span=count*res_size, start=stripe*res_size+subrow*words;
   const auto* input=reinterpret_cast<const float4*>(x+size_t(token)*cols);
   int slot=-1;
   if constexpr (D==5) slot=slots[row/4];
   float sum=0;
   for (int k=threadIdx.x;k<words;k+=threads) {
+#ifdef HARPQ_MB1
+    const unsigned hi=masked?mb1_word(data,mb_bytes,size_t(rows)*cols,size_t(row)*words+k):
+                             base[2*cols+subrow*words+k];
+    if(hi>255)sum=__int_as_float(0x7fc00000);
+#else
     const unsigned hi=base[2*cols+subrow*words+k];
+#endif
     unsigned lo=0, fine=0, finer=0;
     if constexpr (D>=2) lo=residual[start+k];
     if constexpr (D==3 || D==4) fine=residual[span+start+k];
@@ -67,6 +89,30 @@ __global__ void project(const unsigned char* data,const float* x,float* y,int ro
 
 }  // namespace
 
+#ifdef HARPQ_MB1
+// Only admitted internally produced MB1 wires: mode 0 requires the full raw byte count.
+extern "C" int hq_mask_project(const unsigned char* data,size_t bytes,size_t base,int mode,
+                               const unsigned char* pages,size_t page_bytes,const int* slots,
+                               const float* x,float* y,int rows,int cols,int depth,int mc1,
+                               cudaStream_t stream) {
+  if(!data||!x||!y||rows<=0||cols<=0||rows>65536||cols>65536||rows%128||cols%128||
+     mode<0||mode>1||depth<1||depth>5||mc1<0||mc1>1||reinterpret_cast<uintptr_t>(data)%4||
+     reinterpret_cast<uintptr_t>(x)%16||reinterpret_cast<uintptr_t>(y)%4)return int(cudaErrorInvalidValue);
+  const size_t w=size_t(rows)*cols,raw=w/128*34+4;
+  if((mode==0 && base!=raw)||(mode==1 && (base<=4+w/64+w/8+40*(w/1024)||base>=raw))||
+     base%4||bytes!=base+w/4*(depth==5?1:depth-1))return int(cudaErrorInvalidValue);
+  if(depth==5) {
+    if(mc1||cols!=4096||!slots||!pages||!page_bytes||page_bytes%4096||page_bytes/4096>size_t(rows/4))
+      return int(cudaErrorInvalidValue);
+    project<5><<<rows,threads,0,stream>>>(data,x,y,rows,cols,pages,slots,int(page_bytes/4096),base,mode);
+  } else {
+#define MB_CASE(d) case d: if(mc1) project<d,true><<<rows,threads,0,stream>>>(data,x,y,rows,cols,nullptr,nullptr,0,base,mode); else project<d><<<rows,threads,0,stream>>>(data,x,y,rows,cols,nullptr,nullptr,0,base,mode); break
+    switch(depth){ MB_CASE(1); MB_CASE(2); MB_CASE(3); MB_CASE(4); }
+#undef MB_CASE
+  }
+  return int(cudaGetLastError());
+}
+#else
 #ifndef HARPQ_MC1_ONLY
 extern "C" int hq_anchor_mixed_pages(const unsigned char* base,size_t bytes,
                                       const unsigned char* pages,size_t nbytes,const int* slots,
@@ -102,3 +148,4 @@ extern "C" int HARPQ_PROJECTION(const unsigned char* compact,size_t bytes,const 
   }
   return int(cudaGetLastError());
 }
+#endif
