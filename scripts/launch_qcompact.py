@@ -61,6 +61,10 @@ def launch(a):
     quarter_clock=getattr(a,'mc1_quarter_clock',None)
     quarter_probe=getattr(a,'mc1_quarter_probe',False)
     layer20=getattr(a,'mc1_layer20',False)
+    deploy=getattr(a,'mc1_deployment32',None)
+    admission_pin=getattr(a,'deployment_sentinel_ledger',None)
+    if bool(admission_pin)!=(deploy=='panel') or (deploy and (not quarters or quarter_probe or quarter_clock)):
+        raise ValueError('separate natural deployment study with mandatory sentinel')
     if layer20 and not quarter_probe:raise ValueError('requires the registered quarter probe')
     if quarter_probe and (not quarters or quarter_clock):
         raise ValueError('quarter capture cannot run as a clock')
@@ -80,6 +84,16 @@ def launch(a):
             raise ValueError('unqualified selector weights')
         quarter_prompts=files(*a.quality_panels)
         quarter_jobs={t:(row,key,arm,role) for t,g,row,key,arm,role in cases()}
+        if deploy:
+            from harpq.mc1_deployment32 import cases as deploy_cases,tapes
+            data=tapes(*a.quality_panels)
+            if deploy=='panel':
+                from audit_mc1_deployment32 import sentinel
+                s=sentinel(a.study,external/'physical-v1/quarters-v1',downroot/'replicate-midpoint-v1',
+                           a.quality_panels[0].parents[1],admission_pin)
+                if not s['exact']:raise ValueError('short-worker qualification failed')
+            quarter_jobs={t:(row,key,'dynamic-retain','physical') for t,key,row in deploy_cases(deploy)}
+            quarter_prompts={(k,row):data[k][row,:16].tolist() for _,k,row in deploy_cases(deploy)}
         if quarter_probe:
             from harpq.mc1_quarter_probe import DENSE,PHYSICAL,PREFIX
             old=json.loads(bound_bytes(external/'physical-v1/quarters-v1/prefix-12/verified.json',PREFIX,1<<20))
@@ -420,7 +434,7 @@ def launch(a):
                 panel=a.swap/"panels"/(key+".npy")
                 data=np.load(BytesIO(bound_bytes(panel,PINS[key],65536)),allow_pickle=False)
                 prompt=data[0,:16].tolist()
-            stream={"input":encode_request(prompt,16 if free and not down else 4,"own").encode("ascii")}
+            stream={"input":encode_request(prompt,1 if deploy else 16 if free and not down else 4,"own").encode("ascii")}
             if client:
                 client_mode=a.mode.rsplit("-",1)[1]
                 if paired_native:cmd+=["--native-cold-client",client_mode,a.client_library,a.client_sha256,
@@ -449,6 +463,8 @@ if __name__=="__main__":
     p.add_argument("--mc1-midpoint",action='store_true')
     p.add_argument("--mc1-quarters",action='store_true',help='separate eight-prompt selector qualification, no clocks')
     p.add_argument("--mc1-layer20",action='store_true',help='two untimed physical quarter-probe interventions')
+    p.add_argument("--mc1-deployment32",choices=('sentinel','panel'))
+    p.add_argument("--deployment-sentinel-ledger",metavar='SHA256')
     p.add_argument("--mc1-quarter-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--mc1-quarter-probe",action='store_true',help='observation-only replay of Shakespeare row 64')
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))

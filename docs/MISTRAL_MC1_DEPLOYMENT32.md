@@ -1,0 +1,39 @@
+# 32 prompts per source: actual streamed MC1 vs Q4_K_M
+
+This is the [registered short-prompt replication](MISTRAL_MC1_PHYSICAL_PROMPT_Q4.md#next-registered-deployment-quality-panel-no-scores-opened).
+It estimates next-token loss at the first 16 causal positions, not
+continuation quality, resident model size, or inference speed.
+
+**Physical control:** GPU 0, WSL2/ext4, RTX 4090, driver 610.88,
+PyTorch 2.7.1+cu126, batch one, eight CPU threads. Only natural
+dynamic-retain, host cgroup 2 GiB, zero swap, GPU allocator cap
+1,728 MiB (not whole-client VRAM). Same pack, kernel and single GPU slot
+as the source experiment. A fresh physical process is given 16 inputs
+and horizon one; it emits one token and retains every causal-position
+logit and all ordered selections. Never provide the seventeenth ID or
+any reference rank to a worker; no warm-up or latency interpretation.
+On Shakespeare 64 its 512,000 FP32 scores, all 512 ordered layer choices
+and prefill logical receipts matched the original four-token worker's
+prefill exactly, including 19,996 actual read extents and 5,902,041,088
+file / 5,788,270,592 submitted H2D bytes. Host cgroup peak reached its
+hard limit; no OOM/swap. Independently replayed on Mac.
+
+**Expansion:** run `launch_qcompact.py down-free4` with the original
+quarter paths, `--mc1-quarters --mc1-deployment32 sentinel`, then
+`--mc1-quarters --mc1-deployment32 panel --deployment-sentinel-ledger SHA`.
+The launcher rechecks the sentinel before expansion. Execute WikiText
+and Shakespeare alternately on GPU 0, no drop/retry based on rank or NLL.
+Seal all result, scope and stream records; audit actual prefill
+reads/H2D from the selected pages (exclude any injected-band study).
+The Q4 control reuses the verified `quality16` executable and model, 33/33
+layers on GPU. Eight batches of eight independent requests, then all 64
+in reverse group and request order in eight more fresh processes. Check
+every FP32 bit after reversing. Score the same 1,024 true next-token
+targets. Q4 is fully GPU-resident: not a matched-memory comparison.
+
+**Replay:** `scripts/audit_mc1_deployment32.py WORK QUAL MIDROOT CONFIRM SENTINEL_LEDGER_SHA`.
+`scripts/score_mc1_deployment32.py audit WORK QUAL MIDROOT CONFIRM
+PHYSICAL_LEDGER_SHA Q4_RECORD_SHA SCORER_SHA` reconstructs the final
+paired decision from raw archives without a GPU or weights. The study
+directory is `quarters-v1/deployment32-v1`. Measured scores and weights
+remain outside Git; [evidence pins](evidence/mistral-mc1-deployment32.sha256).

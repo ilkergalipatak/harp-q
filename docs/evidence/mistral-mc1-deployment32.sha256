@@ -1,0 +1,6 @@
+# On WSL2, static-mc1-v1/external-v1/physical-v1/quarters-v1/deployment32-v1.
+a7b3f5c4c2fed85d39387c680e70ca885cadb628f2ad030a031367aa01139dd6  worker.tgz
+4c38a7e14105c3222409feb3afc92d7abf019cf87596a0d10d9c5111c34a0fda  sentinel.sha256
+e0e0eed2be863248f6994f3743b7105957696716ad3f9cfb052ac92ec062619e  sentinel.json
+7943b52fa780287618da7b8c05704ec3dd8812ca790db6d0716f4b6da6fba029  sentinel-replay.tgz
+c520d042a21d31558f7e40ff5ec2363c4b30e22e85ad31b735b5dcddd7ef2f9b  q4/scorer.tgz
