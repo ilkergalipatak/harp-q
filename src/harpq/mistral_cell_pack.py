@@ -10,6 +10,17 @@ def wire_name(name):
     return 'MC1-'+name
 
 
+def projection_scope(role):
+    if role not in ('up','down'):raise ValueError('one registered projection family required')
+    return {f'model.layers.{i}.mlp.{role}_proj' for i in range(32)},([14336,4096] if role=='up' else [4096,14336])
+
+
+def down_levels(actual):
+    values=[actual.get(f'model.layers.{i}.mlp.down_proj') for i in range(32)]
+    if values!=[4 if i in (1,24,29,30) else 3 for i in range(32)]:raise ValueError('down depth plan differs')
+    return values
+
+
 def pack_matrix(name,source,meta,load_stripe,dest,crc):
     rows,cols=meta['shape'];wire=wire_name(name)
     hashes=[sha256() for _ in range(4)]
