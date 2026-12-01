@@ -74,3 +74,27 @@ same gates as the [incremental development qualification](MISTRAL_GATE_HISTORY.m
 Do not treat these two documents as extra independent samples or let their
 results change the primary 64-document decision. The other 62 histories
 are numerical comparisons, not direct file-traffic measurements.
+
+### WSL run and recovery
+
+Three one-shot WSL user services operate in order. Do not restart a
+service just because the SSH session ended. Query
+`systemctl --user show <service> -p ActiveState -p MainPID -p Result`.
+Check the current process or its terminal artifacts; an empty destination
+or a process waiting on its predecessor is not a result. All paths below
+are relative to `deployment32-v1/gate-scale-v1/`.
+
+| Service | Work directory | Evidence |
+|---|---|---|
+| `harpq-mistral-document-transfer-v1` | `document-transfer-v1/` | `supervisor.log`; Q4, original, fit each publish `result.json` |
+| `harpq-mistral-document-audit-v1` | `document-transfer-audit-v1/` | `audit.log`; the 64-document decision is `out/verified.json` |
+| `harpq-mistral-document-spots-v1` | `document-spots-v1/` | `supervisor.log`; the four physical checks have their own `out/verified.json` |
+
+The Q4 worker repeats the last and first document after its forward sweep;
+their raw logits must exactly reproduce, without adding samples to the
+decision. The CPU audit re-authenticates each raw output, checks GPU
+placement and all recorded KV lengths, reconstructs the ranked page bands
+and computes every target NLL twice. The spots wait for the primary
+evidence, not for a favorable verdict. The [source and input receipts](evidence/mistral-document-transfer.sha256)
+also pin a backward-compatibility replay of the prior four-history report:
+the refactored physical verifier reproduced its SHA-256 unchanged.

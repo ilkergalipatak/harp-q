@@ -11,9 +11,12 @@ two real W2 fallbacks). The [full-model incremental development check](MISTRAL_G
 is complete: two matched histories, 96 decode targets, fit −1.708%
 relative PPL versus original but +2.663% versus Q4_K_M. All four physical
 histories qualified numerically at identical per-step file/H2D bytes.
-Do not rerun or count these as external confirmation. Next: the
-[frozen 64-document transfer screen](MISTRAL_DOCUMENT_RESERVE.md);
-keep the separate 67-document reserve unmounted. No new downloads.
+Do not rerun or count these as external confirmation. The
+[64-document transfer screen and physical spot checks](MISTRAL_DOCUMENT_RESERVE.md#wsl-run-and-recovery)
+were submitted on WSL GPU 0. Inspect the three named services and their
+outputs, not a fresh run. The 64-document quality report and the two-document
+physical evidence are separate; no result is inferred from a launch.
+Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

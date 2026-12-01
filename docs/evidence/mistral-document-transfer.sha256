@@ -1,0 +1,5 @@
+505d63cb500d06a82b1a6977c6d8c290bce54b8ae824a65cd84468075ba1dbf9  mistral-document-transfer-v1.tgz
+629cbf2249856f82aef2f99e4e251799510ba0954692fe2edb095b3c6259bc64  mistral-document-audit-v1.tgz
+2e62a887675b72d462dac7d7d6e8b2216ba71e2cb042b7e2d4c43da17f5da00a  mistral-document-spots-v1.tgz
+869d1f53d4031377925f0d49315ab4f9bbc1681f9c68f90461a0186844c99ae7  gate-scale-v1/document-transfer-v1/inputs.i32
+fcf61058475756d56b9a8af785af9c684a109f3b71514b7b97a48b43325c333b  gate-scale-v1/document-spots-v1/legacy-replay.json
