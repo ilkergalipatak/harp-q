@@ -42,6 +42,14 @@ Eski MC1'e göre +%0,095 (üst +%0,550): kalibrasyon üstünlüğü
 tekrarlanmadı, ortak kapı kapalı. Korumalı 67 belgeyi açmayın.
 Ram/VRAM eşitliğinde hız veya modeller arası genelleme iddiası yok.
 
+[Sabit W6 bütçeli tam Mistral geliştirme deneyi](MISTRAL_GATE_TAIL_TABLE.md#result-the-w6-weight-space-improvement-did-not-transfer-to-language-loss)
+ağırlık hatası ile dil kalitesini ayırdı. Yeni tablo iki gerçek katmanda
+GPU hesabını ve sekiz eksik-paket dönüşünü doğruladı. Ancak 32 kapıda
+aynı W6 kademeleriyle son 48 konumun PPL'si orijinal W6'ya göre %0,170,
+aynı ölçekli standart W6'ya göre %0,110 daha yüksek çıktı. Birleşik
+üstünlük ölçütü geçmedi; bu sürüm genel kalite veya hız adayı olarak
+ilerletilmemeli. Klasik Transformer ve MoE'ye bu sonuç aktarılmaz.
+
 **Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
 makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik
 panel ile daha önceki QLang paneli birlikte aynı test dosyasındaki 60

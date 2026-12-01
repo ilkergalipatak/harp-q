@@ -23,10 +23,16 @@ The [fixed-W4 tail bound and group guard](MISTRAL_GATE_REACH.md) use
 weights only. The [separate conditional tail table](MISTRAL_GATE_TAIL_TABLE.md)
 beat original W6/W8 weight SSE on all 16 held-out gates. Two complete
 HQGT gate packs (layers 1 and 31) passed independent WSL disk readback.
-Next: run the predeclared four-depth **table-aware CUDA operator** and its
-fallback/traffic checks on those packs. Do not rerun the W4 sessions or
-interpret them as table-aware GPU evidence. Keep the 67-document reserve
-unmounted. No new downloads.
+The table-aware CUDA operator passed all four depths on RTX 4090 GPU 0:
+917,504 output scalars vs FP64; all eight fallback output hashes match.
+The complete 32-gate pack is sealed under `table-development-v1/pack`.
+All three W6 model arms and the independent audit finished on PROMPT_DEV.
+HQGT vs original W6: suffix +0.170% relative PPL, upper +0.337%; vs
+same-anchor ordinary W6: +0.110%, upper +0.409%. Joint gate failed.
+Use `table-development-v1/verified.json`; Mac reproduced both bounds.
+Do not rerun the score or advance HQGT to external evaluation. Diagnose
+gate arithmetic vs actual selected up-band sets on development inputs
+only. Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

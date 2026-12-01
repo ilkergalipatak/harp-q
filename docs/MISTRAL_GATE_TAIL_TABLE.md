@@ -129,3 +129,40 @@ memory, or speed claim. No WMT or reserve files, no downloads.
 Secondary only: display the already sealed resident llama.cpp Q4_K_M
 losses on those exact IDs. Q4 is not a same-stage-byte W6 control and
 cannot convert a failed primary comparison into a pass.
+
+### Result: the W6 weight-space improvement did not transfer to language loss
+
+All three full-model forwards completed in distinct 4 GiB/no-swap scopes
+on WSL GPU 0. Each traversed 224 projections, including 32 W6 gates.
+The scorer checked all 4,096 per-target losses against a second reduction;
+3,072 suffix predictions were primary. Stage reads were **5,880,938,496
+bytes per forward** in each arm (1,482,686,464 gate bytes), plus one
+4,096-byte sidecar for HQGT. Those are oracle-forward file reads, **not
+bytes per decode token**. The earlier W4 forward used 484,442,112 fewer
+stage bytes.
+
+| HQGT W6 minus comparator (relative PPL; lower is better) | First 16 | Last 48 | One-sided upper 95%, last 48 | Suffix windows improved |
+|---|---:|---:|---:|---:|
+| Original HQRA W6 | −0.160% | +0.170% | +0.337% | 29/64 |
+| Same calibrated anchor, ordinary W6 | −0.151% | +0.110% | +0.409% | 31/64 |
+| Resident llama.cpp Q4_K_M (secondary) | −4.832% | +0.263% | +0.972% | 27/64 |
+
+Suffix PPL was 12.00485 (table), 11.98452 (original W6), 11.99162
+(ordinary calibrated W6), and 11.97340 (Q4). **Neither registered W6
+superiority comparison passed.** The favorable first-16 point estimates
+do not override the suffix gate. Q4's upper bound was below +1% on this
+development panel, not on an independent or matched-budget deployment.
+The Mac replay separately reconstructed both decisions from exported
+window means using scalar summation and percentile interpolation.
+WSL: `gate-scale-v1/table-development-v1/{receipts.sha256,verified.json}`.
+
+Do not advance this all-gates W6 table to external evaluation or choose
+W8 on the same panel. Exploratory check of the sealed phase hashes:
+every layer's ordered up-band selection tape differed for both phases
+against both controls. A different hash does **not** count changed sets
+or establish causation. Next useful diagnostic: on development inputs
+alone, keep the W6 gate arithmetic and the up-band selection independently
+switchable. Cross the two gate codecs with the same original/HQGT
+selection tapes, compare all four on identical inputs, and count actual
+set differences. This distinguishes an arithmetic effect from a changed
+I/O decision without requesting more data.
