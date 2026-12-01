@@ -121,3 +121,46 @@ uploaded **1,543,077,888** packed-code bytes. Folded used no optional
 reads or code copies *during decode*: it verified six 40 KiB residual
 extents and uploaded six 4 MiB matrices at admission. This is not a
 zero-I/O claim for the whole static model.
+
+## Result: block residency improved TTFT with either decoder
+
+All eight periods completed. Every one of the 2,048 measured translations
+and 16 warm-ups matched its own decoder's qualified token history, EOS/cap
+and physical reads/copies. Warm batch-one TTFT includes the encoder;
+process/model setup (1.87–2.05 s) and the two canonical warm-ups per
+period are excluded. H/G differ only in keeping immutable encoder block 1
+on the GPU between requests; both have three host slots. Same WSL2 ext4
+files, driver and allocator limit in all periods. This is not cold TTFT
+or physical NAND throughput.
+
+| Decoder, placement | TTFT mean / median / p95 (ms) | Mean continuation (ms/token) | Completed translation mean / p95 (ms) |
+|---|---:|---:|---:|
+| Folded, H | 53.68 / 53.43 / 56.15 | 3.535 | 224.39 / 500.04 |
+| Folded, G | 45.02 / 44.85 / 46.81 | 3.527 | 215.36 / 497.22 |
+| Dynamic, H | 57.62 / 57.20 / 60.83 | 5.947 | 344.45 / 800.29 |
+| Dynamic, G | 49.45 / 48.91 / 52.33 | 5.989 | 338.35 / 827.13 |
+
+The joint TTFT gate passed: **−16.13%** for folded (two G/H round
+ratios 0.8387 / 0.8387, paired document 95% interval [0.8364, 0.8410])
+and **−14.17%** for dynamic (0.8655 / 0.8511, interval [0.8552, 0.8616]).
+Pooled p95 TTFT fell in both. Per 256 measured sources in each round,
+both decoders went from 768 to 512 direct encoder reads and from 1,536
+to 1,280 uploads: **3,228,565,504 fewer file bytes** and **3,228,041,216
+fewer H2D bytes**. Optional decoder traffic did not change within a policy.
+These first-token savings do not imply faster continuations. Dynamic
+full-sentence p95 actually increased with G (800.29 → 827.13 ms).
+
+At G, dynamic took **57.11% longer per completed source** than folded
+(338.35 vs 215.36 ms, ratio interval [1.5442, 1.5997]; both rounds slower).
+The denominator is completed translations, not a made-up common token
+stream. For this deployment, use folded + G when latency is the priority.
+The portable systems result is **placement within this implementation**;
+dynamic yields a small likelihood gain, not a demonstrated quality–speed
+Pareto win against the matched static decoder. No new model, GPU or
+external-engine comparison. Keep both WMT panels out of future tuning.
+
+WSL and Mac independently produced the same final report bytes:
+`525e906b08855d90dbd6828bb520481a0f9bce7affd33480d245cbeb46d3177f`.
+The [evidence ledger](evidence/marian-unseen-static.sha256) pins the 12
+workers, both reports and replay archives; no weights or benchmark payloads
+are in Git.

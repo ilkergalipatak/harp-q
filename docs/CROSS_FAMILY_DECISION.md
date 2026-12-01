@@ -17,6 +17,11 @@ dinamik yolun statik decoder'a karşı hedef-token kaybı kazanımını tekrarla
 chrF2 farkı +0,131 puan, alt sınır −0,152: çeviri kalitesi üstünlüğü
 tekrarlanmadı, birleşik kalite koşulu geçmedi. Bu panel öncekiyle cümle
 ve token dizisi paylaşmıyor; içerdiği 59 belge ise önceki panelde de var.
+Sekiz karşı dengeli RTX 4090 ölçümünde aynı 320 MiB tahsis sınırında tek
+encoder bloğunu GPU'da tutmak ilk token süresini statikte %16,13,
+dinamikte %14,17 azalttı. Aynı yerleşimde tam çevirinin ortalaması
+statikte 215,36, dinamikte 338,35 ms: yerleşim sonucu her iki decoder'da
+tekrarlandı, dinamik kuantizasyonun hız üstünlüğü doğrulanmadı.
 
 **Son dış kontrol:** Mistral’de yalnız 32 aşağı projeksiyonun W6/W8
 iyileştirme paketlerinin kodlaması değişti; bayt bütçesi aynı kaldı.

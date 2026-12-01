@@ -6,6 +6,10 @@ sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
 chrF2 superiority; joint quality gate failed. WSL `wmt-study/unseen-static-v1`;
 portable quality report exactly replayed on Mac. No model/asset download.
+All eight 320 MiB warm clocks finished and replayed exactly too: G/H TTFT
+−16.13% folded, −14.17% dynamic; dynamic-G was 57.11% slower than
+folded-G per completed sentence. Use the study's evidence ledger and
+`portable-final/replay.tgz`. Do not refit on either WMT test panel.
 The [down-only MC1 Mistral candidate](MISTRAL_DOWN_CELLS.md) passed both
 development arms and both external 512-window panels, at unchanged aligned
 packet budgets; external Q4 upper limits +0.030% / −0.353%. Mac reproduced
