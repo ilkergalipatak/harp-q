@@ -11,6 +11,8 @@ from budget_scope import cgroup
 from clock_marian_full_stream import META
 from harpq.integrity import sha256_file
 from harpq.marian_capacity import cap_schedule, fingerprint, validate_admission
+from harpq.marian_encoder_host import HostRecords, POLICIES, visit_pattern
+from harpq.marian_encoder_stream import layout, shapes
 from harpq.marian_full_stream import ME1, WMT_VIEW, blind_sources
 from marian_encoder_stage import checksum
 from marian_full_stream import setup, translate
@@ -39,13 +41,15 @@ def run(a):
     import torch
     from transformers import MarianConfig
     from harpq import mixtral_wsl as wsl
-    mode,mib=cap_schedule(a.period);require(a.mode==mode,'wrong capacity period')
+    tier_study=getattr(a,'host_tier',False)
+    mode,mib=('stream',336) if tier_study else cap_schedule(a.period)
+    require(a.mode==mode and (not tier_study or a.period in range(3)),'wrong capacity period')
     cg=cgroup(4);m=read(a.me1/'manifest.json',ME1);meta=read(a.out/'meta.json',META)
     seal=read(a.six/'core/seal.json',SEAL);config=a.me1/'config.json'
     view=read(a.wmt,WMT_VIEW);inputs=blind_sources(view['rows'])
     require(view['panel']==PANEL and sha256_file(config)==seal['config'],'wrong panel/model')
     cfg=MarianConfig.from_json_file(config);cfg._attn_implementation='eager'
-    crc=checksum(a.lib);rows=[];at='setup';error=None;tied=None
+    crc=checksum(a.lib);rows=[];at='setup';error=None;tied=None;tier=None;retained=0
     def mark(phase):
         nonlocal at
         if phase=='source':at='decode'
@@ -56,9 +60,14 @@ def run(a):
         proof,initial=enforce(torch,mib<<20)
         try:
             net,projs,tied,unpack=setup(a,mode,meta,seal,cfg)
+            if tier_study:
+                tier,retained=host_tier(torch,POLICIES[a.period])
             for j,src in enumerate(inputs):
                 at='source'
-                row,flow=translate(net,projs,src,cfg,mode=='stream',a,m,crc,mark)
+                row,flow=translate(net,projs,src,cfg,mode=='stream',a,m,crc,mark,tier)
+                if tier is not None:
+                    require(tier.events==visit_pattern(tier.policy,j,m['records'][0]['file']),'wrong demand source')
+                    flow['host']=tier.events;tier.events=[]
                 rows.append(dict(id=view['rows'][j]['id'],sha=fingerprint(row),flow=flow,file_h2d=row['file_h2d']))
                 if (j+1)%32==0:print('cap period',a.period,'sources',j+1,file=sys.stderr,flush=True)
             at='complete'
@@ -71,14 +80,27 @@ def run(a):
         validate_admission(proof,mib<<20,len(rows),len(inputs));end=time.monotonic_ns()
     events=dict(l.split() for l in (cg/'memory.events').read_text().splitlines())
     require(events['oom']==events['oom_kill']=='0','host OOM')
-    return dict(proof=proof,mode=mode,period=a.period,rows=rows,vocab=tied,scope=cg.name,
+    extra={} if tier is None else dict(policy=tier.policy,retained=retained,arenas=tier.arenas)
+    return dict(**extra,proof=proof,mode=mode,period=a.period,rows=rows,vocab=tied,scope=cg.name,
                 meta=META,view=WMT_VIEW,me1=ME1,cap=int((cg/'memory.max').read_text()),
                 swap=int((cg/'memory.swap.max').read_text()),host_peak=int((cg/'memory.peak').read_text()),
                 gpu=GPU,idle=idle,boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
                 begin=start,end=end,torch=torch.__version__,cuda=torch.version.cuda)
 
 
+def host_tier(torch,policy):
+    _,_,b=layout(shapes());slots=[];allocated=0
+    if policy!='zero':
+        raw=torch.empty(3*b+4095,dtype=torch.uint8,pin_memory=True)
+        offset=(-raw.data_ptr())%4096;slots=list(raw[offset:offset+3*b].reshape(3,b).unbind())
+        require(all(s.is_pinned() and not s.is_cuda and not s.data_ptr()%4096 for s in slots),'bad retained arena')
+        allocated=raw.untyped_storage().nbytes()
+    tier=HostRecords(policy,slots);tier.events=[];tier.arenas=[]
+    return tier,allocated
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('resident','stream'))
     for k in ('six','me1','out','lib','unpack','wmt'):p.add_argument(k,type=Path)
-    p.add_argument('period',type=int);print(json.dumps(run(p.parse_args()),sort_keys=True,allow_nan=False))
+    p.add_argument('period',type=int);p.add_argument('--host-tier',action='store_true')
+    print(json.dumps(run(p.parse_args()),sort_keys=True,allow_nan=False))

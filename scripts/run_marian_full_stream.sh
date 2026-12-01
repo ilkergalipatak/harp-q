@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Whole-model Marian ME1 isolated arms. A fresh output, no network or downloads.
 set -euo pipefail
-[[ $# == 7 || $# == 8 || ( $# == 9 && ( ${9:-} == --clock || ${9:-} == --capacity ) ) ]] || { echo 'ROOT SRC SIX ME1_FIXTURE FRESH_OUT CRC_SO UNPACK_SO [WMT_FREE_VIEW [--clock|--capacity]]' >&2; exit 2; }
+[[ $# == 7 || $# == 8 || ( $# == 9 && ( ${9:-} == --clock || ${9:-} == --capacity || ${9:-} == --host-tier ) ) ]] || { echo 'ROOT SRC SIX ME1_FIXTURE FRESH_OUT CRC_SO UNPACK_SO [WMT_FREE_VIEW [--clock|--capacity|--host-tier]]' >&2; exit 2; }
 r=$(realpath -e "$1"); src=$(realpath -e "$2"); six=$(realpath -e "$3"); me=$(realpath -e "$4")
 v=$(realpath -m "$5"); lib=$(realpath -e "$6"); unpack=$(realpath -e "$7")
 for p in "$src" "$six" "$me" "$v" "$lib" "$unpack"; do [[ "$p" == "$r/"* ]]; done
@@ -12,7 +12,7 @@ export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$src/src:$src/scripts" LD_LIBRARY_P
 scope=(systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 --)
 locks="$(getent passwd "$(id -u)" | cut -d: -f6)/.cache/harpq-gpu-locks"; [[ -d "$locks" ]]
 args=("$six" "$me" "$fix" "$lib" "$unpack")
-if [[ ${9:-} == --capacity && -n ${HARPQ_ME1_EXISTING_CORE:-} ]]; then
+if [[ ( ${9:-} == --capacity || ${9:-} == --host-tier ) && -n ${HARPQ_ME1_EXISTING_CORE:-} ]]; then
   fix=$(realpath -e "$HARPQ_ME1_EXISTING_CORE"); [[ "$fix" == "$r/"* ]]
   args=("$six" "$me" "$fix" "$lib" "$unpack"); cp "$fix/meta.json" "$v/meta.json"
 else
@@ -27,6 +27,7 @@ if [[ $# -ge 8 ]]; then
   worker=(--wmt "$v/free.json"); audit=(--wmt); extras=(free.json)
 fi
 modes=(resident stream); if [[ $# == 9 ]]; then modes+=(stream resident); fi
+if [[ ${9:-} == --host-tier ]]; then modes=(stream stream stream); fi
 for period in "${!modes[@]}"; do
   mode=${modes[period]}
   paths=("$src/src" "$src/scripts" "$r/model-venv" "$r/lib" "$unpack" "$lib" "$me/config.json"
@@ -41,15 +42,16 @@ for period in "${!modes[@]}"; do
   cmd=(scripts/marian_full_stream.py "$mode" "${args[@]}" --pin "$mp" "${worker[@]}"); name=$mode
   if [[ $# == 9 ]]; then
     script=scripts/clock_marian_full_stream.py
-    if [[ $9 == --capacity ]]; then script=scripts/cap_marian_full_stream.py; fi
+    if [[ $9 == --capacity || $9 == --host-tier ]]; then script=scripts/cap_marian_full_stream.py; fi
     cmd=("$script" "$mode" "${args[@]}" "$v/free.json" "$period"); name="p$period"
+    if [[ $9 == --host-tier ]]; then cmd+=(--host-tier); fi
   fi
   "${scope[@]}" bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
     "${mounts[@]}" --bind "$locks" "$locks" --tmpfs /tmp --setenv TMPDIR /tmp --chdir "$src" -- \
     "$py" "${cmd[@]}" >"$v/$name.json"
 done
 if [[ $# == 9 ]]; then
-  (cd "$v" && sha256sum p{0..3}.json >periods.sha256)
+  (cd "$v"; files=(); for i in "${!modes[@]}"; do files+=("p$i.json"); done; sha256sum "${files[@]}" >periods.sha256)
   exit 0
 fi
 read -r rp _ < <(sha256sum "$v/resident.json"); read -r sp _ < <(sha256sum "$v/stream.json")

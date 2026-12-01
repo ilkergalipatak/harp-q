@@ -329,3 +329,23 @@ the parent, the forecasted counts/bytes and ordered residency source on
 each block, unchanged H2D, no encoder reads in decode and no additional
 GPU weight slots. Only after physical equivalence should a matched TTFT
 clock decide whether read avoidance actually helps. No new weights/data.
+
+### Conditional clock for the host tier (registered before timing)
+
+Only if all three full-score physical workers pass: six fresh 336 MiB
+GPU allocator / 4 GiB no-swap host workers, one GPU, keeping the same
+verified-on-every-use arithmetic and storage path. Zero, LRU, bypass
+in canonical source order, then bypass, LRU, zero in reverse order.
+Each worker starts empty, warms on the first two canonical sources, then
+times every one of the 256 sources. Keep host weights across requests,
+but clear decoder band cache tags for every source. The bypass clock
+therefore expects three file reads per **measured** source (768 total),
+not the cold qualification's 771. Include warm-ups in correctness checks
+but not timing means. Primary endpoint: TTFT of bypass against **both**
+zero and LRU. Require in both comparisons ≥10% lower mean in each
+round, an upper paired 95% document-bootstrap ratio below one and no
+worse pooled p95. Preserve token/stop/band/byte and bounded-memory
+gates. Report total ms/source and continuation ms/token descriptively,
+plus round ratios, mean/p50/p95 and paired document intervals (5,000
+draws, seed 620429). These are two temporal repeats on the same GPU.
+A byte-only benefit or failure against either control is not a TTFT win.

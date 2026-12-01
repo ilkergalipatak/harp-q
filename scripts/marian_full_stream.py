@@ -44,8 +44,17 @@ def prepare(six, out):
     return dict(core=SEAL,me1=ME1,thin=sha256_file(p),vocab=digest,cal=CAL,unpack=UNPACK)
 
 
+def direct_record(fixture,i,dst):
+    buf=dst.numpy();fd=os.open(fixture/f'layer-{i}.me1',os.O_RDONLY|os.O_DIRECT)
+    try:
+        require(os.fstat(fd).st_size==buf.nbytes,'wrong encoder frame size')
+        count=os.preadv(fd,[buf],0);require(count==buf.nbytes,'incomplete direct read')
+        return count
+    finally:os.close(fd)
+
+
 @contextmanager
-def blocks(encoder,cfg,fixture,manifest,crc,reads):
+def blocks(encoder,cfg,fixture,manifest,crc,reads,tier=None):
     """One source; sequential GPU stream protects device reuse; DMA fence protects pinned reuse."""
     import torch
     from transformers.models.marian.modeling_marian import MarianEncoderLayer
@@ -54,17 +63,23 @@ def blocks(encoder,cfg,fixture,manifest,crc,reads):
     with torch.device('meta'):template=MarianEncoderLayer(cfg).eval()
     host=torch.empty(b+4095,dtype=torch.uint8,pin_memory=True);off=(-host.data_ptr())%4096
     host=host[off:off+b];gpu=torch.empty(n,dtype=torch.uint8,device='cuda')
+    if tier is not None:
+        require(host.is_pinned() and not host.data_ptr()%4096,'bad pinned staging')
+        tier.arenas.append([host.untyped_storage().nbytes(),gpu.untyped_storage().nbytes()])
     views={k:gpu[o:o+size].view(torch.float32).reshape(d) for k,d,o,size in rows};dma=torch.cuda.Event()
+    def fetch(i,dst):return direct_record(fixture,i,dst)
+    def verify(i,dst):check_record(dst.numpy(),n,manifest['records'][i],crc)
     class Layer(torch.nn.Module):
         def __init__(self,i):super().__init__();self.i=i
         def forward(self,*args,**kwargs):
             if self.i:dma.synchronize()
-            buf=host.numpy();fd=os.open(fixture/f'layer-{self.i}.me1',os.O_RDONLY|os.O_DIRECT)
-            try:require(os.fstat(fd).st_size==b and os.preadv(fd,[buf],0)==b,'incomplete direct read')
-            finally:os.close(fd)
-            check_record(buf,n,manifest['records'][self.i],crc)
-            gpu.copy_(host[:n],non_blocking=True);dma.record()
-            reads.append([self.i,b,n])
+            if tier is None:
+                data=host;count=fetch(self.i,data);verify(self.i,data)
+            else:
+                data,count,slot=tier.acquire(self.i,host,fetch,verify)
+                tier.events.append([self.i,count,slot])
+            gpu.copy_(data[:n],non_blocking=True);dma.record()
+            reads.append([self.i,count,n])
             return torch.func.functional_call(template,views,args,kwargs,strict=True)
     encoder.layers=torch.nn.ModuleList(Layer(i) for i in range(6))
     try:yield weakref.ref(gpu)
@@ -115,14 +130,14 @@ def setup(a,mode,meta,seal,cfg):
     return net,projs,actual,unpack
 
 
-def translate(net,projs,src,cfg,stream,a,m,crc,mark):
+def translate(net,projs,src,cfg,stream,a,m,crc,mark,tier=None):
     import torch
     enc=net.model.encoder;reads=[]
     for p in projs:p.tags.reset()
     x=torch.tensor([src],device='cuda')
     start=read_bytes()
     if stream:
-        with blocks(enc,cfg,a.me1,m,crc,reads) as arena:
+        with blocks(enc,cfg,a.me1,m,crc,reads,tier) as arena:
             encoded=enc(input_ids=x)
         require(not len(enc.layers) and arena() is None,'encoder workspace survived source pass')
     else:encoded=enc(input_ids=x)
@@ -150,7 +165,9 @@ def translate(net,projs,src,cfg,stream,a,m,crc,mark):
     for p in projs:p.events.clear();p.rows.clear()
     row=dict(src=src,ids=ids,capped=capped,hidden=digest,scores=scores,kv_steps=len(scores),bands=bands.hex(),**packet)
     flow=dict(encode=reads[:split],decode=reads[split:],arena_after=0,guest_encode=middle-start,guest_decode=read_bytes()-middle)
-    mark('decode');inspect_case(row,flow,src,stream)
+    mark('decode')
+    inspect_case(row,flow,src,stream,ram_hits=() if tier is None else
+                 tuple(i for i,count,_ in tier.events if count==0))
     return row,flow
 
 
