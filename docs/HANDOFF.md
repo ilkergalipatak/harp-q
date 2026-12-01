@@ -78,8 +78,12 @@ then passed on WSL GPU 0. Against serial selection: all 512,000 logits
 bitwise exact, file −34.05%, H2D −34.44%, 10.95 vs 22.70 s in one run
 (full upper: 10.64 s). Prompt-only, not a decode optimization. Use
 `full-history-v1/prompt-union-v1/verified.json`; Mac replay is exact.
-Next: isolate fragmented width-one decode I/O versus compute, then
-counterbalance timings. Keep the 67-document reserve unmounted. No new downloads.
+The [nine-run width-one crossover](MISTRAL_DECODE_QUEUE.md) then passed:
+queued mean −17.21% to −21.68%, p95 −12.86% to −15.41% vs serial;
+mean still +17.52% to +22.75% vs full upper. All 6,912,000 logits equal
+the respective donor bits at the same byte bills. Mac replay is exact.
+Use `full-history-v1/decode-queue-v1/verified.json`. Keep the 67-document
+reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

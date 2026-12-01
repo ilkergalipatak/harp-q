@@ -165,10 +165,10 @@ end-to-end run.
 WSL `prompt-union-v1/verified.json` and the independent Mac replay were
 byte-identical. Run `scripts/audit_fallback_prompt_union.py HISTORY_ROOT
 UNION_RUN UNION_RECEIPT_SHA`. Unit inventory at this point: 1,515 in
-both OS environments, 35/26 platform skips (Mac/WSL), no failures. Next
-is **width-one decode**: test whether queued contiguous ranges can reduce
-the serial-path overhead at fixed masks and byte bills, separate from this
-prefill result; retain an all-upper and a serial selected control.
+both OS environments, 35/26 platform skips (Mac/WSL), no failures.
+The subsequent [nine-scope width-one crossover](MISTRAL_DECODE_QUEUE.md)
+kept the ranks and byte bills fixed. The queue beat serial selection in
+all three orders, but not the same-cap full-down-upper control.
 
 ### Recovery
 
