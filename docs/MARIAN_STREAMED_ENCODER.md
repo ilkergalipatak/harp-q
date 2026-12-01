@@ -189,3 +189,27 @@ reject mismatched runs. Report both paired round ratios and a paired
 95% document bootstrap interval (170 documents, 5,000 draws, seed
 620429); claim a direction only when the interval and both rounds agree.
 Report a latency penalty if observed. This protocol is **not yet run**.
+
+### Registered capacity test, distinct from the latency clock
+
+Does the source-streamed model finish a request panel the resident
+implementation cannot finish at the **same enforced allocator limit**?
+Use the exact qualified full-score WMT worker, batch one, all 256 sources
+in canonical order, fresh scopes, 4 GiB host/no swap, GPU 0. Four separate
+processes: 336 MiB resident then streamed, 448 MiB streamed then resident.
+Limits are illustrative, chosen from the earlier measured reservation
+range (314/384 MiB); not a blind threshold-discovery study. Before model
+setup verify the native PyTorch limit by readback and a small allocation,
+a cap+1 MiB denied allocation, and another small successful allocation.
+Reset the probe peak and record subsequent allocator OOM counts. Do not
+reserve filler VRAM, page KV, reduce sequence caps or retry at a new limit.
+Record setup/source/decode and the number of finished sources if allocation
+fails. Host OOM, unrelated exceptions and missing observations invalidate
+the experiment; a device-wide OOM is not evidence of an allocator limit.
+For every completed translation compare the complete score/ID/stop/route
+and I/O history with that arm's sealed unrestricted run. The specific
+capacity claim requires narrow resident rejection, narrow streamed
+completion and **both** wide controls completing exactly, with peak
+reserved within the respective cap. Report negative results as such.
+This is a PyTorch allocation budget, not a hard cap on the 4090, a sweep
+for the minimum required memory, or a speed comparison.

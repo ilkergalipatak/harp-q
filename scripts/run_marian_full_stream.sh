@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Whole-model Marian ME1 isolated arms. A fresh output, no network or downloads.
 set -euo pipefail
-[[ $# == 7 || $# == 8 ]] || { echo 'ROOT SRC SIX ME1_FIXTURE FRESH_OUT CRC_SO UNPACK_SO [WMT_FREE_VIEW]' >&2; exit 2; }
+[[ $# == 7 || $# == 8 || ( $# == 9 && ${9:-} == --clock ) ]] || { echo 'ROOT SRC SIX ME1_FIXTURE FRESH_OUT CRC_SO UNPACK_SO [WMT_FREE_VIEW [--clock]]' >&2; exit 2; }
 r=$(realpath -e "$1"); src=$(realpath -e "$2"); six=$(realpath -e "$3"); me=$(realpath -e "$4")
 v=$(realpath -m "$5"); lib=$(realpath -e "$6"); unpack=$(realpath -e "$7")
 for p in "$src" "$six" "$me" "$v" "$lib" "$unpack"; do [[ "$p" == "$r/"* ]]; done
@@ -16,11 +16,13 @@ args=("$six" "$me" "$fix" "$lib" "$unpack")
 cp "$v/meta.json" "$fix/meta.json"; cp "$me/manifest.json" "$v/manifest.json"
 read -r mp _ < <(sha256sum "$v/meta.json")
 worker=(); audit=(); extras=()
-if [[ $# == 8 ]]; then
+if [[ $# -ge 8 ]]; then
   view=$(realpath -e "$8"); [[ "$view" == "$r/"* ]]; cp "$view" "$v/free.json"
   worker=(--wmt "$v/free.json"); audit=(--wmt); extras=(free.json)
 fi
-for mode in resident stream; do
+modes=(resident stream); if [[ $# == 9 ]]; then modes+=(stream resident); fi
+for period in "${!modes[@]}"; do
+  mode=${modes[period]}
   paths=("$src/src" "$src/scripts" "$r/model-venv" "$r/lib" "$unpack" "$lib" "$me/config.json"
          "$me/manifest.json" "$fix/meta.json" "$six/core/seal.json" "$six/cal-run/result.json")
   for i in {0..5}; do
@@ -28,12 +30,20 @@ for mode in resident stream; do
     if [[ $mode == stream ]]; then paths+=("$me/layer-$i.me1"); fi
   done
   if [[ $mode == resident ]]; then paths+=("$six/core/shared.pt"); else paths+=("$fix/thin.pt"); fi
-  if [[ $# == 8 ]]; then paths+=("$v/free.json"); fi
+  if [[ $# -ge 8 ]]; then paths+=("$v/free.json"); fi
   mounts=(); for p in "${paths[@]}"; do mounts+=(--ro-bind "$p" "$p"); done
+  cmd=(scripts/marian_full_stream.py "$mode" "${args[@]}" --pin "$mp" "${worker[@]}"); name=$mode
+  if [[ $# == 9 ]]; then
+    cmd=(scripts/clock_marian_full_stream.py "$mode" "${args[@]}" "$v/free.json" "$period"); name="p$period"
+  fi
   "${scope[@]}" bwrap --unshare-net --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" \
     "${mounts[@]}" --bind "$locks" "$locks" --tmpfs /tmp --setenv TMPDIR /tmp --chdir "$src" -- \
-    "$py" scripts/marian_full_stream.py "$mode" "${args[@]}" --pin "$mp" "${worker[@]}" >"$v/$mode.json"
+    "$py" "${cmd[@]}" >"$v/$name.json"
 done
+if [[ $# == 9 ]]; then
+  (cd "$v" && sha256sum p{0..3}.json >periods.sha256)
+  exit 0
+fi
 read -r rp _ < <(sha256sum "$v/resident.json"); read -r sp _ < <(sha256sum "$v/stream.json")
 "$py" "$src/scripts/audit_marian_full_stream.py" "$six/core" "$v" "$mp" "$rp" "$sp" "${audit[@]}" >"$v/verified.json"
 cd "$v"; files=(meta.json manifest.json resident.json stream.json verified.json "${extras[@]}")
