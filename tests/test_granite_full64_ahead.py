@@ -1,0 +1,40 @@
+import hashlib
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from granite_native_period import workload
+from harpq.granite_full64_ahead import cohort,clock_metrics
+
+
+class LongAheadTest(unittest.TestCase):
+    def test_panel_is_disjoint_from_old_pilot_and_keeps_original_prefix_witness_indices(self):
+        rows=[[i]*16 for i in range(18)]
+        panel=dict(warmups=rows[:2],prompts=rows[2:])
+        ids,items=cohort(panel,True)
+        self.assertEqual(ids,[0,1,*range(4,12)])
+        self.assertEqual(items,[rows[i] for i in ids])
+        self.assertEqual(cohort(panel,False),([2,3],rows[2:4]))
+        panel["prompts"][3]=rows[2]
+        with self.assertRaises(ValueError):cohort(panel,True)
+
+    def test_long_panel_explicitly_allows_only_ten_short_prompts(self):
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp)/"ids"
+            for n,correct in ((2,False),(10,True)):
+                data=b"1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1\n"*n;p.write_bytes(data)
+                args=p,hashlib.sha256(data).hexdigest(),n//2
+                if correct:self.assertEqual(workload(*args,positions=64,prompt_only=True,long_panel=True),data)
+                else:
+                    with self.assertRaises(ValueError):workload(*args,positions=64,prompt_only=True,long_panel=True)
+
+    def test_gate_uses_all_eight_prompts_and_both_adjacent_pairs(self):
+        a=np.ones((8,48))*100
+        r=clock_metrics([a,.8*a,.8*a,a],"tight")
+        self.assertTrue(r["passes"]);self.assertAlmostEqual(r["cluster_upper95"],.8)
+        self.assertFalse(clock_metrics([a,.5*a,1.1*a,a],"tight")["passes"])
+        self.assertTrue(clock_metrics([.8*a,a,a,.8*a],"wide")["passes"])
+        with self.assertRaises(ValueError):clock_metrics([a[:,:16]]*4,"tight")

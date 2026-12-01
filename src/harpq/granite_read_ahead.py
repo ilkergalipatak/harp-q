@@ -21,9 +21,9 @@ def expected_staged(raw,order):
         raise ValueError("unexpected route, precision, tier or read")
     return disk[...,1:].sum(axis=(-1,-2))
 
-def compare(periods,budget):
+def compare(periods,budget,*,steps=16):
     x=np.asarray(periods,dtype="f8")
-    if budget not in ("tight","wide") or x.shape!=(4,8,16) or not np.isfinite(x).all() or x.min()<=0:
+    if steps not in (16,48) or budget not in ("tight","wide") or x.shape!=(4,8,steps) or not np.isfinite(x).all() or x.min()<=0:
         raise ValueError("incomplete timing study")
     a,b=(x[[0,3]],x[[1,2]]) if budget=="tight" else (x[[1,2]],x[[0,3]])
     mean=b.mean()/a.mean();p95=np.quantile(b,.95)/np.quantile(a,.95)

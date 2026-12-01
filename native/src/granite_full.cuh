@@ -128,7 +128,7 @@ int main(int argc,char** argv)try {
     bool paired=certified || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32 && C!=64)return 2;
-    if(C==64 && (!certified || ahead || std::string(argv[8])!="1"))return 2;
+    if(C==64 && (!certified || (ahead && std::string(argv[8])!="5")))return 2;
     bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
     bool observe=extents || (argc==9 && std::string(argv[5])=="--stage-io");
     bool cached=observe || (argc==9 && std::string(argv[5])=="--prefix-cache");

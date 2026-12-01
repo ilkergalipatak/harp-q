@@ -27,9 +27,10 @@ def observe_start(cmd,data,out,log):
             p.kill();p.wait();raise
     return start,time.monotonic_ns(),rc,marks
 
-def workload(path,pin,pairs,*,positions=7,prompt_only=False):
+def workload(path,pin,pairs,*,positions=7,prompt_only=False,long_panel=False):
     if positions not in (7,32,64):raise ValueError("unsupported history length")
-    if positions==64 and (not prompt_only or pairs!=1):raise ValueError("64-position pilot: two prompts only")
+    if long_panel and positions!=64:raise ValueError("long panel requires 64 positions")
+    if positions==64 and (not prompt_only or pairs!=(5 if long_panel else 1)):raise ValueError("wrong 64-position panel")
     if prompt_only and positions not in (32,64):raise ValueError("unsupported prompt geometry")
     if path.stat().st_size>2048 or digest(path)!=pin:raise ValueError("unsealed ID stream")
     data=path.read_bytes()
@@ -84,8 +85,11 @@ def run(a):
         raise ValueError("uncertified paired input")
     cert_check_ns=time.monotonic_ns()-pre if cert else 0
     if a.layout=="paired" and not a.prompt_only:raise ValueError("paired layout requires prompt-only mode")
-    if a.positions==64 and (not a.prompt_only or not cert or ahead or a.pairs!=1):raise ValueError("unsupported pilot")
-    if a.prompt_only and ((a.positions,a.pairs) not in ((32,5),(64,1)) or a.layout not in ("extents","paired") or not a.histories):
+    long_panel=getattr(a,"long_panel",False)
+    if long_panel and a.positions!=64:raise ValueError("unsupported long panel")
+    if a.positions==64 and (not a.prompt_only or not cert or (ahead and not long_panel) or
+                            a.pairs!=(5 if long_panel else 1)):raise ValueError("unsupported pilot")
+    if a.prompt_only and ((a.positions,a.pairs) not in ((32,5),(64,1),(64,5)) or a.layout not in ("extents","paired") or not a.histories):
         raise ValueError("unsupported prompt-only gate")
     if a.prompt_only:
         ctx=a.histories.parent.parent
@@ -106,7 +110,7 @@ def run(a):
             if cert:cmd.append(cert)
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
-            if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions,prompt_only=a.prompt_only)
+            if a.histories:data=workload(a.histories,a.history_sha,a.pairs,positions=a.positions,prompt_only=a.prompt_only,long_panel=long_panel)
     else:
         bc=getattr(a,'boundary_cert',None)
         if bc:
@@ -158,6 +162,7 @@ if __name__=="__main__":
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--prompt-only",action="store_true")
+    p.add_argument("--long-panel",action="store_true")
     p.add_argument("--frame-cert",type=Path)
     p.add_argument("--read-ahead",action="store_true")
     p.add_argument("--boundary-cert",type=Path)

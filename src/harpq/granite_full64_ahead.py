@@ -1,0 +1,23 @@
+"""Frozen 64-position validation/clock roster, separate from language panels."""
+import numpy as np
+from .granite_read_ahead import compare
+
+
+def cohort(panel,extended):
+    warm,scored=panel["warmups"],panel["prompts"]
+    rows=warm+scored
+    if (len(warm)!=2 or len(scored)!=16 or any(len(r)!=16 for r in rows) or
+            len(set(map(tuple,rows)))!=18):raise ValueError("invalid or repeated 16-ID prompt")
+    indices=[0,1,*range(4,12)] if extended else [2,3]
+    return indices,[rows[i] for i in indices]
+
+
+def clock_metrics(periods,budget):
+    result=compare(periods,budget,steps=48)
+    times=np.asarray(periods,dtype="f8")
+    ends=times[[0,3]].mean(axis=(0,2));middle=times[[1,2]].mean(axis=(0,2))
+    serial,ahead=(ends,middle) if budget=="tight" else (middle,ends)
+    idx=np.random.default_rng(620458).integers(0,8,size=(5000,8))
+    result["cluster_upper95"]=float(np.quantile(ahead[idx].sum(1)/serial[idx].sum(1),.95))
+    result["steps_per_period"]=384
+    return result

@@ -11,16 +11,17 @@ from granite_past_run import build_model
 from granite_selected_cal import start
 from granite_workload_oracle import CONTEXT32
 from harpq.granite_selected import replay_choices
+from harpq.granite_full64_ahead import cohort
 
 OLD="ef78ce309ea9776cfd54170c2ac09cdeb65d88cebdaa6033a46825f35b5fc336"
 
 
 @torch.inference_mode()
-def oracle(ctx,d):
+def oracle(ctx,d,*,extended=False):
     pr=ctx.parent.parent;assets=pr.parent/"assets"
     start(assets);model,plans=build_model(SimpleNamespace(assets=assets,arm="dynamic",label="A",fit=pr/"rtn-mixed-v1/w6-B/result.json"))
     prior=read(ctx/"oracle/oracle.json",OLD)
-    prompts=read(ctx/"input/prompts.json",CONTEXT32)["prompts"][:2]
+    indices,prompts=cohort(read(ctx/"input/prompts.json",CONTEXT32),extended)
     observations=[]
     for i,prompt in enumerate(prompts):
         ids=list(prompt);kv=None;hashes=[];routes=[];argmax=[]
@@ -33,8 +34,8 @@ def oracle(ctx,d):
             hashes.append(sha256(s.astype("<f4",copy=False)).hexdigest());argmax.append(int(s.argmax()))
             routes.append([p.routes[-1][0].tolist() for p in plans])
             if 15<=pos<63:ids.append(argmax[-1])
-        old=prior["witness"][2+i]
-        require(ids[:32]==prior["inputs"][2+i] and hashes[:32]==old["logits"] and routes[:32]==old["ordered"],
+        old=prior["witness"][indices[i]]
+        require(ids[:32]==prior["inputs"][indices[i]] and hashes[:32]==old["logits"] and routes[:32]==old["ordered"],
                 "old full model prefix changed")
         observations.append(dict(ids=ids,logits=hashes,ordered=routes,argmax=argmax))
     masks=np.stack([[np.concatenate(v) for v in p.applied] for p in plans],-1)
@@ -47,4 +48,4 @@ def oracle(ctx,d):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("ctx",type=Path);p.add_argument("study",type=Path)
-    a=p.parse_args();oracle(a.ctx,a.study)
+    p.add_argument("--extended",action="store_true");a=p.parse_args();oracle(a.ctx,a.study,extended=a.extended)
