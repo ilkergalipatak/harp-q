@@ -56,3 +56,7 @@ It reproduced the report exactly. `scripts/inspect_granite_late_dispatch.py STUD
 records kernel names, not speed. [Evidence](evidence/granite-attention64-screen.sha256).
 Final WSL suite 1,220/1,220; Mac 1,220 Python cases with 30 platform
 skips, 15 native tests executed and 20 explicit native skips.
+
+Follow-up: the [frozen reduction repair](GRANITE_CONTEXT64_REPAIR.md) passed
+the old panel, an independent panel and the short control. The failure above
+is retained as the pre-repair result.
