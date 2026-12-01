@@ -4,6 +4,13 @@ Bu karar kuralı **gelecek** doğrulama içindir, eski sonuçların başarı
 ölçütlerini değiştirmez. Her bütçede testten önce dondurulmuş **tek**
 aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 
+**Mistral, gerçek kısa istemler:** [64 istemlik fiziksel tekrar](MISTRAL_MC1_DEPLOYMENT32.md)
+iki kaynakta da Q4_K_M'ye göre daha düşük ortalama perplexity verdi:
+WikiText −%4,075; Shakespeare −%2,448. Ancak +%1 marjına karşı tek
+yönlü %95 üst sınırlar sırasıyla −%1,365 ve +%1,562. Birleşik kısa
+istem testi geçmedi. Tamamı GPU'da duran Q4 burada yalnız kalite
+kontrolü; bütçe eşitliğini veya hız üstünlüğünü göstermiyor.
+
 Granite için [tam modelde yeni dosya yerleşimi](GRANITE_FLAT_CONTROL.md#result-same-full-model-outputs-134-fewer-expert-file-bytes)
 iki istem paneli ve iki bellek bütçesinde aynı kuantize çıktıyla decode
 başına uzman dosyası okumasını %13,42–13,43 azalttı. Başarılı okuma sayısı,

@@ -38,6 +38,47 @@ paired decision from raw archives without a GPU or weights. The study
 directory is `quarters-v1/deployment32-v1`. Measured scores and weights
 remain outside Git; [evidence pins](evidence/mistral-mc1-deployment32.sha256).
 
+### Result: favorable mean on both sources; joint short-prompt gate failed
+
+All 64 new physical workers completed without substitution. Each row
+contributed 16 next-token targets. There were 512 targets per source.
+The matched-width Q4 control gave identical FP32 bits in both orders
+for all 32,768,000 scores per order. Relative PPL is
+`100 × expm1(mean paired NLL difference)`; negative favors HARP-Q.
+
+| Source | HARP−Q4 nat/target | Relative PPL | One-sided 95% upper | Lower-loss prompts | Within +1% margin? |
+|---|---:|---:|---:|---:|---|
+| WikiText | −0.041604 | −4.075% | −1.365% | 16/32 | Yes |
+| Shakespeare | −0.024786 | −2.448% | +1.562% | 17/32 | No |
+
+The previous four-prompt Shakespeare estimate (+12.37%) did not
+replicate in sign. The preregistered joint decision is **do not
+advance**: with only eight blocks per source, the Shakespeare data
+are compatible with a loss beyond the allowed margin. This is not
+evidence that HARP-Q was worse on average. Do not combine the pilot
+and replication or claim a general quality, free-generation, or
+matched-budget speed win.
+
+File receipts and H2D submissions matched the actual selected pages
+on every prompt. Each cold 16-input request consumed 5,902,041,088
+file bytes and 5,788,270,592 H2D bytes; fragmentation varied from
+18,483 to 20,156 completed read extents (1,241,295 total). File bytes
+are not a hardware NVMe counter and these are not per-decode-token
+figures. Peak host charge was 2,015,358,976–2,147,483,648 bytes;
+maximum PyTorch reservation was 1,717,567,488 bytes. Neither the fixed
+stage budget nor this allocator peak is a cap on the whole GPU client.
+
+Independent Mac replay started from the compressed raw HARP-Q and Q4
+outputs, not the WSL summaries. All discrete fields matched and the
+largest absolute floating-point difference was 1.78e−15. Direct FP64
+aggregation of the paired targets and a separate seeded resampler
+reproduced the registered bounds. As a sensitivity check, exact enumeration
+of the 6,435 multisets in the eight-block bootstrap (weighted by their
+multinomial counts, total 8^8 ordered draws) gave −1.357% and +1.551%:
+same decision without Monte Carlo sampling noise. Top-1 predictions
+agreed with Q4 at 449/512 and 428/512 positions respectively; agreement
+with another model is not accuracy against the text.
+
 ### Position control (registered before opening the 64 new physical losses)
 
 Keep the model, pack, natural selector, source tapes, 64-window batch and

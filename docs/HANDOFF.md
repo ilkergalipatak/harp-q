@@ -84,10 +84,14 @@ in `physical-q4-prompt-v1` included all eight original requests and
 excluded that intervention. Natural dynamic relative PPL: −1.15% on
 WikiText, +12.37% on Shakespeare (four short prompts each). Two independent
 Q4 processes agreed bitwise. No matched-memory or speed inference.
-Both studies finished on WSL GPU 0; no jobs left from these runs.
-Next: qualify a prompt-only physical worker on an existing sentinel,
-then run the preregistered 32 rows/source, using the exact tape hashes
-and decision rule in the pilot report. No fit or new assets.
+Both pilot studies finished on WSL GPU 0. The [32 rows/source
+replication](MISTRAL_MC1_DEPLOYMENT32.md) in `deployment32-v1`
+reproduced the sentinel's 512,000 FP32 score bit patterns, 512 ordered layer choices
+and actual prefill receipts before admitting any of the new prompts.
+All 64 streamed prompts and both orders of Q4 are sealed on Windows/WSL.
+WikiText/Shakespeare relative PPL −4.075%/−2.448%; upper bounds
+−1.365%/+1.562%. Do not claim the joint short-prompt margin or a speed
+win. The same-text long-position control is in `long-reference-v1`.
 [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O

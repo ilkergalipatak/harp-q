@@ -17,9 +17,13 @@ fidelity denominator and in untimed traffic analyses.
 
 The [matched-width physical Q4 pilot](MISTRAL_MC1_PHYSICAL_PROMPT_Q4.md)
 used all eight natural traces. The short Shakespeare panel was materially
-worse than Q4 despite tight streamed-vs-own-reference scores. Prioritize
-the frozen 32-row/source actual-stream replication over further tuning
-on the single Shakespeare boundary swap; defer external latency claims.
+worse than Q4 despite tight streamed-vs-own-reference scores. Its
+[32-row/source actual-stream replication](MISTRAL_MC1_DEPLOYMENT32.md)
+gave lower mean PPL than Q4 on both sources but failed the registered
+joint +1% margin (upper bounds −1.365%/+1.562% WikiText/Shakespeare).
+Retain both results. Use same-text positional controls to distinguish
+sampling and execution shape; do not tune on the single boundary swap
+or infer external latency at equal memory.
 
 At 64 positions the [expanded Granite verification](GRANITE_FULL64_AHEAD.md)
 found that correct generated IDs can conceal wrong full logits and expert
