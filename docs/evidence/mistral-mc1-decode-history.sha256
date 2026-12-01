@@ -18,3 +18,8 @@ ce39ed90afea25b1c0eaaeee7b39c59bc863483849d01a96c1138b084cde72b0  history64-pane
 2a5601853e4c0757a5a23b9cbfb2a2da3e06edc82c4059e53016e724b86b5cd7  wiki-doc-roster-v1/out/raw.json
 fa215e462e53880c4833b74108fd54c7cf0ef9d02de5f0161c612e04f4ead228  wiki-doc-roster-v1/out/verified.json
 c9987c169d3b3188d482364aa3b228eea70e3731e0a48af562d6646add2ca171  wiki-doc-roster-v1/out/prior-witness.json
+71190ca2a7943893669d87e45f1c72790d9a588405210c2bf4b3957e335fc5e6  blind-step-check.OjaTzO/io.json
+8d8249d634374cdd705051a3814621df92dad716c06724057f3430e1e5355327  history-replay-transfer-v1/prefix.log
+f7de3a2f4e24f172ab3645630a5c50e918dd9673297dabed86dee704e64d180b  history-replay-transfer-v1/files.txt
+f84f79deeee6a733f4ca2dbc18c714e2d1dfe0dc6774e61ef70c7e96f75c0704  history-replay-transfer-v1/physical-48.tar
+5d62bc00ba9acc5dae2425df5c5da6ff2b3fd60bf10f0cfa0751a4568d226b1d  mac/build/mc1-history-panel-replay-v2/mac-48-prefix-check.json

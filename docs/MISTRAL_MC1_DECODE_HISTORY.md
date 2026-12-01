@@ -112,6 +112,28 @@ round-off only between already verified floating summaries. Types,
 discrete fields, source hashes, FP32 bit checks and all packet/KV
 checks remain exact. The running WSL job retains the frozen overlay.
 
+**Partial replay cache, not a quality result.** The first 48 *additional*
+workers (rows 23 through 391, both sources; excludes the two row-7
+sentinels) are already on Mac in `build/mc1-history-panel-replay-v2/`.
+Their 192 regular files contain only per-worker JSON and score/choice
+archives. Use these files once the final WSL ledger authenticates them;
+only the remaining 14 workers, Q4 controls and final receipts still
+need transfer. Do not substitute the partial replay for the final audit.
+
+Against their earlier physical short runs, all 24,576,000 prefill FP32 score
+bit patterns and all 11,599,872 ordered page IDs matched. On the same
+48 workers, WSL and Mac independently verified 2,304 decode steps. The
+number of contiguous runs in the chosen pages matched the recorded
+completed reads (2,892,686 in total); this is a per-layer count check,
+not an independent syscall trace of every file offset. KV lengths grew
+from 17 to 64.
+Each step was charged 3,475,251,200 file bytes and 3,803,717,632 H2D bytes.
+The worker's Linux `/proc/self/io:read_bytes` delta equaled the file charge
+on 2,303 steps; on the remaining step it was 69,632 bytes higher (WikiText
+row 87, KV length 17). Its cause is not identified. Neither value is a
+Windows physical-drive counter. No suffix losses or clocks were used for
+this check; no changes to the experiment or its stopping rule.
+
 ### Paired execution-shape sensitivity (secondary, not an admission rule)
 
 Before examining the expanded physical decode losses, use the same
