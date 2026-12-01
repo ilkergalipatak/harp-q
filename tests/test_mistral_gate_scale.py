@@ -58,6 +58,17 @@ class GateScale(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'evidence mismatch'):
                 mod.audit(root,None,None,None)
 
+    def test_physical_inventory_and_hole(self):
+        from harpq.mistral_gate_scale import physical_requests, expected_opens
+        req=physical_requests()
+        self.assertEqual(len(req),40)
+        self.assertEqual(req[:32],[(i,2,False) for i in range(32)])
+        self.assertEqual([i for i,d,h in req if h],[0,31])
+        self.assertEqual(expected_opens(4,True),[0,1])
+        self.assertEqual(expected_opens(4,False),[0,1,2,3])
+        for d,h in ((0,False),(3,True)):
+            with self.assertRaises(ValueError):expected_opens(d,h)
+
     def test_sealed_stage_files_and_missing_leaf(self):
         from harpq.mistral_gate_scale import pack_matrix
         w=np.random.default_rng(7).normal(size=(128,128)).astype('f4')

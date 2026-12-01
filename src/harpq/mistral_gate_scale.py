@@ -15,6 +15,18 @@ def check_gate_reads(matrices, actual):
     return sum(actual.values())
 
 
+def physical_requests():
+    return ([(i,2,False) for i in range(32)] +
+            [(i,d,False) for i in (0,31) for d in (1,3,4)] +
+            [(i,4,True) for i in (0,31)])
+
+
+def expected_opens(depth, hole):
+    if depth not in (1,2,3,4) or (hole and depth!=4):
+        raise ValueError('unregistered gate-prefix request')
+    return list(range(2 if hole else depth))
+
+
 def encode(weight):
     g = _groups(weight)
     a = np.abs(g)
