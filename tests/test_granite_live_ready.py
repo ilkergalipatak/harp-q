@@ -3,6 +3,17 @@ from harpq.granite_live_ready import ticks,projection_rows
 
 
 class FullLiveReady(unittest.TestCase):
+    def test_lockstep_ledger_rejects_disjoint_but_reordered_periods(self):
+        from audit_granite_live_clock import order_lockstep
+        from harpq.granite_live_ready import clock_job
+        stages=[f"{b}/{a}" for b in ("tight","wide") for a in ("separate","paired")]
+        tags=[f"{b}/p{i}-{clock_job(b,i,lockstep=True)[0]}" for b in ("tight","wide") for i in range(4)]
+        rows={k:{"interval":[2*i+1,2*i+2]} for i,k in enumerate(stages+tags)}
+        q={k:rows[k] for k in reversed(stages)};workers={k:rows[k] for k in reversed(tags)}
+        order_lockstep(q,workers)
+        workers[tags[0]],workers[tags[1]]=workers[tags[1]],workers[tags[0]]
+        with self.assertRaises((ValueError,AssertionError)):order_lockstep(q,workers)
+
     def test_lockstep_control_second_lane_can_hit_newly_filled_w6(self):
         rs={0:[2,1,3,4,5,6,7,8],1:[9,1,2,4,5,6,7,8]};table=[[0]*32];table[0][2]=1
         rows=list(projection_rows(0,0,rs,table,set(),separate=True))

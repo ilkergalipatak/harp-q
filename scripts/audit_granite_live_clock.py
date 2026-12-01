@@ -7,6 +7,16 @@ from harpq.granite_live_ready import clock_job
 from harpq.two_ready_stats import compare_clock
 from run_granite_live_ready import MAPS,digest,read_qualified
 
+def order_lockstep(qualified,workers):
+    # The JSON key order is not chronological. Validate actual timestamps
+    # in the registered order; sorting timestamps would hide period swaps.
+    q=[f"{b}/{a}" for b in MAPS for a in ("separate","paired")]
+    clocks=[f"{b}/p{i}-{clock_job(b,i,lockstep=True)[0]}" for b in MAPS for i in range(4)]
+    require(set(q)==set(qualified) and set(clocks)==set(workers),"wrong scope roster")
+    seq=[qualified[k]["interval"] for k in q]+[workers[k]["interval"] for k in clocks]
+    require(all(0<x<y for x,y in seq) and all(a[1]<=b[0] for a,b in zip(seq,seq[1:])),
+            "out-of-order qualification or clock")
+
 def report(study,qpin,pin,*,lockstep=False):
     q=read_qualified(study,qpin,lambda s,p:audit(s,p,lockstep=lockstep))
     require(digest(study/"clock.sha256")==pin,"unsealed timing periods")
@@ -27,11 +37,7 @@ def report(study,qpin,pin,*,lockstep=False):
                                            tokens=sum(v["emitted"]))
     stats=compare_clock(cells)
     if lockstep:
-        seq=[r["interval"] for r in [*q["workers"].values(),*workers.values()]]
-        seq.sort()
-        require(all(a[1]<=b[0] for a,b in zip(seq,seq[1:])) and
-                max(r["interval"][1] for r in q["workers"].values())<min(r["interval"][0] for r in workers.values()),
-                "qualification and clock overlap")
+        order_lockstep(q["workers"],workers)
         for v in stats.values():
             separate=v["arms"]["separate"]=v["arms"].pop("serial");pair=v["arms"]["paired"]
             v["passes_control"]=min(v["order_ratios"])>1 and all(x<y for x,y in zip(pair["file_h2d"],separate["file_h2d"],strict=True))
