@@ -49,3 +49,9 @@ split by tier on the independent single-request routes; ignore solo tails.
 Require predicted and measured deltas to agree byte-for-byte at each pair,
 cap and order; if not, do not attribute traffic. No attribution of elapsed
 time to individual stages, and no comparison with a new all-W8 policy.
+
+The Mac-side numerical forecast was sealed while the last clock round
+was still running, without reading any of its workers or the new
+qualification: SHA-256 `9221789546c283b5bfd5f60cbe6382fff89bf2fdba553dbf7f34a4933bd685e2`.
+Only the old single-request reference logits (to determine EOS), routes
+and frozen W6 placement enter `scripts/audit_granite_seven_planes.py CTX`.
