@@ -28,3 +28,13 @@ def compare(expected, actual, panel):
     if expected.read(1) or actual.read(1):
         raise ValueError('trailing BF16 rows')
     return differences
+
+
+def summarize_late(rows):
+    panel=list(cases(late64=True))
+    if ([(r["length"],r["rep"]) for r in rows]!=panel or
+            any(not (0<=r["qk"]<=16*r["length"] and 0<=r["av"]<=1024) for r in rows)):
+        raise ValueError("incomplete or impossible long attention comparison")
+    by={str(n):{k:sum(r[k] for r in rows if r["length"]==n) for k in ("qk","av")} for n in range(32,65)}
+    return dict(cases=len(rows),outputs=sum(16*(n+64) for n,_ in panel),discrepancies=by,
+                sentinel_exact=not any(by["32"].values()),products_pass=not any(any(v.values()) for v in by.values()))
