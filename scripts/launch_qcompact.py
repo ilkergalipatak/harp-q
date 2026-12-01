@@ -19,8 +19,13 @@ def launch(a):
     sentinels=getattr(a,"sentinel_rows",False)
     block=getattr(a,'causal_block64',False)
     replay=getattr(a,'layer_replay',False)
+    qual=getattr(a,'qualified_layer_replay',None)
+    if bool(qual)!=(replay and sentinels):raise ValueError('eight replay histories require the qualified six-scope report')
+    if qual:
+        from harpq.layer_replay import require_exact_qualification
+        require_exact_qualification(json.loads(bound_bytes(Path(qual[0]),qual[1],131072)))
     if replay and block:raise ValueError('exclusive teacher schedules')
-    if (block or replay) and (not teacher or prefix_only or witness or clamp or sentinels):
+    if (block or replay) and (not teacher or prefix_only or witness or clamp or block and sentinels):
         raise ValueError('block64 is a separate unaided teacher study')
     if sentinels and (not teacher or clamp or prefix_only or witness):raise ValueError("autonomous sentinels only")
     if clamp and (not teacher or prefix_only or witness):raise ValueError("isolated teacher64 clamp only")
@@ -63,6 +68,9 @@ def launch(a):
         jobs=[(f"g{g}-r{rep}-{arm}-{key}","small","scan",rep,"row") for rep,g,arm,key in clock_jobs()]
     elif client:
         jobs=[(f"g{g}-client-wiki","small","scan",0,"row") for g in (2,4)]
+    elif replay and sentinels:
+        from harpq.layer_replay import replication_jobs
+        jobs=[(f'g4-replay{row:03d}-{key}',"small","scan",0,"row") for key,row in replication_jobs()]
     elif block or replay:
         from harpq.micro_teacher import block_jobs
         jobs=[(f'g{g}-{"reverse" if rev else "block"}-{k}',"small","scan",0,"row") for g,k,rev in block_jobs()]
@@ -217,6 +225,8 @@ if __name__=="__main__":
     p.add_argument("--sentinel-rows",action="store_true",help="eight autonomous teacher64 physical histories with dense controls")
     p.add_argument("--causal-block64",action="store_true",help="one causal physical scoring block, known history only")
     p.add_argument("--layer-replay",action="store_true",help="original online shapes with one layer of compressed residence")
+    p.add_argument("--qualified-layer-replay",nargs=2,metavar=('RESULT','SHA256'),
+                   help="six-scope exact qualification, only with --layer-replay --sentinel-rows")
     for k in ("parent","study","swap","lang","packs","shared","crc","kernel"):p.add_argument(k,type=Path)
     p.add_argument("--client-library",type=Path);p.add_argument("--client-sha256")
     p.add_argument("--cold-fixture",type=Path);p.add_argument("--cold-seal")

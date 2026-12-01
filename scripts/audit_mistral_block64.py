@@ -2,12 +2,12 @@
 import argparse,json
 from pathlib import Path
 import numpy as np
-from audit_micro_teacher import (QUALITY_PINS,archive,check_policy,check_queue,compare_outputs,first_row,
+from audit_micro_teacher import (QUALITY_PINS,archive,check_policy,check_queue,compare_outputs,
     ledger,position_queue,read,require,row_loss,verified_base,verify_scope)
 from audit_micro_wire import GPU,MAP,MANIFEST,FIT,verify_admission
 from audit_page_clamp import PRIOR
-from harpq.micro_teacher import block_history,block_jobs
-from harpq.layer_replay import verify_visits
+from harpq.micro_teacher import block_history,block_jobs,panel_row
+from harpq.layer_replay import replication_jobs,require_exact_qualification,verify_visits
 from harpq.lazy_experts import bound_bytes
 
 
@@ -15,18 +15,26 @@ def same_bits(pair,other):
     return np.array_equal(pair[0].view('u4'),other[0].view('u4')) and np.array_equal(pair[1],other[1])
 
 
-def report(root,pin,confirmation,*,layer_replay=False):
+def report(root,pin,confirmation,*,layer_replay=False,sentinel_qualification=None):
+    replication=sentinel_qualification is not None
+    if replication and not layer_replay:raise ValueError('replication uses online-shape replay only')
     pins=ledger(root/'receipts.sha256',pin);old=confirmation/'teacher64-v1'
     prev_pins=ledger(old/'receipts.sha256',PRIOR)
-    jobs=[(g,key,rev,f'g{g}-{"reverse" if rev else "block"}-{key}') for g,key,rev in block_jobs()]
-    require(set(pins)=={tag+'/'+kind+'.json' for _,_,_,tag in jobs for kind in ('scope-start','scope-end','result')})
+    jobs=[(g,key,0,rev,f'g{g}-{"reverse" if rev else "block"}-{key}') for g,key,rev in block_jobs()]
+    if replication:
+        require_exact_qualification(read(confirmation/'layer-replay-v1/result.json',sentinel_qualification))
+        old=confirmation/'physical-sentinels-v1'
+        prev_pins=ledger(old/'receipts.sha256','367d4f130ae03def4741ce3463644da4d666a41f5013760ee3c157a624bcbac0')
+        jobs=[(4,key,i,False,f'g4-replay{i:03d}-{key}') for key,i in replication_jobs()]
+    require(set(pins)=={tag+'/'+kind+'.json' for *_,tag in jobs for kind in ('scope-start','scope-end','result')})
     end=0;seen=set();baseline={};by_budget={};causal={};results={}
-    for g,key,rev,tag in jobs:
+    for g,key,row_i,rev,tag in jobs:
         d=root/tag;start,stop=[read(d/(s+'.json'),pins[f'{tag}/{s}.json']) for s in ('scope-start','scope-end')]
         r=json.loads(bound_bytes(d/'result.json',pins[f'{tag}/result.json'],2<<20 if layer_replay else 1<<20))
         require(verify_scope(start,stop,g,end,seen)=='finished' and stop['peak']<=g<<30)
         seen.add(stop['scope']);end=stop['end'];check_policy(r);verify_admission(GPU,r['idle'])
-        pt=f'g{g}-physical-{key}';a=read(old/pt/'result.json',prev_pins[f'{pt}/result.json'])
+        pt=f'g{g}-physical{row_i:03d}-{key}' if replication else f'g{g}-physical-{key}'
+        a=read(old/pt/'result.json',prev_pins[f'{pt}/result.json'])
         require((r['gpu'],r['manifest'],r['map'],r['probe'])==(GPU,MANIFEST,MAP,FIT)
                 and all(r[k]==a[k] for k in ('kernel','index','package','static_gpu','shared_gpu',
                     'host_cap','swap_cap','host_study','host_kernel','leaf_queue_kernel','gpu_allocator_cap'))
@@ -38,7 +46,7 @@ def report(root,pin,confirmation,*,layer_replay=False):
                     and r['pool']=={'gpu':162791424,'ram':0})
         else:require(r['causal_block']==64 and 'layer_replay' not in r and r['pool']==a['pool'])
         folder=confirmation if key=='wiki' else confirmation/'second-source-score-v1'
-        row=first_row(folder/'panels/ids.npy',key);ids=block_history(row,rev)
+        row=panel_row(folder/'panels/ids.npy',key,row_i);ids=block_history(row,rev)
         panel=r['panels']['teacher'];f=panel['prefill'];x,c=archive(d/'teacher.npz',panel['archive'],64)
         ar=a['panels']['teacher'];cold=ar['prefill']['base_history']
         if layer_replay:
@@ -58,12 +66,14 @@ def report(root,pin,confirmation,*,layer_replay=False):
             require(ids[16:]!=row[16:64] and ids[:16]==row[:16])
             causal[key]=same_bits((x[:16],c[:16]),(ref[0][:16],ref[1][:16]))
         else:
-            baseline[g,key]=(x,c)
-            ctrltag=f'g4-oracle-{key}';control=read(old/ctrltag/'result.json',prev_pins[f'{ctrltag}/result.json'])
+            if not replication:baseline[g,key]=(x,c)
+            ctrltag=f'g4-dense{row_i:03d}-{key}' if replication else f'g4-oracle-{key}'
+            control=read(old/ctrltag/'result.json',prev_pins[f'{ctrltag}/result.json'])
             require(control['inputs']==ids)
             dense=archive(old/ctrltag/'teacher.npz',control['archive'],64);stream=archive(old/pt/'teacher.npz',ar['archive'],64)
             q=read(folder/'quality.json',QUALITY_PINS['wikitext' if key=='wiki' else 'shakespeare'])
-            past=read(folder/'micro-0/result.json',q['pins'][1])['windows']['micro'][0]
+            batch,offset=divmod(row_i,64)
+            past=read(folder/f'micro-{batch}/result.json',q['pins'][batch*2+1])['windows']['micro'][offset]
             loss=row_loss(x,row);diff=loss-past
             info.update(dense=compare_outputs(x,c,dense),online=compare_outputs(x,c,stream),
                         nll=loss,delta_archived=diff,delta_online=loss-row_loss(stream[0],row))
@@ -71,6 +81,11 @@ def report(root,pin,confirmation,*,layer_replay=False):
                 info.update(online_score_bits=bool(np.array_equal(x.view('u4'),stream[0].view('u4'))),
                             online_rank_bits=bool(np.array_equal(c,stream[1])))
         results[tag]=info
+    if replication:
+        return dict(ledger=pin,qualification=sentinel_qualification,periods=results,
+                    online_exact=all(v['online_score_bits'] and v['online_rank_bits'] for v in results.values()),
+                    dense_quality_pass=all(v['dense']['passed'] and abs(v['delta_archived'])<=1e-4
+                                           for v in results.values()),latency_claim=False)
     by_budget={k:same_bits(baseline[2,k],baseline[4,k]) for k in ('wiki','play')}
     valid=all(causal.values()) and all(by_budget.values())
     original=[v for v in results.values() if 'dense' in v]
@@ -83,5 +98,7 @@ def report(root,pin,confirmation,*,layer_replay=False):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('pin')
-    p.add_argument('confirmation',type=Path);p.add_argument('--layer-replay',action='store_true');a=p.parse_args()
-    print(json.dumps(report(a.root,a.pin,a.confirmation,layer_replay=a.layer_replay),allow_nan=False,sort_keys=True))
+    p.add_argument('confirmation',type=Path);p.add_argument('--layer-replay',action='store_true')
+    p.add_argument('--sentinel-qualification',metavar='PRIMARY_RESULT_SHA');a=p.parse_args()
+    print(json.dumps(report(a.root,a.pin,a.confirmation,layer_replay=a.layer_replay,
+                            sentinel_qualification=a.sentinel_qualification),allow_nan=False,sort_keys=True))

@@ -1,4 +1,19 @@
 """Layer-local compact placement and replay validation for one known 64-ID history."""
+def replication_jobs():
+    from .micro_teacher import sentinel_jobs
+    return [(k,row) for k,row,role in sentinel_jobs() if role=='physical']
+
+
+def require_exact_qualification(r):
+    orig={f'g{g}-block-{k}' for g in (2,4) for k in ('wiki','play')}
+    tags=orig|{'g4-reverse-wiki','g4-reverse-play'}
+    valid={'wiki':True,'play':True}
+    if not (r.get('online_exact') is True and r.get('online_equivalence') is True
+            and r.get('cross_budget')==r.get('causal_prefix')==valid and set(r.get('periods',{}))==tags
+            and all(r['periods'][t].get(k) is True for t in orig for k in ('online_score_bits','online_rank_bits'))):
+        raise ValueError('run all six qualifying scopes and reproduce the original online paths exactly first')
+
+
 def chunks():
     return [(0,16)]+[(p,1) for p in range(16,64)]
 

@@ -66,3 +66,13 @@ this scorer, not fresh, unseen test data. This would request 70,976,012,288
 file bytes in total, excluding admission/metadata. If the first test
 fails, locate the first differing layer/position before sending new
 histories. Neither outcome alone authorizes a full-panel run.
+
+The eight-scope launcher uses the original teacher64 invocation with
+`--layer-replay --sentinel-rows --qualified-layer-replay PRIMARY_JSON PRIMARY_SHA`.
+It rejects an incomplete qualification before any GPU scope starts.
+Use a new study: the archived dense/online clocks must remain untouched.
+For independent replay pass `--layer-replay --sentinel-qualification
+PRIMARY_SHA` to the same auditor (the primary JSON must be present at
+`WIKI_CONFIRMATION/layer-replay-v1/result.json`). Two different SHAs are
+involved here: the **new eight-worker ledger** and the **previous six-worker
+result**. This replication measures fidelity and logical bytes, not speed.
