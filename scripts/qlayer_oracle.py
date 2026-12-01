@@ -77,6 +77,7 @@ if __name__=="__main__":
     for k in ("packs","shared","maps","fit","crc","wiki","play","out"):p.add_argument(k,type=Path)
     p.add_argument("--own-wire",action="store_true")
     p.add_argument("--rolling-own",action="store_true")
+    p.add_argument("--free-rank-witness",action="store_true")
     p.add_argument("--teacher64",action="store_true")
     p.add_argument("--prefix-only",action="store_true")
     p.add_argument("--selector-panel",choices=('wiki','play'))

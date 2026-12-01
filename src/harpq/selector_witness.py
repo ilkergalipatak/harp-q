@@ -4,10 +4,15 @@ from .qlayer import micro_choices, micro_pages
 
 
 def selected_sites(panel,length):
+    if (panel,length)==('free-play',31):return ((28,28),(29,28))
     if length not in (16,64) or panel not in ('wiki','play'):
         raise ValueError("unknown selector diagnostic")
     sites=((8,3),(19,8)) if panel=='wiki' else ((8,13),)
     return tuple((t,i) for t,i in sites if t<length)
+
+
+def rows_in_call(sites,layer,start,width):
+    return [(t,t-start) for t,i in sites if i==layer and start<=t<start+width]
 
 
 def describe(gate,perm,energy,bands,pages):

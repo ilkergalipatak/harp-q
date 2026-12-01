@@ -281,6 +281,11 @@ def run(a):
             from micro_selector_capture import Capture
             if not teacher:raise ValueError("selector capture requires teacher64")
             e.witness=Capture(a.selector_panel,64)
+        if getattr(a,'free_rank_witness',False):
+            from micro_selector_capture import Capture
+            if not a.own_wire or teacher or not a.layer_prefill or admission!=2:
+                raise ValueError("expected isolated free16 physical rank diagnostic")
+            e.witness=Capture('free-play',31)
         host_down=None
         if getattr(a,"host_down",None):
             from qhost_full import HostDown
@@ -422,6 +427,7 @@ if __name__=="__main__":
     p.add_argument("--layer-replay",action="store_true")
     p.add_argument("--physical-fixed-bands",choices=('reload','retain'))
     p.add_argument("--selector-panel",choices=('wiki','play'))
+    p.add_argument("--free-rank-witness",action="store_true")
     p.add_argument("--page-clamp",nargs=3,metavar=('PHASE','PANEL','PLAN'))
     p.add_argument("--layer-prefill",action="store_true",help="one mandatory acquisition per prompt projection")
     p.add_argument("--serial-exact",action="store_true")

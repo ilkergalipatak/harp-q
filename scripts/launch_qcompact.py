@@ -60,6 +60,8 @@ def launch(a):
         from harpq.micro_generation import load_systems_pair
         new_pair=load_systems_pair(*a.quality_panels)
     if pair and (not free or a.cold_fixture or prefix_only):raise ValueError('two requests require registered free16')
+    rank_witness=getattr(a,'free_rank_witness',False)
+    if rank_witness and new_pair is None:raise ValueError('free rank capture needs the isolated systems pair')
     if pair:
         from harpq.layer_replay import verify_replication_env
         from harpq.two_ready import encode_pair,pair_reference,schedule
@@ -144,6 +146,7 @@ def launch(a):
               enumerate((arms,arms[::-1])) for path in order]
     else:jobs=[(*v,None) for v in jobs]
     for tag,b,m,j,placement in jobs:
+        if rank_witness and tag not in ('g4-oracle-play','g2-physical-play'):continue
         if witness and tag.startswith('g4-physical-'):continue  # budgets already matched bit-for-bit
         out=a.study/tag
         resume=a.mode in ("host-full","scan-clock","scan-ahead","scan-queue","queue-serial","band-clock","band-scan","small-band")
@@ -242,6 +245,7 @@ def launch(a):
             from harpq.qswap import PINS
             key=tag.rsplit("-",1)[1]
             if free:
+                if rank_witness:argv+=['--free-rank-witness']
                 from harpq.micro_generation import registered_prompt
                 prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
                         if new_pair is None else new_pair[key])
@@ -278,6 +282,7 @@ if __name__=="__main__":
     p.add_argument("--two-ready",choices=('qualify','clock'))
     p.add_argument("--systems-history",metavar='SHA256',help="two-ready only: sealed ordered disjoint-pair report")
     p.add_argument("--systems-replication",action="store_true",help="use the fixed second single-request systems pair")
+    p.add_argument("--free-rank-witness",action="store_true",help="two isolated Shakespeare runs, positions 28/29 only")
     p.add_argument("--pair-gate",nargs=2,metavar=('RESULT','SHA256'))
     p.add_argument("--oracle-prefix-only",action="store_true")
     p.add_argument("--selector-witness",action="store_true")

@@ -5,6 +5,16 @@ from harpq.qlayer import micro_pages
 
 
 class SelectorWitnessTests(unittest.TestCase):
+    def test_rolling_capture_uses_absolute_coordinates_not_local_decode_row(self):
+        from harpq.selector_witness import rows_in_call
+        sites=selected_sites('free-play',31)
+        self.assertEqual(sites,((28,28),(29,28)))
+        self.assertEqual(rows_in_call(sites,28,0,16),[])
+        self.assertEqual(rows_in_call(sites,28,29,1),[(29,0)])
+        self.assertEqual(rows_in_call(sites,27,29,1),[])
+        self.assertEqual(rows_in_call(selected_sites('wiki',64),3,0,64),[(8,8)])
+        with self.assertRaises(ValueError):selected_sites('free-play',64)
+
     def test_first_disagreement_and_decode_control_are_frozen(self):
         self.assertEqual(selected_sites('wiki',64),((8,3),(19,8)))
         self.assertEqual(selected_sites('wiki',16),((8,3),))

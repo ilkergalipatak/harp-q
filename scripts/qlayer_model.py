@@ -55,8 +55,9 @@ class BandEngine(Engine):
                                     .sum(-1) for w in g]).cpu().numpy()
                 choices,nr=micro_choices(energy);ranges=int(nr.sum())
                 if getattr(self,'witness',None) is not None:
-                    for t,layer in self.witness.sites:
-                        if layer==i:self.witness.add(t,i,g[0,t],p,energy[0,t],choices[0,t])
+                    from harpq.selector_witness import rows_in_call
+                    for t,j in rows_in_call(self.witness.sites,i,getattr(self,'witness_start',0),g.shape[1]):
+                        self.witness.add(t,i,g[0,j],p,energy[0,j],choices[0,j])
             bits=np.zeros((*g.shape[:2],448),dtype=bool)
             np.put_along_axis(bits,choices,True,axis=-1)
             mask=torch.from_numpy(bits[...,np.argsort(p)//32]).cuda()

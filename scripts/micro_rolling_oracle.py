@@ -12,10 +12,14 @@ def rolling(a,e,net,state,order,idle,idx):
     if not a.own_wire or a.wiki.exists() or a.play.exists():raise ValueError("prompt-only scope required")
     wire=OwnStream(sys.stdin.read(2048),lambda *args:print(*args,time.monotonic_ns(),flush=True))
     if wire.horizon!=16:raise ValueError("registered horizon is sixteen")
+    if getattr(a,'free_rank_witness',False):
+        from micro_selector_capture import Capture
+        e.witness=Capture('free-play',31)
     cache=DynamicCache();scores=[];choices=[];calls=[];emitted=[]
     wire.ready()
     while wire.pos<len(wire.inputs):
         start=wire.pos;ids=wire.inputs[start:].copy();width=len(ids)
+        if getattr(e,'witness',None):e.witness_start=start
         if width!=(1 if start else 16):raise ValueError("wrong causal schedule")
         state.names.clear();e.capture.clear();before=e.read
         y=net(input_ids=torch.tensor([ids],device='cuda'),past_key_values=cache,use_cache=True)
@@ -34,5 +38,7 @@ def rolling(a,e,net,state,order,idle,idx):
             if pos>=15:emitted.append(pred)
         scores.extend(z);choices.extend(c);calls.append([width,end,file_bytes])
     pin=save(a.out,'own',scores,choices)
-    write(a.out/'result.json',dict(gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,probe=PROBE,
-                                  archive=pin,inputs=wire.inputs,emitted=emitted,rolling_calls=calls))
+    result=dict(gpu=GPU,idle=idle,manifest=MANIFEST,map=MAP,probe=PROBE,
+                archive=pin,inputs=wire.inputs,emitted=emitted,rolling_calls=calls)
+    if getattr(e,'witness',None):result['selector']=e.witness.save(a.out)
+    write(a.out/'result.json',result)
