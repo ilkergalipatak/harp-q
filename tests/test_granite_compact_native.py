@@ -11,6 +11,16 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 
 
 class NativeImage(unittest.TestCase):
+    def test_period_identity_is_not_a_traffic_counter(self):
+        from audit_granite_compact_native import arm_receipt
+        pin='ab'*32
+        metric={'device_peak':421,'decode_reads_file_h2d':[40,500,700],'reads_file_h2d':[85,1200,1500]}
+        old=metric|{'decode_reads_file_h2d':[40,600,700],'reads_file_h2d':[85,1400,1500]}
+        arm=arm_receipt(metric,old,pin)
+        self.assertEqual(arm['period'],pin)
+        self.assertEqual(arm['old_decode_reads_file_h2d'],[40,600,700])
+        with self.assertRaises(ValueError):arm_receipt(metric,old,1500)
+
     def test_portable_replay_only_reuses_byte_identical_raw_output(self):
         from audit_granite_compact_native import reuse_exact
         with TemporaryDirectory() as tmp:

@@ -9,7 +9,13 @@ Use `progressive-1/flat-control-v1`; no external-engine or timing win.
 Its experimental `compact-v1` paired image preserved all four prefixes
 and every GPU matrix witness: 252 MiB file/H2D per cold position and
 1,224 MiB of expert files. See the study for the real integrity probes,
-index charge and next capped native whole-model gate. Not the serving default.
+index charge. Its native serial whole-model gate passed in both 64-position
+cohorts under both host/engine caps: 640 score rows and 15,360 ordered layer
+routes exact per worker. Compact file reads per decode fell 13.42–13.43%;
+unchanged expert H2D, successful read count and engine peak. The 224 MiB
+host reached its hard cap. See the [native receipts](evidence/granite-compact-native.sha256).
+Next: qualify compact selected read-ahead against the same cohorts before
+fresh counterbalanced clocks against framed read-ahead. Not the serving default.
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**

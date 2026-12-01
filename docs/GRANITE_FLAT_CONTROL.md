@@ -160,6 +160,90 @@ checks do not supply NVIDIA timing. Reproduce with
 and `scripts/audit_granite_compact_pair.py COMPACT_DIR --root FLAT_DIR
 --workers COMPACT_WORKERS_SHA`.
 
+## Full-model qualification protocol
+
+Implementation `254b001`. The deployed `HQGI0001` catalog is a
+208,936-byte fixed-width derivative of the enrolled compact release
+index (24 layers × 32 experts × 4 stages); its SHA-256 is pinned in
+both the native reader and supervisor. It ships instead of the JSON
+release index inside the inference worker. The native reader opens a
+selected expert in the WSL ext4 filesystem with `O_DIRECT`, authenticates
+both projections' requested stage bodies, and passes exactly their
+quantized bytes onward. A GPU- or RAM-retained W6 has a projection- and
+expert-bound parent token. Upgrading it to W8 requires a single
+393,216-byte tail at offset 1,277,952. Without a retained prefix, that
+offset alone is not a valid weight.
+
+Batch one on physical RTX 4090 GPU 0, driver 610.88, CUDA toolkit 12.9.86,
+SM89, G++12. Each worker starts ten separate 16-ID prompts, feeds back
+48 of its own greedy predictions, and resets its private cache between
+requests. Only the prompts, slot map, trained shared weights, native
+index, expert files and executable are visible to the isolated model
+process; no continuation tape or reference scores. At all 64 positions
+check 49,152 FP32 score words, the greedy decision, the consumed ID and
+each layer's ordered eight experts against the independent quantized
+reference. The existing two rosters have 18 distinct requests between
+them, not 40 independent examples from four workers.
+
+For traffic comparisons exclude the first two warmups and positions
+0–15: 384 scored decode steps per arm. An independent chronological
+cache simulation reconstructs which selected expert must come from
+file, retained GPU or retained RAM and the required component lengths
+for both projections. Verify the native receipt for every projection
+and actual paired open/read counts, successful bytes and sum of offsets
+at every token. These are **WSL guest file reads**, not NAND counters.
+Tracked GPU memory excludes the CUDA context and other WDDM processes.
+
+There is also a simple independent check on the byte difference. For
+these trained shapes the old body already occupied whole 4 KiB units.
+Its inline stripe header rounded each staged stripe up by another 4 KiB.
+One pair contains eight stripes in each of two projections: moving
+authentication metadata to the sealed catalog saves exactly 65,536 file
+bytes per *fetched* stage pair. A disk miss uses three or four pairs; a
+retained W6 upgrade uses one; a cache hit requiring no file saves zero.
+This explains why the percentage does not equal an accuracy improvement
+or an equivalent reduction in PCIe traffic.
+
+### Result: same full-model outputs, 13.4% fewer expert file bytes
+
+All four separate serial GPU workers passed: **640/640** full score rows,
+consumed IDs and first argmaxes, **15,360/15,360** ordered layer routes
+per worker. Each scored step's expert receipts agreed with the independent
+tier/depth simulator. At fixed placement the number of successful paired
+reads, expert H2D traffic, and tracked device peak were unchanged.
+
+| Cohort / cap | File MiB/decode, framed → compact | H2D MiB/decode, both | Paired reads / 384 decode steps | W8 tail reads from a held GPU / RAM parent |
+|---|---:|---:|---:|---:|
+| Regression, 224/288 | 237.52 → 205.65 | 233.52 | 64,042 | 2,254 / 2,663 |
+| Regression, 384/320 | 200.14 → 173.25 | 219.22 | 56,315 | 3,559 / 3,840 |
+| Confirmation, 224/288 | 237.15 → 205.33 | 233.68 | 64,080 | 2,350 / 2,706 |
+| Confirmation, 384/320 | 200.34 → 173.43 | 218.31 | 56,456 | 3,721 / 3,762 |
+
+At both tight caps the host reached 224 MiB with zero OOM or swap, so do
+not claim unused host headroom. Wide host peaks were 370.51 / 371.55 MiB;
+tracked CUDA engine peaks tight/wide were 278.65 / 307.90 MiB. The GPU
+still needs the same weight bytes: a host-resident prefix can avoid a
+file read but still needs a host-to-device copy. These results qualify
+the new storage representation at fixed quantized arithmetic, not a new
+precision policy, an accuracy gain against BF16, or a speedup.
+
+WSL study: `flat-control-v1/compact-v1/native-v1`. Preserve the original
+four worker outputs. The first reporting pass serialized a transfer
+counter in place of the period digest; the corrected report reconciles
+each digest against the sealed worker roster. No worker was rerun or
+selected. See the [native evidence ledger](evidence/granite-compact-native.sha256).
+With the prior two context64 qualification directories available, replay
+`scripts/audit_granite_compact_native.py STUDY CONTEXT32 WORKERS_SHA`.
+For the small portable archive supply `--reuse-identical-local-outputs`:
+only after checking the candidate's sealed raw score/route digests does
+the offline auditor reuse byte-identical files from the earlier cohorts.
+The live WSL audit reads the four candidate workers' actual raw files.
+The Mac reproduced the corrected WSL report byte for byte (SHA-256
+`c4b303fc…20dca5e5`). WSL ran all 1,356 Python tests without skips;
+Mac `make check` passed with 32 Python and 20 native platform skips.
+Keep the corrected `sealed-v2/result.json` and `portable-final/replay.tgz`
+as the canonical release evidence, not the initial report.
+
 ## Next latency decision (fixed before any compact latency comparison)
 
 The relevant baseline at this length is **certified framed pairs with one

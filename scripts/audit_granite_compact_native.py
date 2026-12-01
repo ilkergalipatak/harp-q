@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 from uuid import UUID
 from admit_granite_gate8_clock import replay
 from audit_granite_full64 import reference_inputs,worker
@@ -19,6 +20,16 @@ def reuse_exact(source,target,seal):
     require(sha256_file(source)==seal,'old output is not identical to sealed candidate')
     if not target.exists():os.link(source,target)
     require(sha256_file(target)==seal,'different existing output in replay destination')
+
+
+def arm_receipt(current,previous,period_sha):
+    require(isinstance(period_sha,str) and re.fullmatch('[0-9a-f]{64}',period_sha),'missing period digest')
+    for field in ('decode_reads_file_h2d','reads_file_h2d'):
+        calls,file,h2d=current[field];old_calls,old_file,old_h2d=previous[field]
+        require((calls,h2d)==(old_calls,old_h2d) and 0<file<old_file,
+                'expected unchanged selected reads/DMA and fewer file bytes')
+    require(current['device_peak']==previous['device_peak'],'changed native engine allocation')
+    return dict(**current,old_decode_reads_file_h2d=previous['decode_reads_file_h2d'],period=period_sha)
 
 
 def audit(d,ctx,pin,*,portable=False):
@@ -54,11 +65,7 @@ def audit(d,ctx,pin,*,portable=False):
             lo,hi=r['interval_ns'];group=r['group']
             require(group.startswith('run-') and end<=lo<hi and group not in groups,'overlap or reused worker')
             groups.add(group);end=hi
-            for field in ('decode_reads_file_h2d','reads_file_h2d'):
-                calls,file,h2d=x[field];c,f,h=previous[field]
-                require((calls,h2d)==(c,h) and 0<file<f,'expected unchanged selected reads/DMA and fewer file bytes')
-            require(x['device_peak']==previous['device_peak'],'changed native engine allocation')
-            arms[path]=dict(**x,old_decode_reads_file_h2d=previous['decode_reads_file_h2d'],period=h)
+            arms[path]=arm_receipt(x,previous,h)
     return dict(exact=numerical_gate(arms.values(),True),workers=arms,scopes=len(groups),latency=False,
                 worker_roster=pin,positions=64,requests_per_arm=10,scored_decode_per_arm=384,cohorts=list(PINS))
 

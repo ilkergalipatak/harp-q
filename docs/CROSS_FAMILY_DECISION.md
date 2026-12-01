@@ -4,6 +4,13 @@ Bu karar kuralı **gelecek** doğrulama içindir, eski sonuçların başarı
 ölçütlerini değiştirmez. Her bütçede testten önce dondurulmuş **tek**
 aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
 
+Granite için [tam modelde yeni dosya yerleşimi](GRANITE_FLAT_CONTROL.md#result-same-full-model-outputs-134-fewer-expert-file-bytes)
+iki istem paneli ve iki bellek bütçesinde aynı kuantize çıktıyla decode
+başına uzman dosyası okumasını %13,42–13,43 azalttı. Başarılı okuma sayısı,
+H2D ve motorun tepe GPU tahsisi değişmedi. Bu, seçilen uzmanları ve eksik
+kademeleri gerektiğinde yükleme fikrine sistem kanıtıdır; dış motora göre
+hız veya BF16'ya göre kalite üstünlüğü değildir.
+
 | Soru | Gerekli kanıt | Yeterli olmayan |
 |---|---|---|
 | Paket doğru mu? | Tüm öneklerde yoğun referansla eşlik; tek base ile çalışma; aktif KV GPU'da. | Sadece dosya özeti |
