@@ -59,9 +59,15 @@ Audited identical scores, routes, guest file reads and H2D; no additional
 tracked device allocation. The independent eight-prompt repeat also passed
 (mean −24.96% / −21.10%, p95 −25.61% / −24.12%). WSL
 `context32-v1/selected-read-ahead-v1` and `selected-read-ahead-repeat-v1`;
-Mac replay exact. Next: counterbalance the smaller-ahead vs larger-serial
-crossover across caps, then verify transfer beyond this short context.
-No WSL GPU job outstanding. WSL 1,214/1,214 tests; Mac 30 Python and
+Mac replay exact. The [counterbalanced crossover](GRANITE_BALANCED_CAPS.md)
+then passed every adjacent pair: tight/ahead mean 14.12–16.54% and p95
+18.43–21.65% lower than wide/serial, despite more file traffic.
+WSL `context32-v1/balanced-caps-v1`. The [64-key admission](GRANITE_CONTEXT64_ADMISSION.md)
+failed QK on 17 late widths and AV on all 32 late widths. Both budgets
+returned identical bits; do **not** launch a context-64 full-model clock.
+Next address the AV reference dispatch change and QK reduction order,
+then independently re-admit. WSL `context32-v1/attention64-screen-v1`.
+No WSL GPU job outstanding. WSL 1,220/1,220 tests; Mac 30 Python and
 20 native platform skips. The [Marian same-layer screen](READ_AHEAD_TRANSFER.md)
 has only 1.99% / 1.98% ideal matched headroom on existing profile orders;
 do not implement that particular overlap on this evidence.

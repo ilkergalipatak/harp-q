@@ -174,3 +174,6 @@ tests, no skips; Mac: 1,214 Python cases with 30 skips, 15 native cases
 executed and 20 platform skips. [Repeat/post-study evidence](evidence/granite-read-ahead-repeat.sha256).
 This is not proof of external-engine superiority, long-context or
 held-out language quality, or [universality across families](READ_AHEAD_TRANSFER.md).
+The subsequent [balanced-cap experiment](GRANITE_BALANCED_CAPS.md) resolved
+the ordering question on these prompts. The [64-key component screen](GRANITE_CONTEXT64_ADMISSION.md)
+separately explains why the same runtime should not yet be timed at longer contexts.

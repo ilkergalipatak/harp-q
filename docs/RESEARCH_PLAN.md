@@ -17,8 +17,11 @@ staged just the next **already selected** expert on a host thread. Its
 first eight prompts passed at both caps with identical numerical output
 and physical expert traffic (mean −25.78% / −21.84%). Eight disjoint
 prompts replicated this (−24.96% / −21.10%). All 16 prompt means improved
-at both caps. The smaller-ahead vs larger-serial crossover is descriptive
-until the *cross-cap* ordering is counterbalanced. This is an internal
+at both caps. The [dedicated counterbalanced crossover](GRANITE_BALANCED_CAPS.md)
+confirmed the small-ahead vs large-serial result on all four adjacent
+pairs, with lower actual peaks. Do not extend the claim to 64 positions:
+the [independent attention screen](GRANITE_CONTEXT64_ADMISSION.md) failed
+on late QK and AV products, before full-model timing. This is an internal
 latency comparison, not improved perplexity or external speed parity.
 [Cross-family transfer](READ_AHEAD_TRANSFER.md) depends on when the next
 required data becomes known: on Marian's existing measured miss windows
