@@ -4,6 +4,16 @@ from harpq.two_ready import encode_pair
 
 
 class LateClock(unittest.TestCase):
+    def test_first_request_cost_is_additive_even_when_other_gaps_improve(self):
+        from harpq.mc1_service_cost import service_metrics
+        v=service_metrics(20,43,[[30,40,80,100],[60,70,90,110]])
+        self.assertEqual(v['ms_to_both']*1e6,90)
+        self.assertEqual(v['first_components_ns'],[10,10,40,20])
+        self.assertEqual(v['ttft_ns'],[10,17])
+        self.assertEqual(sum(v['first_components_ns']),v['completion_ns'][0])
+        self.assertEqual(v['completion_ns'][1]+43,110)
+        with self.assertRaises(ValueError):service_metrics(20,39,[[30,40,80,100],[60,70,90,110]])
+
     def test_parent_clock_starts_second_lane_at_its_write_not_ready_or_ack(self):
         from harpq.mc1_late_clock import timing
         a,b=list(range(16)),list(range(20,36))
