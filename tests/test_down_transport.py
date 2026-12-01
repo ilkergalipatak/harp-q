@@ -3,6 +3,38 @@ import unittest
 
 
 class DownTransport(unittest.TestCase):
+    def test_base_reader_authenticates_mc1_name_without_fetching_the_residual(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from harpq.anchor_packets import frame,frame_size,length
+        from harpq.integrity import crc32c
+        from harpq.down_transport import measure_stage,measure_bases
+        n='model.layers.0.mlp.down_proj';wire='MC1-'+n;cols=128
+        payload=bytes(length(cols,0))
+        packet=frame(wire,0,cols,0,bytes(32),payload)
+        meta=dict(shape=[128,cols],size=[frame_size(cols,i) for i in range(4)],
+                  sha=[hashlib.sha256(packet).hexdigest()]+['0'*64]*3)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/(wire+'.0')).write_bytes(packet)
+            (root/(wire+'.1')).write_bytes(b'not part of this transfer')
+            self.assertEqual(measure_bases(root,{n:meta},True,crc32c,direct=False),{n:measure_stage(payload)})
+            (root/(wire+'.0')).write_bytes(packet[:-1]+b'x')
+            with self.assertRaises(ValueError):measure_bases(root,{n:meta},True,crc32c,direct=False)
+
+    def test_base_only_bill_does_not_credit_gpu_hits_or_other_traffic(self):
+        from harpq.down_transport import base_bill
+        stages={'a.up_proj':dict(plain=50,wire=15),'b.up_proj':dict(plain=30,wire=31),
+                'c.down_proj':dict(plain=20,wire=9)}
+        result=base_bill(stages,{'a.up_proj'},200)
+        self.assertEqual((result['plain'],result['wire'],result['unchanged'],result['modeled']),
+                         (50,40,150,190))
+        self.assertEqual(result['families']['up_proj'],dict(sent=1,plain=30,wire=31))
+        self.assertTrue(result['advance'])
+        self.assertFalse(base_bill(stages,{'a.up_proj'},201)['advance'])
+        with self.assertRaises(ValueError):base_bill(stages,{'unknown'},200)
+        with self.assertRaises(ValueError):base_bill(stages,set(),99)
+
     def test_block_records_charge_both_modes_and_short_tail(self):
         from harpq.down_transport import BLOCK,measure_stage
         noise=random.Random(816).randbytes(BLOCK)

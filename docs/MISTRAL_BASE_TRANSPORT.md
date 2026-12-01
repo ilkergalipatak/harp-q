@@ -23,3 +23,24 @@ Advance only at ≥5% savings of **total** H2D at both caps. A pass admits
 testing an actual GPU decoder and its costs, not a speed claim. A failure
 stops this zlib design. Timing awaits an admitted compute path; neither
 CPU compressibility nor a copy-only clock measures serving latency.
+
+## Byte result and GPU correctness admission
+
+All 224 bases (28,288 blocks) round-tripped; all 32 MC1 bases reproduced
+their prior accounts exactly. The four physical traces agree. Only 123
+matrices are streamed: 32 each down/gate/up, 6 each K/V, 7 O and 8 Q.
+The 1,577,582,592 base bytes would occupy 1,323,186,663 wire bytes, with
+2,226,135,040 other H2D bytes unchanged. Thus **254,395,929 bytes
+(6.688%)** of the original 3,803,717,632 bytes are avoidable in the
+screen at both caps. This passes the byte gate, not the systems gate.
+
+Freeze the first GPU check before opening GPU outputs. Pick the first
+nonresident layer (numeric ordering) for each of the seven projection
+families; never replace a failing case. In separate 2/4-GiB no-swap
+workers on WSL GPU 0, upload the exact screened record bytes, additionally
+charge a uint32 offset per record plus an end offset per matrix, and
+inflate on device. Require every byte to equal the admitted compact stage
+and all per-stage counts and SHA-256s to match the frozen size report.
+Also check raw, stored, fixed and dynamic inputs, a short final block
+and rejection of damaged compressed data. Use only authenticated packets.
+Do not measure model latency or infer a speedup from this qualification.

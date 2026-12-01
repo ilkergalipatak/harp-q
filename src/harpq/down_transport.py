@@ -34,3 +34,37 @@ def counterfactual(rows,gpu,actual):
     saved=plain-wire
     return dict(sent_matrices=sum(n not in gpu for n in rows),down_plain=plain,down_wire=wire,
                 actual=actual,modeled=actual-saved,saved=saved,advance=20*saved>=actual)
+
+
+def base_bill(stages,gpu,actual):
+    """Replace only the nonresident stage-zero bytes, leaving the full warm bill in the denominator."""
+    if not stages or not gpu<=stages.keys() or type(actual)!=int or actual<=0:
+        raise ValueError('invalid observed bill or slot mapping')
+    families={}
+    for n,v in stages.items():
+        if any(type(v[k])!=int or v[k]<=0 for k in ('plain','wire')):
+            raise ValueError('invalid stage size')
+        f=families.setdefault(n.rsplit('.',1)[-1],dict(sent=0,plain=0,wire=0))
+        if n not in gpu:
+            f['sent']+=1;f['plain']+=v['plain'];f['wire']+=v['wire']
+    plain=sum(f['plain'] for f in families.values());wire=sum(f['wire'] for f in families.values())
+    if plain>actual:raise ValueError('base bytes exceed observed warm bill')
+    return dict(families=families,plain=plain,wire=wire,unchanged=actual-plain,actual=actual,
+                modeled=actual-plain+wire,saved=plain-wire,advance=20*(plain-wire)>=actual)
+
+
+def measure_bases(root,index,mc1,checksum,*,direct=True):
+    import numpy as np
+    from .anchor_native import CompactReader
+    from .anchor_residency import sizes
+    from .mistral_cell_reader import CellReader
+    reader=(CellReader if mc1 else CompactReader)(root,index,direct=direct,checksum=checksum)
+    rows={}
+    try:
+        buf=np.empty(max(sizes(m,1)[1] for m in index.values()),'u1')
+        for n,m in sorted(index.items()):
+            used,file_bytes,size=reader.load(n,1,buf)
+            if used!=1 or (file_bytes,size)!=sizes(m,1):raise ValueError('unexpected stage-zero read')
+            rows[n]=measure_stage(buf[:size])
+    finally:reader.close()
+    return rows

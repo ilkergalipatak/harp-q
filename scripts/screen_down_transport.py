@@ -41,8 +41,31 @@ def measure(pack,lib):
     return dict(pack=PACK,block=BLOCK,level=1,zlib=zlib.ZLIB_RUNTIME_VERSION,rows=rows)
 
 
-def replay(measured,mid,anchor,group,mc1):
+def physical_cells(mid,mats):
     q=read(mid/'verified.json',MID);pins=ledger(mid/'receipts.sha256',q['ledger'])
+    for tag,p in q['periods'].items():
+        if '-physical-' not in tag:continue
+        g=int(tag[1]);name=tag+'/result.json'
+        r=read(mid/name,pins[name]);work=r['panels']['own']
+        history=work['prefill']['base_history']
+        plan={n:d for n,d,_,_ in history}
+        require(len(history)==len(plan)==224 and all(sizes(mats[n],d)==(f,b) for n,d,f,b in history))
+        slots=choose_slots(mats,plan,*admission_limits(g)[:2])
+        require(r['pool']=={t:sum(b for tier,_,b in slots.values() if tier==t) for t in ('gpu','ram')})
+        steps=work['steps'];require(len(steps)==3 and len(p['h2d_bounds'])==len(steps))
+        for s,bound in zip(steps,p['h2d_bounds'],strict=True):
+            require(s['base']==expected_step(mats,plan,slots,True) and warm_traffic(s)[1]==bound['actual'])
+        bills={warm_traffic(s)[1] for s in steps};require(len(bills)==1)
+        yield g,{n for n,(t,_,_) in slots.items() if t=='gpu'},bills.pop(),plan
+
+
+def check_stage(v,expected):
+    plain=v['plain'];nb=(plain+BLOCK-1)//BLOCK
+    require(plain==expected and v['blocks']==nb and 0<=v['raw_blocks']<=nb and
+            4*nb<v['wire']<=plain+4*nb and len(bytes.fromhex(v['sha']))==32)
+
+
+def replay(measured,mid,anchor,group,mc1):
     mats=read(anchor,MANIFEST)['matrices']
     mats.update(read(group,PKG)['matrices'])
     mats.update(checked_down(mats,read(mc1,PACK)['matrices']))
@@ -51,26 +74,11 @@ def replay(measured,mid,anchor,group,mc1):
     down_levels({n:len(v) for n,v in rows.items()})
     for n,stages in rows.items():
         h,c=mats[n]['shape']
-        for j,v in enumerate(stages):
-            plain=v['plain'];nb=(plain+BLOCK-1)//BLOCK
-            require(plain==h//128*length(c,j) and v['blocks']==nb and 0<=v['raw_blocks']<=nb and
-                    4*nb<v['wire']<=plain+4*nb and len(bytes.fromhex(v['sha']))==32)
+        for j,v in enumerate(stages):check_stage(v,h//128*length(c,j))
     out={}
-    for tag,p in q['periods'].items():
-        if '-physical-' not in tag:continue
-        g=int(tag[1]);name=tag+'/result.json'
-        r=read(mid/name,pins[name]);work=r['panels']['own']
-        history=work['prefill']['base_history']
-        plan={n:d for n,d,_,_ in history}
-        require(len(history)==len(plan)==224 and all(sizes(mats[n],d)==(f,b) for n,d,f,b in history)
-                and all(plan[n]==len(v) for n,v in rows.items()))
-        slots=choose_slots(mats,plan,*admission_limits(g)[:2])
-        require(r['pool']=={t:sum(b for tier,_,b in slots.values() if tier==t) for t in ('gpu','ram')})
-        steps=work['steps'];require(len(steps)==3 and len(p['h2d_bounds'])==len(steps))
-        for s,bound in zip(steps,p['h2d_bounds'],strict=True):
-            require(s['base']==expected_step(mats,plan,slots,True) and warm_traffic(s)[1]==bound['actual'])
-        bills={warm_traffic(s)[1] for s in steps};require(len(bills)==1)
-        estimate=counterfactual(rows,{n for n,(t,_,_) in slots.items() if t=='gpu'},bills.pop())
+    for g,gpu,actual,plan in physical_cells(mid,mats):
+        require(all(plan[n]==len(v) for n,v in rows.items()))
+        estimate=counterfactual(rows,gpu,actual)
         if str(g) in out:require(out[str(g)]==estimate)
         out[str(g)]=estimate
     require(set(out)=={'2','4'})
