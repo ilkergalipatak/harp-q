@@ -3,6 +3,9 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include "granite_packets.hpp"
+#ifdef HARPQ_GRANITE_CONTEXT64
+#include "granite_gate8.hpp"
+#endif
 using gn::need;using B=__nv_bfloat16;using U=unsigned char;
 extern "C" bool gx_probe();extern "C" void gx_report();
 static void cudaok(cudaError_t rc){need(rc==cudaSuccess,cudaGetErrorString(rc));}
@@ -22,7 +25,7 @@ __global__ void dequant(const U* body,B* w,int c,int d){
 }
 __global__ void select8(const B* z,int* ids,B* gates){
     if(threadIdx.x)return;
-    unsigned seen=0;float sum=0,weights[8];
+    unsigned seen=0;float weights[8];
     for(int j=0;j<8;++j){int best=-1;for(int e=0;e<32;++e){
         if(!(seen&(1u<<e)) && (best<0||__bfloat162float(z[e])>__bfloat162float(z[best])))best=e;
     }ids[j]=best;seen|=1u<<best;}
@@ -37,7 +40,12 @@ __global__ void select8(const B* z,int* ids,B* gates){
         bool first=lane[b]<0||(lane[a]>=0&&__bfloat162float(z[lane[a]])>__bfloat162float(z[lane[b]]));
         if(first==dir){int t=lane[a];lane[a]=lane[b];lane[b]=t;}
     }
-    for(int j=0;j<8;++j){ids[j]=lane[j];weights[j]=expf(__bfloat162float(z[lane[j]])-__bfloat162float(z[lane[0]]));sum+=weights[j];}
+    for(int j=0;j<8;++j){ids[j]=lane[j];weights[j]=expf(__bfloat162float(z[lane[j]])-__bfloat162float(z[lane[0]]));}
+#ifdef HARPQ_GRANITE_CONTEXT64
+    float sum=gn::gate8_denominator(weights);
+#else
+    float sum=0;for(int j=0;j<8;++j)sum+=weights[j];
+#endif
     // Wire and index-add order is increasing expert id, independent of rank.
     for(int j=0;j<8;++j){int slot=0;for(int k=0;k<8;++k)slot+=ids[k]<ids[j];gates[slot]=__float2bfloat16_rn(weights[j]/sum);}
 }

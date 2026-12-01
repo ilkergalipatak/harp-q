@@ -30,3 +30,60 @@ Also report the paired 8-prompt-cluster one-sided 95% bootstrap upper mean
 ratio (5,000 PCG64 draws, seed 620458), order-pair ratios, actual bytes,
 tracked GPU and host peaks. Timing does not establish quality vs BF16,
 total WDDM VRAM, physical NAND bandwidth or external speed superiority.
+
+## Admission result: do not time this worker
+
+All four fresh GPU-0/WSL2 workers ran to completion, without swap/OOM.
+WSL2/ext4, driver 610.88, CUDA 12.9/SM89, G++12, PyTorch 2.7.1+cu126
+reference. All **640/640** first argmaxes and consumed IDs agreed. However,
+only **631/640** full score rows and **15,329/15,360** ordered eight-expert
+layer routes matched that reference, identically in *all four* workers.
+The entire native score, route and input histories were bit-identical
+across both caps and modes; the physical I/O tapes were identical between
+S and A within each cap.
+
+Both warmups and seven of eight scored prompts had exact score rows.
+Every differing row was at positions 55–63 of extended roster row 8
+(zero-based; scored prompt 8 in the original 16-prompt panel). First
+ordered route discrepancy: position 55, layer 9. Reference
+`[17,21,20,8,22,27,24,16]`; native exchanged 22 and 27. Across the
+31 differing layer decisions, 25 were order-only and six changed the
+expert set. A correct greedy token can hide a routing error.
+
+| Cap (host / tracked GPU MiB) | Decoder calls scored per arm | Guest expert file / H2D bytes (continuation only) | Eligible staged and consumed in A | Tracked GPU peak (B) |
+|---|---:|---:|---:|---:|
+| 224/288 | 384 | 95,637,602,304 / 94,025,809,920 | 55,987 | 292,184,176 |
+| 384/320 | 384 | 80,583,819,264 / 88,266,080,256 | 49,141 | 322,855,024 |
+
+The trace matched the independently reconstructed bill for the **actual
+native route**, not always the reference route. Peak host: 234,881,024 B
+in both tight arms; wide S/A 386,035,712 / 389,128,192 B. No speculative
+non-selected read or additional tracked GPU allocation explained the
+numerical defect. **Zero clock periods**; no latency result at 64 here.
+This limits generalization; it does not invalidate the two earlier exact
+requests or the separately qualified 32-position clocks.
+
+## First cause and prospective repair protocol
+
+Debug GPU 0 with roster rows 7 (control) and 8 (failure). Replaying the
+old binary reproduced the sealed score, route and actual I/O slices; the
+instrumented publisher model reproduced all 128 oracle rows and routes.
+At position 55 all sampled boundaries through layer 5's pre-MoE residual
+and normalized expert input were exact. Entering layer 6, 170/1,024 BF16
+channels differed. That precedes the first different route (layer 9).
+With layer 5's identical input, residual, eight selected IDs, expert outputs
+and accumulation order fixed, replace only the gate weights. Sequential
+FP32 summation gives expert 12 BF16 gate word 15807 and reproduces all
+1,024 old native channels. A stride-4,2,1 sum gives 15806 and reproduces
+all 1,024 publisher channels. The other seven gates are unchanged.
+This identifies this first causal event, not every possible later failure.
+
+Before running a repaired model: change only the denominator reduction of
+the opt-in 64-position worker. Freeze both previously admitted oracles.
+First run tight S/A, wide S/A on the **same ten** archived requests; apply
+the original score, ordered-route, bill, memory and eligibility gates with
+no tolerances or changed prompts. The two original pilot requests are a
+separate regression check. Before making a generalization or timing claim
+require the remaining six scored prompts (indices 10–15, not yet observed
+at 64 positions) to qualify as well. No latency clocks on a failed gate.
+The eight-prompt clock contrasts and thresholds above remain unchanged.
