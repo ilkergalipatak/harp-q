@@ -925,6 +925,15 @@ their claims separate. See [clock](GRANITE_CONTEXT32.md) and
 
 ## Open decisions for Linux evidence
 
+HQGT0001 is an opt-in [Mistral gate-table experiment](MISTRAL_GATE_TAIL_TABLE.md),
+not a change to HARP v2 or HQRA decoding. W2 and W4 retain the exact
+original calibrated HQRA frames and parent hashes. Upper frames reuse the
+aligned HQRA envelope with a new identity that binds codec, table digest
+and projection name. An ordinary reader therefore rejects a table-based
+W6/W8 frame. The table is one independently authenticated 4 KiB page with
+320 bytes of device payload. Its presence is not required at W2 or W4.
+Only verified operators may dispatch this manifest; it is not a default.
+
 HQGC0001 is a separate, opt-in [Granite experiment](GRANITE_FLAT_CONTROL.md):
 four original linked stages, naturally aligned whole-expert components
 and a separately pinned integrity index. It does not reinterpret HQRG3201
