@@ -33,6 +33,17 @@ class TwoReady(unittest.TestCase):
                     dict(p,mc1_projections=128),dict(p,guest=18500),dict(p,traversals=8)):
             self.assertFalse(reuse_result(s,row)['advance'])
 
+    def test_late_lane_pays_separate_prefill_and_all_private_io(self):
+        from harpq.down_generation import delay_bill
+        # Four emissions each. One common cold bill, rest warm; all private
+        # pages and embedding bytes are charged even if all traversals share.
+        self.assertEqual(delay_bill(2,[100,130],[80,100],20),
+                         dict(traversals=6,file_h2d=[520,650]))
+        self.assertEqual(delay_bill(0,[100,130],[80,100],20)['file_h2d'],[360,450])
+        self.assertEqual(delay_bill(4,[100,130],[80,100],20)['file_h2d'],[680,850])
+        for d in (-1,5,2.0):
+            with self.assertRaises(ValueError):delay_bill(d,[100,130],[80,100],20)
+
     @staticmethod
     def systems_history():
         rows={}

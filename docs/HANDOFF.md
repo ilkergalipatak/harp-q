@@ -37,6 +37,11 @@ passed physical equivalence: both requests' scores and ordered pages
 bit-exact, 8 → 4 mandatory traversals. File −43.82% / −34.96%, H2D
 −44.89% at both caps. No MC1 clock. This is distinct from the
 [older non-MC1 throughput result](MISTRAL_TWO_READY.md).
+Next WSL GPU 0 test: release the second prompt from the parent only
+after receipt of token #2 of the first request. The [frozen
+screen](MISTRAL_MC1_TWO_READY.md#follow-up-a-genuinely-late-second-request)
+reproduced both endpoints and projects six traversals; the delayed
+physical exchange and byte/output audit are still outstanding.
 At 64 positions use the [expanded Granite ledger](GRANITE_FULL64_AHEAD.md).
 The first four GPU workers (`context32-v1/full64-ahead-v1`) all failed:
 631/640 score rows and 15,329/15,360 ordered routes despite all greedy

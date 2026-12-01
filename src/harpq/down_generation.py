@@ -101,6 +101,15 @@ def reuse_result(serial,paired):
     return dict(advance=ok,saved_file_h2d=savings,guest_saved=serial['guest']-paired['guest'])
 
 
+def delay_bill(offset,cold,warm,private):
+    """Two four-emission histories, second catches up before equal-position coalescing."""
+    if (type(offset)!=int or not 0<=offset<=4 or len(cold)!=2 or len(warm)!=2
+            or any(type(x)!=int or x<0 for x in (*cold,*warm,private))):
+        raise ValueError('expected two traffic counters and a registered release offset')
+    traversals=offset*2+(4-offset)
+    return dict(traversals=traversals,file_h2d=[c+(traversals-1)*w+private for c,w in zip(cold,warm,strict=True)])
+
+
 def issued_rows(step,width):
     if type(step)!=int or step not in range(4) or width!=16+step:
         raise ValueError('expected original growing full-history shapes')

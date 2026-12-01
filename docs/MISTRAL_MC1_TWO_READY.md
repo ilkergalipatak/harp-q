@@ -74,3 +74,14 @@ fixed offset 2 only if modeled reductions in both requested file and H2D
 payload are at least 10% at both caps. No selecting a better release
 offset. Require an actual two-message parent/child exchange and physical
 verification before reporting results for late arrivals.
+
+**Traffic replay passed; late GPU run not yet performed.** All four physically
+observed endpoints were reproduced exactly. At offset 2 the four warm
+traversals saved by simultaneous sharing become two. Conditional on
+both original trajectories staying exact, estimated pair file reads are
+24,330,158,080 B at 2 GiB and 15,439,544,320 B at 4 GiB (−21.91% /
+−17.48% versus serial); H2D is 25,858,719,744 B (−22.44%) at both.
+The first request may wait while the second catches up. The replay
+contains no actual release, latency or throughput measurements.
+`scripts/screen_mc1_delay.py PANEL_ROOT DOWN` first re-audits all four
+physical workers; the five-offset output is byte-identical on both hosts.
