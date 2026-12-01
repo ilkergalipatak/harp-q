@@ -10,16 +10,14 @@ from audit_marian_wmt_teacher import PANEL
 from budget_scope import cgroup, read_bytes
 from harpq.integrity import sha256_file
 from harpq.marian_band_cache import receipt
-from harpq.marian_full_stream import ME1, WMT_VIEW, blind_sources
+from harpq.marian_full_stream import ME1, META, WMT_VIEW, blind_sources
+from harpq.marian_encoder_host import host_schedule
 from harpq.marian_generate import cap, free_decode
 from harpq.marian_translation_clock import schedule
 from marian_encoder_stage import checksum
 from marian_full_stream import blocks, setup
 
-META='3e0bdd57e32e73b39ea61167d4698396c5b09cd785b5e76b0d4aba6046233332'
-
-
-def sentence(src,net,projs,cfg,a,m,crc,stream):
+def sentence(src,net,projs,cfg,a,m,crc,stream,tier=None):
     import torch
     reads=[];stamps=[];kv=None;enc=net.model.encoder
     before=read_bytes()
@@ -27,7 +25,7 @@ def sentence(src,net,projs,cfg,a,m,crc,stream):
     for p in projs:p.tags.reset()
     x=torch.tensor([src],device='cuda')
     if stream:
-        with blocks(enc,cfg,a.me1,m,crc,reads) as arena:
+        with blocks(enc,cfg,a.me1,m,crc,reads,tier) as arena:
             encoded=enc(input_ids=x)
     else:encoded=enc(input_ids=x)
     split=len(reads)
@@ -48,7 +46,9 @@ def sentence(src,net,projs,cfg,a,m,crc,stream):
     bands=bytes(p.rows[t][1] for t in range(len(ids)) for p in projs)
     packet=receipt(bands,(p.events[t] for t in range(len(ids)) for p in projs))
     for p in projs:p.events.clear();p.rows.clear()
-    return dict(ids=ids,capped=capped,bands=bands.hex(),**packet,blocks=reads[:split],
+    extra={}
+    if tier is not None:extra['host']=tier.events;tier.events=[]
+    return dict(**extra,ids=ids,capped=capped,bands=bands.hex(),**packet,blocks=reads[:split],
                 target_reads=reads[split:],begin=begin,emissions=stamps,guest=guest)
 
 
@@ -61,24 +61,36 @@ def run(a):
     view=read(a.wmt,WMT_VIEW);inputs=blind_sources(view['rows'])
     require(view['panel']==PANEL and sha256_file(config)==seal['config'],'unregistered model/panel')
     cfg=MarianConfig.from_json_file(config);cfg._attn_implementation='eager'
-    crc=checksum(a.lib);mode,order=schedule(a.period,len(inputs))
+    crc=checksum(a.lib);tier=None;extra={}
+    if getattr(a,'host_tier',False):
+        from cap_marian_full_stream import enforce,host_tier
+        from harpq.marian_capacity import validate_admission
+        policy,order=host_schedule(a.period,len(inputs));mode='stream'
+    else:mode,order=schedule(a.period,len(inputs))
     require(mode==a.mode,'incorrect period')
     with wsl.gpu_lock(GPU),torch.inference_mode():
         idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
         torch.use_deterministic_algorithms(True);torch.set_num_threads(2)
         torch.backends.cuda.matmul.allow_tf32=torch.backends.cudnn.allow_tf32=False
         require(torch.cuda.memory_allocated()==0,'not a fresh worker')
+        if getattr(a,'host_tier',False):proof,initial=enforce(torch,336<<20)
         torch.cuda.reset_peak_memory_stats();torch.cuda.synchronize();start=time.monotonic_ns()
         net,projs,tied,unpack=setup(a,mode,meta,seal,cfg)
+        if getattr(a,'host_tier',False):tier,retained=host_tier(torch,policy)
         torch.cuda.synchronize();ready=time.monotonic_ns();rows=[]
         for j,i in enumerate(order):
-            r=sentence(inputs[i],net,projs,cfg,a,m,crc,mode=='stream')
+            r=sentence(inputs[i],net,projs,cfg,a,m,crc,mode=='stream',tier)
             rows.append(dict(id=view['rows'][i]['id'],**r))
             if (j+1)%32==0:print('period',a.period,'visits',j+1,'/',len(order),file=sys.stderr,flush=True)
         end=time.monotonic_ns();peak=torch.cuda.max_memory_allocated();reserved=torch.cuda.max_memory_reserved()
+        if tier is not None:
+            proof.update(error=None,at='complete',free_after=torch.cuda.mem_get_info(0)[0],peak=peak,reserved=reserved,
+                         run_ooms=torch.cuda.memory_stats()['num_ooms']-initial)
+            validate_admission(proof,336<<20,len(rows),len(order))
+            extra=dict(proof=proof,retained=retained,policy=policy,arenas=tier.arenas)
     events=dict(l.split() for l in (cg/'memory.events').read_text().splitlines())
     require(events['oom']==events['oom_kill']=='0','OOM')
-    return dict(mode=mode,period=a.period,view=WMT_VIEW,meta=META,me1=ME1,vocab=tied,
+    return dict(**extra,mode=mode,period=a.period,view=WMT_VIEW,meta=META,me1=ME1,vocab=tied,
                 boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),scope=cg.name,
                 gpu=GPU,idle=idle,start=start,ready=ready,end=end,rows=rows,unpack_calls=unpack.calls,
                 torch=torch.__version__,cuda=torch.version.cuda,host_peak=int((cg/'memory.peak').read_text()),
@@ -88,4 +100,5 @@ def run(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('resident','stream'))
     for k in ('six','me1','out','lib','unpack','wmt'):p.add_argument(k,type=Path)
-    p.add_argument('period',type=int);print(json.dumps(run(p.parse_args()),sort_keys=True,allow_nan=False))
+    p.add_argument('period',type=int);p.add_argument('--host-tier',action='store_true')
+    print(json.dumps(run(p.parse_args()),sort_keys=True,allow_nan=False))

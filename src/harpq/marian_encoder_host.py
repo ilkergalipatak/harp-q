@@ -3,6 +3,16 @@
 POLICIES=('zero','lru','bypass')
 
 
+def host_schedule(period,n):
+    if type(period)!=int or period not in range(6) or n<2:raise ValueError('invalid host period')
+    return (POLICIES+POLICIES[::-1])[period],[0,1,*(range(n) if period<3 else reversed(range(n)))]
+
+
+def ttft_pass(comparisons):
+    return len(comparisons)==2 and all(len(x['round_ratios'])==2 and max(x['round_ratios'])<=.9
+        and x['ratio_ci95'][1]<1 and x['candidate']['p95_ms']<=x['control']['p95_ms'] for x in comparisons)
+
+
 class HostRecords:
     """Private slots for one immutable manifest. Never return unauthenticated bytes."""
     def __init__(self,policy,slots):

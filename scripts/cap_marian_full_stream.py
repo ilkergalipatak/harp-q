@@ -8,12 +8,11 @@ import time
 from audit_marian_bands import GPU, SEAL, read, require
 from audit_marian_wmt_teacher import PANEL
 from budget_scope import cgroup
-from clock_marian_full_stream import META
 from harpq.integrity import sha256_file
 from harpq.marian_capacity import cap_schedule, fingerprint, validate_admission
 from harpq.marian_encoder_host import HostRecords, POLICIES, visit_pattern
 from harpq.marian_encoder_stream import layout, shapes
-from harpq.marian_full_stream import ME1, WMT_VIEW, blind_sources
+from harpq.marian_full_stream import ME1, META, WMT_VIEW, blind_sources
 from marian_encoder_stage import checksum
 from marian_full_stream import setup, translate
 

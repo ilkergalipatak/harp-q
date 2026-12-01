@@ -4,6 +4,7 @@ from .marian_encoder_stream import decision as full_decision, layout, shapes
 from .marian_generate import validate_row
 
 ME1 = '4fefd4e7115561cbb4cd0bc532913516ccf38f24b87468663c61c32b71bd26f0'
+META = '3e0bdd57e32e73b39ea61167d4698396c5b09cd785b5e76b0d4aba6046233332'
 WMT_VIEW = 'f7cd7ed508850d7ea032d4f46142778ff8733bcdb0fcb55d591b8e9097dfa606'
 UNPACK = 'dd0d968a4c367412fbbef81014495e8f70e65797c37a8de798167e657e4271aa'
 TIES = ('model.shared.weight','model.encoder.embed_tokens.weight',

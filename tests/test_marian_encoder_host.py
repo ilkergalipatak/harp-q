@@ -1,8 +1,17 @@
 import unittest
-from harpq.marian_encoder_host import screen, HostRecords, visit_pattern
+from harpq.marian_encoder_host import screen, HostRecords, visit_pattern, host_schedule, ttft_pass
 
 
 class EncoderHost(unittest.TestCase):
+    def test_clock_has_warm_host_tags_and_counterbalanced_roles(self):
+        arms=[host_schedule(i,4) for i in range(6)]
+        self.assertEqual([a for a,_ in arms],['zero','lru','bypass','bypass','lru','zero'])
+        self.assertEqual(arms[-1][1],[0,1,3,2,1,0])
+        self.assertEqual(arms[2][1],[0,1,0,1,2,3])
+        good=dict(round_ratios=[.89,.88],ratio_ci95=[.86,.94],candidate={'p95_ms':45},control={'p95_ms':50})
+        self.assertTrue(ttft_pass([good,good]))
+        for change in [dict(round_ratios=[.91,.87]),dict(ratio_ci95=[.7,1]),dict(candidate={'p95_ms':51})]:
+            self.assertFalse(ttft_pass([good,{**good,**change}]))
     def test_reads_selected_slots_on_demand_and_authenticates_hits(self):
         for policy in ('zero','lru','bypass'):
             slots=[bytearray(1) for _ in range(0 if policy=='zero' else 3)]

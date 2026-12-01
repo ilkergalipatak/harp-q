@@ -24,6 +24,15 @@ class FullTranslation(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 inspect_case(self.row, {**self.flow,**change},[123,0],True)
 
+    def test_confirmed_ram_hit_removes_file_bytes_but_not_device_upload(self):
+        blocks=[list(v) for v in self.blocks];blocks[2][1]=0
+        flow={**self.flow,'encode':blocks,'guest_encode':sum(x[1] for x in blocks)}
+        inspect_case(self.row,flow,[123,0],True,ram_hits=(2,))
+        for hits in [(),(1,),(2,2),(2,7)]:
+            with self.assertRaises(ValueError):inspect_case(self.row,flow,[123,0],True,ram_hits=hits)
+        blocks[2][2]=0
+        with self.assertRaises(ValueError):inspect_case(self.row,flow,[123,0],True,ram_hits=(2,))
+
     def test_independent_decoder_receipt_and_scores(self):
         for change in [dict(scores=[]),dict(ranges_sha='01'*32),dict(sources='02'*6),
                        dict(file_h2d=[0,0]),dict(kv_steps=0),dict(capped=True)]:
