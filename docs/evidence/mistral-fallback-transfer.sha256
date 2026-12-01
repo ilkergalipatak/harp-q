@@ -1,0 +1,7 @@
+40fd753e4732a99081d2ff58ba2552c3a3783bcb97024db77168d34b108b4be8  down-fallback-v1/dev-transfer-v1/worker.tgz
+dd20dca50d9f42a2b1e69c25d62f50c7d300d447a7250cbf163c1c8afb997c68  down-fallback-v1/dev-transfer-v1/launch.sh
+c8e0693e481919e266b388ee333b1ee670e1021df4e72429f604ff9a81dc123c  down-fallback-v1/dev-transfer-v1/verified.json
+b1ade847f5bd8514987453a31d12e55de6c31feff7d2edd7d3327061478e9948  down-fallback-v1/dev-transfer-v1/runs/ordinary-0/result.json
+92be710e358abed99a4691f460d52fb136656da7ddb5f5f6770931704010075d  down-fallback-v1/dev-transfer-v1/runs/ordinary-1/result.json
+741427ecbf55605a5fa6f06efd158bb13568992c2186c0624ca2aa915989f26d  down-fallback-v1/dev-transfer-v1/runs/learned-0/result.json
+14b782290d14cce61fe5b4c3fb08209a8ed8ebfb49d3d85a07bb14cbcd760e32  down-fallback-v1/dev-transfer-v1/runs/learned-1/result.json

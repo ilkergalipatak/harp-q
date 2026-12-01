@@ -84,6 +84,13 @@ mean still +17.52% to +22.75% vs full upper. All 6,912,000 logits equal
 the respective donor bits at the same byte bills. Mac replay is exact.
 Use `full-history-v1/decode-queue-v1/verified.json`. Keep the 67-document
 reserve unmounted. No new downloads.
+The [frozen missing-tail transfer](MISTRAL_FALLBACK_TRANSFER.md) passed
+both development criteria on 64 disjoint-from-fit windows: suffix PPL
+−0.438% vs ordinary (upper −0.301%); +0.212% vs same-ID Q4_K_M
+(upper +0.940%, within +1%, not superior). All 4,096 targets per arm
+reconciled. WSL `down-fallback-v1/dev-transfer-v1/verified.json`, Mac
+replay byte-identical. Do not treat this numerical oracle as real KV
+serving or an independent test. Do not retune on these windows.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:
 mean +1.545% relative PPL / upper +3.070%; Shakespeare: +0.302% /

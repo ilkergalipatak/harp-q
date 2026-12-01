@@ -115,7 +115,7 @@ def run(a):
 
 
 @torch.inference_mode()
-def forward(a,ids,cg,idle,factory=Trade):
+def forward(a,ids,cg,idle,factory=Trade,*,attach=attach_model):
     """Evaluate a previously authenticated fit. Panel admission is owned by each caller."""
     m=read(a.packs/'manifest.json',MANIFEST);idx=m['matrices'];dw=read(a.mc1/'manifest.json',PACK)
     if (m['format']!='HQRA0001' or set(idx)!=names(True)[0] or sha256_file(a.crc)!=CRC or
@@ -127,7 +127,7 @@ def forward(a,ids,cg,idle,factory=Trade):
     with np.load(BytesIO(bound_bytes(a.maps,MAP,2<<20)),allow_pickle=False) as maps:
         for i,(p,s) in enumerate(zip(maps['p'],maps['s'],strict=True)):
             layout(p,s,14336,924);e.maps[i]=p.copy()
-    net,state,order,_,_=attach_model(a.model,idx,e);state.prefix=a.arm
+    net,state,order,_,_=attach(a.model,idx,e);state.prefix=a.arm
     y=net(input_ids=torch.from_numpy(ids[:,:64].copy()).cuda(),use_cache=False)
     if (state.names!=order or len(order)!=224 or len(e.routes)!=64 or e.gate is not None or
         y.past_key_values is not None or y.logits.shape!=(32,64,32000) or e.read!=5880938496):
