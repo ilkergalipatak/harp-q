@@ -415,3 +415,35 @@ outside READY→token. Compare paired TTFT, subsequent token intervals
 when present, and READY→last token, plus prefill/decode bytes separately.
 Report every row and wins per source and cap (four prompts each), not a
 pooled p95 or a claim that the two policies have the same quality.
+
+### Eight-prompt replication: qualification, not timing
+
+Run the same `launch_qcompact.py down-free4` command in a new study
+directory, using `--mc1-quarters` in place of the midpoint/selector
+options. The driver launches 48 serial WSL GPU-0 scopes: for each prompt
+and each selector, one independent 4 GiB dense reference recomputes the
+full causal history at each emission, then two streamed workers at 2/4
+GiB use live CUDA KV and load the selected weight packets. The audit
+compares against the dense logits and ordered ranks *as issued*, not
+against a later recomputation of an earlier position. It reconstructs
+extent requests and file/H2D payloads at each phase, accounting for a
+single verified optional bundle, before checking the observed queues.
+
+First frozen checkpoint: WikiText row 64, six scopes. All four physical
+workers generated four tokens, with zero greedy, set or rank differences
+against their own issued reference. Max absolute logit error: fixed
+0.00011349, dynamic 0.00002626 at both caps. In each cap, fixed saved
+885 MiB of file and submitted H2D payload at prefill (480 optional hits),
+and saved **zero** payload on all three later steps. Decode read requests:
+fixed 526/526/526, dynamic 1,254/1,226/1,366. No wall-clock claim.
+Mac reproduced the WSL six-scope report byte for byte. [Checksums](evidence/mistral-mc1-quarter.sha256).
+
+To verify, index `worker.tgz` and the four JSON receipts (`result`,
+`stream`, `scope-start`, `scope-end`) per finished registered scope
+using `sha256sum`. Keep the `own.npz` and oracle `issued.npz` files next
+to their receipts. Run `scripts/audit_mc1_quarter.py ROOT MIDROOT CONFIRM
+LANG RECEIPTS_SHA`, with `--through 6` **only** for that prefix snapshot.
+A prefix report deliberately has no clock eligibility. The complete
+report checks all 48 scopes; timing a prompt/cap requires both policy
+gates and bit-identical physical scores and ranks across caps per policy.
+Any excluded prompt/cap stays in the reported denominator.

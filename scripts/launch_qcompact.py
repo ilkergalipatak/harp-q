@@ -57,6 +57,22 @@ def launch(a):
     mid=getattr(a,'mc1_midpoint',False)
     selector=getattr(a,'mc1_selector',None)
     selector_clock=getattr(a,'mc1_selector_clock',None)
+    quarters=getattr(a,'mc1_quarters',False)
+    if quarters:
+        from harpq.mc1_quarter import cases,files
+        from harpq.layer_replay import verify_replication_env
+        from harpq.mc1_physical_selector import QUALITY as SELECT_QUALITY
+        if (not down or not downroot or not a.quality_panels or any((mid,selector,selector_clock,
+                a.two_ready,live,downrank,a.delay_second,a.mixed_position))):
+            raise ValueError('separate eight-prompt MC1 qualification only')
+        verify_replication_env(os.environ)
+        external=downroot/'static-mc1-v1/external-v1'
+        legacy=json.loads(bound_bytes(external/'physical-v1/verified.json',
+            'dfc2451b373c92e2715c8a8ae3f5abfefd44bafae31475c8a7df64369ebe9e3a',65536))
+        if not (legacy['qualified'] and json.loads(bound_bytes(external/'verified.json',SELECT_QUALITY,65536))['quality_gate']):
+            raise ValueError('unqualified selector weights')
+        quarter_prompts=files(*a.quality_panels)
+        quarter_jobs={t:(row,key,arm,role) for t,g,row,key,arm,role in cases()}
     if selector or selector_clock:
         from harpq.mc1_physical_selector import QUALITY as SELECT_QUALITY, SCREEN, policy
         from harpq.layer_replay import verify_replication_env
@@ -235,7 +251,13 @@ def launch(a):
               enumerate((arms,arms[::-1])) for path in order]
     else:jobs=[(*v,None) for v in jobs]
     if selector_clock:jobs=[(tag,'small','scan',0,'row') for tag in clock_cases]
+    if quarters:
+        jobs=[(t,None,None,0,None) if role=='oracle' else (t,'small','scan',0,'row')
+              for t,(_,_,_,role) in quarter_jobs.items()]
     for tag,b,m,j,placement in jobs:
+        if quarters:
+            qrow,qkey,arm,role=quarter_jobs[tag]
+            selector=(arm if role=='physical' else ('fixed-reload' if arm=='fixed-retain' else None))
         if selector_clock:selector=clock_cases[tag]
         if selector and selector!='fixed-reload' and b is None:continue
         if live and b is not None:continue
@@ -353,10 +375,11 @@ def launch(a):
                 from harpq.micro_generation import registered_prompt
                 if down:
                     from harpq.micro_teacher import first_row
-                    prompt=mid_pair[key] if mid else first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
+                    if quarters:prompt=quarter_prompts[qkey,qrow]
+                    else:prompt=mid_pair[key] if mid else first_row(a.quality_panels[("wiki","play").index(key)],key)[:16]
                     argv+=(['--mc1-down'] if b is None else ['--mc1-down-kernel',downlib,'--layer-prefill'])
                     if downrank:argv+=['--mc1-rank-witness']
-                    if live or (mid and b is None):argv+=['--mc1-live-rows']
+                    if live or ((mid or quarters) and b is None):argv+=['--mc1-live-rows']
                     if selector:argv+=['--mc1-selector',selector]
                 else:
                     prompt=(registered_prompt(a.quality_panels[("wiki","play").index(key)],key)
@@ -394,6 +417,7 @@ if __name__=="__main__":
     p.add_argument("--mc1-rank-witness",action='store_true')
     p.add_argument("--mc1-live-rows",action='store_true')
     p.add_argument("--mc1-midpoint",action='store_true')
+    p.add_argument("--mc1-quarters",action='store_true',help='separate eight-prompt selector qualification, no clocks')
     p.add_argument("--mc1-selector",choices=('fixed-reload','fixed-retain','dynamic-retain'))
     p.add_argument("--mc1-selector-clock",metavar='QUALIFICATION_SHA256')
     p.add_argument("--quality-panels",nargs=2,type=Path,metavar=("WIKI_IDS","PLAY_IDS"))

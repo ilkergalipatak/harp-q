@@ -62,7 +62,12 @@ of equivalence. Mac replayed both reports bit for bit. See the
 [phase receipts](evidence/mistral-mc1-phase.sha256); WSL child directories
 `static-mc1-v1/phase16-v1` and `cross-v1` inside it. Next: qualify
 the two **pure** selectors on eight predeclared clock prompts at 2/4 GiB
-before timing; no hybrid cutoff search.
+before timing; no hybrid cutoff search. The new WSL study is
+`static-mc1-v1/external-v1/physical-v1/quarters-v1`. Its first six
+completed scopes (WikiText row 64) matched their references at both
+caps, independently replayed on Mac. Check the existing launcher and
+scope receipts rather than launching a second copy. Partial reports
+do not admit clocks. [Quarter-study ledger](evidence/mistral-mc1-quarter.sha256).
 The [Marian new-segment study](MARIAN_UNSEEN_STATIC.md) on 256 further
 sources (59 shared documents, 12,851 targets) passed numerical and I/O
 admission. Dynamic vs folded reproduced the target NLL gain but **not**
