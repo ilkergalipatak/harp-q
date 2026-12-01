@@ -30,6 +30,15 @@ class LayerReplayTests(unittest.TestCase):
 
 
 class ReplicationAdmission(unittest.TestCase):
+    def test_marian_two_thread_environment_cannot_launch_a_mistral_replication(self):
+        from harpq.layer_replay import verify_replication_env
+        env=dict(OMP_NUM_THREADS='8',MKL_NUM_THREADS='8',OPENBLAS_NUM_THREADS='1',
+                 CUBLAS_WORKSPACE_CONFIG=':4096:8')
+        verify_replication_env(env)
+        for changed in [dict(env,OMP_NUM_THREADS='2'),dict(env,MKL_NUM_THREADS='2'),
+                        dict(env,OPENBLAS_NUM_THREADS='8'),dict(env,CUBLAS_WORKSPACE_CONFIG='')]:
+            with self.assertRaises(ValueError):verify_replication_env(changed)
+
     def test_eight_named_origins_in_original_order_without_oracle_jobs(self):
         self.assertEqual(replication_jobs(),[('wiki',64),('play',64),('play',192),('wiki',192),
                                              ('wiki',320),('play',320),('play',448),('wiki',448)])

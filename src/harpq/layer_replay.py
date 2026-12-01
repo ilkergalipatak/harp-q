@@ -1,4 +1,11 @@
 """Layer-local compact placement and replay validation for one known 64-ID history."""
+def verify_replication_env(env):
+    expected={'OMP_NUM_THREADS':'8','MKL_NUM_THREADS':'8','OPENBLAS_NUM_THREADS':'1',
+              'CUBLAS_WORKSPACE_CONFIG':':4096:8'}
+    if not all(env.get(k)==v for k,v in expected.items()):
+        raise ValueError('Mistral replication requires OMP/MKL 8, OpenBLAS 1, cuBLAS :4096:8 before launch')
+
+
 def replication_jobs():
     from .micro_teacher import sentinel_jobs
     return [(k,row) for k,row,role in sentinel_jobs() if role=='physical']

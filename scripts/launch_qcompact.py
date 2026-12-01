@@ -22,7 +22,8 @@ def launch(a):
     qual=getattr(a,'qualified_layer_replay',None)
     if bool(qual)!=(replay and sentinels):raise ValueError('eight replay histories require the qualified six-scope report')
     if qual:
-        from harpq.layer_replay import require_exact_qualification
+        from harpq.layer_replay import require_exact_qualification,verify_replication_env
+        verify_replication_env(os.environ)
         require_exact_qualification(json.loads(bound_bytes(Path(qual[0]),qual[1],131072)))
     if replay and block:raise ValueError('exclusive teacher schedules')
     if (block or replay) and (not teacher or prefix_only or witness or clamp or block and sentinels):
