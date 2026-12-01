@@ -29,3 +29,15 @@ def repack(body,masks,*,inverse=False):
     if b.ndim!=2 or not len(b) or b.shape[1]!=len(p) or b.dtype!=np.uint8:
         raise ValueError('expected complete rows of packed two-bit quads')
     return np.ascontiguousarray(b[:,np.argsort(p) if inverse else p])
+
+
+def inspect_bank(raw):
+    """Verify on-wire little-endian masks without relying on NumPy's permutation."""
+    from struct import iter_unpack
+    size=32*112*4
+    if len(raw)!=16384 or any(raw[size:]):raise ValueError('invalid aligned table')
+    changed=moved=0
+    for (word,) in iter_unpack('<I',raw[:size]):
+        if word.bit_count()!=16:raise ValueError('non-bisecting mask')
+        changed+=word!=0xffff;moved+=(word>>16).bit_count()
+    return changed,moved

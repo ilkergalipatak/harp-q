@@ -53,8 +53,13 @@ complete: all 2,048 donor losses reproduced exactly. On suffix targets,
 restoring omitted columns alone lowered PPL 0.799% [0.529%, 1.084%];
 selected-only was unresolved; all MC1 upper levels lowered it 0.697%
 but would cost 224 MiB extra optional bodies/position before reuse.
-Do not rerun these or treat them as serving results. Next test changing
-which four-channel groups share a physical leaf at unchanged leaf quota.
+Do not rerun these or treat them as serving results. The [fixed-quota
+quad layout](MISTRAL_DOWN_QUAD_LAYOUT.md) regrouped four-channel units
+without changing their codes. Fit replay and real tail round-trip passed;
+on a distinct fit the suffix PPL change was −0.154% [−0.510%, +0.217%]
+versus identity. Primary unresolved: stop this layout, no clocks. Next
+ask whether the *missing-tail fallback value*, with selected weights
+unchanged, has transferable weight-only correction signal.
 Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:

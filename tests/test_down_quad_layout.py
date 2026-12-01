@@ -23,3 +23,11 @@ class DownQuadLayout(unittest.TestCase):
         np.testing.assert_array_equal(digits(packed),digits(b)[:,order(m)])
         np.testing.assert_array_equal(repack(packed,m,inverse=True),b)
         with self.assertRaises(ValueError):repack(b[:,:-1],m)
+
+    def test_whole_bank_checks_payload_and_padding_and_counts_moved_quads(self):
+        from harpq.down_quad_layout import inspect_bank
+        m=np.full((32,112),0xffff,dtype='<u4');m[0,0]=0x1fffe
+        raw=m.tobytes()+bytes(2048)
+        self.assertEqual(inspect_bank(raw),(1,1))
+        for bad in (raw[:-1],raw[:-1]+b'x',bytes(len(raw))):
+            with self.assertRaises(ValueError):inspect_bank(bad)
