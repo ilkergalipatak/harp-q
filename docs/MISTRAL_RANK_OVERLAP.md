@@ -40,7 +40,10 @@ warm file/H2D bill matched their pinned same-arm controls byte for byte.
 | E F Q | 2439.1 / 2691.3 | 2094.6 / 2121.7 | 2092.1 / 2161.8 | −14.13% / −21.17% |
 | F Q E | 2445.7 / 2695.4 | 2117.3 / 2159.1 | 2100.3 / 2181.9 | −13.43% / −19.90% |
 
-The registered 5% internal gate passed in all three orders. Early was
+The registered 5% internal gate passed in all three orders. As a
+descriptive check, E was faster than Q at all 18 matched positions
+(6.45–23.26%); it was faster than F at only 5/18. These are six
+repeated inputs, not 18 independent prompts. Early was
 still **slower than full upper in mean** by 1.74%, 0.12%, 0.81%;
 p95 was mixed (+1.79%, −1.85%, −1.05%). This does not establish
 equivalence or superiority to full upper, an external engine, or on
@@ -121,3 +124,23 @@ and identical per-position file/H2D bills vs each archived ordinary-order
 worker; check every upper CQE and ticket, no host OOM and the existing
 device cap. The two development sessions qualify long-history behavior,
 **not** speed on new text: no matched long-history clocks in this test.
+
+Integration check completed on WSL GPU 0, source `afe1974`. The archived
+reference and integrated flag agreed bitwise on all 4,864,000 logits,
+up/down ranks, live-history inputs and packet bills; 188,081 completed
+selected body ranges and 3,328 current-activation tickets verified.
+All 3,328 tickets were ready when acquisition returned. Mac replay of all
+raw arrays and receipts reproduced the WSL report byte-for-byte. No
+new language, equivalence or speed conclusion on these two long rows.
+
+The first attempted fit worker stopped **before any GPU forward**:
+Windows `nvidia-smi.exe` failed when inheriting the 237-character WSL
+working directory, but the same query succeeded from the 229-character
+directory and from `/`, both outside and inside the isolated scope.
+Only the telemetry child cwd changed (`8200d4c`); both idle samples and
+CUDA UUID attestation were still mandatory. Failed log retained under
+`integrated-v1/fit`; completed evidence is under
+`integrated-v1/qualified`. No timings were retried or discarded from
+the nine-run speed trial. To replay, run `scripts/audit_integrated_down_rank.py
+OLD_DECODE_QUEUE_ROOT STREAM_TRANSFER_ROOT QUALIFIED_ROOT THREE_RESULT_SHAS`
+in fit, row-0, row-32 order. [Hashes](evidence/mistral-rank-handoff.sha256).

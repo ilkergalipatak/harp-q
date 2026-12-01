@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [early down-rank handoff](MISTRAL_RANK_OVERLAP.md) passed its fixed
+short-history speed gate: same requests and score bits, mean −13.43% to
+−15.99% and p95 −19.90% to −21.17% vs the original queue across three
+orders. Full-down-upper mean was still 0.12–1.74% faster relative to its
+own time. Both arms use a 2 GiB host cap; do not infer an external or
+two-budget win. The [projection clock](MISTRAL_PROJECTION_CLOCK.md)
+located the original gap in down calls; the [32-layer screen](MISTRAL_LAYER_COST_SCREEN.md)
+found no individual stock down layer faster at lower bytes in either order.
+Opt-in `--early-down-rank` does not select future weights or increase the
+GPU cap. Three integrated WSL runs matched 4,864,000 logits, actual bands
+and bytes against their own controls, including two different 48-step
+decode suffixes. All three studies replayed on Mac. Keep publication
+documents closed. Next: matched longer-history clocks and physical 4 GiB
+host admission; the forecast is not a real second-budget time. No live job.
 The [incremental Mistral transfer check](MISTRAL_FALLBACK_STREAM_TRANSFER.md)
 is complete: four full-model sessions, two preselected windows, 96 paired
 decode targets. The streamed effect reproduced the dense oracle (gap
