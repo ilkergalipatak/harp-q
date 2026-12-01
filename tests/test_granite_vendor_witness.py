@@ -7,6 +7,17 @@ from harpq.granite_vendor_witness import cases, compare
 
 
 class VendorWitnessTests(unittest.TestCase):
+    def test_operand_views_reject_wrong_width_and_tail(self):
+        from harpq.granite_vendor_witness import operands
+        size=16*(64+2*64+2+2*64)
+        raw=b'\x02'+np.arange(size,dtype='<u2').tobytes()
+        [(n,rep,q,k,g,v)]=list(operands(io.BytesIO(raw),[(2,4)]))
+        self.assertEqual((n,rep,q.shape,k.shape,g.shape,v.shape),
+                         (2,4,(1,16,1,64),(1,16,2,64),(1,16,1,2),(1,16,2,64)))
+        self.assertEqual(int(k.flat[0]),1024);self.assertEqual(int(v.flat[-1]),size-1)
+        for bad in (b'\x01'+raw[1:],raw[:-1],raw+b'!'):
+            with self.assertRaises(ValueError):list(operands(io.BytesIO(bad),[(2,4)]))
+
     def test_32_sentinel_cannot_hide_a_later_difference_or_an_omitted_case(self):
         from harpq.granite_vendor_witness import summarize_late
         rows=[dict(length=n,rep=r,qk=0,av=0) for n,r in cases(late64=True)]

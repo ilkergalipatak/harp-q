@@ -38,3 +38,17 @@ def summarize_late(rows):
     by={str(n):{k:sum(r[k] for r in rows if r["length"]==n) for k in ("qk","av")} for n in range(32,65)}
     return dict(cases=len(rows),outputs=sum(16*(n+64) for n,_ in panel),discrepancies=by,
                 sentinel_exact=not any(by["32"].values()),products_pass=not any(any(v.values()) for v in by.values()))
+
+
+def operands(stream, panel):
+    """Read packed BF16 words without changing their order or signed zeros."""
+    for n,rep in panel:
+        if stream.read(1)!=bytes([n]):raise ValueError("wrong operand width")
+        arrays=[]
+        for shape in ((1,16,1,64),(1,16,n,64),(1,16,1,n),(1,16,n,64)):
+            size=int(np.prod(shape))*2
+            raw=stream.read(size)
+            if len(raw)!=size:raise ValueError("short operand")
+            arrays.append(np.frombuffer(raw,"<u2").reshape(shape))
+        yield n,rep,*arrays
+    if stream.read(1):raise ValueError("trailing operand")
