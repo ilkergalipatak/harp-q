@@ -19,6 +19,15 @@ genel kalite veya hız kanıtı değil. Diğer projeksiyon yükleri dosya
 baytlarının %98,22'si olduğundan yalnız seçili ek sayfaları önbelleğe
 almanın bu iki iş yükünde giderebileceği okuma miktarı sınırlı.
 
+**Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
+makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik
+panel ile daha önceki QLang paneli birlikte aynı test dosyasındaki 60
+makalenin tamamına dokunmuş. Aynı dosyadan yeni token pencereleri seçmek
+makale düzeyinde bağımsız doğrulama sağlamaz. Yeni makalelere genelleme
+iddiası için bu dosya dışından, önceden dondurulmuş bir belge kümesi
+gerekir. Bu denetim kabul eşiğini veya seçilen istemleri değiştirmedi.
+[Belge sınırları ve yeniden sayım](MISTRAL_MC1_DECODE_HISTORY.md#which-wikitext-articles-do-these-histories-cover)
+
 Granite için [tam modelde yeni dosya yerleşimi](GRANITE_FLAT_CONTROL.md#result-same-full-model-outputs-134-fewer-expert-file-bytes)
 iki istem paneli ve iki bellek bütçesinde aynı kuantize çıktıyla decode
 başına uzman dosyası okumasını %13,42–13,43 azalttı. Başarılı okuma sayısı,

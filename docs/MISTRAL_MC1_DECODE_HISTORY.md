@@ -163,3 +163,43 @@ The 48 floating fields of the Mac and WSL baseline reports agreed to
 2.23e−16 absolute; see [evidence](evidence/mistral-mc1-decode-history.sha256).
 The one-shot WSL CPU worker waits on the real panel supervisor before
 publishing `history-shape-v2/final.json`; a missing report is not a verdict.
+
+### Which WikiText articles do these histories cover?
+
+The 32 selected WikiText histories cover **27 articles**, and every one
+also occurs among the remaining 480 histories of the earlier panel. None of
+the 32 histories or their 48-target suffixes crosses an article boundary.
+The eight bootstrap groups are not eight disjoint sets of articles:
+article 23 occurs in groups 2 and 3, and article 38 in groups 5 and 6
+(all indices zero-based). The frozen quality rule is unchanged; its
+interval is conditional on this panel, not an estimate for unseen articles.
+
+The 512-window panel covers **59 of 60** articles; four windows straddle
+boundaries. Its sole untouched article is 46, with token interval
+`[284917, 286845)`. The earlier QLang panel's WikiText row 54 occupies
+`[285268, 285333)`, entirely within it. A separate WSL check matched
+all 64 prior rows to the same raw source and authenticated the prior seal
+against the 512-window freeze. Together the two panels have therefore
+already touched **all 60 articles in this test file**. A new offset could
+still give disjoint tokens, but cannot give a new article relative to
+these evaluations. For an article-held-out publication test, freeze
+documents outside this file before tuning or scoring. This finding says
+nothing about model pretraining or the document boundaries of Shakespeare.
+
+The outcome-blind WSL worker used no GPU, weights or logits. It verified
+the [pinned raw test file](https://huggingface.co/datasets/Salesforce/wikitext/commit/8aaa8b27d493dba10b8553290236799e6dc57829),
+all four tokenizer files and every ID of all 512 windows. It identified
+60 distinct top-level headings flanked by blank rows, consistent with the
+[publishers' count](https://www.salesforce.com/blog/the-wikitext-long-term-dependency-language-modeling-dataset/).
+Two equation fragments resemble headings but lack the blank-line boundaries.
+For each heading, re-encoding the preceding raw text gave exactly the same
+token cut as the full text's character offsets. Mac reproduced the WSL
+summary byte-for-byte and independently intersected the document and
+window intervals. No text, titles or scores are needed for geometry replay:
+
+```sh
+PYTHONPATH=src python scripts/audit_mc1_wiki_documents.py audit \
+  docs/evidence/mistral-mc1-wikitext-boundaries.json \
+  2a5601853e4c0757a5a23b9cbfb2a2da3e06edc82c4059e53016e724b86b5cd7 \
+  "$CONFIRM/panels/seal.json"
+```
