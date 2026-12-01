@@ -80,6 +80,17 @@ def pilot_summary(rows):
                 delta_nll=delta,relative_ppl_pct=100*math.expm1(delta),max_dense_drift=error,faithful=error<=1e-4)
 
 
+def window_policy_floor(dynamic,fixed,external):
+    d,f,q=(np.asarray(v,dtype='f8') for v in (dynamic,fixed,external))
+    if any(v.shape!=(64,) or not np.isfinite(v).all() or v.min()<0 for v in (d,f,q)):
+        raise ValueError('need three complete matched 64-window loss vectors')
+    floor=forecast(np.minimum(d,f)-q)
+    margin=math.log1p(.01)-floor['physical_upper_nll_range'][0]
+    return dict(dynamic=forecast(d-q),fixed=forecast(f-q),oracle=floor,
+                strict_dynamic_fixed_ties=[int(v.sum()) for v in (d<f,f<d,d==f)],
+                optimistic_margin_nats=margin,decision='ruled_out' if margin<0 else 'not_ruled_out')
+
+
 def token_detail(delta,same):
     d=np.asarray(delta,dtype='f8');s=np.asarray(same)
     if d.shape!=(256,) or not np.isfinite(d).all() or s.shape!=d.shape or s.dtype!=bool:
