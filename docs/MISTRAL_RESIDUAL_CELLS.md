@@ -44,6 +44,47 @@ error and signed error in magnitude for old and new, with counts and
 per-layer totals. The diagnostics are not activation-weighted or a proxy
 for the NLL gate, and cannot reopen it if it fails.
 
+**Primary development result: do not promote.** Windows/WSL2 GPU 0,
+4 GiB host cap, swap disabled, 64 WikiText-train windows, 4,096 targets.
+Both baseline arms reproduced their previous loss vectors and all 32
+rank receipts exactly. Each forward read 5,396,496,384 aligned logical
+pack bytes in the dense reference worker (not a physical decode bill).
+W2/W4 payloads were identical over all 3,584 up stripes, as were the
+four aligned stage sizes. All 32 full candidate file chains were read
+back; all four prefixes on the first stripe per matrix also matched
+independent NumPy decoding on GPU.
+
+| Selection | New minus old NLL (nat/target) | Relative PPL | One-sided 95% upper NLL | Window wins/ties/losses |
+|---|---:|---:|---:|---:|
+| Fixed: identical rows | +0.0012820 | +0.1283% | +0.0030132 | 28 / 0 / 36 |
+| Natural dynamic: identical quota | −0.0027834 | −0.2780% | −0.0003984 | 32 / 0 / 32 |
+
+The dynamic arm cleared its practical and statistical threshold, the
+fixed arm failed its direction requirement. No external data opened.
+This is not a latency benchmark or a general language-quality result.
+For reproduction: `scripts/build_mistral_cells.py` (build offline),
+`scripts/run_mistral_cells_wsl.sh` (one process per mode), then
+`scripts/audit_mistral_cells.py` using the [sealed receipts](evidence/mistral-residual-cells.sha256).
+
+**Full weight accounting.** MSE over all 1,879,048,192 original BF16 up
+weights fell from 1.43820e−8 to 7.32403e−9 at W6 and from 4.19995e−9
+to 4.45451e−10 at W8. The mean magnitude error (decoded minus original)
+went from −4.0363e−5 to −6.1660e−7 at W6. Reductions in squared
+reconstruction error by W4 anchor:
+
+| Anchor | Weights | W6 reduction | W8 reduction |
+|---|---:|---:|---:|
+| 0 | 313,189,983 | 82.13% | 97.90% |
+| 1–6 | 1,542,099,099 | 37.79% | 85.53% |
+| 7 | 23,759,110 | 59.11% | 83.53% |
+| All | 1,879,048,192 | 49.07% | 89.39% |
+
+Run `scripts/measure_mistral_cell_distortion.py` against the two original
+shards and both packs. Mac independently reaggregated all 32 sealed layer
+tables and reproduced the full GPU language decision byte-for-byte; it
+did not re-read the weights. The actual serving policy uses the W6 tail
+on selected up rows, **not** the W8 up tail.
+
 ### Cross the representations with the two natural page schedules
 
 The original development decision is negative (dynamic −0.278% relative
