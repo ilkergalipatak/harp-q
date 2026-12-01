@@ -35,8 +35,11 @@ def read(p,h,limit=1<<20):
 
 
 class Trade(Engine):
+    def physical_order(self,i,key):
+        return self.maps[i] if key=='up' else None
+
     def mask(self,i,key,x,k):
-        p=self.maps[i] if key=='up' else None
+        p=self.physical_order(i,key)
         width=32 if key=='up' else 64
         order=None if p is None else torch.from_numpy(p.astype('i8')).to(x.device)
         v=x if order is None else x.index_select(-1,order)
