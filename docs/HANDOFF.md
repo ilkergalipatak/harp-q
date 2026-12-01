@@ -13,9 +13,12 @@ relative PPL versus original but +2.663% versus Q4_K_M. All four physical
 histories qualified numerically at identical per-step file/H2D bytes.
 Do not rerun or count these as external confirmation. The
 [64-document transfer screen and physical spot checks](MISTRAL_DOCUMENT_RESERVE.md#wsl-run-and-recovery)
-were submitted on WSL GPU 0. Inspect the three named services and their
-outputs, not a fresh run. The 64-document quality report and the two-document
-physical evidence are separate; no result is inferred from a launch.
+ran on WSL GPU 0. The numerical screen is closed and independently replayed:
+fit vs original +0.095% PPL (upper +0.550%, fail); vs Q4_K_M −0.389%
+(upper +0.285%, +1% margin passes). Joint gate failed. Do not rerun,
+retune on these documents or promote this W4 fit. Track the separate
+physical spot job through its own verified report. The [fixed-W4 tail
+bound and group guard](MISTRAL_GATE_REACH.md) use weights only.
 Keep the 67-document reserve unmounted. No new downloads.
 The [complete matched-history Mistral panel](MISTRAL_MC1_DECODE_HISTORY.md)
 **failed the +1% external quality margin on both sources**. WikiText:

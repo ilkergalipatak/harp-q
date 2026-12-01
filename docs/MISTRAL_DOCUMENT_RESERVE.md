@@ -113,3 +113,29 @@ endpoint repeats. An additional read-only pass recomputed all 66 raw-logit
 hashes and input-wire hashes and checked the loader's 33/33 placement in
 each record. Both repeated histories produced bit-identical logits. This
 qualifies the **control only**, not the HARP-Q quality gate.
+
+## Result: Q4 tolerance passes; calibration superiority does not
+
+All three methods completed all 64 source documents and 3,072 matched
+decode targets. Roster and model-input hashes match the freeze. The WSL
+replay checked all 262,144 HARP-Q position/layer page lists, the recorded
+KV history lengths and Q4 rank-0 placement on one RTX 4090. Independent
+target NLL reductions differed by at most 7.32e−13 nat. A Mac replay of
+the 192 exported document means reproduced both bounds and the joint
+decision. These are matched-history quality measurements, not speeds.
+
+| Calibrated HARP-Q minus comparator | Mean paired NLL (nat) | Relative PPL | One-sided 95% upper (relative PPL) | Documents improved | Gate |
+|---|---:|---:|---:|---:|---|
+| Original MC1 | +0.000954 | +0.095% | +0.550% | 31/64 | Fail: upper must be <0% |
+| Resident llama.cpp Q4_K_M | −0.003897 | −0.389% | +0.285% | 35/64 | Pass: upper must be <1% |
+
+Descriptive suffix PPLs were 11.7488 original, 11.7600 calibrated and
+11.8060 Q4. The calibrated point estimate against Q4 is favorable, but
+its upper bound crosses zero: this is evidence of the registered
+**non-inferiority margin on this panel**, not superiority over Q4.
+The previously observed development improvement over original did not
+transfer. **Joint result: stop this W4 calibration as a promoted default;
+do not open the reserve or re-fit to the 64 screen documents.** This
+does not reject the just-in-time loading mechanism or establish
+equal-memory speed on any architecture. The two physical checks examine
+fidelity and traffic only and cannot reverse this decision.

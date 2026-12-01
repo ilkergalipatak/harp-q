@@ -35,6 +35,13 @@ Q4_K_M'ye göre PPL %2,663 daha yüksek. Bu sonuç Mistral için başarı
 ilanı değil. [Sıradaki 64 belgeli alan aktarımı sınaması](MISTRAL_DOCUMENT_RESERVE.md)
 ayrı tutulacak; 67 belgelik rezerv seçim veya ayar için kullanılmayacak.
 
+[64 farklı belgenin ardışık decode sınaması](MISTRAL_DOCUMENT_RESERVE.md#result-q4-tolerance-passes-calibration-superiority-does-not)
+tamamlandı: kalibre edilmiş Mistral, Q4_K_M'ye göre PPL −%0,389,
+tek yönlü %95 üst sınır +%0,285 ile bu panelde +%1 koşulunu geçti.
+Eski MC1'e göre +%0,095 (üst +%0,550): kalibrasyon üstünlüğü
+tekrarlanmadı, ortak kapı kapalı. Korumalı 67 belgeyi açmayın.
+Ram/VRAM eşitliğinde hız veya modeller arası genelleme iddiası yok.
+
 **Yayın için bağımsızlık sınırı:** WikiText'teki 32 decode istemi 27
 makaleye ait; bu 27 makalenin tamamı önceki panelde de var. 512 pencerelik
 panel ile daha önceki QLang paneli birlikte aynı test dosyasındaki 60

@@ -5,3 +5,6 @@
 fcf61058475756d56b9a8af785af9c684a109f3b71514b7b97a48b43325c333b  gate-scale-v1/document-spots-v1/legacy-replay.json
 ab04d16c1e13b26e61f61f7f6b387466286c779fe80c82fc111c52ce2abe7af0  gate-scale-v1/document-transfer-v1/q4/result.json
 0618d541e7a31d33d3a1dc30afc376590e6e5367b2c5482c7acb4662e0687aa2  gate-scale-v1/document-transfer-v1/control/result.json
+ea57e37d88aa74bde506837b6bc2f7f722d771f95ba6a7a863ea4407bf98dbea  gate-scale-v1/document-transfer-v1/fit/result.json
+7863b5e53072cf67d0bf1a7c715429812fd4cd489d7238aca918b92b74986bc6  gate-scale-v1/document-transfer-audit-v1/out/receipts.sha256
+747c0d20b86e2a5e3a23fe395a29e25644a732cded084eceef88133e217a35ca  gate-scale-v1/document-transfer-audit-v1/out/verified.json
