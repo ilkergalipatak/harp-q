@@ -1,7 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [matched 210 MiB full-Mistral serving clocks](MISTRAL_EQUAL_CACHE_CLOCK.md).
+Latest: [paired extent four-way Mistral clock](MISTRAL_PAIRED_EXTENT_CLOCK.md).
+Same 210 MiB packed cache and 1,596 MiB gate/up payload: one authenticated
+vectored read per group cut recurring calls from 896 to 448. Median
+decode **1,429.71 ms**, vs separate HARP **1,628.39** (−12.20%),
+native-Q4-format weights **1,576.45** (−9.31%) and SQ3 **1,262.06**
+(+13.28%). The paired layout passed the preregistered gate against
+separate and Q4 (4/4 prompt wins each), not SQ3 (0/4). HARP's cold
+first token was still slower than Q4. Q4 p95 was affected by one unusually
+slow history. All 54 paired HARP logits and all 256 GPU matrices verified.
+Next: measure the [same-weight static twin](MISTRAL_STATIC_LANE_TWIN.md):
+64/64 real matrix hashes already match, 398 prospective reads vs 448
+at identical cache and bytes. No static-twin latency measured yet.
+Private WSL: `equal-clock.7XBjgU/paired.Ux1VDl/`. No downloads.
+
+Prior: [matched 210 MiB full-Mistral serving clocks](MISTRAL_EQUAL_CACHE_CLOCK.md).
 Single-pass GPU expansion for **all three arms** passed all 192 matrix
 checks, then six fresh full-graph scopes. HARP median fell from 2,060.08
 to **1,628.50 ms**, but Q4 now measures **1,580.49** and static-three
