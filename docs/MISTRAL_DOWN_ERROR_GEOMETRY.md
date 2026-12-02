@@ -29,3 +29,19 @@ If local error rises on both paths, target the dominant positive component;
 if it instead falls while NLL worsens, measure downstream sensitivity before
 paying for a more accurate local quantizer. Mixed/inconclusive signs warrant
 no promotion. Preserve model-free window measurements for independent audit.
+
+### Completed on WSL2 / RTX 4090 GPU 0
+
+Full-weight SSE ratios (two-state / V4, lower is better) were 0.93888 at
+W2, 0.91675 at W4 and 0.87897 at W6. For fixed **actual** inputs and
+purchases on the all-V4 carrier, the mean layer applied-SSE ratio was
+0.91924 (paired 95% CI 0.91653–0.92004); on the two-state-down carrier
+it was 0.91921 (0.91650–0.92000). 31/32 layers improved on each; pooled
+ratios were 0.86946 / 0.86997. Layer 0 was the sole loser (1.11731);
+layer 1 had the largest reduction (0.33017 on V4). Prior carrier logits
+were byte-identical. The largest coordinate-check relative L2 was 1.14e−5.
+
+On the V4 carrier the change in normalized SSE separated into −0.04529
+unpaid diagonal, −0.03478 paid diagonal, −0.00063 and +0.00038 internal
+off-diagonal, and −0.00044 between the two partitions. The cross term
+did not explain the higher language loss. See the [causal interventions](MISTRAL_DOWN_SENSITIVITY.md).

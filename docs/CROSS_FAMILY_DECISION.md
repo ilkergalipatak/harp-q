@@ -1,5 +1,17 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Mistral: ek paketi doğru katmana koymak için yerel hata tek başına
+yeterli değil.** İkinci decoder bloğunda (indis 1) iki durumlu kod,
+aynı girdide projeksiyon hatasını yaklaşık %67 azalttı; tek başına
+uygulandığında dil kaybını iki farklı arka planda da artırdı.
+Son sekiz katmandan bu bloğa 32 düzeltme paketi taşımak toplam mantıksal
+baytı değiştirmedi, ama perplexity 12,0280 → 12,0321 oldu (Q4_K_M
+11,6832). Sadece bu projeksiyonu orijinal BF16 ağırlıkla değiştirmek
+de 12,1763 verdi; bu, tam BF16 modelin sonucu değildir. Yeni eşiği
+geçmedik. Aynı panelde yeni kota aramadan önce erken katmanların
+kuantizasyon hatalarının birbirini telafi edip etmediğini ayıracağız.
+[Deney ve kontroller](MISTRAL_DOWN_BUDGET_TRANSFER.md).
+
 **Ağırlık hatası azalırken Mistral dil kaybı artabildi.** [İki durumlu
 W2 deneyi](MISTRAL_W2_TRELLIS.md): aynı hız/bellek iddiası olmadan,
 aynı paket boyunda 32 katmanın tümünde iki dalın W2 ağırlık hatası

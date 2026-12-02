@@ -27,3 +27,12 @@ is required. Do not use E, the existing publication reserve, or new downloads.
 Logical optional volume stays fixed; a dual-bank oracle reads both copies
 for scoring. Do not claim physical parity, memory or throughput without
 actually packaging the mixed branches and charging descriptors/metadata.
+
+### Result: no promotion
+
+Both roles in layers 8–15, and no other roles, passed the disjoint fit
+rule (mask 0x22). On A the frozen map gave PPL 12.01969 vs V4 12.02804
+(−0.0694%, half effects −0.425% / +0.287%, upper +0.440%; 33/64 windows
+won). The exploratory up-only reference was 11.92041, Q4_K_M 11.68322.
+Against Q4 the gap was +2.880%, upper +4.351%. Neither primary nor
+external gate passed. No map adopted; no physical parity or speed claim.

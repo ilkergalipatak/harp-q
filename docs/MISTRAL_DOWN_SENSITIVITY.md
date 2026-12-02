@@ -24,3 +24,28 @@ Use a paired centered window bootstrap max-absolute deviation across the
 72 layer/block contrasts (10,000 draws, seed 620519) for simultaneous
 95% intervals in mean NLL units. Results guide a subsequent independently
 fitted candidate, never an A-selected subset tested on A.
+
+### Result: matched singleton and block interventions
+
+Both untouched controls reproduced the earlier complete causal outputs
+byte-for-byte. All-down two-state minus all-down V4 was +0.016254 NLL.
+Layer 1 (second block, zero-based) was the only singleton with a
+simultaneous interval excluding zero on **both** backgrounds: +0.014411
+[+0.005509,+0.023312] on V4; +0.013897 [+0.004996,+0.022799] on
+two-state. This is the same layer whose local projection SSE fell 67%.
+
+| Block indices | Add block on V4, ΔNLL | Retain block on two-state, ΔNLL |
+|---|---:|---:|
+| 0–7 | +0.017988 | +0.014848 |
+| 8–15 | +0.002044 | +0.000386 |
+| 16–23 | +0.002692 | +0.002090 |
+| 24–31 | −0.002980 | −0.003923 |
+
+Only the first block interval excluded zero on both backgrounds. 22/32
+singletons agreed in sign across backgrounds. Sum of singleton effects
+minus the full change was +0.010721 / −0.007418, respectively: they
+are not independent pieces of a causal total. Full WSL audit checks 74
+raw score files against compact window/token losses; a model-free Mac
+replay uses the bound compact representation. The first add-worker
+invocation was rejected before inference due to a CLI argument collision;
+it is not an experimental arm.

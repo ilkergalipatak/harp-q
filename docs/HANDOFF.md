@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [privileged purchase diagnostic](MISTRAL_REFINEMENT_REGRET.md) and
+Latest: [Mistral equal-budget transfer and reproduction](MISTRAL_DOWN_BUDGET_TRANSFER.md),
+guest `mistral-refinement-regret-v1`. No downloads, E unscored. On A,
+[fixed-input geometry](MISTRAL_DOWN_ERROR_GEOMETRY.md) improved on 31/32
+layers; layer 1 SSE fell 67%, yet the [causal swap](MISTRAL_DOWN_SENSITIVITY.md)
+increased final loss on both backgrounds. A [map fitted on distinct
+histories](MISTRAL_BLOCK_CODEC_FIT.md) gained just 0.069% PPL. At constant
+422,051,840 logical optional bytes, transferring 32 W6 leaves to layer 1
+did not help: V4 12.02804 → 12.03212 vs Q4_K_M 11.68322; original BF16
+down at layer 1 alone gave 12.17633. Keep V4. Next: isolate upstream
+quantization vs the original layer-1 down weights on identical histories;
+do not sweep the same A quotas. No serving, publication or family promotion.
+
+Prior: [privileged purchase diagnostic](MISTRAL_REFINEMENT_REGRET.md) and
 [two-state W2 codec](MISTRAL_W2_TRELLIS.md), guest directory
 `mistral-refinement-regret-v1`. Same 422,051,840 applied optional bytes,
 no new model/data. On train calibration A, privileged up/down bought only
