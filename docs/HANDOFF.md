@@ -1,7 +1,25 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [optimized 4 GiB live profile](MISTRAL_V4_SERVICE_PROFILE.md) and
+Latest: **retain the stock Mistral path and codec**. [Completion-driven
+verification](MISTRAL_V4_COMPLETION_REPLAY.md) reduced isolated read+proof
+mean by 17.7–23.5% vs stock, but full GPU model mean by only 3.4–7.0%;
+one p95 worsened 2.3%. Live proof experiment retained at 52c9a02, not in
+the active worker. [Exact Q4_K up endpoints](MISTRAL_Q4_ENDPOINT_PRICE.md)
+fit the price only with progressive scale/min bits. All 1.879B paid up
+weights were verified, but A PPL was 12.08828 vs 12.02804 stock and
+11.68322 Q4_K_M. No C/E or family promotion. Research receipts:
+`completion-replay-v1/{replay,live}.json` and `q4-affine-quality.json`.
+
+Next: establish a **whole-model comparator on the same math backend**
+before another isolated up-codec variation. Use the existing Mistral GGUF
+and pinned llama.cpp tensors (including mixed Q6_K, auxiliary weights and
+Q/K permutations), fixed A inputs only. Verify raw endpoint decoding and
+the reconstructed graph against the external per-target losses/top-1.
+Only with that discrepancy quantified should reciprocal role-group swaps
+attribute the external quality gap. No new text, model or assumed speed win.
+
+Prior: [optimized 4 GiB live profile](MISTRAL_V4_SERVICE_PROFILE.md) and
 [equal-capacity adaptive RAM replay](MISTRAL_V4_CAUSAL_CACHE.md). Keep the
 incumbent. Fresh unprofiled mean/p95: 359/419 and 335/369 ms on C rows
 16 and 48. All logits and paid reads reproduced. No named foreground cost
@@ -9,14 +27,7 @@ alone cleared 20%; guest reads and native verification both matter. Hindsight
 could cut ~20% of guest bytes, but the past-only frequency rule saved 0.23%
 on A, so no causal C run or deployment. No Q4 superiority, new text or model.
 
-Next on this host: determine whether read and authentication can overlap
-*within an already selected role*. Replay that role's real extent list
-and full frame proofs; measure completion-to-validation on the same returned
-bytes under equal worker, ring-slab and host caps. Compare to the existing
-read-all/verify-all barrier in reversed order. No lookahead to another
-role; gate real integration on reproducible improvement plus bad-frame and
-ancestor recovery. This addresses two serial costs; do not project an external
-Q4 win or equate a storage replay with full-model token latency.
+The previously requested completion-to-validation experiment is now closed.
 
 Prior: **retain stock V4; no alternative up codec or layer mask qualified.**
 [Full versus tile error feedback](MISTRAL_V4_VECTOR_FEEDBACK.md) isolated
