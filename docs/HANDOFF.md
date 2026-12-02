@@ -1,6 +1,23 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [full Mistral RAM-parent experiment](MISTRAL_RAM_PARENT_SPLIT.md)
+ran eight fresh GPU cells with the same on-demand up/down reads and GPU
+KV. At 4 GiB moving eligible RAM hits to CPU cut mean decode 14.2–15.4%
+and p95 17.6–18.3% against our GPU path. At 2 GiB the mean changed
+by less than 0.3% and one p95 regressed. No different greedy IDs or
+selected packet sets; a few within-set order changes. Q4_K_M still wins
+the latency comparison. Keep the variant opt-in. WSL evidence:
+`mistral-ram-parent-v1`. Eight separate O_DIRECT storage-only scopes:
+wide 108 mandatory FFN files, 1.660 GB, 223.46 ms at eight readers vs
+57–58 ms for the external full token. Tight 3.440 GB, 462.33 ms vs
+911–918 ms externally. Reduce the mandatory working set before another
+dense speed claim. The model-free allocator screen finds 427.6 MB
+of mandatory wide file bytes even at all-W4; W2 across **all three**
+FFN parents (unchanged attention) fits the wide weight pools, but
+has not passed a language-quality gate. Next: development-only FFN
+quality and paid residuals, not a new model download or reserve text.
+
 The [same-history external Mistral study](MISTRAL_EXTERNAL_HISTORY_CLOCK.md)
 prices precisely the learned healthy early-rank path against b6000 Q4_K_M.
 Two common histories × two host caps: exact HARP logits/routes vs its

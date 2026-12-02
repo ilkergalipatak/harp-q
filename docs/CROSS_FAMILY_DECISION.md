@@ -1,5 +1,14 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**RAM'de hesaplama, yoğun Mistral:** [Sekiz RTX 4090 koşusu ve zorunlu
+dosya okumaları](MISTRAL_RAM_PARENT_SPLIT.md). Aynı iki metinde seçilen
+paket kümeleri ve birinci sıradaki tokenlar değişmedi. 4 GiB RAM sınırında
+kendi GPU yolumuza göre ortalama decode %14,2–15,4 kısaldı; 2 GiB'de
+%0,3'ten az değişti. Bu bir Q4_K_M galibiyeti değil. Temel ağırlık
+önekleri tek başlarına 4,80 GB/token; mevcut 4 GiB düzeninde diskte
+kalan temel dosyaların hepsi ileri besleme bloğuna ait. Aynı yerleşimde
+yeniden attention zamanlaması yapmak bu dosyaları ortadan kaldırmaz.
+
 **Yoğun Mistral için dış kontrol:** [Aynı adayla iki RAM sınırında
 ölçülen kalite ve decode süresi](MISTRAL_EXTERNAL_HISTORY_CLOCK.md).
 Geliştirme istemlerinin birinde Q4_K_M'ye göre PPL +%2,380, öbüründe

@@ -29,19 +29,20 @@ if [[ $phase == prepare ]]; then
     exit 0
 fi
 row=$4; g=$5
-[[ $row =~ ^(0|32)$ && $g =~ ^(2|4)$ && $phase =~ ^(Q|H|T|I)$ ]]
+[[ $row =~ ^(0|32)$ && $g =~ ^(2|4)$ && $phase =~ ^(Q|H|C|T|I)$ ]]
 t="$d/r$row-$g$phase"; mkdir -m700 "$t"
 test "$(nvidia-smi -i 0 --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')" = 0
 nvidia-smi -i 0 --query-gpu=timestamp,uuid,memory.used --format=csv,noheader,nounits -lms 250 > "$t/board.csv" &
 monitor=$!; trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
-if [[ $phase == H ]]; then
+if [[ $phase == H || $phase == C ]]; then
+    opts=(); if [[ $phase == C ]]; then opts+=(--ram-parent-lib "$r/qhost.TyC18z/host.so"); fi
     "$py" -u scripts/run_fallback_history_wsl.py "$t" "$r" "$r/mistral-anchor.XdKuDc/packs" \
       "$q/down-cell-dev-v1/pack" "$r/anchor-native.TVRyO7/shared" "$r/qlang.1JZevn/fit/maps.npz" \
       "$r/qswap.BHjozY/probe/result.json" "$r/qswap.BHjozY/grouped" "$q/rows.sha" "$q/leaf-queue.so" \
       "$r/e6-clock.lqHZpI/libharpq_clock.so" "$r/qcompact.V3blrA/build/native/cuda/libharpq_anchor_fused.so" \
       "$fb/compact-v1/build/native/cuda/libharpq_mc1_band_gemv.so" "$r/first-token-v1/installed" \
       "$fb/run/fit/fallback.f16" "$panel" --arms dev-learned --dev-row "$row" --host-gib "$g" \
-      --early-down-rank --down-ring "$dep/down-band-screen-v1/band-queue-v1/mbl-ring.so"
+      --early-down-rank --down-ring "$dep/down-band-screen-v1/band-queue-v1/mbl-ring.so" "${opts[@]}"
 else
     layers=14; if [[ $phase == T ]]; then layers=10; fi
     exe="$d/control"; if [[ $phase == I ]]; then exe="$d/control-io"; fi

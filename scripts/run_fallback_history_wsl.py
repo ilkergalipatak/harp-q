@@ -28,6 +28,8 @@ def launch(a):
     if startup and (a.arms!=['learned-prompt-union'] or a.dev_row is not None or a.host_gib!=2):
         raise ValueError('first-token study requires the registered learned prompt')
     window=a.decode_window
+    if a.ram_parent_lib and (a.arms!=['dev-learned'] or not a.early_down_rank or startup or window or a.projection_clock):
+        raise ValueError('RAM parent study requires the registered healthy learned decode')
     if a.repair_window and window is None:raise ValueError('repair requires the decode-window study')
     if window is not None and (startup or a.arms!=[FREE] or a.dev_row not in (0,32) or a.host_gib!=2 or
             not a.early_down_rank or a.projection_clock):raise ValueError('unsupported paired decode study')
@@ -65,6 +67,7 @@ def launch(a):
         def bind(f,to=None):cmd.extend(('--ro-bind',f,to or f))
         for f in [src,Path(sys.prefix),a.root/'lib',a.original/'manifest.json',a.shared,a.maps,a.probe,a.group,
                   a.rows,a.queue,a.crc,a.kernel,a.band]:bind(f)
+        if a.ram_parent_lib:bind(a.ram_parent_lib)
         if not full:bind(a.leaves/'catalog.json')
         if arm in ('learned','learned-prompt-union','decode-serial','decode-queue','dev-learned',FREE):bind(a.table)
         if arm=='decode-queue' or spot:bind(a.down_ring)
@@ -82,6 +85,7 @@ def launch(a):
         if arm=='decode-queue' or spot:cmd+=['--down-ring',a.down_ring]
         if a.projection_clock:cmd+=['--projection-clock']
         if a.early_down_rank:cmd+=['--early-down-rank']
+        if a.ram_parent_lib:cmd+=['--ram-parent-lib',a.ram_parent_lib]
         if startup:cmd+=['--first-token-admission',startup]
         if a.capture_gap:cmd+=['--capture-gap']
         if window is not None:cmd+=['--decode-window',window]
@@ -115,6 +119,7 @@ if __name__=='__main__':
     p.add_argument('--dev-row',type=int,choices=(0,32))
     p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
     p.add_argument('--early-down-rank',action='store_true')
+    p.add_argument('--ram-parent-lib',type=Path)
     p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
     p.add_argument('--decode-window',type=Path)
     p.add_argument('--repair-window',action='store_true')

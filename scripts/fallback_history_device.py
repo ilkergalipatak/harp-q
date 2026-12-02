@@ -197,6 +197,8 @@ class FullUpper(Packed):
 
 @torch.inference_mode()
 def run(a):
+    if a.ram_parent_lib and (a.mode_name!='dev-learned' or not a.early_down_rank or a.decode_window or
+                            a.first_token_admission or a.projection_clock):raise ValueError('wrong RAM-parent worker')
     if a.repair_window and a.decode_window is None:raise ValueError('repair requires the decode-window study')
     if a.first_token_admission and a.mode_name!='learned-prompt-union':raise ValueError('first-token mode requires grouped prompt')
     if a.decode_window is not None and (a.mode_name!=FREE or not a.early_down_rank or a.host_gib!=2 or
@@ -216,6 +218,10 @@ def run(a):
     e=(FullUpper if full else Streaming)(a,idx,layers,maps);rows=DirectRow(a.shared/NAME,bound_bytes(a.row_index,INDEX,ROWS*32))
     try:
         clocks=None
+        host=None
+        if a.ram_parent_lib:
+            from ram_parent_device import RamParents
+            host=RamParents(e.base,a.ram_parent_lib)
         if a.projection_clock:
             if a.mode_name not in ('decode-queue','decode-full'):raise ValueError('clock requires Q or F')
             from harpq.projection_clock import attach
@@ -253,7 +259,8 @@ def run(a):
                 print('HARPQ_FIRST_ID',emitted,flush=True)
             for (n,d,f,h),tier in zip(e.base.history,e.base.sources,strict=True):
                 level=depth(n,full=full);nf,nh=sizes(e.mats[n],level);want=e.base.slots.get(n,('disk',))[0] if start else 'disk'
-                if tier!=want or (d,f,h)!=(level,nf*(tier=='disk'),nh*(tier!='gpu')):raise ValueError('base placement')
+                local=bool(host and start and n in host.names)
+                if tier!=want or (d,f,h)!=(level,nf*(tier=='disk'),nh*(tier!='gpu' and not local)):raise ValueError('base placement')
             up=np.stack([np.asarray(e.ranked[i]).reshape(count,472) for i in range(32)],axis=1)
             for j in range(count):check_queue(up[j],position_queue(e.queue_bills,32,count,j))
             if full:
@@ -270,6 +277,10 @@ def run(a):
                 steps[-1].update(projection_clock=clocks.copy(),host_bounds=[tick,tick+elapsed])
             if grouped:steps[-1].update(groups=e.groups,staging=[e.staging.numel(),e.buf.numel()])
             if spot and start:steps[-1]['native']=e.native;e.native=[]
+            if host:
+                if set(host.valid)!=host.names or {v[0] for v in host.calls}!=(host.names if start else set()):
+                    raise ValueError('incomplete RAM parent calls')
+                steps[-1]['host_dot']=host.calls;host.calls=[]
             if a.early_down_rank and start:
                 steps[-1].update(tickets=e.tickets,bounds=[tick,tick+elapsed]);e.tickets=[]
             if trial and not full and start:
@@ -296,6 +307,7 @@ def run(a):
         if trial or spot:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if spot or a.mode_name=='decode-queue' else None)
         if a.early_down_rank:
             record.update(rank_schedule='same-input-before-base',rank_pinned_bytes=e.rank_host.numel()*e.rank_host.element_size())
+        if host:record.update(host_admission=host.valid,host_lib=sha256_file(a.ram_parent_lib))
         if a.first_token_admission:
             record.update(begin=begin,emit=emit_ns,end=time.monotonic_ns(),first_id=emitted)
         if a.capture_gap:
@@ -317,5 +329,6 @@ if __name__=='__main__':
     p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
     p.add_argument('--decode-window',type=Path)
     p.add_argument('--repair-window',action='store_true')
+    p.add_argument('--ram-parent-lib',type=Path)
     p.add_argument('--early-down-rank',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
