@@ -12,13 +12,14 @@ from score_ffn_floor import run
 from score_v4_bank import engine
 
 
-def network(a,arms,policy=ARMS,base=None):
+def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
     class E(base or engine(a)):
         def __init__(self):
             super().__init__();self.routes={k:{} for k in arms};self.extra_receipt.update(witness_arm=arms[-1],position=[0,16])
         def linear(self,n,x,arm):
-            w=self.weights[n];tr=self.routes[arm];q,two=policy[arm];i=int(n.split('.')[2])
-            width=128 if arm in ARMS else 32;groups=14336//width
+            w=self.weights[n] if weight_for is None else weight_for(self,n,arm)
+            tr=self.routes[arm];q,two=policy[arm];i=int(n.split('.')[2])
+            width=group_width or (128 if arm in ARMS else 32);groups=14336//width
             key=f'L{i:02d}_';watch=arm==arms[-1]
             if '.self_attn.' in n:return linear(x,w)
             if n.endswith('gate_proj'):

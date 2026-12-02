@@ -4,6 +4,13 @@ from .v4_prefix import open_table
 
 H=np.array([[1,1,1,1],[1,-1,1,-1],[1,1,-1,-1],[1,-1,-1,1]],'f8')*.5
 BOOK='5f26666780e9b9a074a3272fc7e12d7354949b74002821d222f2c4f48b81d357'
+ROLES=('v4-v4','tc-v4','v4-tc','tc-tc')
+
+
+def uses_trellis(arm,name):
+    if arm not in ROLES:raise ValueError('unknown projection crossover')
+    up,down=arm.split('-')
+    return (name.endswith('.mlp.up_proj') and up=='tc') or (name.endswith('.mlp.down_proj') and down=='tc')
 
 
 def descriptor(raw):
