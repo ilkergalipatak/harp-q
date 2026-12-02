@@ -1,17 +1,38 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [Mistral request-to-first-token study](MISTRAL_FIRST_TOKEN_ADMISSION.md)
+eliminated the 470,155,264-byte duplicate admission scan with identical
+512,000 scores and tested real missing/invalid residuals. TTFT fell
+1.88–5.65%; only 1/4 pairs passed the 5% target. Whole admission remains
+the historical default. Three 16-token prompts actually read 99.73–99.87%
+of optional down bodies; all 96 subsequent single-ID decode steps in the
+two development sessions read 50% each. This is a cold-sidecar result,
+not cold NVMe or a serving-throughput result. Next functional test:
+exercise missing-optional and corrupt-selected semantics during real
+width-one decode, with live GPU KV, before extending the opt-in to that
+path. Compare lower fallback on the same input to an independent multiply,
+and require no emitted token from a corrupt step.
+
+The [Granite weight-scope and context study](GRANITE_Q6_WEIGHT_SCOPE.md)
+found that the same HARP policy beats an experts-only Q6 control on both
+no-history panels, but loses on both with eight genuine preceding IDs.
+The warm paired upper PPL ratios are 1.014165 and 1.010063; no 1%
+equivalence, no matched-quality timing promotion and no independent data
+release. Standard Q6 is still a separate baseline. No new weights downloaded.
+Completing the same-engine factorial found the expert penalty fell by
+0.04411 / 0.03294 nat per target with eight prior IDs; both paired upper
+changes were below zero. Shared effects did not show this pattern.
+
 The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)
 passed: two development prompts × two real no-swap host caps. Q and E
 produced identical logits/ranks/greedy histories and warm byte bills;
 early scheduling cut mean 14.35–16.78%, p95 14.55–20.66%. At the same
 GPU cap, 2→4 GiB RAM cut selected-path guest-file bytes/token 47.62%;
 weight H2D did not fall. Do not extrapolate this internal speed benefit
-to llama.cpp, full-upper, cold launch or language quality. The supervisor
-hashes 470,155,264 sidecar bytes before the timed worker. Next WSL
-engineering check: separate package-install verification from cold
-request admission, prove selected integrity/fallback and measure launch
-through first token, before making any cold-start comparison. Closed
+to llama.cpp, full-upper, cold launch or language quality. The original
+supervisor hashes 470,155,264 sidecar bytes before the timed worker;
+the opt-in admission study above measures the difference. Closed
 67-document reserve stays closed. No active GPU worker. Study
 `rank-budget-v1`; raw replays matched on Mac.
 The [Marian same-input selector screen](MARIAN_LOCAL_PARENT.md) failed:

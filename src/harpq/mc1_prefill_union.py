@@ -3,6 +3,19 @@ from hashlib import sha256
 import numpy as np
 
 
+def prefix_coverage(routes, bands):
+    """Count distinct (layer, band) bodies across each observed prompt prefix."""
+    a=np.asarray(routes)
+    if (a.ndim!=3 or a.dtype.kind not in 'iu' or type(bands)!=int or not 1<=bands<=224
+            or not 1<=len(a)<=16 or not a.shape[1] or not 0<a.shape[2]<=bands
+            or a.min()<0 or a.max()>=bands or np.any(np.diff(np.sort(a,axis=2),axis=2)==0)):
+        raise ValueError('invalid prompt ranks')
+    seen=np.zeros((a.shape[1],bands),dtype=bool);layers=np.arange(a.shape[1])[:,None];out=[]
+    for token in a:
+        seen[layers,token]=True;out.append(int(seen.sum()))
+    return out
+
+
 def union_ids(routes, bands):
     if (type(bands) is not int or not 1 <= bands <= 224 or
             not isinstance(routes, (list,tuple)) or not 1 <= len(routes) <= 16):

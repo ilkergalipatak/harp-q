@@ -77,3 +77,27 @@ client hashes are healthy, missing, corrupt; then p0–p7. The optional
 `--arms learned-prompt-union`; `--capture-gap` is diagnostic only.
 Mac replay matched the WSL verified JSON byte for byte.
 [Source and result seals](evidence/mistral-first-token-admission.sha256).
+
+### What “load only what is needed” means in these recordings
+
+We counted distinct **(layer, optional down band)** pairs, not whole-model
+weights. For the fit prompt and the two 2 GiB development prompt recordings
+from the [self-fed study](MISTRAL_RANK_BUDGET.md), the complete 16-token
+unions reproduced every physical guest file extent and its length in all
+32 layers. The intermediate columns below replay prefixes of each recorded
+rank tape; they are not separate short-prompt timing measurements.
+
+| Distinct bodies out of 7,168 | First token | First 4 | First 5 | All 16 | Actual grouped file bytes |
+|---|---:|---:|---:|---:|---:|
+| Fit | 3,584 | 6,427 | 6,710 | 7,159 | 469,565,440 |
+| Development row 0 | 3,584 | 6,220 | 6,483 | 7,158 | 469,499,904 |
+| Development row 32 | 3,584 | 6,433 | 6,693 | 7,149 | 468,910,080 |
+
+All three first cross 90% by the fifth prompt ID. At 16 tokens the
+unions cover **99.73–99.87%**; only currently required bodies were
+read, but almost all are required by *some* prompt token. Across the
+two development runs' 96 subsequent width-one decode steps, exactly
+3,584 bodies per step were needed and billed (112 of 224 per layer).
+This is selected guest-file traffic, not whole-model resident bytes,
+physical NAND consumption or a speedup. No future ID supplied the mask.
+Replay: `audit_mistral_prompt_coverage.py FIRST_TOKEN_ROOT RANK_BUDGET_ROOT`.

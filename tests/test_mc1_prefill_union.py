@@ -7,6 +7,13 @@ from harpq.mc1_prefill_union import union_ids, group_wire, row_fingerprints
 
 
 class SharedLeaf(unittest.TestCase):
+    def test_prefix_coverage_never_merges_different_layers(self):
+        from harpq.mc1_prefill_union import prefix_coverage
+        routes=np.array([[[0,1],[0,1]],[[0,1],[2,3]],[[2,3],[0,1]]])
+        self.assertEqual(prefix_coverage(routes,4),[4,6,8])
+        with self.assertRaises(ValueError):prefix_coverage(np.array([[[1,1]]]),4)
+        with self.assertRaises(ValueError):prefix_coverage(np.array([[[-1,0]]]),4)
+
     def test_shared_body_keeps_a_different_precision_map_for_each_row(self):
         routes = [[0, 3], [1, 3], [], [1, 3]]
         ids = union_ids(routes, 4)
