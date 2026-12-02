@@ -10,35 +10,60 @@ v="$r/mistral-v4-prefix-v1/bank";l="$r/mistral-learned-bands-v1";b="$r/mistral-w
 a="$r/mistral-w4-activation-v1";crc="$r/e6-clock.lqHZpI/libharpq_clock.so";model="$r/dense-mistral-goal.4mPGTo/model"
 pack="$r/mistral-anchor.XdKuDc/packs";shared="$r/anchor-native.TVRyO7/shared"
 files=("$s" "$r/lib" "$r/model-venv" "$crc" /mnt/c/Windows/System32/nvidia-smi.exe "$l/fit/manifest.json" "$l/fit"/*.coact)
+aliases=()
 case "$phase" in
-q4) ex="$r/mistral-external-history-v1";libs="$r/anchor-allocate.LRK8uR/llama-build/bin"
-    files=("$s" "$r/lib" "$r/model-venv" /mnt/c/Windows/System32/nvidia-smi.exe "$d/panel/inputs.i64" "$ex/toolchain.sha256"
+sub-pack) files+=("$v/catalog.json" "$v"/*.joint);args=(scripts/pack_subband32.py "$v" "$crc" "$out");;
+split-direct|split-faults|split-missing|sub-direct|sub-faults|sub-missing)
+    proof="$d/${phase%-*}-proof";files+=("$v/catalog.json" "$v/table.page" "$v"/*.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top
+            "$proof/result.json" "$proof/witness.npz")
+    args=(scripts/replay_split_purchase.py "$v" "$l/fit" "$b/side" "$proof" "$crc" "$out" "$4")
+    if [[ $phase == sub-* ]];then origin="$d/sub-pack";suffix=sub;files+=("$origin");args+=(--sub "$origin")
+    else origin="$v";suffix=joint;files+=("$v"/*.joint);fi
+    if [[ $phase == *-faults ]];then
+        aliases+=(--ro-bind "$origin/L01.$suffix" "$d/fault-view/L00.$suffix" --ro-bind "$origin/L18.$suffix" "$d/fault-view/L17.$suffix")
+        args+=(--fault-view "$d/fault-view")
+    elif [[ $phase == *-missing ]];then args+=(--missing --fault-view "$d/not-mounted");fi;;
+q4|split-q4|sub-q4) ex="$r/mistral-external-history-v1";libs="$r/anchor-allocate.LRK8uR/llama-build/bin"
+    ids="$d/panel/inputs.i64";if [[ $phase == sub-q4 ]];then ids="$d/panel-d/inputs.i64";fi
+    files=("$s" "$r/lib" "$r/model-venv" /mnt/c/Windows/System32/nvidia-smi.exe "$ids" "$ex/toolchain.sha256"
            "$ex/control" "$ex/private/q4.gguf" "$libs")
-    args=(scripts/learned_gate_external.py "$d/panel/inputs.i64" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" --conditional-replica);;
+    opt=--conditional-replica;if [[ $phase == split-q4 ]];then opt=--split-c;fi
+    if [[ $phase == sub-q4 ]];then opt=--sub-d;fi
+    args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof)
     ids="$d/panel/inputs.i64"
+    if [[ $phase == *-screen ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
+    if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
     files+=("$ids" "$shared" "$pack/manifest.json" "$pack"/*.self_attn.*.{0,1,2} "$b/bank/manifest.json"
             "$b/bank"/*.mlp.gate_proj.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top "$a/fit/manifest.json"
             "$a/fit/diag"/*.mlp.gate_proj.t1)
     if [[ $phase == scalar ]];then
         files+=("$l/bank" "$l/fit"/*.freq "$b/bank"/*.mlp.{up,down}_proj.g0 "$b/bank"/*.mlp.down_proj.{t1,t2,t3} "$a/fit/diag"/*.mlp.up_proj.t1)
+    elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
-    args=(scripts/score_conditional_up.py "$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v" "$l/bank" "$phase" "$4")
+    common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
+    if [[ $phase == sub-* ]];then
+        args=(scripts/score_subband32.py "${common[@]}" "$d/sub-pack" "$4" "$phase")
+        if [[ $phase != sub-screen ]];then args+=(--choice "$5");fi
+    elif [[ $phase == split-* ]];then
+        args=(scripts/score_split_purchase.py "${common[@]}" "$phase")
+        if [[ $phase != split-screen ]];then args+=(--choice "$4");fi
+    else args=(scripts/score_conditional_up.py "${common[@]}" "$l/bank" "$phase" "$4");fi
     if [[ $phase == conditional ]];then files+=("$d/fit/up.table");args+=(--table "$d/fit/up.table" --table-pin "$5");fi;;
 *) exit 2;;
 esac
 mkdir -m700 "$out" "$out/tmp"
 export PYTHONPATH="$s/src:$s/scripts" PYTHONDONTWRITEBYTECODE=1 TMPDIR="$out/tmp" CUDA_VISIBLE_DEVICES=GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8
 export CUBLAS_WORKSPACE_CONFIG=:4096:8 LD_LIBRARY_PATH="$r/lib:/usr/lib/wsl/lib" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8
-if [[ $phase == q4 ]];then export LD_LIBRARY_PATH="$libs:$LD_LIBRARY_PATH";fi
+if [[ $phase == *q4 ]];then export LD_LIBRARY_PATH="$libs:$LD_LIBRARY_PATH";fi
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 fs=(--ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" --tmpfs /mnt/c --unshare-net)
 for f in "${files[@]}";do fs+=(--ro-bind "$f" "$f");done
-fs+=(--bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/harpq-gpu-locks")
+fs+=("${aliases[@]}" --bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/harpq-gpu-locks")
 mem=(-p MemoryMax=4G -p MemorySwapMax=0)
 # Start reclaim before the hard wall: WSL can briefly charge >memory.max
 # while faulting the Q4 mmap. Keep the same strict admission test on peak.
-if [[ $phase == q4 ]];then mem+=(-p MemoryHigh=3584M);fi
+if [[ $phase == *q4 ]];then mem+=(-p MemoryHigh=3584M);fi
 systemd-run --user --quiet --scope "${mem[@]}" -- bwrap "${fs[@]}" --chdir "$s" -- "$py" -u "${args[@]}"

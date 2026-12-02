@@ -74,7 +74,7 @@ def engine(a):
                 self.uh=hs;self.weights[n]=[mat,torch.empty_like(mat)];return
             u=n.replace('down_proj','up_proj');uw=self.weights[u];ws=[mat,*[torch.empty_like(mat) for _ in range(3)]]
             digest=sha256()
-            with (a.vbank/f'L{i:02d}.joint').open('rb') as f:
+            with self.child_stream(i,cm,u,n,crc) as f:
                 for k in range(112):
                     sl=slice(k*128,(k+1)*128);pins=cm['pages'][k];blob=f.read(4*LEAF);digest.update(blob)
                     if sha256(blob).hexdigest()!=pins[1]:raise ValueError('bundle identity')
@@ -97,6 +97,8 @@ def engine(a):
             # Dense reference uses ordinary logical-order GEMMs; source bytes are physically permuted.
             self.weights[u]=[w[self.inv] for w in uw];self.weights[n]=[w[:,self.inv].contiguous() for w in ws]
             self.proof[n]+=cm['joint_bytes']+4096
+        def child_stream(self,i,cm,up,down,crc):
+            return (a.vbank/f'L{i:02d}.joint').open('rb')
         def save_up_bodies(self,parts):
             pass  # The stock dictionary does not depend on the base indices.
         def up_residual(self,k,body):
