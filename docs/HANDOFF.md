@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [complementary gate/up stripes](MISTRAL_COMPLEMENTARY_STRIPES.md).
+Latest: [equal-budget two-role placement and real packed layer reads](MISTRAL_ZERO_SUM_PAIRS.md).
+Windows/WSL GPU 0, no downloads. Held SwiGLU error −18.67% vs one-high,
+but full A PPL 11.83886 vs 11.84262 one-high and 11.68322 external Q4.
+External paired upper +2.309% misses +1%. With no child file mounted,
+the 32-layer model finished at 13.10086 PPL, reading 448 MiB less gate/up
+payload per **panel pass**, not per token. Both control archive hashes
+replayed. No C/E, serving promotion, latency or new architecture. Next:
+check whether per-layer language loss predicts the value of paying residual
+bytes on separate fit/holdout data before trying a causal purchase rule.
+
+Prior: [complementary gate/up stripes](MISTRAL_COMPLEMENTARY_STRIPES.md).
 GPU 0: all 3,584 packed pairs round-tripped; 1,673,914,919 B including
 index and manifest. Held product SSE −11.27% vs best uniform. On A, PPL
 11.84262 vs 11.92903 best matched static and 11.68322 native Q4: external
