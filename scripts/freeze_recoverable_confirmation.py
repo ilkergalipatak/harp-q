@@ -4,6 +4,7 @@ Run in a fresh output directory with STUDY_ROOT and PRIOR_LAYER_VALUE as
 arguments. Replays E to establish the exclusions; E is never scored here.
 """
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -12,13 +13,14 @@ import numpy as np
 
 import freeze_conditional_up as history
 from harpq.integrity import sha256_file
+from harpq.recoverable_ladder import PANEL as NEXT_PANEL
 
 PANEL = "d005d4ac48d7cc8ea37cd10db4766f16fae2b1f58c3e9c2eebf4115d1b5d7f28"
 W4 = "620ce6ca811c5e10b82d919f9fa9d2f40f765868f89e58fe69b6f070230e0fc1"
 LAYER = "de8b8d2d0fd1a8508bdb96a4243748f9d399beb0b7aa844e0df90acf8a1ef904"
 
 
-def freeze(root, layer, out):
+def freeze(root, layer, out, *, after=None):
     a = root / "mistral-conditional-up-v1"
     c = root / "mistral-split-purchase-v1"
     w4 = root / "mistral-w4-activation-v1/panel"
@@ -46,25 +48,38 @@ def freeze(root, layer, out):
             starts.extend(offsets)
         blocked = list(spans) + [(j, j + 65) for j in starts]
         offsets, windows = sample(ids, 256, blocked, [], 620733)
-        files = {}
-        for j in range(4):
-            path = out / f"inputs{j}.i64"
-            with path.open("xb") as f:
-                f.write(windows[j::4, :64].astype("<i8").tobytes())
-            files[path.name] = sha256_file(path)
+        def parts(w):
+            return {f"inputs{j}.i64": w[j::4, :64].astype("<i8").tobytes() for j in range(4)}
+
+        raw = parts(windows)
+        files = {k:sha256(v).hexdigest() for k,v in raw.items()}
         record = dict(seed=620733, count=256, source=es["source"], excluded=len(blocked),
                       starts=offsets, partition="row modulo four", inputs=files,
                       E=sha256_file(e / "seal.json"), W=W4, L=LAYER)
+        if after is not None:
+            if (sha256_file(after / "panel.json") != PANEL or
+                    json.loads((after / "panel.json").read_bytes()) != record or
+                    any((after / k).read_bytes() != value for k,value in raw.items())):
+                raise ValueError("prior 256-window panel did not reproduce")
+            blocked += [(j,j+65) for j in offsets]
+            offsets, windows = sample(ids, 256, blocked, [], 620736)
+            raw = parts(windows)
+            record = dict(seed=620736, prior=PANEL, source=es["source"], starts=offsets,
+                          inputs={k:sha256(v).hexdigest() for k,v in raw.items()}, excluded=len(blocked))
+        for k, value in raw.items():
+            with (out / k).open("xb") as f:
+                f.write(value)
         with (out / "panel.json").open("x") as f:
             json.dump(record, f, sort_keys=True)
         return first, x
 
     with patch.object(history, "stratified", extra_panel):
         history.freeze(root, out / "e-replay", a / "panel", a / "replica/panel", c / "panel", c / "panel-d")
+    pin = NEXT_PANEL if after is not None else PANEL
     if (sha256_file(out / "e-replay/seal.json") != sha256_file(e / "seal.json")
-            or sha256_file(out / "panel.json") != PANEL):
+            or sha256_file(out / "panel.json") != pin):
         raise ValueError("final panel seal mismatch")
-    return PANEL
+    return pin
 
 
 if __name__ == "__main__":
@@ -72,5 +87,6 @@ if __name__ == "__main__":
     p.add_argument("study_root", type=Path)
     p.add_argument("layer_value", type=Path)
     p.add_argument("--out", type=Path, default=Path("confirmation"))
+    p.add_argument("--after", type=Path, help="verified 620733 panel to exclude for the 620736 ladder replication")
     args = p.parse_args()
-    print(freeze(args.study_root, args.layer_value, args.out))
+    print(freeze(args.study_root, args.layer_value, args.out, after=args.after))

@@ -35,6 +35,26 @@ def window_losses(path, pin):
     return loss.mean(1)
 
 
+def check_native_logits(directory, ids, receipt, reference):
+    """Rebuild all 64 per-history losses from the native vocabulary logits."""
+    worst = 0.
+    for k, triple in zip((0, 32), receipt["parts"], strict=True):
+        raw, log = directory / f"part{k}.f32", directory / f"part{k}.stderr"
+        wire = " ".join(map(str, ids[k:k+32].ravel())).encode("ascii")
+        require([sha256(wire).hexdigest(),sha256_file(raw),sha256_file(log)] == triple
+                and raw.stat().st_size == 262144000, "wrong native wire or logits")
+        check_placement({},33,log.read_text())
+        logits = np.memmap(raw,"<f4","r",shape=(32,64,32000))
+        for i,v in enumerate(logits):
+            x = v[16:63].astype("f8")
+            mx = x.max(1)
+            y = mx + np.log(np.exp(x-mx[:,None]).sum(1)) - x[np.arange(47),ids[k+i,17:64]]
+            err = abs(y.mean()-reference[k+i])
+            require(np.isfinite(err) and err < 1e-12, "native raw loss mismatch")
+            worst = max(worst,err)
+    return worst
+
+
 def audit(study):
     root = study / "confirmation"
     panel, result = root / "panel.json", root / "result.json"
@@ -65,20 +85,7 @@ def audit(study):
         candidate.append(window_losses(s / "scores.npz", sr["scores"]))
         ref = window_losses(q / "q4.npz", qr["output"])
         reference.append(ref)
-        for k, triple in zip((0, 32), qr["parts"], strict=True):
-            raw, log = q / f"part{k}.f32", q / f"part{k}.stderr"
-            wire = " ".join(map(str, ids[k:k + 32].ravel())).encode("ascii")
-            require([sha256(wire).hexdigest(), sha256_file(raw), sha256_file(log)] == triple
-                    and raw.stat().st_size == 262144000, "wrong native wire or logits")
-            check_placement({}, 33, log.read_text())
-            logits = np.memmap(raw, "<f4", "r", shape=(32, 64, 32000))
-            for i, v in enumerate(logits):
-                x = v[16:63].astype("f8")
-                mx = x.max(1)
-                y = mx + np.log(np.exp(x - mx[:, None]).sum(1)) - x[np.arange(47), ids[k+i, 17:64]]
-                err = abs(y.mean() - ref[k+i])
-                require(np.isfinite(err) and err < 1e-12, "native raw loss mismatch")
-                worst = max(worst, err)
+        worst = max(worst,check_native_logits(q,ids,qr,ref))
     require(len(scopes) == 8 and pins == expected["receipts"], "reused scope or stale receipt")
     actual = confirm(candidate, reference)
     require(actual["pass"] == expected["gate"] and worst == expected["max_q4_raw_loss_difference"],

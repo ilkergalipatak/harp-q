@@ -119,12 +119,12 @@ def role_plans():
     return plans
 
 
-def confirm(candidate,reference):
+def confirm(candidate,reference,*,seed=620734):
     a,b = [np.asarray(z,dtype="f8") for z in (candidate,reference)]
     if any(z.shape!=(4,64) or not np.isfinite(z).all() or z.min()<0 for z in (a,b)):
         raise ValueError("expected four finite, nonnegative 64-window batches")
     d = (a-b).T.ravel()
-    draws = np.random.default_rng(620734).integers(256,size=(10000,256))
+    draws = np.random.default_rng(seed).integers(256,size=(10000,256))
     pct = lambda x:float(100*np.expm1(x))
     halves = [pct(v.mean()) for v in np.split(d,2)]
     upper = pct(np.quantile(d[draws].mean(1),.95))

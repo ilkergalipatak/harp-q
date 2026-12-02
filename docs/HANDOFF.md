@@ -1,7 +1,25 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [independent Mistral fixed-stride confirmation](MISTRAL_FIXED_STRIDE_CONFIRMATION.md).
+Latest: [Mistral nested read-budget ladder](MISTRAL_RECOVERABLE_BUDGET_LADDER.md).
+On calibration A, 3,024/3,584 was the first tested non-full point inside
+the +1% screen. On **256 new histories**: PPL 12.13753 vs native
+12.04804; +0.743%, halves +0.862%/+0.624%, one-sided upper **+1.173%**.
+Close this placement without claiming noninferiority. In a separate real
+guest O_DIRECT replay, gate/up reads were 7.97%/9.32% lower than static
+GGUF at equal 256/512 MiB page caches, but the candidate uses 280 MiB
+more payload per pass than the original budget. No measured model speedup.
+At the old cap an [oracle choosing between two equal-price phases](MISTRAL_EQUAL_PRICE_PHASE_ORACLE.md)
+also misses on A, even seeing future labels. Do not fit that classifier,
+rerun either spent 256-window panel or advance to other families on this
+evidence. Next: improve the unpaid parent decoder, not the choice between
+these two placements. A bounded test can predict low-digit centers from
+observable 32-weight high-digit histograms; price every table byte, fit
+on separate stripes, and require held weight-error gains before spending
+another language panel. The purchased endpoint must remain exact.
+No downloads. Private WSL directory: previous study's `budget-ladder.IbkGXd/`.
+
+Prior: [independent Mistral fixed-stride confirmation](MISTRAL_FIXED_STRIDE_CONFIRMATION.md).
 Four fresh, actual 1,904-child reads; 256 nonoverlapping histories, 12,032
 targets. HARP PPL 13.66046 vs matched native llama.cpp Q4_K_M 13.00608
 (+5.031%, upper +5.866%, halves +4.674%/+5.390%): **failed +1%**.
