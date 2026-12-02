@@ -6,6 +6,15 @@ import stat
 MISTRAL_BYTES=12288+224*65536
 
 
+def decode_events(repair):
+    return [(0,False),(16,False),(17,False),(18,False)]+([(17,True),(18,True)] if repair else [])+[(19,False)]
+
+
+def replay_id(fed, position):
+    if len(fed)!=19 or position not in (17,18):raise ValueError('can only replay the consumed two-token suffix')
+    return [fed[position]]
+
+
 def decode_side(ordinary, window, start):
     """Registered four-step diagnostic; never substitute model inputs or clear KV."""
     if start not in (0,16,17,18,19):raise ValueError('unregistered decode position')

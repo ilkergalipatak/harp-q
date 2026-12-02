@@ -47,3 +47,36 @@ Mac replay matched WSL byte for byte. [Seals](evidence/mistral-decode-window.sha
 
 Replay: `audit_decode_window.py ROOT OLD_R0_2E_FREE HEALTHY_SHA
 MISSING_SHA CORRUPT_SHA GOLD_SHA`; WSL study `live-decode-window-v1`.
+
+## Early-layer follow-up (registered before these runs)
+
+Remove only **layer 0** over the identical two steps; restore at 19.
+Same initial bank, prompt, layers, bytes per selected body and greedy
+policy. Compare to the same intact earlier history and check two new
+FP64 local vectors. Report raw-logit changes, not just token IDs.
+If restored weights still yield different scores **on the same input
+history**, test a diagnostic repair: retain the first 17 GPU KV entries,
+discard just the two affected suffix positions and recompute them under
+healthy weights on the IDs actually consumed. No new emitted tokens
+during replay. Require original gap receipts/score bits, both replay
+forwards matching the intact controls, and restored full scores at 19;
+charge the additional complete forwards, including file and H2D. If
+input IDs differ, do not conflate an actual greedy branch with KV drift.
+
+On row 0 the two early local errors were <8.12e−9 vs FP64. The greedy
+IDs stayed identical but simply restoring the file left all 32,000
+scores different (max 0.029309, RMS 0.005688). Dropping the two
+affected GPU KV positions, then replaying just those inputs on the healthy
+bank, restored every score bit on both hidden forwards and on the next
+emitted token. No intermediate prediction was sent to the client.
+This demonstrated a repair, **not a cheap policy**: it cost two full
+forwards, each 3,737,067,520 guest-file bytes and 4,047,249,408 H2D
+bytes, versus 14,704,640 file bytes not read during the two gaps.
+Active KV was not serialized, copied to SSD or silently reset to zero.
+
+Replication fixed before scoring row 32: use this other previously
+registered development prompt, unchanged 2 GiB envelope and same gap
+positions, layers and checks. Use its own sealed healthy donor; no
+tuning or additional prompt selection. Launch repair only if early
+restoration is still different on identical input IDs. A changed history
+requires a separate matched-input control; no exact-recovery claim then.

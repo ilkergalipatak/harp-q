@@ -28,6 +28,7 @@ def launch(a):
     if startup and (a.arms!=['learned-prompt-union'] or a.dev_row is not None or a.host_gib!=2):
         raise ValueError('first-token study requires the registered learned prompt')
     window=a.decode_window
+    if a.repair_window and window is None:raise ValueError('repair requires the decode-window study')
     if window is not None and (startup or a.arms!=[FREE] or a.dev_row!=0 or a.host_gib!=2 or
             not a.early_down_rank or a.projection_clock):raise ValueError('unsupported paired decode study')
     if a.capture_gap and startup!='selected' and window is None:raise ValueError('gap capture requires selected admission')
@@ -84,6 +85,7 @@ def launch(a):
         if startup:cmd+=['--first-token-admission',startup]
         if a.capture_gap:cmd+=['--capture-gap']
         if window is not None:cmd+=['--decode-window',window]
+        if a.repair_window:cmd+=['--repair-window']
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
             count=24 if arm.startswith('decode-') else 16 if arm in ('learned-prompt-union',FREE) else 64
@@ -115,4 +117,5 @@ if __name__=='__main__':
     p.add_argument('--early-down-rank',action='store_true')
     p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
     p.add_argument('--decode-window',type=Path)
+    p.add_argument('--repair-window',action='store_true')
     launch(p.parse_args())

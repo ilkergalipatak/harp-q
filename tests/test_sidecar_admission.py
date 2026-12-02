@@ -6,6 +6,15 @@ from harpq.sidecar_admission import inventory
 
 
 class SidecarAdmission(unittest.TestCase):
+    def test_repair_replays_only_observed_suffix_before_next_emission(self):
+        from harpq.sidecar_admission import decode_events,replay_id
+        events=decode_events(True)
+        self.assertEqual([s for s,replay in events if not replay],[0,16,17,18,19])
+        self.assertEqual(events[-3:],[(17,True),(18,True),(19,False)])
+        self.assertEqual(replay_id(list(range(19)),18),[18])
+        with self.assertRaises(ValueError):replay_id(list(range(18)),18)
+        self.assertFalse(any(replay for _,replay in decode_events(False)))
+
     def test_same_request_switches_only_for_two_decode_steps(self):
         from harpq.sidecar_admission import decode_side
         self.assertEqual([decode_side('good','window',p) for p in (0,16,17,18,19)],

@@ -18,10 +18,14 @@ def require(ok,msg):
     if not ok:raise ValueError(msg)
 
 
-def audit(root,prior,pins,gold_pin):
+def audit(root,prior,pins,gold_pin,*,early=False):
     old=read(prior/'result.json',OLD,8<<20);ref=arrays(prior,old)
     scopes=set();result={};healthy=None
-    for case,bank,pin in zip(('healthy','missing','corrupt'),('installed','partial','damaged'),pins,strict=True):
+    cases=['early','repair'][:len(pins)] if early else ['healthy','missing','corrupt']
+    if early:require(1<=len(pins)<=2,'wrong early panel')
+    original_gap=None
+    for case,bank,pin in zip(cases,['early-bank']*len(cases) if early else ['installed','partial','damaged'],pins,strict=True):
+        missing=case in ('missing','early','repair');layer=0 if early else 31
         loc=root/case;p=loc/FREE;c=read(loc/'client.json',pin)
         log=bound_bytes(loc/'client.log',c['log'],1<<20).splitlines()
         got=[]
@@ -59,7 +63,7 @@ def audit(root,prior,pins,gold_pin):
             tickets(s['tickets'],*s['bounds']);layer_bills=[]
             require(len(s['native'])==len(s['down'])==32,'incomplete layers')
             for i,(route,bill,op) in enumerate(zip(a['down'][pos],s['down'],s['native'],strict=True)):
-                spans=ranges(sorted(route.tolist()));gap=case=='missing' and pos in (17,18) and i==31
+                spans=ranges(sorted(route.tolist()));gap=missing and pos in (17,18) and i==layer
                 if gap:require(op is None and bill==[0,0,0],'absent file touched')
                 else:
                     check_bill(op,spans,64)
@@ -69,24 +73,57 @@ def audit(root,prior,pins,gold_pin):
         require(wanted==got,'client emitted a different score or incomplete step')
         if case=='healthy':healthy=got
         ent=dict(emitted=[v[1] for v in got],kv_lengths=[s['kv'] for s in r['steps']],down_file_h2d=bills)
-        if case=='missing':
+        if missing:
             with np.load(BytesIO(bound_bytes(p/'gap.npz',r['gap'],1<<20)),allow_pickle=False) as z:
-                require(set(z.files)=={k+str(s)+'_31' for k in 'xy' for s in (17,18)},'wrong absent layer')
-                x,y=(np.stack([z[k+str(s)+'_31'] for s in (17,18)]) for k in 'xy')
+                require(set(z.files)=={f'{k}{s}_{layer}' for k in 'xy' for s in (17,18)},'wrong absent layer')
+                x,y=(np.stack([z[f'{k}{s}_{layer}'] for s in (17,18)]) for k in 'xy')
             gold=np.load(BytesIO(bound_bytes(root/'gold.npy',gold_pin,1<<20)),allow_pickle=False)
             require(x.shape==(2,14336) and y.shape==gold.shape==(2,4096) and x.dtype==y.dtype==np.float32
                     and gold.dtype==np.float64 and np.isfinite(x).all() and np.isfinite(gold).all()
                     and np.allclose(y,gold,rtol=.0002,atol=.0002),'wrong lower-only outputs')
             same=r['inputs']==old['inputs'][:20];recovered=logits[19].tobytes()==ref['logits'][19].tobytes()
-            require(not same or recovered,'last-layer score failed to rejoin on the same input')
+            require(early or not same or recovered,'last-layer score failed to rejoin on the same input')
             ent.update(local_max_abs=np.abs(y-gold).max(axis=1).tolist(),same_history=same,
                        restored_scores_identical=recovered,
                        affected_max_logit_abs=np.max(abs(logits[17:19]-ref['logits'][17:19]),axis=1).tolist())
+            if early:
+                v=logits[19].astype('f8')-ref['logits'][19]
+                ent.update(restored_rms=float(np.sqrt(np.mean(v*v))),restored_max_abs=float(np.abs(v).max()),
+                           restored_changed_scores=int((v!=0).sum()))
+            if case=='early':
+                require('repair' not in r and 'repair_steps' not in r,'unexpected repair')
+                original_gap=(r,a)
+            if case=='repair':
+                er,ea=original_gap
+                require(er['gap']==r['gap'] and r['inputs']==er['inputs'] and same and er['predictions'][:19]==pred[:19]
+                        and not result['early']['restored_scores_identical'] and recovered
+                        and all(np.array_equal(a[k][:19],ea[k][:19]) for k in a)
+                        and all(np.array_equal(a[k][19],ref[k][19]) for k in a)
+                        and r['cropped']==[19,17,64],'invalid repair preconditions or restored state')
+                extra=[]
+                with np.load(BytesIO(bound_bytes(p/'repair.npz',r['repair'],2<<20)),allow_pickle=False) as z:
+                    require(set(z.files)=={k+str(t) for k in a for t in (17,18)},'incomplete replay')
+                    for t,s in zip((17,18),r['repair_steps'],strict=True):
+                        target=old['steps'][t-15]
+                        require((s['start'],s['count'],s['kv'])==(t,1,t+1) and s['row']==8192 and
+                                all(s[k]==target[k] for k in ('base','sources','down')) and
+                                all(z[k+str(t)].dtype==ref[k].dtype and np.array_equal(z[k+str(t)],ref[k][t:t+1])
+                                    for k in a),'replayed score, rank or base traffic changed')
+                        tickets(s['tickets'],*s['bounds'])
+                        f,h,_=check_queue(z['up'+str(t)][0],position_queue(s['up'],32,1,0))
+                        f+=s['row'];h+=s['row']
+                        for _,_,rf,rh in s['base']:f+=rf;h+=rh
+                        for route,bill,op in zip(z['down'+str(t)][0],s['down'],s['native'],strict=True):
+                            spans=ranges(sorted(route.tolist()));check_bill(op,spans,64)
+                            require(bill==[len(spans)+1,7352320,7344128],'wrong repair bill')
+                            f+=bill[1];h+=bill[2]
+                        extra.append([f,h])
+                ent['extra_file_h2d']=extra
         result[case]=ent
     return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('prior',type=Path)
-    p.add_argument('pins',nargs=3);p.add_argument('gold_pin');a=p.parse_args()
-    print(json.dumps(audit(a.root,a.prior,a.pins,a.gold_pin),sort_keys=True,allow_nan=False))
+    p.add_argument('pins',nargs='+');p.add_argument('gold_pin');p.add_argument('--early',action='store_true');a=p.parse_args()
+    print(json.dumps(audit(a.root,a.prior,a.pins,a.gold_pin,early=a.early),sort_keys=True,allow_nan=False))

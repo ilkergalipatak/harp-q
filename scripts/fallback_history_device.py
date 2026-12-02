@@ -20,7 +20,7 @@ from harpq.fallback_history import depth,extents,union_copies
 from harpq.stream_transfer import ARMS as DEV_ARMS
 from harpq.rank_overlap_clock import validate_mode
 from harpq.rank_budget import FREE,validate_budget,step_ids
-from harpq.sidecar_admission import decode_side,lower_only
+from harpq.sidecar_admission import decode_events,decode_side,lower_only,replay_id
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mc1_band_device import leaf_wire
@@ -197,6 +197,7 @@ class FullUpper(Packed):
 
 @torch.inference_mode()
 def run(a):
+    if a.repair_window and a.decode_window is None:raise ValueError('repair requires the decode-window study')
     if a.first_token_admission and a.mode_name!='learned-prompt-union':raise ValueError('first-token mode requires grouped prompt')
     if a.decode_window is not None and (a.mode_name!=FREE or not a.early_down_rank or a.host_gib!=2 or
             a.first_token_admission or a.projection_clock):raise ValueError('wrong decode window mode')
@@ -221,10 +222,20 @@ def run(a):
             clocks=attach(e)
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
-        for start in ([0] if joint else [0,*range(16,20 if a.decode_window is not None else 24 if trial else 64 if spot else 68)]):
+        events=decode_events(a.repair_window) if a.decode_window is not None else [
+            (s,False) for s in ([0] if joint else [0,*range(16,24 if trial else 64 if spot else 68)])]
+        repair_steps=[];repair_arrays={}
+        for start,replaying in events:
             if a.decode_window is not None:
-                e.position=start;e.side=decode_side(a.leaves,a.decode_window,start)
-            count=16 if not start else 1;tokens=step_ids(a.mode_name,ids,pred,start)
+                e.position=start;e.side=a.leaves if replaying else decode_side(a.leaves,a.decode_window,start)
+            if replaying and start==17:
+                before_kv=[v.data_ptr() for v in (*cache.key_cache,*cache.value_cache)]
+                if cache.get_seq_length()!=19:raise ValueError('wrong pre-repair KV')
+                cache.crop(17)
+                if (len(before_kv)!=64 or cache.get_seq_length()!=17 or
+                    any(not v.is_cuda or v.shape!=(1,8,17,128) or v.data_ptr()!=ptr for ptr,v in
+                        zip(before_kv,(*cache.key_cache,*cache.value_cache),strict=True))):raise ValueError('lost KV prefix')
+            count=16 if not start else 1;tokens=replay_id(fed,start) if replaying else step_ids(a.mode_name,ids,pred,start)
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
             if clocks is not None:clocks.clear()
             state.prefix=e.baseplan;state.names.clear();before=rows.bytes;io0=read_bytes();tick=time.monotonic_ns()
@@ -264,6 +275,10 @@ def run(a):
             if trial and not full and start:
                 steps[-1]['phases']=[[i,phase,ev[0].elapsed_time(ev[1]),ev[2].elapsed_time(ev[3]),receipt]
                                      for i,phase,ev,receipt in e.phases];e.phases.clear()
+            if replaying:
+                repair_steps.append(steps.pop())
+                for tag,v in [('logits',logits),('up',up),('down',down.pop())]:repair_arrays[f'{tag}{start}']=v.copy()
+                continue
             fed.extend(tokens);pred.extend(logits.argmax(1).tolist());logs.append(logits.copy());ranks.append(up)
             if a.decode_window is not None:
                 print('HARPQ_DECODE_ID',start,pred[-1],start+count,sha256(logits.tobytes()).hexdigest(),flush=True)
@@ -286,6 +301,9 @@ def run(a):
         if a.capture_gap:
             with (a.out/'gap.npz').open('xb') as f:np.savez(f,**e.gap_arrays)
             record['gap']=sha256_file(a.out/'gap.npz')
+        if a.repair_window:
+            with (a.out/'repair.npz').open('xb') as f:np.savez_compressed(f,**repair_arrays)
+            record.update(repair=sha256_file(a.out/'repair.npz'),repair_steps=repair_steps,cropped=[19,17,64])
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
@@ -298,5 +316,6 @@ if __name__=='__main__':
     p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
     p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
     p.add_argument('--decode-window',type=Path)
+    p.add_argument('--repair-window',action='store_true')
     p.add_argument('--early-down-rank',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
