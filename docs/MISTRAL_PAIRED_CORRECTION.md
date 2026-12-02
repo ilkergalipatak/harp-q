@@ -45,3 +45,16 @@ No post-hoc ridge/rank search on A. If favorable internally, require
 physical integrity/fallback and replication on fresh, independently
 sealed development text before any promotion; no serving or publication
 inference from the layer-major language oracle.
+
+### Follow-up registered after A language scoring, before held local geometry
+
+The paid correction worsened A PPL, so do not open another text panel,
+sweep its rank/ridge or deploy it. On this same A, evaluate the **frozen**
+correction and no correction at exactly the same local FFN input on two
+unchanged carriers: funded and corrected. Against the original three-matrix
+FFN on each input, record per-window suffix sums of uncorrected SSE, corrected
+SSE, correction norm squared and its signed inner product with teacher error.
+Check the identity SSE1 = SSE0 + norm² − 2·dot. Reproduce the prior language
+logits byte-for-byte. Report equal-layer mean SSE ratio, pooled ratio, layers
+improving, both halves and paired two-sided window bootstrap (10,000, seed
+620522). Contrast with the fit-panel ratios; no new weights or candidate.
