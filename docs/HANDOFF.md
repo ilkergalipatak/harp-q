@@ -1,7 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: two **separate** full-Mistral experiments on WSL2, no download.
+Latest: two held **projection** screens on WSL GPU 0; no new language
+data, weights, or claimed speedup. [Global 256-channel allocation](MISTRAL_GLOBAL_CHANNEL_SCREEN.md)
+improved gate/up SSE 1.485% / 1.454% vs the frozen learned two-per-group
+map, with 32/32 layer wins for both. [Conditional low-bit decoding](MISTRAL_MIDDLE_PARITY.md)
+instead kept that original map; it improved 1.624% / 1.664% vs midpoint
+on jointly held stripes and positions. Both missed their predeclared 5%
+threshold. Do not promote, combine the reported gains, or score either
+on fresh language text. Both ran on the other Windows/WSL machine,
+not the offline native Ubuntu. Next: benchmark the unchanged learned
+HQLAN001 middle prefix itself vs fixed 3-bit in a matched GPU-0
+ready-session clock: actual parent+middle reads, terminal inaccessible,
+same token histories and memory caps. The earlier clock below measures a
+different codec. Distinguish peak memory, bytes and latency from quality.
+
+Prior: two **separate** full-Mistral experiments on WSL2, no download.
 [Grouped residual reads](MISTRAL_GROUPED_CHILD_CLOCK.md) preserved all
 3,584 child identities and every paired HARP logit. At the same 1,596 MiB
 per step, direct reads fell from 2,352 to 896. Median ready decode fell
