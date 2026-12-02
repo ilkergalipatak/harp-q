@@ -38,7 +38,7 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
@@ -51,7 +51,10 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == roles-screen ]];then
+    if [[ $phase == down-errors-screen ]];then
+        files+=("$d/w2-bank" "$model"/model-0000{1,2}-of-00002.safetensors)
+        args=(scripts/measure_down_geometry.py "${common[@]}" "$d/w2-bank" "$model" "$4")
+    elif [[ $phase == roles-screen ]];then
         files+=("$d/w2-bank");args=(scripts/score_trellis_roles.py "${common[@]}" "$d/w2-bank" "$4")
     elif [[ $phase == trellis-screen ]];then
         args=(scripts/score_trellis_cal.py "${common[@]}" "$4")
