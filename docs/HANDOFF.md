@@ -1,7 +1,16 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [full-model V4 packet reuse and matched Q4 clocks](MISTRAL_V4_RESIDUAL_CACHE.md).
+Latest: [profile, demand-only io_uring and smaller Q4 control](MISTRAL_V4_HOT_PATH.md).
+Same V4 graph, logits and bill: queue vs serial mean/p95 improved
+14.6–15.1% / 15.9–16.1% at 2 GiB and 46.4–46.6% / 44.3–45.4% at 4 GiB.
+Q4 with *less* sampled whole-card memory still wins at both caps.
+[Bonus precision from already-cached packets](MISTRAL_CACHE_BONUS.md)
+saved 0.38% A PPL, below its 1% gate: no C or serving promotion. Next:
+test same-budget mandatory-parent transfer overlap on the queued path.
+Remain on WSL GPU 0, no new weights, family move or panel E.
+
+Prior: [full-model V4 packet reuse and matched Q4 clocks](MISTRAL_V4_RESIDUAL_CACHE.md).
 The cold-start, demand-filled RAM cache fits **without evicting parents** at
 both 2 and 4 GiB, avoids 205.24 MB/token in the measured prefix, and
 preserves logits exactly. Reversed-order six-position means improve
