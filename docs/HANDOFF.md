@@ -1,7 +1,20 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [full Mistral under a 2,560 MiB allocator limit](MISTRAL_WHOLE_STREAM.md).
+Latest: [Mistral with symmetric reclaim headroom and a second RAM tier](MISTRAL_RECLAIM.md).
+All 12 WSL GPU-0 processes qualified at 1,536 MiB host, no swap and
+2,560 MiB sampled board threshold. The additional 381.94 MiB of verified
+first-use RAM cache cut HARP's median 9-forward sum from 23.408 to
+21.431 s (4/4), p95 by 8.76%, and guest reads from 24.623 to 21.639
+GiB/request. All 54 score/KV pairs per arm matched. External Q4 also
+qualified and was faster: 1.058/1.059 s median decode vs 2.125 s for
+HARP with RAM. Do not claim held-out quality from the 36 pilot targets.
+No new downloads. Private leaf `whole-stream.RD2Km8/reclaim.B2OcGD`;
+combined audit replay byte-identical; GPU 0 idle at end. Next: profile
+read, verification, H2D and GPU expansion/compute on the same inputs;
+keep Marian/Granite promotion gates closed.
+
+Prior: [full Mistral under a 2,560 MiB allocator limit](MISTRAL_WHOLE_STREAM.md).
 All 224 block projections stream on demand; 227 common weight identities
 and 54 complete score/KV signatures passed on WSL GPU 0, no downloads.
 4 GiB host: HARP 3,597 ms median decode vs 61/63 ms for native Q4 (14
