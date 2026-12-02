@@ -27,3 +27,13 @@ class MidpointTests(unittest.TestCase):
         self.assertEqual(choose_strength(old,a,b),('half',False))
         a[8:] -= .02
         self.assertEqual(choose_strength(old,a,b),('half',True))
+
+    def test_causal_interventions_require_breadth_and_are_capped(self):
+        from harpq.midpoint_base import GROUPS,select_groups,applies
+        old=np.ones(16);loss={g:old.copy() for g in GROUPS}
+        for g in GROUPS[:6]:loss[g]-=.02
+        loss[GROUPS[-1]][:8]-=.3
+        self.assertEqual(select_groups(old,loss),sorted(GROUPS[:6])[:4])
+        self.assertTrue(applies('model.layers.3.mlp.up_proj',['b0-up']))
+        self.assertFalse(applies('model.layers.4.mlp.up_proj',['b0-up']))
+        self.assertFalse(applies('model.layers.3.mlp.down_proj',['b0-up']))

@@ -4,6 +4,7 @@ from .w2_first import length
 
 TRAIN='a9b977366f4e99cd5c861685e05d7b770cf0403f37f681189a49f3b4c30f4ae8'
 SELECT='64778821ffc88a97c2c856f15557869cff20a9d76de1445cd9149194efc612cb'
+GROUPS=tuple(f'b{i}-{role}' for i in range(8) for role in ('up','down'))
 
 
 def shift_pair(a,b,delta,strength):
@@ -39,3 +40,21 @@ def choose_strength(old,half,full):
     name,x=('half',a) if a[:8].sum()<=b[:8].sum() else ('full',b)
     d=x-old
     return name,bool(d[:8].sum()<0 and d[8:].sum()<0 and (d[8:]<0).sum()>=5)
+
+
+def select_groups(old,loss):
+    old=np.asarray(old,'f8')
+    if set(loss)!=set(GROUPS) or old.shape!=(16,) or not np.isfinite(old).all() or (old<0).any():
+        raise ValueError('incomplete causal sensitivity panel')
+    eligible=[]
+    for k in GROUPS:
+        v=np.asarray(loss[k],'f8')
+        if v.shape!=old.shape or not np.isfinite(v).all() or (v<0).any():raise ValueError('bad sensitivity')
+        d=v-old
+        if max(d[:8].sum(),d[8:].sum())<0 and (d<0).sum()>=11:eligible.append((float(d.mean()),k))
+    return [k for _,k in sorted(eligible)[:4]]
+
+
+def applies(n,groups):
+    layer=int(n.split('.')[2]);role=n.rsplit('.',1)[-1].split('_')[0]
+    return f'b{layer//4}-{role}' in groups

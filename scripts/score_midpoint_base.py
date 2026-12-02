@@ -7,7 +7,7 @@ from audit_ffn_floor import INPUT,read
 from harpq import mixtral_wsl as wsl
 from harpq.lazy_experts import bound_bytes
 from harpq.learned_bands import GATE_INPUT,PACKED
-from harpq.midpoint_base import SELECT,TRAIN,replace_words
+from harpq.midpoint_base import GROUPS,SELECT,TRAIN,applies,replace_words
 from harpq.w2_first import decode
 from harpq.w2_sparse import unpage
 from harpq.w4_activation import CATALOG
@@ -26,8 +26,13 @@ def variant(a,arms):
     class E(ladder(a)):
         def __init__(self):
             super().__init__();self.routes={k:{} for k in arms};self.extra_receipt['base_fit']=a.parent_pin
+            if a.phase=='screen' or a.phase.startswith('compose'):
+                self.extra_receipt['half_parents']={k:[n for n in sorted(meta['matrices']) if
+                    applies(n,a.groups if k=='composed' else [k])] for k in arms}
         def policy(self,arm):return 'wide30'
-        def cheap(self,w,arm):return w['lo' if arm=='wide30' else arm]
+        def cheap(self,n,w,arm):
+            if arm=='composed' or arm in GROUPS:return w['half'] if applies(n,a.groups if arm=='composed' else [arm]) else w['lo']
+            return w['lo' if arm=='wide30' else arm]
         def load(self,n,m,root,crc,fit):
             super().load(n,m,root,crc,fit)
             if not n.endswith('down_proj'):return
@@ -36,7 +41,7 @@ def variant(a,arms):
                 name=n.replace('down_proj',role+'_proj');w=self.weights[name];c=w['lo'].shape[1]
                 old,_=bases((a.refit/(name+'.g0')).read_bytes(),name,c,cat[layer][role],crc)
                 stats=meta['matrices'][name]
-                for arm in arms[1:]:
+                for arm in (('half',) if a.phase in ('screen','compose','compose-dev','compose-gate') else arms[1:]):
                     path=a.parents/arm/(name+'.g0');v=stats['arms'][arm]
                     parts,_=bases(bound_bytes(path,v['sha'],stats['bytes']),name,c,v['sha'],crc)
                     mat=torch.empty_like(w['lo']);changed=0
@@ -60,9 +65,13 @@ def variant(a,arms):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('inputs','pack','shared','lib','fit','out','bank','side','maps','refit','parents'):p.add_argument(n,type=Path)
-    p.add_argument('parent_pin');p.add_argument('phase',choices=('select','dev','gate'));p.add_argument('strength',choices=('both','half','full'))
+    p.add_argument('parent_pin');p.add_argument('phase',choices=('select','dev','gate','screen','compose','compose-dev','compose-gate'))
+    p.add_argument('strength',choices=('both','half','full'));p.add_argument('--groups',nargs='+',choices=GROUPS,default=[])
     a=p.parse_args();a.refit_pin=PACKED;a.pin=CATALOG;a.ladder=True;a.isolate=False
-    if (a.phase=='select')!=(a.strength=='both'):raise ValueError('unexpected calibration/score arms')
+    if ((a.phase=='select')!=(a.strength=='both') or a.phase.startswith('compose')!=bool(a.groups)
+            or len(set(a.groups))!=len(a.groups) or len(a.groups)>4):raise ValueError('unexpected calibration/score arms')
     arms=('wide30','half','full') if a.strength=='both' else ('wide30',a.strength)
-    pin={'select':SELECT,'dev':INPUT,'gate':GATE_INPUT}[a.phase]
-    with wsl.gpu_lock(GPU):run(a,variant(a,arms),arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=pin,input_rows=16 if a.phase=='select' else 64)
+    if a.phase=='screen':arms=('wide30',*GROUPS)
+    if a.phase.startswith('compose'):arms=('wide30','composed')
+    pin={'select':SELECT,'dev':INPUT,'gate':GATE_INPUT,'screen':TRAIN,'compose':SELECT,'compose-dev':INPUT,'compose-gate':GATE_INPUT}[a.phase]
+    with wsl.gpu_lock(GPU):run(a,variant(a,arms),arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=pin,input_rows=16 if pin in (TRAIN,SELECT) else 64)

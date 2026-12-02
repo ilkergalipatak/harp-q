@@ -23,9 +23,10 @@ files=("$s" "$r/lib" "$r/model-venv" "$crc" "$shared" "$pack/manifest.json" "$pa
        "$l/bank" "$l/fit/manifest.json" "$l/fit"/*.coact "$l/fit"/*.freq /mnt/c/Windows/System32/nvidia-smi.exe)
 case "$phase" in
 fit) file="$d/train.i64";worker=fit_midpoint_base.py;opts=();;
-select|dev|gate)
-    case $phase in select) file="$d/select.i64";; dev) file="$r/mistral-ffn-floor-v1/inputs.i64";; gate) file="$l/check-inputs.i64";; esac
+select|dev|gate|screen|compose|compose-dev|compose-gate)
+    case $phase in select|compose) file="$d/select.i64";; screen) file="$d/train.i64";; *dev) file="$r/mistral-ffn-floor-v1/inputs.i64";; *gate) file="$l/check-inputs.i64";; esac
     worker=score_midpoint_base.py;opts=("$d/fit" "$4" "$phase" "${5:-both}");files+=("$d/fit/result.json")
+    if [[ $phase == compose* ]];then opts+=(--groups "${@:6}");fi
     for arm in half full;do if [[ ${5:-both} == both || ${5:-both} == "$arm" ]];then files+=("$d/fit/$arm");fi;done;;
 *) exit 2;;
 esac
