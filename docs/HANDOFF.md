@@ -1,7 +1,15 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral up quality and byte ceiling](MISTRAL_UP_BUDGET_GATE.md).
+Latest: [Mistral activation weighting and equal-byte gate/up swap](MISTRAL_Q2_UP_IMPORTANCE.md).
+Five full-model GPU 0 quality arms on A, unchanged Q4 replay bit for bit.
+Flat-up 11.93445 PPL, activation-weighted up 11.95349, equal-size flat-gate
+12.04839, Q4 11.68322. None clears the external +1% margin. Selecting the
+role from 16 observed prompt predictions did not help. No serving change,
+C/E or model-family promotion. Next: fit complementary precision within
+matched gate/up row groups on separate data and price the actual packets.
+
+Prior: [Mistral up quality and byte ceiling](MISTRAL_UP_BUDGET_GATE.md).
 Two new full-model GPU 0 controls: changing only 32 up matrices from Q4_K
 to Q2_K saves 420 MiB but increases calibration PPL 4.13% (upper 5.81%).
 On development A, full Q4 up in the HARP graph improves stock PPL 2.65%
