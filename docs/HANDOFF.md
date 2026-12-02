@@ -1,7 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [two fresh Mistral calibration panels and a coverage ablation](MISTRAL_CONDITIONAL_UP.md),
+Latest: [split up/down purchases](MISTRAL_SPLIT_PURCHASE.md) and
+[32-channel physical purchases](MISTRAL_SUBBAND32.md), guest root
+`mistral-split-purchase-v1` (prior `mistral-conditional-up-v1`).
+Two new disjoint 64-window train panels, no downloads. C: coarse split
+13.070 vs stock 13.113; D: small 13.245 vs coarse 13.271 vs stock 13.320
+vs Q4_K_M 12.485. Neither internal gate or external margin passed.
+At fixed 422,051,840 optional guest bytes the operator issued 2,560 coarse
+or 9,632 fine reads. Missing and foreign files fell back independently.
+No clock or publication/family promotion. [Hashes](evidence/mistral-split-and-subband.sha256).
+Next: on calibration only, compare actual refinement-error-informed
+selection against deployable rankings at fixed price. Such a privileged
+diagnostic is not deployable or a mathematical upper bound. Use it to
+decide between a better predictor and a structurally better W2 parent.
+
+Prior: [two fresh Mistral calibration panels and a coverage ablation](MISTRAL_CONDITIONAL_UP.md),
 WSL `mistral-conditional-up-v1`. The conditional up table reduced held
 weight SSE 13% overall (all 32 layers improved) but is not justified by language. Plain
 V4/30 improved mean PPL over scalar on both 64-window panels; its

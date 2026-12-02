@@ -1,5 +1,16 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Aynı 422.051.840 ek baytta daha ince paketler Mistral kalite eşiğini
+geçmedi.** İki yeni 64 metinlik panelde sınadık. Panel C’de bağımsız
+up/down seçimi önceki yoldan ortalama %0,33 daha iyi; panel D’de
+32 kanallı paketler kaba seçimden %0,20 daha iyi. İki farkın da
+güven üst sınırı sıfırın üzerinde. Panel D’de Q4_K_M farkı **+%6,09**
+(üst sınır +%7,83). Seçili paketlerin gerçekten okunduğu ve eksik dalda
+temele dönüldüğü doğrulandı; hız kazancı ölçülmedi. Marian/Granite’e
+geçmeden önce sabit bütçede daha iyi seçimle kazanılabilecek payı,
+2 bitlik temel temsilin hatasından ayıracağız.
+[Kaba seçim](MISTRAL_SPLIT_PURCHASE.md) · [İnce paketler](MISTRAL_SUBBAND32.md).
+
 **Mistral'da kaliteyi geniş kapsama yaklaştırıyor; aynı bayta sığdırma
 sorunu açık.** [İki yeni panel ve kapsam deneyi](MISTRAL_CONDITIONAL_UP.md):
 ilk 64 metinde V4 skalerden %2,68 daha düşük perplexity verdi. Sonraki

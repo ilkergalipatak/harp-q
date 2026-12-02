@@ -4,6 +4,19 @@ This log records decisions that affect the research contract or on-disk compatib
 means the Mac reference follows the decision; it does not imply the Linux implementation or paper
 claim has been validated.
 
+## D-060 — Keep role dependencies independent and price the actual frames
+
+The V4 up refinement and first down refinement require their **own**
+parents, not each other. A missing up child triggers reranking on the
+achieved activation; a missing down child keeps the paid up correction.
+HQVS3201 is a separate research frame that binds a 32-channel subband
+to its projection, precision, source bank and parent; it does not change
+the 128×128 quantizer or reinterpret any previous format. Charge repeated
+scales/padding, the separate index and each actual read. Paid rank order
+must match the dense witness exactly; report unpaid rank differences.
+Neither [role separation](MISTRAL_SPLIT_PURCHASE.md) nor [smaller frames](MISTRAL_SUBBAND32.md)
+passed the predeclared language gates. Do not promote either to default.
+
 ## D-059 — Bind the experimental conditional-up book, do not deploy it
 
 HQCU0001 is a weight-only calibration oracle tied to the original V4
