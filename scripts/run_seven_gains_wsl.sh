@@ -7,6 +7,11 @@ pack="$r/mistral-anchor.XdKuDc/packs";crc="$r/e6-clock.lqHZpI/libharpq_clock.so"
 inputs="$r/mistral-ffn-floor-v1/inputs.i64";srcs=("$s" "$r/model-venv" "$r/lib" "$crc" "$pack/manifest.json")
 aliases=();gib=4
 case "$phase" in
+ladder-op)
+    sc="$d/ladder"
+    srcs+=("$sc/result.json" "$sc/witness.npz" "$l/bank" "$l/fit/manifest.json" "$l/fit"/*.coact
+        "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top)
+    args=(scripts/replay_leaf_ladder.py "$sc" "$l/bank" "$l/fit" "$b/side" "$crc" "$out" "$4");;
 swap-op|swap-io-[1-4])
     ref="$d/swap-paid"
     srcs+=("$ref/result.json" "$ref/witness.npz" "$l/bank")
@@ -36,14 +41,17 @@ io-[1-4])
         "$pack"/*.self_attn.*.{0,1,2,3} "$l/bank" "$d/score/result.json" "$d/score/witness.npz")
     args=(scripts/sweep_learned_bands.py "$pack" "$b/bank" "$a/fit" "$l/bank" "$d/score" "$out/receipt.json" "$gib" --gain-score "$4")
     if [[ $phase == io-3 || $phase == io-4 ]];then args+=(--reverse);fi;;
-fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate)
+fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate|ladder|ladder-gate)
     case "$phase" in fit) inputs="$a/panel/fit.npy";; *gate) inputs="$l/check-inputs.i64";; esac
     srcs+=("$inputs" "$shared" "$a/fit/manifest.json" "$a/fit/diag"/*.mlp.{up,gate}_proj.t1 "$pack"/*.self_attn.*.{0,1,2}
         "$b/bank/manifest.json" "$b/bank"/*.g0 "$b/bank"/*.mlp.down_proj.{t1,t2,t3} "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top
         "$l/fit/manifest.json" "$l/fit"/*.coact "$l/fit"/*.freq "$l/bank")
     args=(scripts/seven_gain_study.py "$phase" "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank" "$d/fit")
-    if [[ $phase != swap-paid ]];then srcs+=("$pack"/*.self_attn.*.3);fi
-    if [[ $phase == swap* ]];then
+    if [[ $phase != swap-paid && $phase != ladder* ]];then srcs+=("$pack"/*.self_attn.*.3);fi
+    if [[ $phase == ladder* ]];then
+        args=(scripts/score_leaf_ladder.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank")
+        if [[ $phase == ladder-gate ]];then args+=(--gate);fi
+    elif [[ $phase == swap* ]];then
         args=(scripts/attention_funded_bands.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank")
         if [[ $phase == swap-gate ]];then args+=(--gate);elif [[ $phase == swap-paid ]];then args+=(--restricted);fi
     elif [[ $phase == unit-* ]];then
@@ -57,6 +65,10 @@ export PYTHONPATH="$s/src:$s/scripts" PYTHONDONTWRITEBYTECODE=1 TMPDIR="$out/tmp
 export CUDA_VISIBLE_DEVICES=GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8 CUBLAS_WORKSPACE_CONFIG=:4096:8
 export LD_LIBRARY_PATH="$r/lib:/usr/lib/wsl/lib" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 fs=(--ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" --unshare-net)
+if [[ $phase == ladder* ]];then
+    sm=/mnt/c/Windows/System32/nvidia-smi.exe
+    fs+=(--tmpfs /mnt/c --ro-bind "$sm" "$sm")
+fi
 for p in "${srcs[@]}";do fs+=(--ro-bind "$p" "$p");done
 fs+=("${aliases[@]}" --bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/harpq-gpu-locks")
 systemd-run --user --quiet --scope -p MemoryMax="${gib}G" -p MemorySwapMax=0 -- bwrap "${fs[@]}" --chdir "$s" -- "$py" -u "${args[@]}"

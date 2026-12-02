@@ -47,7 +47,7 @@ def decode_joint(blob,idx,n,upbase,uphash,downbase,pins,crc):
     return up,down
 
 
-def down_endpoints(blobs,shifts):
+def down_endpoints(blobs,shifts,*,middle=False):
     # Each physical band contains 32 independently encoded 128×128 tiles.
     q=[dev(np.frombuffer(z,'u1').reshape(32,-1)) for z in blobs]
     def scale(z,start):return z[:,start:start+256].contiguous().view(torch.float16).float().unsqueeze(-1)
@@ -56,7 +56,11 @@ def down_endpoints(blobs,shifts):
     y0=sg*torch.where(hi,b,a);t=(a+b)*.5;z=q[1];tab=z[:,:32].contiguous().view(torch.float32).reshape(32,2,4)
     j=idx(z).long();rows=torch.arange(32,device=z.device).view(32,1,1)
     y=sg*torch.where(hi,t+(scale(z,32)-t).clamp_min(0)*tab[rows,1,j],t*tab[rows,0,j])
-    for z in q[2:]:y+=scale(z,0)*(idx(z).float()-1)
+    mids=[]
+    for z in q[2:]:
+        if middle:mids.append(y.reshape(4096,128).clone())
+        y+=scale(z,0)*(idx(z).float()-1)
+    if middle:return y0.reshape(4096,128),*mids,y.reshape(4096,128)
     return y0.reshape(4096,128),y.reshape(4096,128)
 
 
@@ -78,21 +82,29 @@ def engine(a):
             uw,dw=self.weights[up],self.weights[n]
             for w in (uw,dw):
                 for k in ('lo','hi'):w[k]=torch.empty_like(w['g2'])
+            extended=getattr(a,'ladder',False)
+            if extended:
+                for k in ('mid4','mid6'):dw[k]=torch.empty_like(dw['g2'])
             with (a.refit/f'L{i:02d}.joint').open('rb') as f:
                 for j in range(112):
                     ds=[band_part(p,'g0',14336,j) for p in db];blob=f.read(4*LEAF);ch,tiles=decode_joint(blob,j,n,ub[j],uh[j],ds,cm['pages'][j],crc)
                     idx=perm[128*j:128*j+128]
                     p=[dev(np.frombuffer(z,'u1')) for z in (ub[j],ch)]
                     uw['lo'][idx]=expand(p[:1],'t',4096,self.shifts);uw['hi'][idx]=expand(p,'t',4096,self.shifts)
-                    low,high=down_endpoints(tiles,self.shifts)
+                    endpoints=down_endpoints(tiles,self.shifts,middle=extended)
+                    low,high=endpoints[0],endpoints[-1]
+                    if extended:dw['mid4'][:,idx],dw['mid6'][:,idx]=endpoints[1:3]
                     if j==0:
                         words=[z[:length(128,t)] for z,t in zip(tiles,('g0','t1','t2','t3'),strict=True)]
                         if not np.array_equal(high[:128].cpu().numpy(),decode(words,'t',128)):raise ValueError('refit independent tile')
+                        if extended and any(not np.array_equal(t[:128].cpu().numpy(),decode(words[:j],'t',128))
+                                            for j,t in enumerate(endpoints,1)):raise ValueError('intermediate prefix parity')
                     dw['lo'][:,idx]=low;dw['hi'][:,idx]=high
                 if f.read(1):raise ValueError('trailing joint bytes')
             if not torch.equal(uw['lo'],uw['g2']) or not torch.equal(uw['hi'],uw['diag']):raise ValueError('up changed')
             ex,words=unpage(bound_bytes(a.side/(n+'.top'),sx[n]['top'],4096),n,BANK,4096*14336,'top')
-            for k in ('lo','hi'):dw[k].view(-1)[dev(ex.astype('i8'))]=dev((words.astype('u4')<<16).view('f4'))
+            for k in (('lo','mid4','mid6','hi') if extended else ('lo','hi')):
+                dw[k].view(-1)[dev(ex.astype('i8'))]=dev((words.astype('u4')<<16).view('f4'))
             self.extra_receipt['physical_bytes'][str(i)]=112*(4*LEAF+size(4096,'g0'))+32*size(14336,'g0')+4096
         def linear(self,n,x,arm):
             w=self.weights[n]
