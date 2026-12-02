@@ -29,7 +29,7 @@ def launch(a):
         raise ValueError('first-token study requires the registered learned prompt')
     window=a.decode_window
     if a.repair_window and window is None:raise ValueError('repair requires the decode-window study')
-    if window is not None and (startup or a.arms!=[FREE] or a.dev_row!=0 or a.host_gib!=2 or
+    if window is not None and (startup or a.arms!=[FREE] or a.dev_row not in (0,32) or a.host_gib!=2 or
             not a.early_down_rank or a.projection_clock):raise ValueError('unsupported paired decode study')
     if a.capture_gap and startup!='selected' and window is None:raise ValueError('gap capture requires selected admission')
     validate_budget(a.host_gib,a.arms)

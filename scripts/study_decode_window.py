@@ -33,7 +33,7 @@ def requests(a):
         d=a.study/key;d.mkdir()
         cmd=[sys.executable,'-u',Path(__file__).with_name('run_fallback_history_wsl.py'),d,a.root,
              a.original,a.mc1,a.shared,a.maps,a.probe,a.group,a.rows,a.queue,a.crc,a.kernel,a.band,
-             first/'installed',a.table,a.panel,'--arms',FREE,'--dev-row','0','--host-gib','2',
+             first/'installed',a.table,a.panel,'--arms',FREE,'--dev-row',str(a.row),'--host-gib','2',
              '--early-down-rank','--down-ring',a.ring,'--decode-window',(a.study if a.early else first)/bank]
         if key in ('missing','early','repair'):cmd.append('--capture-gap')
         if key=='repair':cmd.append('--repair-window')
@@ -78,6 +78,7 @@ if __name__=='__main__':
                       ('witness','study mc1 crc table')]:
         b=s.add_parser(mode)
         for k in args.split():b.add_argument(k,type=Path)
-        if mode=='run':b.add_argument('--early',choices=('early','repair'))
+        if mode=='run':
+            b.add_argument('--early',choices=('early','repair'));b.add_argument('--row',type=int,choices=(0,32),default=0)
         else:b.add_argument('--early',action='store_true')
     a=p.parse_args();(requests if a.action=='run' else witness)(a)

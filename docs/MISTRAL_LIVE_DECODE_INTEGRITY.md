@@ -80,3 +80,29 @@ positions, layers and checks. Use its own sealed healthy donor; no
 tuning or additional prompt selection. Launch repair only if early
 restoration is still different on identical input IDs. A changed history
 requires a separate matched-input control; no exact-recovery claim then.
+
+**Replication result.** Ten requests in total (five conditions for each
+of two reused development prompts). The second prompt emitted
+288, 442, 261, 4800, 6290. Its healthy 640,000 scores matched its own
+donor. Layer 31's two gaps changed the current logits (max 0.18714 /
+0.36628), without changing greedy IDs, and all 32,000 recovered scores
+matched. Layer 0's gaps also left the IDs unchanged, but all 32,000
+restored-step scores differed without repair (max 0.022586, RMS
+0.005400). The two-step GPU repair matched every replay and restored
+score bit, with the **same 7,474,135,040 file and 8,094,498,816 H2D
+extra bytes** as row 0. Both corrupt requests rejected the first damaged
+decode step after exactly two valid client emissions. Maximum local
+FP64-reference error across all missing-layer vectors was <7.25e−7.
+
+This establishes a state-dependency distinction for these two prompts
+and fixed gap locations, not superiority in perplexity, latency or
+arbitrary packet faults. Prefer investigating which packets to protect
+before a KV write; full replay is a diagnostic reference, not a new
+serving default. During the replication an offline reporter shadowed
+the panel number with a token offset, leaving the repair decision
+absent. Corrected the reporter and replayed its same checked raw data
+before starting repair; no model run or threshold was replaced.
+
+Replay row 32 using its `r32-2E/free-learned` donor and `--row 32`;
+for either early-layer report supply its early/repair client SHAs and
+gold SHA with `--early`. No model needed on the replay host.

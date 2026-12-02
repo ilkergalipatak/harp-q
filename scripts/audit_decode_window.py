@@ -9,8 +9,10 @@ from audit_fallback_decode_queue import arrays,check_bill,ranges
 from audit_fallback_history import GPU,admission_limits,bound_bytes,check_queue,position_queue,read,verify_admission
 from harpq.rank_budget import FREE
 from harpq.rank_overlap_clock import tickets
+from harpq.sidecar_admission import repair_decision
 
 OLD='074650243ac418f1a1a86c906167b11af84922878a8bda19d3e5bf672ab1fef2'
+ROW32='5a0f537327297101e5de32da693db134caba5ccfbb533e3f58c797ed4580ce19'
 STEPS=(0,16,17,18,19)
 
 
@@ -18,8 +20,8 @@ def require(ok,msg):
     if not ok:raise ValueError(msg)
 
 
-def audit(root,prior,pins,gold_pin,*,early=False):
-    old=read(prior/'result.json',OLD,8<<20);ref=arrays(prior,old)
+def _audit_scores(root,prior,pins,gold_pin,*,early,donor):
+    old=read(prior/'result.json',donor,8<<20);ref=arrays(prior,old)
     scopes=set();result={};healthy=None
     cases=['early','repair'][:len(pins)] if early else ['healthy','missing','corrupt']
     if early:require(1<=len(pins)<=2,'wrong early panel')
@@ -56,7 +58,7 @@ def audit(root,prior,pins,gold_pin,*,early=False):
             wanted.append([pos,pred[pos+count-1],pos+count,sha256(logits[pos:pos+count].tobytes()).hexdigest()])
             require((s['start'],s['count'],s['kv'],s['row'])==(pos,count,pos+count,8192*count)
                     and s['base']==prior_step['base'] and s['sources']==prior_step['sources'],'KV/parent charge')
-            for row in range(count):check_queue(a['up'][pos+row],position_queue(s['up'],32,count,row))
+            for offset in range(count):check_queue(a['up'][pos+offset],position_queue(s['up'],32,count,offset))
             if pos==0:
                 require(s['groups']==prior_step['groups'] and s['staging']==prior_step['staging'] and not s['down'],'prefill drift')
                 continue
@@ -97,8 +99,8 @@ def audit(root,prior,pins,gold_pin,*,early=False):
                 er,ea=original_gap
                 require(er['gap']==r['gap'] and r['inputs']==er['inputs'] and same and er['predictions'][:19]==pred[:19]
                         and not result['early']['restored_scores_identical'] and recovered
-                        and all(np.array_equal(a[k][:19],ea[k][:19]) for k in a)
-                        and all(np.array_equal(a[k][19],ref[k][19]) for k in a)
+                        and all(a[k][:19].tobytes()==ea[k][:19].tobytes() for k in a)
+                        and all(a[k][19].tobytes()==ref[k][19].tobytes() for k in a)
                         and r['cropped']==[19,17,64],'invalid repair preconditions or restored state')
                 extra=[]
                 with np.load(BytesIO(bound_bytes(p/'repair.npz',r['repair'],2<<20)),allow_pickle=False) as z:
@@ -107,7 +109,8 @@ def audit(root,prior,pins,gold_pin,*,early=False):
                         target=old['steps'][t-15]
                         require((s['start'],s['count'],s['kv'])==(t,1,t+1) and s['row']==8192 and
                                 all(s[k]==target[k] for k in ('base','sources','down')) and
-                                all(z[k+str(t)].dtype==ref[k].dtype and np.array_equal(z[k+str(t)],ref[k][t:t+1])
+                                all(z[k+str(t)].dtype==ref[k].dtype and z[k+str(t)].shape==ref[k][t:t+1].shape
+                                    and z[k+str(t)].tobytes()==ref[k][t:t+1].tobytes()
                                     for k in a),'replayed score, rank or base traffic changed')
                         tickets(s['tickets'],*s['bounds'])
                         f,h,_=check_queue(z['up'+str(t)][0],position_queue(s['up'],32,1,0))
@@ -123,7 +126,15 @@ def audit(root,prior,pins,gold_pin,*,early=False):
     return result
 
 
+def audit(root,prior,pins,gold_pin,*,early=False,row=0):
+    result=_audit_scores(root,prior,pins,gold_pin,early=early,donor={0:OLD,32:ROW32}[row])
+    if early and row==32:
+        e=result['early'];e['next']=repair_decision(e['same_history'],e['restored_scores_identical'])
+    return result
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('prior',type=Path)
-    p.add_argument('pins',nargs='+');p.add_argument('gold_pin');p.add_argument('--early',action='store_true');a=p.parse_args()
-    print(json.dumps(audit(a.root,a.prior,a.pins,a.gold_pin,early=a.early),sort_keys=True,allow_nan=False))
+    p.add_argument('pins',nargs='+');p.add_argument('gold_pin');p.add_argument('--early',action='store_true')
+    p.add_argument('--row',type=int,choices=(0,32),default=0);a=p.parse_args()
+    print(json.dumps(audit(a.root,a.prior,a.pins,a.gold_pin,early=a.early,row=a.row),sort_keys=True,allow_nan=False))

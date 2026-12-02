@@ -6,6 +6,11 @@ import stat
 MISTRAL_BYTES=12288+224*65536
 
 
+def repair_decision(same_history, scores_identical):
+    if not same_history:return 'needs-matched-input-control'
+    return 'no-repair-needed' if scores_identical else 'test-repair'
+
+
 def decode_events(repair):
     return [(0,False),(16,False),(17,False),(18,False)]+([(17,True),(18,True)] if repair else [])+[(19,False)]
 

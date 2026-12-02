@@ -2,10 +2,25 @@ import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import sys
 from harpq.sidecar_admission import inventory
 
 
 class SidecarAdmission(unittest.TestCase):
+    def test_second_prompt_report_adds_decision_after_score_replay(self):
+        with patch.object(sys,'path',[str(Path(__file__).resolve().parents[1]/'scripts'),*sys.path]):
+            import audit_decode_window as replay
+        base={'early':{'same_history':True,'restored_scores_identical':False}}
+        with patch.object(replay,'_audit_scores',return_value=base):
+            self.assertEqual(replay.audit(None,None,[],None,early=True,row=32)['early']['next'],'test-repair')
+
+    def test_repair_admission_requires_a_matching_consumed_history_and_different_scores(self):
+        from harpq.sidecar_admission import repair_decision
+        self.assertEqual(repair_decision(False,False),'needs-matched-input-control')
+        self.assertEqual(repair_decision(True,True),'no-repair-needed')
+        self.assertEqual(repair_decision(True,False),'test-repair')
+
     def test_repair_replays_only_observed_suffix_before_next_emission(self):
         from harpq.sidecar_admission import decode_events,replay_id
         events=decode_events(True)
