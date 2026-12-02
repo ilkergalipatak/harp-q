@@ -29,12 +29,7 @@ later quarters had larger point gains; none captured half the total.
 The [actual paid W4 transfer](MISTRAL_V4_UP_TRANSFER.md) increased both
 PPL (12.0280 → 12.0741) and modeled guest reads (209.87 → 213.39 MB/token)
 on A at unchanged total purchases. No new serving clocks, data, model or C/E.
-Next concrete codec question: at fixed indices-per-weight and unchanged
-decoder, can offline **cross-vector quantization-error feedback** on the
-up W2 indices improve unpaid outputs without damaging the W4 endpoint?
-Use only the disjoint stored fit histories first; compare both prefix errors
-and serialized prices to stock before paying for a full bank. Do not keep
-sweeping scale amplitudes, low-rank dimension or early/late quotas on A.
+The [cross-vector follow-up](MISTRAL_V4_VECTOR_FEEDBACK.md) has now been run.
 
 Prior quality decision on the existing Mistral: **do not ship the scale fit**.
 [Temperature alone](MISTRAL_V4_TEMPERATURE.md) could not close the matched Q4 gap;
