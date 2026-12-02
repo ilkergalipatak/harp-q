@@ -59,7 +59,7 @@ def graph(e,b):
     return net,state,order
 
 
-def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{},capture=None):
+def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{},capture=None,probe=None):
     row=old["row"]
     warm=old["warm"]
     ck=DynamicCache()
@@ -70,15 +70,19 @@ def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{},ca
         state.names.clear();e.visits.clear();b.names.clear()
         a0,c0=e.counters();p0,n0=b.paid,b.calls
         t.cuda.synchronize()
-        io=read_bytes();start=time.perf_counter_ns()
+        io=read_bytes()
+        if probe is not None:probe.begin(j)
+        start=time.perf_counter_ns()
         if j in (3,7):e.switch(j==3)
         assert e.counters()==(a0,c0) and (b.paid,b.calls)==(p0,n0)
         out=net(input_ids=x,past_key_values=ck,use_cache=True)
         y=out.logits[0,-1].contiguous()
         _=int(y.argmax().item())
         t.cuda.synchronize()
-        ns=time.perf_counter_ns()-start
+        stop=time.perf_counter_ns()
+        ns=stop-start
         guest=read_bytes()-io
+        if probe is not None:probe.finish(j,start,stop)
         assert out.past_key_values is ck and e.pending is None and state.names==order
         assert b.names==[n for n in order if n in e.common] and e.visits==list(range(32))
         kv=tuple(ck.key_cache)+tuple(ck.value_cache)
