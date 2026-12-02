@@ -40,11 +40,12 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen || $phase == correction-missing ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
     if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit ]];then ids="$d/block-fit-inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
+    if [[ $phase == reuse-confirm || $phase == reuse-gold ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
     files+=("$ids" "$shared" "$pack/manifest.json" "$pack"/*.self_attn.*.{0,1,2} "$b/bank/manifest.json"
             "$b/bank"/*.mlp.gate_proj.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top "$a/fit/manifest.json"
             "$a/fit/diag"/*.mlp.gate_proj.t1)
@@ -90,6 +91,8 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen
     elif [[ $phase == sub-* ]];then
         args=(scripts/score_subband32.py "${common[@]}" "$d/sub-pack" "$4" "$phase")
         if [[ $phase != sub-screen ]];then args+=(--choice "$5");fi
+    elif [[ $phase == reuse-* ]];then
+        args=(scripts/score_split_purchase.py "${common[@]}" "$phase" --choice down60-twopass)
     elif [[ $phase == split-* ]];then
         args=(scripts/score_split_purchase.py "${common[@]}" "$phase")
         if [[ $phase != split-screen ]];then args+=(--choice "$4");fi

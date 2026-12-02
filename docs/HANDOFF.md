@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [W4 host gate, live integration and V4 storage replay](MISTRAL_V4_HOST_GATE.md),
+Latest: [full-model V4 packet reuse and matched Q4 clocks](MISTRAL_V4_RESIDUAL_CACHE.md).
+The cold-start, demand-filled RAM cache fits **without evicting parents** at
+both 2 and 4 GiB, avoids 205.24 MB/token in the measured prefix, and
+preserves logits exactly. Reversed-order six-position means improve
+17.3% / 29.6%. Trading eight occupied gate seats instead *adds* 51.70
+MB/token on all C windows. Conventional Q4_K_M remains ~3.3× / ~27×
+faster at these host caps (GPU placement differs); C quality gate still
+fails. Active next: attribute the live 4 GiB path before changing its I/O
+or placement. Remain on this host and model, no panel E or downloads.
+
+Prior: [W4 host gate, live integration and V4 storage replay](MISTRAL_V4_HOST_GATE.md),
 WSL `mistral-refinement-regret-v1`. The real packed gate passed CPU/CUDA
 parity. Same-history W6/30 full decode: 4 GiB mean/p95 **−13.4%/−13.8%**,
 2 GiB **−3.4%/−2.8%**; all 12 emitted IDs and all routes unchanged.

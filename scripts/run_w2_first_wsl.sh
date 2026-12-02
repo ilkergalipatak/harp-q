@@ -7,11 +7,13 @@ model="$r/dense-mistral-goal.4mPGTo/model"; pack="$r/mistral-anchor.XdKuDc/packs
 original="$r/mistral-ffn-floor-v1"; shared="$r/anchor-native.TVRyO7/shared"; crc="$r/e6-clock.lqHZpI/libharpq_clock.so"
 srcs=("$s" "$r/model-venv" "$r/lib" "$crc"); gib=4
 case "$phase" in
-kernel|kernel-wide)
+kernel|kernel-wide|kernel-v4-role)
     # Existing, immutable offline toolchain. Install compiler debs only in the disposable build container.
+    if [[ $phase == kernel-v4-role ]];then mkdir "$d/reuse-role-build"; d="$d/reuse-role-build";fi
     mkdir "$d/native"
     targets='harpq_w2_first harpq_w2_exception';lib=harpq_w2_first
     if [[ $phase == kernel-wide ]];then targets=harpq_wide_live;lib=harpq_wide_live;fi
+    if [[ $phase == kernel-v4-role ]];then targets=harpq_v4_role;lib=harpq_v4_role;fi
     docker run --rm --network=none --pull=never --entrypoint /bin/sh -e HARPQ_TARGETS="$targets" \
       -v "$s:/src:ro" -v "$r/anchor-native.TVRyO7/compiler-debs:/debs:ro" \
       -v "$r/anchor-allocate.LRK8uR/tools/cmake/data:/cmake:ro" -v "$d/native:/build" \

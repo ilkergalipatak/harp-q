@@ -35,6 +35,10 @@ def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
                 lo=linear(x,w[0]);ru=rank(self.g if two else lo*self.g)
                 y=torch.where(mask(ru,q[0]),linear(x,w[1]),lo) if q[0] else lo
                 rd=rank(y*self.g) if two else ru
+                if a.phase in ('reuse-screen','reuse-confirm'):
+                    if arm!='down60-twopass' or not two or width!=128 or tuple(q)!=(20,60,12,0):
+                        raise ValueError('unexpected V4 reuse policy')
+                    self.witness[key+'paid']=torch.cat((ru[:,:,:20],rd[:,:,:60]),-1).byte().cpu().numpy().copy()
                 self.m={k:mask(rd,k) for k in set(q[1:]) if k}
                 tr[n]=list(q)
                 # Per-arm evidence is small; full independent physical witness only for last arm.
@@ -70,8 +74,11 @@ def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('inputs','pack','shared','lib','fit','out','bank','side','maps','vbank'):p.add_argument(k,type=Path)
-    p.add_argument('phase',choices=('split-screen','split-confirm','split-proof'));p.add_argument('--choice',choices=list(ARMS));a=p.parse_args()
+    p.add_argument('phase',choices=('split-screen','split-confirm','split-proof','reuse-screen','reuse-confirm','reuse-gold'));p.add_argument('--choice',choices=list(ARMS));a=p.parse_args()
     screen=a.phase=='split-screen'
     if screen==bool(a.choice) or a.choice and (a.choice==CONTROL or sum(ARMS[a.choice][0])!=92):raise ValueError('unexpected arm')
     arms=tuple(ARMS) if screen else (a.choice,) if a.phase=='split-proof' else (CONTROL,a.choice);a.vpin=VBANK;a.pin=CATALOG
-    with wsl.gpu_lock(GPU):run(a,network(a,arms),arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=CAL_INPUT if screen else INPUT_C)
+    if a.phase.startswith('reuse-'):
+        if a.choice!='down60-twopass':raise ValueError('expected frozen V4 cache arm')
+        arms=(a.choice,)
+    with wsl.gpu_lock(GPU):run(a,network(a,arms),arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=CAL_INPUT if screen or a.phase=='reuse-screen' else INPUT_C)

@@ -54,6 +54,9 @@ class Live(DirectEngine):
         self.slot=torch.empty(112,dtype=torch.int16,device='cuda')
         self.maps=[];self.ex=[];self.route=[];self.cold=[0,0];self.host_stage=self.stage.numpy()
         self.overlap=[]
+        self.load_aux(a,cat)
+
+    def load_aux(self,a,cat):
         mp=read(a.maps/'manifest.json',MAPS)['maps'];sx=read(a.side/'manifest.json',SIDE)['matrices']
         for i in range(32):
             name=f'L{i:02d}.coact';raw,z=direct(a.maps/name,0,32768,32768)

@@ -101,6 +101,11 @@ def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT,input
         for j in range(0,input_rows,2):
             y=net.lm_head(norm(h[j:j+2]));z=y.double().logsumexp(-1).cpu().numpy()
             raw=y.cpu().numpy()
+            if getattr(a,'phase','')=='reuse-gold' and j==0:
+                if arms!=('down60-twopass',):raise ValueError('unregistered dense-prefix export')
+                dest=a.out/'prefix.npy'
+                with dest.open('xb') as f:np.save(f,raw[0,:22])
+                e.extra_receipt['raw_prefix']=sha256_file(dest)
             v=raw.astype('f8');mx=v.max(-1);independent=mx+np.log(np.exp(v-mx[:,:,None]).sum(-1))
             if not np.isfinite(raw).all() or not np.allclose(z,independent,rtol=0,atol=1e-10):raise ValueError('log normalizer')
             known.extend(np.take_along_axis(raw[:,:63],ids[j:j+2,1:,None],-1)[:,:,0])
