@@ -73,10 +73,10 @@ class Layer:
 
 
 @torch.inference_mode()
-def run(a,engine_type=Layer,arms=ARMS,catalog_check=None):
+def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
-    ids=np.frombuffer(bound_bytes(a.inputs,INPUT,32768),'<i8').reshape(64,64)
+    ids=np.frombuffer(bound_bytes(a.inputs,input_pin,32768),'<i8').reshape(64,64)
     ix=read(a.pack/'manifest.json',MANIFEST)['matrices'];doc=read(a.fit,a.pin,3<<20)
     if ((doc['manifest']!=MANIFEST if catalog_check is None else not catalog_check(doc))
             or set(doc['matrices'])!=set(NAMES) or sha256_file(a.lib)!=CRC):raise ValueError('source identity')
@@ -109,7 +109,7 @@ def run(a,engine_type=Layer,arms=ARMS,catalog_check=None):
         pins[arm]=sha256_file(file)
     f=a.out/'witness.npz'
     with f.open('xb') as stream:np.savez_compressed(stream,**e.witness)
-    write(a.out/'result.json',dict(manifest=MANIFEST,fit=a.pin,inputs=INPUT,gpu=GPU,idle=idle,
+    write(a.out/'result.json',dict(manifest=MANIFEST,fit=a.pin,inputs=input_pin,gpu=GPU,idle=idle,
           scope=cg.name,host_peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
           gpu_peak=torch.cuda.max_memory_reserved(),reference_bytes=e.proof,routes=e.routes,pins=pins,witness=sha256_file(f),
           **getattr(e,'extra_receipt',{})))

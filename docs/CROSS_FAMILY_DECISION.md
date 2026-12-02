@@ -1,5 +1,15 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Öğrenilmiş kanal grupları iki panelde de yararlı, dış eşik kapalı.**
+[WSL GPU 0 deneyleri](MISTRAL_LEARNED_BANDS.md): sekiz fiziksel pakette
+eski HARP-Q’ya göre perplexity geliştirme panelinde %15,46, ayrı
+kontrol panelinde %12,82 düştü. Gerçek 4 GiB okuması 429,79 MB/token.
+Ancak aynı panellerde Q4_K_M’ye göre üst farklar +%16,53 ve +%13,66;
+kabul sınırı +%1. Her iki FFN projeksiyonunu ayrı ayrı iyileştirmek
+faydalı, hangisinin önde olduğu panele göre değişiyor. Önce ek baytları
+ödenmiş ucuz taban düzeltmesini sınayacağız. Yeni aile, yayın verisi
+veya uçtan uca hız üstünlüğü iddiasına terfi yok.
+
 **Yoğun Mistral’da talep üzerine kanal okuma:** [Kalite ve fiziksel
 depolama deneyi](MISTRAL_CHANNEL_BANDS.md). Geniş bütçede gerçek okuma
 413 MB/token; aynı içeriği bitişik saklamak sekiz ayrı tokenın tamamında

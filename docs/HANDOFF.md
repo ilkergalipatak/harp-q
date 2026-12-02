@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [learned Mistral channel groups](MISTRAL_LEARNED_BANDS.md) are
+complete in `mistral-learned-bands-v1`. Physical eight-band routing cut
+development/replication PPL from 16.100/16.941 to 13.610/14.769;
+matched llama.cpp Q4_K_M: 11.973/13.313. At 4/2 GiB, real warm guest
+reads were 429,785,088 / 2,229,600,256 bytes per token. Missing and
+wrong-layer children fell back correctly. Both up and down affect the
+remaining loss; neither consistently dominates. **Next:** test a
+byte-funded seven-group unselected-channel calibration against seven
+without gains and the incumbent eight. No external quality or serving
+win, new model, or publication reserve. Keep the sealed channel maps
+for cross-platform replay; do not silently regenerate BLAS ties.
+
 The [Mistral channel-band experiment](MISTRAL_CHANNEL_BANDS.md) completed
 in `mistral-channel-bands-v1`. With eight real on-demand channel groups
 per layer the wide budget actually read 413,138,944 B/token; contiguous
