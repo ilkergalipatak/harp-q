@@ -70,6 +70,7 @@ def engine(a):
             self.proof[n]=cm[role+'_bytes']
             if up:
                 self.perm=dev(decode_map(bound_bytes(a.maps/name,maps[name],32768),i).astype('i8'));self.inv=self.perm.argsort()
+                self.save_up_bodies(parts)
                 self.uh=hs;self.weights[n]=[mat,torch.empty_like(mat)];return
             u=n.replace('down_proj','up_proj');uw=self.weights[u];ws=[mat,*[torch.empty_like(mat) for _ in range(3)]]
             digest=sha256()
@@ -79,7 +80,7 @@ def engine(a):
                     if sha256(blob).hexdigest()!=pins[1]:raise ValueError('bundle identity')
                     fs=split_bundle(blob,pins[2:])
                     b=open_frame(fs[0],u,128*k,0,1,book,self.uh[k],34*4096,crc)
-                    uw[1][sl]=uw[0][sl]+decode_device(b,128,4096,self.cb,1)
+                    uw[1][sl]=uw[0][sl]+self.up_residual(k,b)
                     packed=b''.join(column_body(p,128,c,k,0) for p in parts);anc=sha256(packed).digest()
                     if anc.hex()!=pins[0]:raise ValueError('wrong down G0 column')
                     y=ws[0][:,sl]
@@ -96,22 +97,31 @@ def engine(a):
             # Dense reference uses ordinary logical-order GEMMs; source bytes are physically permuted.
             self.weights[u]=[w[self.inv] for w in uw];self.weights[n]=[w[:,self.inv].contiguous() for w in ws]
             self.proof[n]+=cm['joint_bytes']+4096
+        def save_up_bodies(self,parts):
+            pass  # The stock dictionary does not depend on the base indices.
+        def up_residual(self,k,body):
+            return decode_device(body,128,4096,self.cb,1)
+        def allocation(self,arm):
+            return 30,2
+        def ranks_for_receipt(self,rank):
+            return rank.byte()
         def linear(self,n,x,arm):
             w=self.weights[n];i=int(n.split('.')[2]);tr=self.routes[arm]
+            width,deep=self.allocation(arm)
             if '.self_attn.' in n:return linear(x,w)
             if n.endswith('gate_proj'):
                 y=linear(x,w['diag']);self.g=silu(y);tr[n]='diag';return y
             if n.endswith('up_proj'):
                 lo=linear(x,w[0]);energy=(lo*self.g).index_select(-1,self.perm).reshape(*x.shape[:2],112,128).double().square().sum(-1)
-                rank=energy.argsort(dim=-1,descending=True,stable=True)[...,:30];self.mask={}
-                for k in (2,30):
+                rank=energy.argsort(dim=-1,descending=True,stable=True)[...,:width];self.mask={}
+                for k in sorted({deep,width}):
                     phys=torch.zeros_like(energy,dtype=torch.bool).scatter_(-1,rank[...,:k],True)
                     self.mask[k]=phys.repeat_interleave(128,-1).index_select(-1,self.inv)
-                y=torch.where(self.mask[30],linear(x,w[1]),lo);tr[n]=[30,30,30,2]
-                for key,t in [('rank',rank.byte()),('x',x[0,16]),('gate',self.g[0,16]),('up',y[0,16])]:
+                y=torch.where(self.mask[width],linear(x,w[1]),lo);tr[n]=[width,width,width,deep]
+                for key,t in [('rank',self.ranks_for_receipt(rank)),('x',x[0,16]),('gate',self.g[0,16]),('up',y[0,16])]:
                     self.witness[f'L{i:02d}_{key}']=t.cpu().numpy().copy()
                 return y
-            y=linear(x,w[0])+linear(x*(self.mask[30]&~self.mask[2]),w[2]-w[0])+linear(x*self.mask[2],w[3]-w[0])
+            y=linear(x,w[0])+linear(x*(self.mask[width]&~self.mask[deep]),w[2]-w[0])+linear(x*self.mask[deep],w[3]-w[0])
             self.witness[f'L{i:02d}_down']=y[0,16].cpu().numpy().copy();tr[n]='paired-v4';return y
     return E
 

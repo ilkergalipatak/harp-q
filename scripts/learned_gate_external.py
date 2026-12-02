@@ -16,12 +16,12 @@ from score_llama_control import GGUF
 TOOL='08d383e8edaf62ea6bdf18788f53301120a23b435e87443b74f632991df73fc3'
 
 
-def run(a):
+def run(a,input_pin=GATE_INPUT):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     pins=[line.split() for line in bound_bytes(a.tool,TOOL,4096).decode().splitlines()]
     if len(pins)!=6 or Path(pins[0][1])!=a.exe or any(sha256_file(Path(p))!=h for h,p in pins) or sha256_file(a.gguf)!=GGUF:
         raise ValueError('wrong external toolchain or weights')
-    ids=np.frombuffer(bound_bytes(a.inputs,GATE_INPUT,32768),'<i8').reshape(64,64)
+    ids=np.frombuffer(bound_bytes(a.inputs,input_pin,32768),'<i8').reshape(64,64)
     known=[];last=[];top=[];lz=[];parts=[]
     for j in (0,32):
         raw=a.out/f'part{j}.f32';log=a.out/f'part{j}.stderr'
@@ -37,12 +37,14 @@ def run(a):
         parts.append([sha256(wire).hexdigest(),sha256_file(raw),sha256_file(log)])
     f=a.out/'q4.npz'
     with f.open('xb') as z:np.savez_compressed(z,known=known,last=last,top=top,lz=lz)
-    save(a.out/'result.json',dict(tool=TOOL,gguf=GGUF,inputs=GATE_INPUT,output=sha256_file(f),parts=parts,gpu=GPU,idle=idle,
+    save(a.out/'result.json',dict(tool=TOOL,gguf=GGUF,inputs=input_pin,output=sha256_file(f),parts=parts,gpu=GPU,idle=idle,
         scope=cg.name,host_peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text()))
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('inputs','tool','exe','gguf','out'):p.add_argument(n,type=Path)
+    p.add_argument('--conditional-replica',action='store_true')
     a=p.parse_args()
-    with wsl.gpu_lock(GPU):run(a)
+    from harpq.conditional_up import REPL_INPUT
+    with wsl.gpu_lock(GPU):run(a,REPL_INPUT if a.conditional_replica else GATE_INPUT)
