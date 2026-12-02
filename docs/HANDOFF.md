@@ -1,6 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [W2-first residency vs quality test](MISTRAL_FFN_FLOOR_QUALITY.md)
+finished. Actual native warm W2 projection reads: zero at 4 GiB on both
+histories; all 192 control decode targets matched the batch-reference
+greedy IDs. A separate real-input replay verified 2,048 selected optional
+frames, 360.710 MB, across 96 FFN projections. On the 64-window dev
+panel the best practical quarter routing scored PPL 249.40 vs Q4 11.97;
+local-error oracles at 25%/75% scored 188.78/15.21 (not serving modes).
+Do not retune this quarter selector or open reserve data. Next: train a
+W2-first base from original weights, charge metadata and qualify W2 and
+full W4 before routing. WSL `mistral-ffn-floor-v1`, both archives
+replayed on Mac. No external, cross-family, or throughput win.
+
 The [full Mistral RAM-parent experiment](MISTRAL_RAM_PARENT_SPLIT.md)
 ran eight fresh GPU cells with the same on-demand up/down reads and GPU
 KV. At 4 GiB moving eligible RAM hits to CPU cut mean decode 14.2–15.4%

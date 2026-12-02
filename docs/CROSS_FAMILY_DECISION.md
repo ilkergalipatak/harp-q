@@ -1,5 +1,15 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Yoğun Mistral, 2 bit FFN tabanı:** [Kalite, gerçek KV ve fiziksel
+paket seçimi](MISTRAL_FFN_FLOOR_QUALITY.md). 4 GiB'de ısınmış W2 tabanı
+projeksiyon ağırlığı için diske hiç dönmedi. Gerçek aktivasyonlarda 2.048
+seçilmiş çerçeve (360,71 MB) sayısal olarak doğrulandı. Ancak 64 geliştirme
+penceresinde en iyi uygulanabilir çeyrek seçim PPL 249,4; Q4_K_M 12,0.
+Tüm W4 çıktılarını bilen yerel hata seçicisi dahi çeyrek kapsamda 188,8.
+Mevcut kodu/seçiciyi yayın adayı saymayın; W2 atamalarını doğrudan
+öğrenen yeni tabanın W2 ve tam W4 uçlarını sınayın. Diğer aileler
+hakkında bu deneyden sonuç çıkmaz.
+
 **RAM'de hesaplama, yoğun Mistral:** [Sekiz RTX 4090 koşusu ve zorunlu
 dosya okumaları](MISTRAL_RAM_PARENT_SPLIT.md). Aynı iki metinde seçilen
 paket kümeleri ve birinci sıradaki tokenlar değişmedi. 4 GiB RAM sınırında
