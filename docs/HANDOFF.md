@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [causal cold up groups](MISTRAL_COLD_UP.md) failed the +1% PPL
+Latest: [exact W2 up placement](MISTRAL_EXACT_UP_HOST.md) keeps all
+groups. On the two archived RTX 4090 panels the 16-group host split
+leaves 38.67/38.81 GPU weight ranges per token (stock 32). The portable
+host dot passed 1,024 fragment comparisons against FP64. Fresh GPU 0
+copy-only measurements give just 2.659 ms/32 layers of size-only
+headroom; no end-to-end or quality win. Next: complete real-stripe
+host/CUDA parity and paired component clocks before any serving change.
+No private source transfer; the earlier physical omission replay is
+still pending clearance. Keep stock Mistral and the existing model bank.
+
+Prior: [causal cold up groups](MISTRAL_COLD_UP.md) failed the +1% PPL
 quality gate: on 1,536 calibration predictions, skipping 8/112 groups
 raised PPL 2.98%, skipping 16 raised it 6.23%. Two fresh full-model WSL
 GPU 0 runs produced identical predictions for all six arms and identical
@@ -9,8 +19,7 @@ layer witnesses. Keep the stock base. At 16 groups, 72 MiB/token of
 parent H2D is a layout calculation, not a measured speedup. The physical
 replay has not run: local source transfer requires explicit clearance.
 Do not use native Ubuntu or count already-resident RAM as an SSD saving.
-Next quality-preserving test: compute cold up groups exactly in host RAM
-and charge activation, output transfer and CPU work.
+The separate exact-host preflight is recorded above.
 
 Prior: [power-of-two input balancing](MISTRAL_UP_BALANCE.md) passed all
 768 identity-prefix checks and preserved frame prices, but W4 output SSE
