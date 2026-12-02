@@ -1,7 +1,28 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral matched decode clock](MISTRAL_THREE_BIT_DECODE_CLOCK.md).
+Latest: two **separate** full-Mistral experiments on WSL2, no download.
+[Grouped residual reads](MISTRAL_GROUPED_CHILD_CLOCK.md) preserved all
+3,584 child identities and every paired HARP logit. At the same 1,596 MiB
+per step, direct reads fell from 2,352 to 896. Median ready decode fell
+from 2,292.4 to 2,025.7 ms (−11.64%; all six prompt medians improved),
+but static three-bit was still faster at 1,507.3 ms. This is a physical
+layout optimization, not a quality improvement.
+
+[Protected input channels](MISTRAL_PROTECTED_LANES.md) used a real
+prefix with the terminal pack masked out. On calibration A (3,008
+targets), PPL was 11.86265 learned, 11.96172 same-rate fixed channels,
+11.94913 static three-bit, 11.80235 external Q4. Learned beat both
+controls, but the one-sided 95% upper relative to Q4 was +1.084%,
+outside the preregistered +1% margin. No independent confirmation,
+no timing for this codec, no model-family promotion. Next: test freeing
+the two-per-32 quota at a fixed 256 protected columns per layer against
+the frozen learned incumbent on the held activation proxy before spending
+more language data. Keep every selector byte in the same budget.
+Private experiment directories: prior clock's `reorder.8sqAq8/` and
+prior parent histogram's `lane-screen.LByGKP/`.
+
+Prior: [Mistral matched decode clock](MISTRAL_THREE_BIT_DECODE_CLOCK.md).
 With the same 227 common tensors resident, 16 GiB PyTorch cap and 4 GiB
 no-swap host cap, batch-one HARP-1904 was slower than the fixed three-bit
 gate/up stream: warm TTFT 2,277 vs 1,498 ms; median/p95 decode 2,256/2,337
