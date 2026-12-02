@@ -80,8 +80,8 @@ def three(x):
 
 
 class Engine:
-    def __init__(self):
-        self.disk=Banks();self.common={};self.pending=None
+    def __init__(self,disk_factory=Banks):
+        self.disk=disk_factory();self.common={};self.pending=None
         self.w=t.empty((2,14336,4096),device='cuda');self.visits=[]
         assert sha256_file(env('T'))=='fa417ab0cff9a5d5ad72f2e8f64e7c35dd18716d9918d5a6452439174f3a23ad' and sha256_file(env('M'))=='d000aa0ddf616380a1e45544712b58dab3533e3cfb12354354ab7630036f0d62'
         self.frac=t.jit.load(str(env('T')),map_location='cuda')
@@ -115,7 +115,7 @@ class Engine:
         return t.nn.functional.linear(x,weight)
 
 
-def request(engine,net,state,order,ids,ref,arm,row,warm):
+def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False):
     engine.arm=arm; assert engine.pending is None
     cache=DynamicCache(); results=[]
     for step in range(9):
@@ -123,6 +123,8 @@ def request(engine,net,state,order,ids,ref,arm,row,warm):
         # Input IDs ready at request receipt; synchronize before the stopwatch.
         x=t.as_tensor(tok.copy(),device='cuda')[None,:]
         state.names.clear();engine.visits.clear();before=engine.disk.total
+        if layout_witness:
+            prior_calls=engine.disk.calls
         t.cuda.synchronize();start_io=read_bytes();begin=time.perf_counter_ns()
         out=net(input_ids=x,past_key_values=cache,use_cache=True)
         logit=out.logits[0,-1];top=int(logit.argmax().item())
@@ -138,6 +140,10 @@ def request(engine,net,state,order,ids,ref,arm,row,warm):
         le=abs(lz-ref['lz'][row,pos]);ke=abs(float(logit[int(gold)])-ref['known'][row,pos])
         assert top==ref['top'][row,pos] and max(le,ke)<0.004,(arm,row,step,le,ke,top==ref['top'][row,pos])
         results.append(dict(step=step,ns=stop-begin,payload=bill,guest=guest,lz_err=le,target_err=float(ke),kv=sum(v.nbytes for v in arrays)))
+        if layout_witness:
+            calls=engine.disk.calls-prior_calls
+            assert not engine.disk.todo and calls=={"group":896,"harp":2352,"static":448}[arm]
+            results[-1].update(calls=calls,digest=hashlib.sha256(out.logits.contiguous().cpu().numpy()).hexdigest())
     return dict(arm=arm,row=row,warm=warm,steps=results)
 
 
@@ -167,7 +173,7 @@ def greedy(e,net,state,order,ids,ref,arm,row,warm):
     return dict(steps=records,max_error=error,eos=prefix[-1]==2,arm=arm,row=row,warm=warm)
 
 
-def run(self_fed=False):
+def run(self_fed=False,*,disk_factory=Banks,trial=None):
     if not __debug__:
         raise RuntimeError('receipt assertions must be enabled')
     if any(Path.cwd().glob('*.json')):
@@ -176,7 +182,7 @@ def run(self_fed=False):
         cg=cgroup(4);idle=check_idle(g.GPU);verify_cuda_mask(g.GPU)
         t.cuda.set_per_process_memory_fraction((16<<30)/t.cuda.get_device_properties(0).total_memory,0)
         t.use_deterministic_algorithms(True);t.backends.cuda.matmul.allow_tf32=False;t.backends.cudnn.allow_tf32=False
-        e=Engine();b=g.Weights(env('G'),env('L'))
+        e=Engine(disk_factory);b=g.Weights(env('G'),env('L'))
         ix={n:{'shape':list(v[1])} for n,v in b.spec.items() if not n.endswith('.weight')}
         net,state,order,shared,cfg=g.anchor_skeleton(ix,e);refs={}
         for arm,path,pin in [('static',env('S')/'quality','7fe2985a704f324d1a878b5d8a832f42cf72b406cca11f4bdfc60c3db7a79670'),('harp',env('R'),'0d36e210cd8927e883d2b3bd034616d9cec4df688861b5f3e3ae437f1c6d2cc5')]:
@@ -193,7 +199,9 @@ def run(self_fed=False):
         assert len(b.audit)==227 and live==13934542848 and sha256_file(env('I'))==g.CAL_INPUT
         net.model.rotary_emb=g.MistralRotaryEmbedding(cfg,device='cuda');net.eval()
         ids=np.fromfile(env('I'),'<i8').reshape(64,64)
-        for row in ((-1,0,1) if self_fed else (-1,0,1,2,3)):
+        if trial is not None:
+            trial(e,net,state,order,ids,refs,cg,live)
+        for row in (() if trial is not None else ((-1,0,1) if self_fed else (-1,0,1,2,3))):
             for arm in (('static','harp') if row%2==0 else ('harp','static')):
                 if self_fed:
                     rec=greedy(e,net,state,order,ids,refs[arm],arm,4 if row<0 else 5+row,row<0)
