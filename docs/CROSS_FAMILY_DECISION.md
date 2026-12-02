@@ -1,5 +1,17 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Mistral: kalite eşiğine yaklaştık; ortak bellek–hız kapısı kapalı.**
+[Aynı bayta dört W4 kalibrasyonu, rol müdahaleleri ve gerçek WSL dosya
+okumaları](MISTRAL_W4_ACTIVATION.md): 64 geliştirme penceresinde Q4_K_M
+11,9734 PPL; eşit bütçede en iyi yeni W4 12,6974. Yalnız `down_proj`
+W8 iken PPL 12,0001 ve dış kontrole göre tek taraflı %95 üst fark
++%0,931. Bunun 960 MiB ek paket maliyetini gate/up'u W2'ye çekerek
+ödeyince PPL 16,8733'e çıkıyor. Üstelik 4 GiB'de W8 için yalnız dosya
+okuması ortalama 309,82 ms; önceki Q4 tam token süresi 58,16 ms.
+Bu sonuç gerçek SSD→RAM→GPU fikrini çürütmüyor: **yoğun Mistral'da
+her adımda taşınması zorunlu olan miktarı** azaltmamız gerektiğini
+gösteriyor. Korumalı veriler ve koşullu aileler arası terfi kapalı.
+
 **Mistral'da yeni öğrenilmiş taban ve seyrek koruma:** [Deney ve
 maliyetler](MISTRAL_W2_FIRST.md). WSL2'de tek RTX 4090'da 2-bit FFN
 tabanı 4 GiB RAM sınırında ısınınca ağırlık dosyalarını tekrar okumuyor;

@@ -33,11 +33,12 @@ class Reader:
         self.root=root;self.meta=meta;self.mode=mode;self.crc=crc;self.direct=direct;self.admitted={}
         if not meta or any(not n or not n.isascii() or not all(p.isalnum() or p in '._' for p in n) or n in ('.','..') for n in meta):raise ValueError('invalid name')
         if direct and not hasattr(os,'O_DIRECT'):raise RuntimeError('O_DIRECT unavailable on this platform')
-        self.max_payload=max(cost(m,mode,len(TAGS[mode]))[1] for m in meta.values())
-        self.raw=mmap.mmap(-1,max(m['sizes'][k] for m in meta.values() for k in TAGS[mode]))
+        self.max_payload=max(cost(m,mode,m.get('limit',len(TAGS[mode])))[1] for m in meta.values())
+        self.raw=mmap.mmap(-1,max(m['sizes'][k] for m in meta.values() for k in TAGS[mode][:m.get('limit')]))
     def close(self):self.raw.close()
     def load(self,n,depth,out,*,before_write=None):
-        m=self.meta[n];r,c=m['shape'];_,required=cost(m,self.mode,depth)
+        if type(depth)!=int or depth not in range(1,len(TAGS[self.mode])+1):raise ValueError('invalid prefix depth')
+        m=self.meta[n];r,c=m['shape'];depth=min(depth,m.get('limit',depth));_,required=cost(m,self.mode,depth)
         if (out.dtype!=np.uint8 or out.ndim!=1 or len(out)<required or not out.flags.c_contiguous or not out.flags.writeable):
             raise ValueError('invalid compact destination')
         parents=None;used=total=off=0

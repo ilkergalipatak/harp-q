@@ -98,6 +98,12 @@ def run(a):
     mode,depth=ARMS[a.arm];plan={n:depth if n in NAMES else 4 for n in ix}
     if not validate(doc) or set(meta)!=set(NAMES) or sha256_file(a.kernel)!=LIB or sha256_file(a.lib)!=CRC:
         raise ValueError('wrong source or executable identity')
+    if a.replacement:
+        from harpq.w4_activation import CATALOG,replacement
+        overlay=read(a.replacement,CATALOG)
+        if a.arm!='t4' or not a.side or (overlay['format'],overlay['base'],overlay['side'])!=('B1-T1-ACT-1',BANK,SIDE):
+            raise ValueError('wrong replacement prefix')
+        meta=replacement(meta,overlay['matrices'],'block')
     for n in meta:
         if (any((a.pack/f'{n}.{i}').exists() for i in range(4))
                 or any((a.bank/(n+'.'+k)).exists() for k in {'s0','s1','g0','g1','t1','t2','t3'}-set(TAGS[mode][:depth]))):
@@ -106,7 +112,7 @@ def run(a):
     costs={n:cost(meta[n],mode,depth) if n in meta else sizes(m,4) for n,m in ix.items()}
     crc=native_checksum(a.lib)
     e=Engine(a.pack,ix,a.kernel,crc,reader_type=lambda *args,**kw: Mixed(a.pack,ix,a.bank,meta,mode,crc))
-    if a.side and (a.gib!=4 or a.arm not in ('s4','t4') or not a.correction):raise ValueError('wrong exception experiment')
+    if a.side and ((a.gib!=4 and not a.replacement) or a.arm not in ('s4','t4') or not a.correction):raise ValueError('wrong exception experiment')
     e.ex=Exceptions(a.side,a.correction,e.stream.device) if a.side else None
     e.mode=mode;e.b1=B1Fused(a.b1);e.plan=plan;e.slots=placement(costs,gc-(8<<20)-(e.ex.pool.numel() if e.ex else 0),rc-(8<<20))
     for tier,dev in [('gpu',e.stream.device),('ram','cpu')]:
@@ -133,6 +139,7 @@ def run(a):
               row=a.row,gib=a.gib,gpu=GPU,idle=idle,scope=cg.name,events=(cg/'memory.events').read_text(),
               host_peak=int((cg/'memory.peak').read_text()),gpu_peak=torch.cuda.max_memory_reserved(),
               slots=e.slots,steps=steps,embedding_bytes=rows.bytes,output=sha256_file(dest),
+              **(dict(replacement=CATALOG) if a.replacement else {}),
               **(dict(pages=pages,side=SIDE,correction=CORRECT) if e.ex else {})))
     finally:rows.close();e.close()
 
@@ -140,5 +147,5 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('arm',choices=('s4','t4','g2'))
     p.add_argument('row',type=int,choices=(0,32));p.add_argument('gib',type=int,choices=(2,4))
     for n in ('inputs','pack','shared','rowindex','lib','kernel','b1','bank','out'):p.add_argument(n,type=Path)
-    p.add_argument('--side',type=Path);p.add_argument('--correction',type=Path);a=p.parse_args()
+    p.add_argument('--side',type=Path);p.add_argument('--correction',type=Path);p.add_argument('--replacement',type=Path);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

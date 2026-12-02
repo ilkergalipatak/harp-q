@@ -1,5 +1,10 @@
 find_package(CUDAToolkit REQUIRED)
 
+add_library(harpq_w4_fit SHARED EXCLUDE_FROM_ALL ../src/w4_fit.cu)
+target_compile_features(harpq_w4_fit PRIVATE cuda_std_17)
+set_target_properties(harpq_w4_fit PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+target_link_libraries(harpq_w4_fit PRIVATE CUDA::cudart)
+
 add_library(harpq_w2_first SHARED EXCLUDE_FROM_ALL ../src/w2_first.cu)
 target_compile_features(harpq_w2_first PRIVATE cuda_std_17)
 set_target_properties(harpq_w2_first PROPERTIES CUDA_RUNTIME_LIBRARY Shared)

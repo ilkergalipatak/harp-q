@@ -28,20 +28,28 @@ def run(a):
     mc=read(a.mc/'manifest.json',PACK)['matrices'];up=read(a.group/'result.json',PKG,1<<20)['matrices']
     files=disk_stages(ref['steps'][1],idx)
     if any(disk_stages(st,idx)!=files for st in ref['steps'][2:]):raise ValueError('unexpected moving disk set')
+    specs=[]
+    for n,j,sz in files:
+        if n in DOWNS:meta,root,name=mc[n],a.mc,wire_name(n)
+        elif n.endswith('.up_proj'):meta,root,name=up[n],a.group,n
+        else:meta,root,name=idx[n],a.original,n
+        specs.append((n,j,sz,root/f'{name}.{j}',meta['sha'][j]))
+    measure(a,cg,specs)
+
+
+def measure(a,cg,specs):
+    """Authenticate every opened file, then time only aligned reads and completion."""
     with ExitStack() as stack:
         jobs=[]; identity=[]
-        for n,j,sz in files:
-            if n in DOWNS:meta,root,name=mc[n],a.mc,wire_name(n)
-            elif n.endswith('.up_proj'):meta,root,name=up[n],a.group,n
-            else:meta,root,name=idx[n],a.original,n
-            p=root/f'{name}.{j}'; fd=os.open(p,os.O_RDONLY|os.O_DIRECT|os.O_NOFOLLOW)
+        for n,j,sz,p,pin in specs:
+            fd=os.open(p,os.O_RDONLY|os.O_DIRECT|os.O_NOFOLLOW)
             stack.callback(os.close,fd)
             with p.open('rb') as b:
                 st=os.fstat(b.fileno());direct=os.fstat(fd)
                 if (st.st_size!=sz or (st.st_dev,st.st_ino)!=(direct.st_dev,direct.st_ino) or
-                    hashlib.file_digest(b,'sha256').hexdigest()!=meta['sha'][j]):
+                    hashlib.file_digest(b,'sha256').hexdigest()!=pin):
                     raise ValueError('physical stage identity mismatch')
-            jobs.append((fd,sz)); identity.append([n,j,sz,meta['sha'][j]])
+            jobs.append((fd,sz)); identity.append([n,j,sz,pin])
         bufs=[]
         for lane in range(a.lanes):
             mm=stack.enter_context(mmap.mmap(-1,CHUNK)); buf=memoryview(mm)

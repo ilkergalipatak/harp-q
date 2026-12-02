@@ -1,6 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [matched-byte Mistral W4 study](MISTRAL_W4_ACTIVATION.md) is complete
+in WSL `mistral-w4-activation-v1`. Diagonal fitting scores 12.6974 PPL;
+primary block feedback scores 12.7821 vs Q4_K_M 11.9734 (64 dev windows).
+The separate W8-down mixed path reaches 12.0001 (Q4 upper +0.931%)
+but costs +960 MiB; funding it with two W2 donors drops to PPL 16.8733.
+The physical W4 control matches all 48 reference argmaxes. For W8-down
+at 4 GiB, even ideal fixed GPU-weight residency implies 139.52 ms of PCIe
+service; a real guest-direct sweep of 144 nonresident files took 309.82 ms
+mean vs historical Q4 whole-token 58.16 ms. At 2 GiB the isolated read
+was 550.95 ms vs 911.07 ms externally; this is not a decode speedup.
+Mac independently reproduced all quality and storage results. No new
+shard or publication data. Next: **change the mandatory working set**,
+screen the byte bill before scoring another down-channel refinement;
+do not open a new model family on the strength of this unfunded win.
+
 The [BF16-trained progressive FFN experiment](MISTRAL_W2_FIRST.md)
 ran all seven endpoints on 64 Mistral development windows. G2 improves
 stock W2 from PPL 17133.71 to 3969.62, still unusable. New T4 is 12.98
