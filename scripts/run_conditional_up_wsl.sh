@@ -42,12 +42,13 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|strata-screen|depth-screen|upshift-screen|upshift-confirm|unpaid-scale-fit|unpaid-subspace-fit|unpaid-bank|unpaid-screen|unpaid-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|strata-screen|depth-screen|upshift-screen|upshift-confirm|unpaid-scale-fit|unpaid-subspace-fit|feedback-fit|feedback-tile-fit|schur-verify|schur-bank|schur-screen|schur-confirm|map-fit|map-pair-fit|map-pair-hold|map-hold|map-screen|map-confirm|unpaid-bank|unpaid-screen|unpaid-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen || $phase == correction-missing ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
-    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit || $phase == unpaid-scale-fit || $phase == unpaid-bank || $phase == unpaid-subspace-fit ]];then ids="$d/block-fit-inputs.i64";fi
+    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit || $phase == unpaid-scale-fit || $phase == unpaid-bank || $phase == unpaid-subspace-fit || $phase == feedback-fit || $phase == feedback-tile-fit || $phase == schur-verify || $phase == schur-bank ]];then ids="$d/block-fit-inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
-    if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm || $phase == gram-confirm || $phase == unpaid-confirm || $phase == upshift-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
+    if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm || $phase == gram-confirm || $phase == unpaid-confirm || $phase == upshift-confirm || $phase == schur-confirm || $phase == map-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
+    if [[ $phase == map-fit || $phase == map-pair-fit ]];then ids="$d/schur-first.i64";elif [[ $phase == map-hold || $phase == map-pair-hold ]];then ids="$d/schur-last.i64";fi
     files+=("$ids" "$shared" "$pack/manifest.json" "$pack"/*.self_attn.*.{0,1,2} "$b/bank/manifest.json"
             "$b/bank"/*.mlp.gate_proj.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top "$a/fit/manifest.json"
             "$a/fit/diag"/*.mlp.gate_proj.t1)
@@ -57,7 +58,18 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-scre
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == upshift-screen || $phase == upshift-confirm ]];then
+    if [[ $phase == schur-screen || $phase == schur-confirm || $phase == map-* ]];then
+        files+=("$d/schur-bank/catalog.json" "$d/schur-bank"/*.g0 "$d/schur-bank"/*.up)
+        args=(scripts/score_rotated_up.py "${common[@]}" "$d/schur-bank" "$4" --schur "$phase")
+        if [[ $phase == map-hold || $phase == map-pair-hold || $phase == map-screen || $phase == map-confirm ]];then args+=(--bits "$5");fi
+    elif [[ $phase == schur-verify || $phase == schur-bank ]];then
+        files+=("$model"/model-0000{1,2}-of-00002.safetensors)
+        args=(scripts/pack_v4_schur.py "${common[@]}" "$model");if [[ $phase == schur-bank ]];then args+=(--bank);fi
+    elif [[ $phase == feedback-fit || $phase == feedback-tile-fit ]];then
+        files+=("$model"/model-0000{1,2}-of-00002.safetensors)
+        args=(scripts/screen_v4_feedback.py "${common[@]}" "$model")
+        if [[ $phase == feedback-tile-fit ]];then args+=(--tiles);fi
+    elif [[ $phase == upshift-screen || $phase == upshift-confirm ]];then
         args=(scripts/score_up_transfer.py "${common[@]}" "$phase")
     elif [[ $phase == unpaid-subspace-fit ]];then
         files+=("$model"/model-0000{1,2}-of-00002.safetensors)

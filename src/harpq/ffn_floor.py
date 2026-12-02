@@ -74,7 +74,7 @@ def open_selected(blob,name,row,cols,parent,seal,crc):
 
 def recover(raw,ids,*,rows=64):
     """Restore all 64 losses outside the scorer; it never receives the 65th ID."""
-    if rows not in (32,64) or ids.shape!=(rows,65) or ids.dtype!=np.int64 or ids.min()<0 or ids.max()>=32000:raise ValueError('bad targets')
+    if rows not in (16,32,64) or ids.shape!=(rows,65) or ids.dtype!=np.int64 or ids.min()<0 or ids.max()>=32000:raise ValueError('bad targets')
     for k,shape,dtype in [('known',(rows,63),'f4'),('last',(rows,32000),'f4'),('lz',(rows,64),'f8'),('top',(rows,64),'u2')]:
         if raw[k].shape!=shape or raw[k].dtype!=dtype or not np.isfinite(raw[k]).all():raise ValueError('invalid compact logits')
     if raw['top'].max()>=32000:raise ValueError('invalid top ID')

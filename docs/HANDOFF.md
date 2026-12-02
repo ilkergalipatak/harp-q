@@ -1,7 +1,27 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: **keep the original W2 and the uniform 20-up-leaf schedule**.
+Latest: **retain stock V4; no alternative up codec or layer mask qualified.**
+[Full versus tile error feedback](MISTRAL_V4_VECTOR_FEEDBACK.md) isolated
+overfitting of full-input propagation. [Tile-conditional assignment without
+feedback](MISTRAL_V4_SCHUR_ASSIGNMENT.md) passed disjoint-weight validation
+(1.61B weights; W2 output SSE −7.4%, paid W4 −9.7% to −10.2%) but **not**
+full Mistral language: 12.0818 PPL vs 12.0280 stock and 11.6832 Q4 on A.
+[Selection by actual causal NLL](MISTRAL_V4_LANGUAGE_MAP.md) retained zero
+layers after 32 simultaneous comparisons; no held-combination, C, E or
+new serving clocks. Four SHA ledgers and raw archives are recorded in those
+reports. 1,726 Python tests ran on each machine (36 explicit Mac skips,
+26 WSL); Mac CPU-only CTest zero failures. No new model or text.
+
+Next: return to the deployed on-demand path. Attribute the **already
+optimized** 4 GiB incumbent on WSL GPU 0 (queued reads, overlap, four
+verification workers) using the existing C histories and matched unprofiled
+controls. Separate host gate, queue/verification, parent/child transfer and
+CUDA compute; do not add overlapping spans or call guest reads NAND traffic.
+Check identical live logits, read receipts and memory caps before pursuing the
+largest reproducible remaining cost. Do not run more Schur/damping sweeps on A.
+
+Prior: **keep the original W2 and the uniform 20-up-leaf schedule**.
 [Eight unpaid input directions](MISTRAL_V4_UNPAID_SUBSPACE.md) reduced held-out
 local error in all 32 layers but failed one half's required margin.
 [Exact-weight intervention by depth](MISTRAL_V4_UNPAID_DEPTH.md) found that
