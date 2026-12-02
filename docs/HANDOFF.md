@@ -1,7 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral with symmetric reclaim headroom and a second RAM tier](MISTRAL_RECLAIM.md).
+Latest: [Mistral activity profile and parallel packet authentication](MISTRAL_STREAM_PROFILE.md).
+WSL RTX 4090 GPU 0, same two-tier cache and 1,536 MiB host cap.
+32 decode positions: gate/up checks averaged 961 ms vs 490 ms in direct
+read; CPU/GPU overlap accounted for 169 ms. All 36 observed H2D totals
+matched the packet ledger exactly. Without profiling, two C++ verifier
+threads cut median 9-forward sum 21.265 → 16.492 s (4/4) and p95
+2,557 → 2,118 ms; single-thread C++ failed the joint gate. Equal IO and
+peak sampled board, 54 score/KV pairs matched per arm. Prior native Q4
+is still faster (1.058–1.059 vs 1.675 s median decode). Both audits replay
+identically; no new downloads; GPU 0 idle. Private leaf
+`reclaim.B2OcGD/spans.TI4dLJ/groups.THS3uN/`. Next: timing-new development
+histories and a contemporary native control; no quality reserve or
+cross-family promotion.
+
+Prior: [Mistral with symmetric reclaim headroom and a second RAM tier](MISTRAL_RECLAIM.md).
 All 12 WSL GPU-0 processes qualified at 1,536 MiB host, no swap and
 2,560 MiB sampled board threshold. The additional 381.94 MiB of verified
 first-use RAM cache cut HARP's median 9-forward sum from 23.408 to
