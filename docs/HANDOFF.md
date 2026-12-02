@@ -1,7 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest quality decision on the existing Mistral: **do not ship the scale fit**.
+Latest: **keep the original W2 and the uniform 20-up-leaf schedule**.
+[Eight unpaid input directions](MISTRAL_V4_UNPAID_SUBSPACE.md) reduced held-out
+local error in all 32 layers but failed one half's required margin.
+[Exact-weight intervention by depth](MISTRAL_V4_UNPAID_DEPTH.md) found that
+later quarters had larger point gains; none captured half the total.
+The [actual paid W4 transfer](MISTRAL_V4_UP_TRANSFER.md) increased both
+PPL (12.0280 → 12.0741) and modeled guest reads (209.87 → 213.39 MB/token)
+on A at unchanged total purchases. No new serving clocks, data, model or C/E.
+Next concrete codec question: at fixed indices-per-weight and unchanged
+decoder, can offline **cross-vector quantization-error feedback** on the
+up W2 indices improve unpaid outputs without damaging the W4 endpoint?
+Use only the disjoint stored fit histories first; compare both prefix errors
+and serialized prices to stock before paying for a full bank. Do not keep
+sweeping scale amplitudes, low-rank dimension or early/late quotas on A.
+
+Prior quality decision on the existing Mistral: **do not ship the scale fit**.
 [Temperature alone](MISTRAL_V4_TEMPERATURE.md) could not close the matched Q4 gap;
 [activation-weighted V4](MISTRAL_V4_GRAM_UP.md) raised A PPL to 12.0606.
 [Paid vs unpaid diagnostics](MISTRAL_V4_ROLE_STRATA.md) found that exact BF16

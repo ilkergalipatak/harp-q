@@ -13,20 +13,24 @@ from harpq.conditional_up import CAL_INPUT
 from harpq.ffn_floor import NAMES,contrast
 from harpq.mistral_spec import SHARDS
 from harpq.refinement_regret import QUOTA
-from harpq.v4_role_strata import ARMS,SINGLES,nominate
+from harpq.v4_role_strata import ARMS,SINGLES,DEPTH,nominate,concentration
 from v4_temperature_study import QREC
 
 
-def audit(d,panel,prior,qdir):
-    p=d/'strata-screen';r=json.loads((p/'result.json').read_text());scope(r)
+def audit(d,panel,prior,qdir,depth_prior=None):
+    depth=depth_prior is not None;arms=('base',*DEPTH,'up-unpaid') if depth else ARMS
+    p=d/('depth-screen' if depth else 'strata-screen');r=json.loads((p/'result.json').read_text());scope(r)
     old=read(prior/'reuse-screen/result.json',RECEIPTS['screen'][1]);q=read(qdir/'result.json',QREC['A'])
     scope(old);scope(q);seal=read(panel/'seal.json',SEAL);ids=array(panel/'targets.npy',seal['targets'])
-    check(len({x['scope'] for x in (r,old,q)})==3 and r['rule']=='all-layers-paid-unpaid-v1'
+    check(len({x['scope'] for x in (r,old,q)})==3 and r['rule']==('eight-layer-unpaid-v1' if depth else 'all-layers-paid-unpaid-v1')
           and r['bf16_shards']=={k:v[1] for k,v in SHARDS.items()} and r['inputs']==q['inputs']==seal['inputs']==CAL_INPUT
           and all(old[k]==r[k] for k in ('manifest','reference_bytes','fit','inputs','book','maps','vbank'))
-          and r['pins']['base']==old['pins'][ARM] and set(r['pins'])==set(r['routes'])==set(ARMS),'wrong graph or calibration')
+          and r['pins']['base']==old['pins'][ARM] and set(r['pins'])==set(r['routes'])==set(arms),'wrong graph or calibration')
+    if depth:
+        s=read(depth_prior/'strata-screen/result.json','7cc94b56701dc235a13b7a34b5e8d76d39268cf0f635475c9538b04e0bd1b007')
+        check(r['scope']!=s['scope'] and all(r['pins'][k]==s['pins'][k] for k in ('base','up-unpaid')),'different original or all-layer endpoint')
     w=load(p/'witness.npz',r['witness'],20<<20);loss={};errors=[];keys=set()
-    for k in ARMS:
+    for k in arms:
         tr=r['routes'][k];check(set(tr)==set(NAMES) and all(v==('diag' if n.endswith('gate_proj') else
               list(QUOTA) if n.endswith('up_proj') else 'split-'+k) for n,v in tr.items()),'wrong route quota')
         loss[k]=evaluate(p,k,r['pins'][k],ids)[0]
@@ -40,6 +44,11 @@ def audit(d,panel,prior,qdir):
     check(set(r['probes'])==keys,'missing probes')
     loss['q4']=evaluate(qdir,'q4',q['output'],ids)[0]
     win={k:v[:,16:].mean(1) for k,v in loss.items()}
+    if depth:
+        return dict(ppl={k:float(np.exp(v.mean())) for k,v in win.items()},
+                    vs_base={k:contrast(loss[k],loss['base']) for k in arms[1:]},
+                    nomination=concentration(win['base'],win['up-unpaid'],{k:win[k] for k in DEPTH}),
+                    projection_probes=len(keys),max_sampled_rel_l2=max(errors),positions=3072)
     inter={}
     for name,j,k,l in [('up','up-all','up-paid','up-unpaid'),('down','down-all','down-paid','down-unpaid'),
                        ('joint','both','up-all','down-all')]:
@@ -54,4 +63,5 @@ def audit(d,panel,prior,qdir):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('d','panel','prior','qdir'):p.add_argument(k,type=Path)
-    a=p.parse_args();print(json.dumps(audit(a.d,a.panel,a.prior,a.qdir),sort_keys=True,indent=2,allow_nan=False))
+    p.add_argument('--depth-prior',type=Path)
+    a=p.parse_args();print(json.dumps(audit(a.d,a.panel,a.prior,a.qdir,a.depth_prior),sort_keys=True,indent=2,allow_nan=False))

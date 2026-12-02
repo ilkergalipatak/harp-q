@@ -1,9 +1,25 @@
 import unittest
 import numpy as np
-from harpq.v4_role_strata import endpoints, nominate
+from harpq.v4_role_strata import endpoints, nominate,depth_role,DEPTH,concentration,up_transfer
 
 
 class StrataTest(unittest.TestCase):
+    def test_depth_purchase_conserves_real_w4_leaves(self):
+        for arm in ('base','late','early'):
+            q=np.array([up_transfer(arm,i)[0] for i in range(32)])
+            self.assertEqual(q.sum(0).tolist(),[640,1920,384,0])
+            self.assertEqual(set(q[:,0]),{20} if arm=='base' else {12,28})
+        self.assertEqual(up_transfer('late',0),up_transfer('early',31))
+        with self.assertRaises(ValueError):up_transfer('best',12)
+    def test_depth_intervention_only_affects_assigned_layers(self):
+        for j,arm in enumerate(DEPTH):
+            self.assertEqual([i for i in range(32) if depth_role(arm,i)=='up-unpaid'],list(range(8*j,8*j+8)))
+        with self.assertRaises(ValueError):depth_role('base',32)
+        base=np.ones(64);whole=base-.04;loss={k:base.copy() for k in DEPTH}
+        loss[DEPTH[1]]-=.021
+        self.assertEqual(concentration(base,whole,loss)['choice'],DEPTH[1])
+        loss[DEPTH[1]][:32]+=.02
+        self.assertIsNone(concentration(base,whole,loss)['choice'])
     def test_partial_role_and_unrelated_weights(self):
         w=list(range(4))
         self.assertEqual(endpoints('down-unpaid','down',w,9),[9,1,2,3])

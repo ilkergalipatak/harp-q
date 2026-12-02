@@ -39,6 +39,8 @@ def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
                     if arm!='down60-twopass' or not two or width!=128 or tuple(q)!=(20,60,12,0):
                         raise ValueError('unexpected V4 reuse policy')
                     self.witness[key+'paid']=torch.cat((ru[:,:,:20],rd[:,:,:60]),-1).byte().cpu().numpy().copy()
+                if a.phase in ('upshift-screen','upshift-confirm'):
+                    self.witness[key+arm+'_paid']=torch.cat((ru[:,:,:q[0]],rd[:,:,:q[1]]),-1).byte().cpu().numpy().copy()
                 self.m={k:mask(rd,k) for k in set(q[1:]) if k}
                 tr[n]=list(q)
                 # Per-arm evidence is small; full independent physical witness only for last arm.

@@ -42,12 +42,12 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|strata-screen|unpaid-scale-fit|unpaid-bank|unpaid-screen|unpaid-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|strata-screen|depth-screen|upshift-screen|upshift-confirm|unpaid-scale-fit|unpaid-subspace-fit|unpaid-bank|unpaid-screen|unpaid-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen || $phase == correction-missing ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
-    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit || $phase == unpaid-scale-fit || $phase == unpaid-bank ]];then ids="$d/block-fit-inputs.i64";fi
+    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit || $phase == unpaid-scale-fit || $phase == unpaid-bank || $phase == unpaid-subspace-fit ]];then ids="$d/block-fit-inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
-    if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm || $phase == gram-confirm || $phase == unpaid-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
+    if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm || $phase == gram-confirm || $phase == unpaid-confirm || $phase == upshift-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
     files+=("$ids" "$shared" "$pack/manifest.json" "$pack"/*.self_attn.*.{0,1,2} "$b/bank/manifest.json"
             "$b/bank"/*.mlp.gate_proj.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top "$a/fit/manifest.json"
             "$a/fit/diag"/*.mlp.gate_proj.t1)
@@ -57,7 +57,12 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-scre
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == unpaid-bank ]];then
+    if [[ $phase == upshift-screen || $phase == upshift-confirm ]];then
+        args=(scripts/score_up_transfer.py "${common[@]}" "$phase")
+    elif [[ $phase == unpaid-subspace-fit ]];then
+        files+=("$model"/model-0000{1,2}-of-00002.safetensors)
+        args=(scripts/fit_unpaid_subspace.py "${common[@]}" "$model")
+    elif [[ $phase == unpaid-bank ]];then
         files+=("$model"/model-0000{1,2}-of-00002.safetensors)
         args=(scripts/pack_unpaid_scale.py "${common[@]}" "$model")
     elif [[ $phase == unpaid-screen || $phase == unpaid-confirm ]];then
@@ -66,9 +71,10 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-scre
     elif [[ $phase == unpaid-scale-fit ]];then
         files+=("$model"/model-0000{1,2}-of-00002.safetensors)
         args=(scripts/collect_unpaid_scale.py "${common[@]}" "$model")
-    elif [[ $phase == strata-screen ]];then
+    elif [[ $phase == strata-screen || $phase == depth-screen ]];then
         files+=("$model"/model-0000{1,2}-of-00002.safetensors)
         args=(scripts/score_v4_role_strata.py "${common[@]}" "$model")
+        if [[ $phase == depth-screen ]];then args+=(--depth);fi
     elif [[ $phase == gram-fit ]];then
         args=(scripts/fit_v4_gram_up.py "${common[@]}")
     elif [[ $phase == gram-screen || $phase == gram-confirm ]];then
