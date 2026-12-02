@@ -1,7 +1,27 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral nested read-budget ladder](MISTRAL_RECOVERABLE_BUDGET_LADDER.md).
+Latest: [Mistral static three-bit control](MISTRAL_STATIC_THREE_BIT_CONTROL.md).
+On the 64 reused calibration histories, fixed 3-bit gate/up outperformed
+HARP-1904 (PPL 11.94913 vs 12.16844) using 28 MiB fewer gate/up payload
+bytes per pass. Real WSL guest O_DIRECT reads also favored static by
+28 MiB at each matched 0/256/512 MiB RAM cache. Native external Q4
+was 11.80235. Static is a control, not
+a HARP success or a +1% Q4 pass. No new text, download or timing.
+The [parent histogram](MISTRAL_PARENT_HISTOGRAM.md) reduced held unpaid
+weight SSE by ~2.4%, below 5%; [balanced symbol recoding](MISTRAL_NATIVE_DIGIT_PARTITION.md)
+added <0.04% vs its matched control. [128×128 tile bound](MISTRAL_PAIRED_TILE_BOUND.md):
+even perfect independent 4 KiB purchases with free metadata leave 2.080×
+static's pooled weight SSE under the old cap. Do not pursue smaller tiles
+alone, reopen either spent language panel, or promote this dense result
+to Marian/Granite. Next distinct question: at the same charged RAM/VRAM,
+compare on-demand streamed static weights with the progressive path,
+separating quality, bytes and token latency; check whether a useful system
+advantage survives this stronger baseline before investing in a new codec.
+Private receipts: `recover-q4.Aro0hB/parent-hist.Bh0Iql/` on WSL.
+[Hashes only](evidence/mistral-parent-digit-studies.sha256).
+
+Prior: [Mistral nested read-budget ladder](MISTRAL_RECOVERABLE_BUDGET_LADDER.md).
 On calibration A, 3,024/3,584 was the first tested non-full point inside
 the +1% screen. On **256 new histories**: PPL 12.13753 vs native
 12.04804; +0.743%, halves +0.862%/+0.624%, one-sided upper **+1.173%**.
