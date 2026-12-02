@@ -1,7 +1,16 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [exact W2 up placement](MISTRAL_EXACT_UP_HOST.md) keeps all
+Latest: [Mistral up quality and byte ceiling](MISTRAL_UP_BUDGET_GATE.md).
+Two new full-model GPU 0 controls: changing only 32 up matrices from Q4_K
+to Q2_K saves 420 MiB but increases calibration PPL 4.13% (upper 5.81%).
+On development A, full Q4 up in the HARP graph improves stock PPL 2.65%
+but misses the external +1% margin (upper 1.067%). Its compact-byte
+floor also exceeds the measured stock guest reads. No serving or model
+family change. Next quality test: independently calibrated up encoding at
+the same price; the exact-placement systems track remains separate.
+
+Prior: [exact W2 up placement](MISTRAL_EXACT_UP_HOST.md) keeps all
 groups. On the two archived RTX 4090 panels the 16-group host split
 leaves 38.67/38.81 GPU weight ranges per token (stock 32). The portable
 host dot passed 1,024 fragment comparisons against FP64. Fresh GPU 0
