@@ -56,3 +56,19 @@ PANEL run ARM BLOCK` in order `paired 0, twin 0, twin 1, paired 1`,
 then `--panel PANEL audit` (`PANEL=repeat|constant|fresh`).
 The original WSL receipts and historical comparisons are under
 `paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/`.
+
+### Separate development language gate
+
+Use **all 64** calibration A histories, no reserve or previously spent
+confirmation panel. In eight batches of eight, actually retain mixed-history
+KV and score the next observed ID at positions 15–23 inclusive (targets at
+16–24): 576 predictions. Do not splice low/high static NLLs. Exact
+cross-arm logits and full KV hashes, matched per-history NLLs, initial low
+agreement with the independent all-middle graph and direct read bills are
+required. Use the original external native Q4 raw vocabulary logits and
+static-three, all-middle and all-high compact references on precisely those
+nine targets. This is a quality probe, not an eight-request latency result.
+Paired bootstrap 10,000 whole histories, seed 620741; require both
+32-history halves and the one-sided 95% upper PPL difference to be ≤+1%
+vs Q4 and <0% vs static-three. Failure means no independent confirmation
+for this schedule; do not retry with different windows until it passes.

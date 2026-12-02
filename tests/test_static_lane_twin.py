@@ -3,6 +3,25 @@ from harpq.static_lane_twin import static_twin, fixed_groups
 
 
 class StaticLaneTwinTest(unittest.TestCase):
+    def test_language_screen_scores_the_same_nine_predictions_per_real_history(self):
+        import numpy as np
+        from harpq.lane_residency import classify_live_trace, trace_targets
+        lz=np.zeros((64,64))
+        known=np.zeros((64,63))
+        known[:,15:24]=-1
+        scores=trace_targets(lz,known)
+        self.assertEqual(scores.shape,(64,9))
+        self.assertTrue(np.all(scores==1))
+        control={k:scores.copy() for k in ("mixed","q4","static","high","middle")}
+        control["static"]+=.1
+        self.assertTrue(classify_live_trace(control)["passed"])
+        control["mixed"][32:]+=.03
+        self.assertFalse(classify_live_trace(control)["passed"])
+        with self.assertRaises(ValueError):
+            classify_live_trace(dict(control,high=scores.T))
+        with self.assertRaises(ValueError):
+            trace_targets(lz.T[:63],known)
+
     def test_terminal_is_not_admitted_until_matching_middle_and_terminal_verify(self):
         from harpq.first_use_groups import PairedAdmission
         class Reader:
