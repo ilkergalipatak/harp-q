@@ -10,7 +10,12 @@
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
-    std::array<llama_token,22> ids;
+#ifdef HARPQ_HISTORY64
+    constexpr int positions=64;
+#else
+    constexpr int positions=22;
+#endif
+    std::array<llama_token,positions> ids;
     for (auto &id: ids) if (!(std::cin >> id) || id < 0 || id >= 32000) return 2;
     std::string extra;
     if (std::cin >> extra) return 2;
@@ -30,7 +35,7 @@ int main(int argc, char **argv) {
     auto *ctx=llama_init_from_model(model,cp);
     if (!ctx) return 3;
     auto b=llama_batch_init(1,0,1); b.n_tokens=1; b.n_seq_id[0]=1; b.seq_id[0][0]=0; b.logits[0]=1;
-    for (int i=0;i<22;++i) {
+    for (int i=0;i<positions;++i) {
         b.token[0]=ids[i]; b.pos[0]=i;
         const auto start=std::chrono::steady_clock::now();
         if (llama_decode(ctx,b)) return 4;

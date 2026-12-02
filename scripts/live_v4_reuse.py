@@ -29,10 +29,11 @@ from live_funded_mistral import Live
 from native_w2_first import B1Fused
 from replay_channel_bands import direct,DirectGeometryError,ShortExtentError
 from harpq.v4_frame_store import FrameStore,PAYLOAD
+from harpq.v4_parent_dma import pack_during_upload
+from harpq.v4_history import HISTORIES
 from v4_live_packets import Parents
 
 HOT='38afe58eef9b7b3519727e4a0eefa6774f4a9768adb9dd6b9852492ab71cafc1'
-IDS='359cf95b9cea9fc7a1062d5a122177a1e7e8dcabf933498acaefa49bf8caaf8f'
 KERNEL='9d382ac60336838ec7d0d19093479a002467ec907c0a2314eefca897498e0519'
 
 
@@ -53,7 +54,10 @@ class Engine(DirectEngine):
         self.route=[]
 
     def linear(self,n,x,plan):
-        buf,d=self.acquire(n,x,plan);r,c=self.index[n]['shape']
+        ff=n.endswith(('up_proj','down_proj'))
+        reorder=ff and self.dma_mode!='blocking'
+        if not reorder:buf,d=self.acquire(n,x,plan)
+        r,c=self.index[n]['shape']
         if '.self_attn.' in n:return self.op(buf,x,r,c,d)
         i=int(n.split('.')[2]);perm,inv=self.maps[i]
         if n.endswith('gate_proj'):
@@ -61,7 +65,19 @@ class Engine(DirectEngine):
         up=n.endswith('up_proj')
         z=self.gate if up else self.intermediate
         ids=z.reshape(112,128).double().square().sum(-1).argsort(descending=True,stable=True)[:20 if up else 60].tolist()
-        tags,payload,hits,bill,faults=self.pack_role(n,i,up,ids)
+        if reorder and self.dma_mode in ('overlap','witness'):
+            if self.pending or self.event is not None:raise RuntimeError('parent buffer still owned')
+            self.event=self.dma_event
+            try:
+                (buf,d),packed,seen=pack_during_upload(lambda:self.acquire(n,x,plan),
+                    lambda:self.pack_role(n,i,up,ids),self.release_host,
+                    self.dma_event.query if self.dma_mode=='witness' else None)
+            finally:self.event=None
+            self.dma_log.append(seen)
+        else:
+            if reorder:buf,d=self.acquire(n,x,plan)
+            packed=self.pack_role(n,i,up,ids)
+        tags,payload,hits,bill,faults=packed
         self.copy_role(payload,tags);x=(x if up else x.index_select(-1,perm)).contiguous()
         y=x.new_empty((1,1,r))
         rc=self.call(buf.data_ptr(),buf.numel(),self.child.data_ptr(),payload,self.tags.data_ptr(),self.table.data_ptr(),
@@ -76,6 +92,9 @@ class Engine(DirectEngine):
     def pack_role(self,n,i,up,ids):
         path=self.bank/f'L{i:02d}.joint';tags=np.full((2,112),-1,'<i2');used=hits=bill=0;faults=[]
         if self.ring is not None:self.ring.prepare(path,self.store.request_ranges(i,up,ids))
+        if self.auth is not None:
+            packed=self.auth.pack(self,n,i,up,ids,tags)
+            if packed is not None:return packed
         for rank,k in sorted(enumerate(ids),key=lambda item:item[1]):
             h=1+int(not up and rank<12)
             parts,cost,hits_here,fault=self.store.fetch(path,i,k,'up' if up else 'down',h,n,
@@ -98,7 +117,8 @@ def run(a):
             ((a.kernel,KERNEL),(a.att,LIB),(a.crc,CRC))):raise ValueError('source or isolation')
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
     cap=admission_limits(a.gib)[2];torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
-    ids=np.frombuffer(bound_bytes(a.ids,IDS,176),'<i8')
+    length,ids_pin=HISTORIES[a.history_row]
+    ids=np.frombuffer(bound_bytes(a.ids,ids_pin,8*length),'<i8')
     hot=np.frombuffer(bound_bytes(a.hot,HOT,KEYS),'?').copy();hot&=bool(a.cache)
     if hot.sum()!=(1791 if a.cache else 0):raise ValueError('wrong cache')
     ix=read(a.attention/'manifest.json',MANIFEST)['matrices'];cat=read(a.bank/'catalog.json',VBANK,2<<20)['layers']
@@ -108,10 +128,17 @@ def run(a):
     e=Engine(a.attention,ix,a.att,native_checksum(a.crc),reader_type=lambda *_,**kw:
              Parents(a,ix,gates,cat,native_checksum(a.crc)))
     e.setup(a,cat,native_checksum(a.crc),hot)
+    e.dma_mode=a.parent_dma;e.dma_log=[]
+    if e.dma_mode in ('overlap','witness'):e.dma_event=torch.cuda.Event()
     e.ring=None
     if a.role_ring is not None:
         from v4_role_ring import RoleRing
         e.ring=RoleRing(a.role_ring);e.store.read_extent=e.ring.take
+    e.auth=None
+    if a.frame_auth is not None:
+        from v4_live_auth import Auth
+        if e.ring is None:raise ValueError('native verifier requires a role-local queue')
+        e.auth=Auth(a.frame_auth,a.workers)
     e.plan={n:(3 if '.self_attn.' in n else 2 if n in gates else 1) for n in ix}
     e.slots={};offsets={'gpu':0,'ram':0};cpu=[]
     for n in ix:
@@ -150,13 +177,19 @@ def run(a):
             if e.ring is not None:
                 if e.ring.pending or len(e.ring.log)!=64:raise RuntimeError('incomplete live V4 queue plan')
                 steps[-1]['ring']=e.ring.log;e.ring.log=[]
+            if e.dma_mode!='blocking':
+                if len(e.dma_log)!=(0 if e.dma_mode=='ordered' else 64) or e.pending:
+                    raise RuntimeError('incomplete parent handoff')
+                steps[-1]['parent_dma']=[e.dma_mode,e.dma_log];e.dma_log=[]
+            if e.auth is not None:
+                steps[-1]['frame_auth']=[e.auth.workers,e.auth.log];e.auth.log=[]
             scores.append(raw);traces.append(list(e.route));print('position',pos,'ms',round(elapsed/1e6),flush=True)
         dest=a.out/'scores.npy'
         with dest.open('xb') as f:np.save(f,np.stack(scores))
         save(a.out/'result.json',dict(gpu=GPU,idle=idle,scope=cg.name,gib=a.gib,cap=cap,cache=a.cache,
              events=(cg/'memory.events').read_text(),host_peak=int((cg/'memory.peak').read_text()),
              reserved=torch.cuda.max_memory_reserved(),pool=offsets,frame_bytes=e.store.frames.nbytes,
-             index_bytes=e.store.slots.nbytes+e.store.valid.nbytes,ids=IDS,hot=HOT,bank=VBANK,kernel=KERNEL,
+             index_bytes=e.store.slots.nbytes+e.store.valid.nbytes,ids=ids_pin,hot=HOT,bank=VBANK,kernel=KERNEL,
              steps=steps,traces=traces,scores=sha256_file(dest)))
     finally:
         if e.ring is not None:e.ring.close()
@@ -168,6 +201,9 @@ if __name__=='__main__':
     for k in ('ids','hot','attention','bank','gates','fit','maps','side','shared','index','att','b1','host','kernel','crc','out'):
         p.add_argument(k,type=Path)
     p.add_argument('--profile',action='store_true')
+    p.add_argument('--history-row',type=int,choices=HISTORIES,default=0)
     p.add_argument('--role-ring',type=Path)
+    p.add_argument('--parent-dma',choices=('blocking','ordered','overlap','witness'),default='blocking')
+    p.add_argument('--frame-auth',type=Path);p.add_argument('--workers',choices=(1,4),type=int,default=4)
     p.add_argument('gib',choices=(2,4),type=int);p.add_argument('cache',choices=(0,1),type=int);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
