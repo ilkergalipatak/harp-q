@@ -91,6 +91,13 @@ def run(a):
         hidden=result.last_hidden_state;del engine.active
         print('quality layer',i,flush=True)
     if set(bank.audit)!=set(bank.spec):raise ValueError('incomplete source')
+    pin=compact(net,norm,hidden,ids,a.out/'graph.npz')
+    save(a.out/'result.json',dict(inputs=CAL_INPUT,gguf=GG,lib=LIB,tensors=bank.audit,torch=str(torch.__version__),
+         gpu=GPU,idle=idle,scope=cg.name,events=(cg/'memory.events').read_text(),host_peak=int((cg/'memory.peak').read_text()),
+         gpu_peak=torch.cuda.max_memory_reserved(),output=pin))
+
+
+def compact(net,norm,hidden,ids,path):
     known=[];last=[];lz=[];top=[]
     for j in range(0,64,2):
         y=net.lm_head(norm(hidden[j:j+2])).cpu().numpy()
@@ -98,10 +105,8 @@ def run(a):
         d=y.astype('f8');m=d.max(-1);lz.extend(m+np.log(np.exp(d-m[:,:,None]).sum(-1)))
         known.extend(np.take_along_axis(y[:,:63],ids[j:j+2,1:,None],-1)[:,:,0].copy())
         last.extend(y[:,-1].copy());top.extend(y.argmax(-1).astype('<u2'))
-    with (a.out/'graph.npz').open('xb') as f:np.savez_compressed(f,known=known,last=last,lz=lz,top=top)
-    save(a.out/'result.json',dict(inputs=CAL_INPUT,gguf=GG,lib=LIB,tensors=bank.audit,torch=str(torch.__version__),
-         gpu=GPU,idle=idle,scope=cg.name,events=(cg/'memory.events').read_text(),host_peak=int((cg/'memory.peak').read_text()),
-         gpu_peak=torch.cuda.max_memory_reserved(),output=sha256_file(a.out/'graph.npz')))
+    with path.open('xb') as f:np.savez_compressed(f,known=known,last=last,lz=lz,top=top)
+    return sha256_file(path)
 
 
 if __name__=='__main__':

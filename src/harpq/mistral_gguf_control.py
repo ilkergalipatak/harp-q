@@ -1,5 +1,42 @@
 """Geometry and prospective agreement gate for the pinned Mistral GGUF control."""
+from hashlib import sha256
+from itertools import product
+import json
 import numpy as np
+
+ARMS=tuple(product((0,1),repeat=3))  # 0 = decoded conventional GGUF; 1 = incumbent.
+
+
+def inventory_digest(tensors):
+    return sha256(json.dumps(tensors,sort_keys=True,separators=(',',':')).encode('ascii')).hexdigest()
+
+
+def conventional_ffn(name,arm):
+    if len(arm)!=3 or any(v not in '01' for v in arm):raise ValueError('bad arm')
+    if '.self_attn.' in name:return False
+    return arm[('gate_proj','up_proj','down_proj').index(name.rsplit('.',1)[1])]=='0'
+
+
+def breakdown(losses):
+    """Three-factor exact Shapley on paired per-history NLL, not on perplexity."""
+    if set(losses)!=set(ARMS) or any(np.shape(a)!=(64,64) or not np.isfinite(a).all() for a in losses.values()):
+        raise ValueError('incomplete factorial panel')
+    rows={a:v[:,16:].mean(1) for a,v in losses.items()}
+    rng=np.random.default_rng(620476);draws=rng.integers(0,64,(10000,64))
+    out={};total=np.zeros(64)
+    for j,role in enumerate(('aux','attention','ffn')):
+        share=np.zeros(64);margins=[]
+        for a in ARMS:
+            if a[j]:continue
+            b=list(a);b[j]=1
+            effect=rows[tuple(b)]-rows[a];margins.append(float(effect.mean()))
+            w=(1/3,1/6,1/3)[sum(a)]; share+=w*effect
+        total+=share
+        out[role]=dict(shapley_nats=float(share.mean()),at_q_nats=margins[0],at_h_nats=margins[-1],
+                       margins=margins,ci95_nats=np.quantile(share[draws].mean(1),[.025,.975]).tolist())
+    if not np.allclose(total,rows[(1,1,1)]-rows[(0,0,0)],atol=1e-12,rtol=0):
+        raise ValueError('attribution does not close')
+    return out
 
 
 def layout():

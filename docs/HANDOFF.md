@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: **retain the stock Mistral path and codec**. [Completion-driven
+Latest: [whole GGUF control and two reciprocal role experiments](MISTRAL_GGUF_BACKEND_CONTROL.md).
+Same weights on both math backends: 98.54% top-1 agreement, −0.168% PPL;
+same-backend Q4_K_M 11.66360 vs incumbent 12.02804 on A. Both eight-arm
+factorials replayed both endpoints exactly. FFN accounted for 89.3% of
+the paired NLL gap; replacing up alone with full Q4 yields 11.70898
+but does **not** fit the current purchase price. Keep the incumbent.
+Next: unpaid-up conditional correction distilled on disjoint calibration
+logits, with a zero and same-byte local-fit control. Price/validate before
+opening A again. No new model/text, no claim of a live gain, C/E stay closed.
+
+Prior: **retain the stock Mistral path and codec**. [Completion-driven
 verification](MISTRAL_V4_COMPLETION_REPLAY.md) reduced isolated read+proof
 mean by 17.7–23.5% vs stock, but full GPU model mean by only 3.4–7.0%;
 one p95 worsened 2.3%. Live proof experiment retained at 52c9a02, not in
@@ -11,13 +21,8 @@ weights were verified, but A PPL was 12.08828 vs 12.02804 stock and
 11.68322 Q4_K_M. No C/E or family promotion. Research receipts:
 `completion-replay-v1/{replay,live}.json` and `q4-affine-quality.json`.
 
-Next: establish a **whole-model comparator on the same math backend**
-before another isolated up-codec variation. Use the existing Mistral GGUF
-and pinned llama.cpp tensors (including mixed Q6_K, auxiliary weights and
-Q/K permutations), fixed A inputs only. Verify raw endpoint decoding and
-the reconstructed graph against the external per-target losses/top-1.
-Only with that discrepancy quantified should reciprocal role-group swaps
-attribute the external quality gap. No new text, model or assumed speed win.
+The requested complete same-backend comparator and reciprocal role swaps
+are now recorded above.
 
 Prior: [optimized 4 GiB live profile](MISTRAL_V4_SERVICE_PROFILE.md) and
 [equal-capacity adaptive RAM replay](MISTRAL_V4_CAUSAL_CACHE.md). Keep the

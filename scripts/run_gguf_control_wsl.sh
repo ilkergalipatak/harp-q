@@ -14,9 +14,21 @@ export CUDA_VISIBLE_DEVICES=GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8 CUBLAS_WORK
 export LD_LIBRARY_PATH="$r/lib:/usr/lib/wsl/lib" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 fs=(--ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" --tmpfs /mnt/c --unshare-net)
-for f in "$s/src" "$s/scripts" "$q/gguf-py/gguf" "$r/lib" "$r/model-venv" "$lib" "$gg" "$ids" /mnt/c/Windows/System32/nvidia-smi.exe;do
+files=("$s/src" "$s/scripts" "$q/gguf-py/gguf" "$r/lib" "$r/model-venv" "$lib" "$gg" "$ids" /mnt/c/Windows/System32/nvidia-smi.exe)
+args=(scripts/score_gguf_control.py "$ids" "$gg" "$lib" "$out")
+if [[ ${4:-graph} == factorial || ${4:-graph} == ffn ]];then
+  v="$r/mistral-v4-prefix-v1/bank";l="$r/mistral-learned-bands-v1";b="$r/mistral-w2-first-v1"
+  a="$r/mistral-w4-activation-v1";crc="$r/e6-clock.lqHZpI/libharpq_clock.so"
+  pack="$r/mistral-anchor.XdKuDc/packs";shared="$r/anchor-native.TVRyO7/shared"
+  files+=("$crc" "$shared" "$pack/manifest.json" "$pack"/*.self_attn.*.{0,1,2} "$b/bank/manifest.json" "$b/bank"/*.mlp.gate_proj.g0
+          "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top "$a/fit/manifest.json" "$a/fit/diag"/*.mlp.gate_proj.t1
+          "$l/fit/manifest.json" "$l/fit"/*.coact "$v")
+  args=(scripts/score_gguf_factorial.py "$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v" "$gg" "$lib")
+  if [[ $4 == ffn ]];then args+=(--ffn);fi
+elif [[ ${4:-graph} != graph ]];then exit 2;fi
+for f in "${files[@]}";do
   fs+=(--ro-bind "$f" "$f")
 done
 fs+=(--bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/harpq-gpu-locks")
 systemd-run --user --quiet --scope -p MemoryMax=4G -p MemoryHigh=3456M -p MemorySwapMax=0 -- \
-  bwrap "${fs[@]}" --chdir "$s" -- "$py" -u scripts/score_gguf_control.py "$ids" "$gg" "$lib" "$out"
+  bwrap "${fs[@]}" --chdir "$s" -- "$py" -u "${args[@]}"
