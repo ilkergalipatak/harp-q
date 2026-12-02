@@ -1,6 +1,25 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [BF16-trained progressive FFN experiment](MISTRAL_W2_FIRST.md)
+ran all seven endpoints on 64 Mistral development windows. G2 improves
+stock W2 from PPL 17133.71 to 3969.62, still unusable. New T4 is 12.98
+vs 12.93 stock W4 and 11.97 Q4_K_M. T8 mean +0.47%, upper +1.13%:
+misses the frozen +1% margin. A strong mechanistic result: 256 exact
+weights per down projection (128 KiB for the entire model) rescue S4
+from 16965.94 to 15.35, but only improve T4 to 12.79. Six direct native
+controls reproduce the corresponding batch model; G2 reads zero warm
+projection file bytes at 4 GiB, T4 still reads 1.300 GB/step there and
+3.084 GB/step at 2 GiB. No external win. Do not open reserve data or
+declare a cross-family improvement. Raw WSL: `mistral-w2-first-v1`.
+Keep all-role and down-only overlays separate.
+Four additional down-only native sessions match 192/192 patched dense
+argmaxes. Per session the optional pages cost 128 KiB of direct reads
+and 48 KiB of GPU payload on first use, zero thereafter. A separate
+12-case FP64 operator oracle also passed. Next: matched framed-byte
+activation-aware W4 vs weight-only fitting on disjoint calibration,
+not a larger top-k sweep or a new shard. Final host + Mac replay agrees.
+
 The [W2-first residency vs quality test](MISTRAL_FFN_FLOOR_QUALITY.md)
 finished. Actual native warm W2 projection reads: zero at 4 GiB on both
 histories; all 192 control decode targets matched the batch-reference

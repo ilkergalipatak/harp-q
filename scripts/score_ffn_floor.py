@@ -73,12 +73,13 @@ class Layer:
 
 
 @torch.inference_mode()
-def run(a,engine_type=Layer,arms=ARMS):
+def run(a,engine_type=Layer,arms=ARMS,catalog_check=None):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
     ids=np.frombuffer(bound_bytes(a.inputs,INPUT,32768),'<i8').reshape(64,64)
     ix=read(a.pack/'manifest.json',MANIFEST)['matrices'];doc=read(a.fit,a.pin,3<<20)
-    if doc['manifest']!=MANIFEST or set(doc['matrices'])!=set(NAMES) or sha256_file(a.lib)!=CRC:raise ValueError('source identity')
+    if ((doc['manifest']!=MANIFEST if catalog_check is None else not catalog_check(doc))
+            or set(doc['matrices'])!=set(NAMES) or sha256_file(a.lib)!=CRC):raise ValueError('source identity')
     e=engine_type();crc=native_checksum(a.lib);net,st,order,_,_=attach_shared(a.shared,ix,e)
     layers=list(net.model.layers);norm=net.model.norm;net.model.norm=torch.nn.Identity();net.model.config.num_hidden_layers=1
     first=net.model.embed_tokens(torch.from_numpy(ids.copy()).cuda());hidden={arm:first for arm in arms}
@@ -110,7 +111,8 @@ def run(a,engine_type=Layer,arms=ARMS):
     with f.open('xb') as stream:np.savez_compressed(stream,**e.witness)
     write(a.out/'result.json',dict(manifest=MANIFEST,fit=a.pin,inputs=INPUT,gpu=GPU,idle=idle,
           scope=cg.name,host_peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text(),
-          gpu_peak=torch.cuda.max_memory_reserved(),reference_bytes=e.proof,routes=e.routes,pins=pins,witness=sha256_file(f)))
+          gpu_peak=torch.cuda.max_memory_reserved(),reference_bytes=e.proof,routes=e.routes,pins=pins,witness=sha256_file(f),
+          **getattr(e,'extra_receipt',{})))
 
 
 if __name__=='__main__':

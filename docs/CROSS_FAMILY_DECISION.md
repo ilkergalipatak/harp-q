@@ -1,5 +1,15 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Mistral'da yeni öğrenilmiş taban ve seyrek koruma:** [Deney ve
+maliyetler](MISTRAL_W2_FIRST.md). WSL2'de tek RTX 4090'da 2-bit FFN
+tabanı 4 GiB RAM sınırında ısınınca ağırlık dosyalarını tekrar okumuyor;
+ancak PPL 3969,62. 4 bitte yalnız 32 down projeksiyonunun her birinde
+en büyük 256 ağırlığı BF16 saklamak tüm model için 128 KiB ek dosya
+ile zayıf varyantı 16965,94'ten 15,35'e, güçlü varyantı 12,98'den
+12,79'a getirdi. Q4_K_M aynı panelde 11,97. Kalite ve gecikmede dış
+kontrolü birlikte geçtiğimiz anlamına gelmiyor. Bu aşamada bağımsız
+yayın verisine veya yeni bir model ailesine geçiş kararı yok.
+
 **Yoğun Mistral, 2 bit FFN tabanı:** [Kalite, gerçek KV ve fiziksel
 paket seçimi](MISTRAL_FFN_FLOOR_QUALITY.md). 4 GiB'de ısınmış W2 tabanı
 projeksiyon ağırlığı için diske hiç dönmedi. Gerçek aktivasyonlarda 2.048

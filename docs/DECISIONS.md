@@ -925,6 +925,17 @@ their claims separate. See [clock](GRANITE_CONTEXT32.md) and
 
 ## Open decisions for Linux evidence
 
+HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).
+Train coarse group assignments against the original BF16 FFNs; never
+reinterpret HQRA's W2 or W4 bytes. S/G have two supported stages, T has
+four and shares exactly G's base. Each of the 128-row stripe frames
+contains row, width, codec/tag/matrix identity, complete preceding frame
+digest, payload digest and CRC32C. Direct readers admit only contiguous
+prefixes; optional truncation may fall back, corruption must fail closed.
+Charge both centroids, tables, scales and padding. HQSX0001 is a distinct
+4 KiB research overlay used only for a paid, weight-only counterfactual,
+not a new serving default or an independent progressive stage.
+
 HQGT0001 is an opt-in [Mistral gate-table experiment](MISTRAL_GATE_TAIL_TABLE.md),
 not a change to HARP v2 or HQRA decoding. W2 and W4 retain the exact
 original calibrated HQRA frames and parent hashes. Upper frames reuse the
