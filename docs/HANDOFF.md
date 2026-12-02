@@ -1,7 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral static three-bit control](MISTRAL_STATIC_THREE_BIT_CONTROL.md).
+Latest: [Mistral matched decode clock](MISTRAL_THREE_BIT_DECODE_CLOCK.md).
+With the same 227 common tensors resident, 16 GiB PyTorch cap and 4 GiB
+no-swap host cap, batch-one HARP-1904 was slower than the fixed three-bit
+gate/up stream: warm TTFT 2,277 vs 1,498 ms; median/p95 decode 2,256/2,337
+vs 1,503/1,553 ms. Same 32 measured decode histories/positions in four
+paired requests, zero gate/up cache, exact guest byte bills. Both arms
+also produced 18 self-fed tokens and passed a separate no-KV full-logit
+check. This is a small eager-prototype result, not a cold-start or
+optimized native throughput claim. Reader-only profiling found 2,352 vs
+448 direct calls and 676 vs 368 ms inside preadv. Next: test a physical
+child ordering that preserves all packet identities and skips every unpaid
+child; require unchanged logits, compare both original HARP and fixed
+three-bit, and price the layout. No new weights or model-family promotion.
+[Clock identities](evidence/mistral-three-bit-decode-clock.sha256).
+
+Prior: [Mistral static three-bit control](MISTRAL_STATIC_THREE_BIT_CONTROL.md).
 On the 64 reused calibration histories, fixed 3-bit gate/up outperformed
 HARP-1904 (PPL 11.94913 vs 12.16844) using 28 MiB fewer gate/up payload
 bytes per pass. Real WSL guest O_DIRECT reads also favored static by
