@@ -118,6 +118,7 @@ static B* attention(Engine& g,State& s,B*& w,int l,int pos,bool debug,std::ofstr
 }
 }
 #include "granite_live_ready.cuh"
+#include "granite_gap.hpp"
 int main(int argc,char** argv)try {
     using namespace full;
     if(argc==10 && (std::string(argv[5])=="--ready-full" || std::string(argv[5])=="--ready-clock"))
@@ -129,7 +130,10 @@ int main(int argc,char** argv)try {
     bool certified=framed_ahead || (argc==10 && std::string(argv[5])=="--generate-certified");
     bool compact=compact_ahead || (argc==9 && std::string(argv[5])=="--generate-compact");
     bool paired=certified || compact || (argc==9 && std::string(argv[5])=="--generate-paired");
-    bool generate=paired || (argc==9 && std::string(argv[5])=="--generate-extents");
+    bool gap=argc==10 && std::string(argv[5])=="--generate-gap";
+    int gap_layer=gap?granite_gap::layer(argv[9]):-1;
+    if(gap && (gap_layer==-2 || C!=32 || std::string(argv[8])!="1"))return 2;
+    bool generate=gap || paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32 && C!=64)return 2;
     if(C==64 && ((!certified && !compact) || (ahead && std::string(argv[8])!="5")))return 2;
     bool extents=generate || (argc==9 && std::string(argv[5])=="--extent-io");
@@ -168,7 +172,7 @@ int main(int argc,char** argv)try {
         B* w=shared.bank+V*H;
         for(int l=0;l<L;++l){
             B* router=attention(g,s,w,l,pos,debug,trace);
-            int ids[8];routed(g,reader,l,router,ids,io,!reset_only||pos==0);
+            int ids[8];routed(g,reader,l,router,ids,io,(!reset_only||pos==0) && granite_gap::refine(gap_layer,l,pos));
             routes.write(reinterpret_cast<char*>(ids),sizeof(ids));residual<<<4,256>>>(s.h,g.mix);
         }
         need(size_t(w+H-shared.bank)*2==(bank_bytes-2048),"model geometry");

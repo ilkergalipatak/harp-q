@@ -96,7 +96,11 @@ def run(a):
     if long_panel and a.positions!=64:raise ValueError("unsupported long panel")
     if a.positions==64 and (not a.prompt_only or not (cert or compact) or (ahead and not long_panel) or
                             a.pairs!=(5 if long_panel else 1)):raise ValueError("unsupported pilot")
-    if a.prompt_only and ((a.positions,a.pairs) not in ((32,5),(64,1),(64,5)) or a.layout not in ("extents","paired","compact") or not a.histories):
+    gap=getattr(a,'gap_arm',None)
+    if gap and (not a.prompt_only or (a.positions,a.pairs,a.host,a.layout)!=(32,1,384,'extents')
+                or not a.shared or not a.slots or not a.histories or cert or ahead or long_panel):
+        raise ValueError("unsupported gap geometry")
+    if a.prompt_only and not gap and ((a.positions,a.pairs) not in ((32,5),(64,1),(64,5)) or a.layout not in ("extents","paired","compact") or not a.histories):
         raise ValueError("unsupported prompt-only gate")
     if a.prompt_only:
         ctx=a.histories.parent.parent
@@ -113,7 +117,9 @@ def run(a):
             if a.prompt_only:mode="--generate-certified" if cert else "--generate-"+a.layout
             else:mode={None:"--prefix-cache","stages":"--stage-io","extents":"--extent-io"}[a.layout]
             if ahead:mode="--generate-compact-ahead" if compact else "--generate-certified-ahead"
+            if gap:mode="--generate-gap"
             slot_pin=digest(a.slots);cmd.extend((mode,a.slots,slot_pin,str(a.pairs)))
+            if gap:cmd.append(gap)
             if cert:cmd.append(cert)
             rows=data.splitlines(keepends=True)
             data=b"".join(line for rep in range(a.pairs) for line in (rows[::-1] if rep%2 else rows))
@@ -154,6 +160,7 @@ def run(a):
             result.update(input_mode="prompt-only-native",prompt_sha=a.history_sha,
                           inputs=actual.decode().splitlines(),history_sha=hashlib.sha256(actual).hexdigest())
         if a.layout:result["layout"]=a.layout
+        if gap:result['gap_arm']=gap
         if cert:result['frame_certificate_sha256']=digest(cert)
         if compact:result['compact_catalog_sha256']=digest(a.capture/'compact.idx')
         if ahead:result['read_ahead']=True
@@ -170,6 +177,7 @@ if __name__=="__main__":
     p.add_argument("--slots",type=Path);p.add_argument("--pairs",type=int,choices=(1,5),default=1)
     p.add_argument("--histories",type=Path);p.add_argument("--history-sha")
     p.add_argument("--prompt-only",action="store_true")
+    p.add_argument("--gap-arm",choices=("intact","early","late"))
     p.add_argument("--long-panel",action="store_true")
     p.add_argument("--frame-cert",type=Path)
     p.add_argument("--read-ahead",action="store_true")

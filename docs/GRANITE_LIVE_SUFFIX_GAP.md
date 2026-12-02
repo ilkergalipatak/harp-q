@@ -59,3 +59,82 @@ Replay: `PYTHONPATH=src:scripts python scripts/screen_granite_repair_floor.py
 SELF_FEED_ROOT docs/evidence/granite-self-feed.sha256`.
 Mac/WSL report SHA-256 `d907bd0276980c4f72e6fd5fdbfa8b2965ffe833c4d41b69171bf234a17a551a`;
 source archive `2374e9384e259faa5c6ec56f47d45937598c977470a2081bfa1d53903d3e4dd8`.
+
+## Physical result: same generated IDs, different future work
+
+Completed on Windows/WSL2 GPU 0 only (RTX 4090, Windows driver 610.88,
+CUDA toolkit 12.9.86, SM89, WSL ext4). The native full decoder used batch
+one, 16 prompt IDs and 16 self-fed positions; two separate requests per
+arm. KV and shared weights stayed on GPU; selected expert projection
+extents were read on demand via the same W6-only placement. Limits:
+384 MiB host cgroup, no swap; 320 MiB instrumented device allocations
+(not total board usage). All three scopes passed the hardware checks;
+all had the same 321,282,160-byte tracked GPU peak. No clock comparison
+or physical SSD/NAND measurement. The two original warm-up requests are
+not part of this experiment.
+
+**Control.** The intact rerun reproduced the old wave's zero-based
+requests 2 and 3: all 3,145,728 float32 score words, all 1,536 ordered
+top-eight routes, and all 24,576 projection receipts, bit for bit.
+The audit independently reconstructed cache tiers, requested and applied
+depths, file extent calls, bytes, offsets, H2D charges and retained sizes
+at every position for all three arms. Before position 17 all arms
+matched. Neither intervention changed a greedy prediction on either
+prompt by position 31, so intact already provides exactly the required
+same-input control; no teacher-forced continuation was substituted.
+
+| Deferred block | Prompt | Changed scores per step after restoration (of 49,152) | Later routes: reordered only / different members (of 312) | Full-request expert file Δ | Full-request H2D Δ |
+|---|---:|---:|---:|---:|---:|
+| 0 | A | 16,096–38,438 | 39 / 10 | +2,588,672 B | +2,260,992 B |
+| 0 | B | 29,797–46,770 | 75 / 18 | +2,588,672 B | −5,406,720 B |
+| 23 | A | 0 | 0 / 0 | −1,835,008 B | −1,572,864 B |
+| 23 | B | 0 | 0 / 0 | −1,835,008 B | −1,572,864 B |
+
+Positions 19–31 inclusive are the restoration window. Positive deltas
+mean *more* expert traffic than intact over all 32 positions. File
+bytes above count bytes returned by the actual expert extent reads.
+The separate whole-worker Linux per-step read-counter deltas summed to
++2,584,576 / +2,588,672 B (early A/B) and −1,839,104 / −1,835,008 B
+(late A/B). Neither counter identifies physical NAND bytes.
+
+The two-step local suffix omission has the same geometry in both
+layers: 1,835,008 file B and 1,572,864 H2D B **per prompt**, for the
+same routed calls. In block 23 the scores changed during the gap but
+returned bit for bit at position 19. In block 0, output differences
+persisted through position 31 on identical token histories (final
+maximum absolute differences 0.4375 / 0.34375). This is consistent
+with a perturbation carried forward in later blocks' KV: the retained
+expert cache changes traffic, not the precision returned. It is not
+a direct per-layer KV tensor measurement. Most importantly for JIT
+placement, downstream routing erased the early local file saving **on
+both requests**. These are two development prompts, not evidence of
+general language-quality preservation, latency gains, or superiority
+over another runtime. No policy default changed.
+
+Reproduction: on the existing WSL host use the same offline compiler
+image as `scripts/build_granite_pair_wsl.sh` (the host shell itself
+has no CMake), CUDA ON, context32 and attention32 ON, wide build. Run
+`scripts/run_granite_gap.py ROOT NATIVE_STUDY STUDY EXE_SHA ARM`
+for intact, early and late, in that order. Verify intact against the
+archived wave first. If an arm consumes different IDs, also run
+`matched-early` or `matched-late` before auditing. For offline replay:
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_granite_gap.py \
+  STUDY ORIGINAL_SELF_FEED_ROOT FREQUENCY2_SLOTS EXE_SHA
+```
+
+The WSL and Mac audits produced byte-identical JSON; see the
+[checksum ledger](evidence/granite-live-suffix-gap.sha256).
+WSL directory: `granite-live-gap-v1` under the existing project
+preflight root. Mac off-Git raw mirror: `build/granite-live-gap-evidence-v1`.
+
+**Next replication, fixed before running it:** use the remaining 14
+measured prompts of the *same development panel* in original order,
+excluding warm-ups. Retain the same two layer interventions, positions,
+cache map and wide cap. Report each prompt, the count of token branches,
+same-input post-restoration score equality, and the distribution of
+whole-request signed file and H2D changes. For branched requests, run
+the intact worker on the actual consumed IDs. Do not pool away branches
+or use this development panel to claim task accuracy. No new download,
+held-out opening, or timing promotion.

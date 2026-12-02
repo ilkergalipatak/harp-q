@@ -32,10 +32,15 @@ changes were below zero. Shared effects did not show this pattern.
 The [Granite replay traffic screen](GRANITE_LIVE_SUFFIX_GAP.md)
 verified both native self-fed memory envelopes: even free W6 parents
 leave a 24× full-replay suffix floor vs the local one-block gap saving.
-Next WSL physical target: an actual two-position layer-0 / layer-23
-MoE refinement deferral on two frozen prompts. Do not treat the traffic
-screen as evidence about MoE score recovery. Marian's selector gate
-remains closed; do not tune on either WMT panel.
+The physical two-prompt WSL test is now complete (`granite-live-gap-v1`).
+Both prompts generated the same IDs in all three arms. After restoring
+block 23 all future scores rejoined bit for bit, saving 1,835,008 file
+bytes per request. After restoring block 0 the scores stayed different
+through position 31, and changed routes raised full-request file reads
+by 2,588,672 bytes on both. Mac independently replayed all native receipts.
+Next: the other 14 development prompts, same wide cap and matched-input
+controls on branches. Marian's selector gate remains closed; do not tune
+on either WMT panel.
 
 The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)
 passed: two development prompts × two real no-swap host caps. Q and E
