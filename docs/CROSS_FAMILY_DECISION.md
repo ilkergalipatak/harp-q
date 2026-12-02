@@ -1,5 +1,13 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Yoğun Mistral’da talep üzerine kanal okuma:** [Kalite ve fiziksel
+depolama deneyi](MISTRAL_CHANNEL_BANDS.md). Geniş bütçede gerçek okuma
+413 MB/token; aynı içeriği bitişik saklamak sekiz ayrı tokenın tamamında
+kazandırdı (ortalama −%18,4; dar bütçede −%3,6). Bu dosya okuma süresi,
+tam token saati değil. Sekiz grubun seçimini aktivasyona bağlamak sabit
+sekizi 64/64 geliştirme penceresinde geçti, ancak PPL 16,10; Q4_K_M
+11,97. Dolayısıyla dış kalite–bellek–gecikme kapısı hâlâ geçilmedi.
+
 **Mistral: kalite eşiğine yaklaştık; ortak bellek–hız kapısı kapalı.**
 [Aynı bayta dört W4 kalibrasyonu, rol müdahaleleri ve gerçek WSL dosya
 okumaları](MISTRAL_W4_ACTIVATION.md): 64 geliştirme penceresinde Q4_K_M

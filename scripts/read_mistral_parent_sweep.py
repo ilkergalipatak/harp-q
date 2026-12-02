@@ -37,19 +37,25 @@ def run(a):
     measure(a,cg,specs)
 
 
-def measure(a,cg,specs):
+def measure(a,cg,specs,plans=None):
     """Authenticate every opened file, then time only aligned reads and completion."""
     with ExitStack() as stack:
         jobs=[]; identity=[]
-        for n,j,sz,p,pin in specs:
-            fd=os.open(p,os.O_RDONLY|os.O_DIRECT|os.O_NOFOLLOW)
-            stack.callback(os.close,fd)
+        fds={}
+        for n,j,sz,p,pin,*extent in specs:
+            off,total=extent or (0,sz)
+            if min(off,total-off-sz)<0 or sz<=0 or any(k%4096 for k in (off,sz,total)):
+                raise ValueError('invalid sweep extent')
+            if p not in fds:
+                fds[p]=os.open(p,os.O_RDONLY|os.O_DIRECT|os.O_NOFOLLOW)
+                stack.callback(os.close,fds[p])
+            fd=fds[p]
             with p.open('rb') as b:
                 st=os.fstat(b.fileno());direct=os.fstat(fd)
-                if (st.st_size!=sz or (st.st_dev,st.st_ino)!=(direct.st_dev,direct.st_ino) or
-                    hashlib.file_digest(b,'sha256').hexdigest()!=pin):
+                digest=(hashlib.sha256(os.pread(b.fileno(),sz,off)) if extent else hashlib.file_digest(b,'sha256'))
+                if (st.st_size!=total or (st.st_dev,st.st_ino)!=(direct.st_dev,direct.st_ino) or digest.hexdigest()!=pin):
                     raise ValueError('physical stage identity mismatch')
-            jobs.append((fd,sz)); identity.append([n,j,sz,pin])
+            jobs.append((fd,off,sz)); identity.append([n,j,sz,pin])
         bufs=[]
         for lane in range(a.lanes):
             mm=stack.enter_context(mmap.mmap(-1,CHUNK)); buf=memoryview(mm)
@@ -57,24 +63,25 @@ def measure(a,cg,specs):
         pool=stack.enter_context(ThreadPoolExecutor(max_workers=a.lanes))
         def lane_read(lane):
             count=total=0
-            for fd,size in jobs[lane::a.lanes]:
+            for fd,offset,size in active[lane::a.lanes]:
                 for off in range(0,size,CHUNK):
                     n=min(CHUNK,size-off)
-                    if os.preadv(fd,[bufs[lane][:n]],off)!=n:raise OSError('short direct stage read')
+                    if os.preadv(fd,[bufs[lane][:n]],offset+off)!=n:raise OSError('short direct stage read')
                     total+=n;count+=1
             return count,total
         sweeps=[]
-        for _ in range(6):
+        for indices in ([None]*6 if plans is None else plans):
+            active=jobs if indices is None else [jobs[i] for i in indices]
             io=read_bytes(); start=monotonic_ns()
             rows=list(pool.map(lane_read,range(a.lanes))); end=monotonic_ns()
             calls,total=map(sum,zip(*rows,strict=True))
-            if total!=sum(sz for _,sz in jobs):raise RuntimeError('incomplete sweep')
+            if total!=sum(sz for _,_,sz in active):raise RuntimeError('incomplete sweep')
             sweeps.append(dict(ns=end-start,guest=read_bytes()-io,bytes=total,calls=calls))
     events=dict(line.split() for line in (cg/'memory.events').read_text().splitlines())
     peak=int((cg/'memory.peak').read_text())
     if any(events[k]!='0' for k in ('oom','oom_kill')) or not 0<peak<=a.gib<<30:raise RuntimeError('scope failed')
     save(a.out,dict(scope=cg.name,host_gib=a.gib,peak=peak,swap=0,events=events,lanes=a.lanes,
-                    chunk=CHUNK,files=identity,sweeps=sweeps))
+                    chunk=CHUNK,files=identity,sweeps=sweeps,**({'plans':plans} if plans is not None else {})))
 
 
 if __name__=='__main__':

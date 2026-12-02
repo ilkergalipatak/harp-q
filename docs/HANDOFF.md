@@ -1,6 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [Mistral channel-band experiment](MISTRAL_CHANNEL_BANDS.md) completed
+in `mistral-channel-bands-v1`. With eight real on-demand channel groups
+per layer the wide budget actually read 413,138,944 B/token; contiguous
+up/down frames reduced mean guest-read time 69.22 → 56.48 ms on eight
+distinct routes (18.4%, no compute in the clock). Tight: 310.90 → 299.70
+ms (3.6%). Identical GPU operator outputs in both layouts. Quality is
+not sufficient: adaptive/fixed eight 16.100 / 1044.445 PPL vs dense
+W8-down 12.000 and external Q4_K_M 11.973. Individual-channel routing
+at the same logical count touches on average 111.992/112 physical
+groups. Next: learn a physical grouping on disjoint calibration and
+charge its true-scale bytes, not another top-k sweep. No new model
+or publication reserve; do not claim a whole-token speedup.
+
 The [matched-byte Mistral W4 study](MISTRAL_W4_ACTIVATION.md) is complete
 in WSL `mistral-w4-activation-v1`. Diagonal fitting scores 12.6974 PPL;
 primary block feedback scores 12.7821 vs Q4_K_M 11.9734 (64 dev windows).

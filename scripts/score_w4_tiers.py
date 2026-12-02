@@ -17,7 +17,7 @@ from score_ffn_floor import Layer,run
 from score_w2_first import expand
 from contextlib import ExitStack
 
-def family(bank,side,variants):
+def family(bank,side,variants,*,include_down_base=False):
     old=read(bank/'manifest.json',BANK)['matrices'];sx=read(side/'manifest.json',SIDE)['matrices']
     class R(Layer):
         def __init__(self):
@@ -25,6 +25,7 @@ def family(bank,side,variants):
         def load(self,n,m,root,crc,fit):
             if n not in fit:return super().load(n,m,root,crc,fit)
             r,c=m['shape'];down=n.endswith('.down_proj');o=old[n];mode_names=('t4','t6','t8') if down else ('g2','diag')
+            if down and include_down_base:mode_names=('g2',*mode_names)
             seq=('g0','t1','t2','t3') if down else ('g0','t1')
             ws={k:torch.empty((r,c),device='cuda') for k in mode_names}
             pins={k:o['sha'][k] for k in seq}
