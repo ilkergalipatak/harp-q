@@ -1,7 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [profile, demand-only io_uring and smaller Q4 control](MISTRAL_V4_HOT_PATH.md).
+Latest: [mandatory-parent DMA and integrity](MISTRAL_V4_PARENT_OVERLAP.md)
+and [two longer Mistral histories, matched Q4 and quality-gap decomposition](MISTRAL_V4_LONG_HISTORY.md).
+Short two-order gate: use parent overlap at 2 and 4 GiB; native four-worker
+verification only qualifies at 4 GiB. In the 4 GiB replication (two new timing
+histories, 96 unique scored tokens), the combined path cut mean/p95 vs the
+blocking queue by 57–59% / 54–59%, **without changing a single live logit
+or read**. Versus Q4_K_M it was still 4.65–5.10× slower, with 2,078 vs
+1,786 MiB sampled GPU memory, lower peak host RAM and PPL 6.1522 vs 5.8397.
+Not an external win. Full development C PPL remains 13.0696 vs 12.3863.
+Next: distinguish probability calibration from ranking error using A-only fit/
+validation and equivalent Q4 calibration before touching new text, changing
+the codec, or moving families. No new weights or panel E. WSL work directory
+`mistral-refinement-regret-v1`: `dma-final.json`, `history-final.json`,
+`history-quality-partition.json`, both ledgers, and the tests log.
+
+Prior: [profile, demand-only io_uring and smaller Q4 control](MISTRAL_V4_HOT_PATH.md).
 Same V4 graph, logits and bill: queue vs serial mean/p95 improved
 14.6–15.1% / 15.9–16.1% at 2 GiB and 46.4–46.6% / 44.3–45.4% at 4 GiB.
 Q4 with *less* sampled whole-card memory still wins at both caps.
