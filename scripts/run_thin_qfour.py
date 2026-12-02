@@ -1,4 +1,4 @@
-"""One fresh native 14-layer offload control. Run inside a 4 GiB, no-swap systemd scope."""
+"""One fresh native 14-layer offload control inside a registered, no-swap scope."""
 from hashlib import sha256
 import json
 import os
@@ -7,7 +7,7 @@ import re
 import subprocess as sp
 import sys
 import numpy as np
-from budget_scope import cgroup
+from thin_memory import host_scope, bounds
 from harpq.conditional_up import CAL_INPUT
 from harpq.integrity import sha256_file as H
 from harpq.mixtral_wsl import gpu_lock,check_idle,verify_cuda_mask
@@ -30,7 +30,7 @@ def run(period,row):
     args=["bwrap","--ro-bind","/","/","--dev-bind","/dev","/dev","--proc","/proc","--tmpfs",str(root),"--unshare-net"]
     for p in (tool,gg,lib,root/"lib"):args+=["--ro-bind",str(p),str(p)]
     args+=["--chdir","/",str(tool),str(gg),"14","quality-history64"]
-    cg=cgroup(4);idle=check_idle(GPU);verify_cuda_mask(GPU)
+    cg=host_scope();idle=check_idle(GPU);verify_cuda_mask(GPU)
     env=dict(os.environ,OMP_NUM_THREADS="8",LD_LIBRARY_PATH=f"{lib}:{root}/lib:/usr/lib/wsl/lib")
     with open("board.csv","x") as board:
         mon=sp.Popen(["nvidia-smi","-i",GPU,"--query-gpu=uuid,memory.used",
@@ -53,7 +53,7 @@ def run(period,row):
     result=dict(period=period,row=row,scope=cg.name,gpu=GPU,idle=idle,layers=14,ids=CAL_INPUT,
                 wire=sha256(wire).hexdigest(),pins=H(pins),events=events,raw=H(Path("raw.f32")),
                 log=H(Path("native.log")),board=H(Path("board.csv")),peak=max(int(m) for _,m in samples),
-                host=int((cg/"memory.peak").read_text()),ms=[ns/1e6 for _,_,ns in ticks[1:9]])
+                host=int((cg/"memory.peak").read_text()),envelope=bounds(cg),ms=[ns/1e6 for _,_,ns in ticks[1:9]])
     with open("receipt.json","x") as f:json.dump(result,f,sort_keys=True)
     print(period,row,result["peak"],flush=True)
 

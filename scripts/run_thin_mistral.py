@@ -10,6 +10,7 @@ import numpy as np
 import torch as t
 from transformers.cache_utils import DynamicCache
 from budget_scope import read_bytes
+from thin_memory import bounds
 from certify_thin_common import GPU, LIMIT, admit, bank, gpu_lock, sha256_file
 import score_gguf_control as g
 try:
@@ -131,7 +132,7 @@ def run(block,archived):
     assert peak<=LIMIT and int((cg/"memory.events").read_text().split("oom_kill ")[1].split()[0])==0
     return dict(block=block,scope=cg.name,gpu=GPU,idle=idle,limit=LIMIT,inputs=g.CAL_INPUT,old=sha256_file(old),
                 opened=sorted(p.name for p in opened),host=int((cg/"memory.peak").read_text()),peak=peak,
-                events=(cg/"memory.events").read_text(),startup=startup,rows=rows)
+                events=(cg/"memory.events").read_text(),envelope=bounds(cg),startup=startup,rows=rows)
 
 
 if __name__=="__main__":

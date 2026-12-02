@@ -7,6 +7,13 @@ from harpq.thin_common import certify, checked_read, extents
 
 
 class ThinCommonTest(unittest.TestCase):
+    def test_host_ceiling_requires_requested_real_limits_and_no_swap(self):
+        from harpq.thin_step import host_limit
+        self.assertEqual(host_limit("1536",[1536<<20,0]),1536)
+        for label,actual in (("4096",[1536<<20,0]),("1536",[4096<<20,0]),
+                             ("1536",[1536<<20,1]),("3072",[3072<<20,0])):
+            with self.assertRaises(ValueError):host_limit(label,actual)
+
     def setUp(self):
         self.rows = {"k": [0,"|u1",[128,144],"Q4_K",[128,256]],
                      "norm": [18432,"<f4",[512],"F32",[512]]}

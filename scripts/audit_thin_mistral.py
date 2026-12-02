@@ -9,10 +9,10 @@ from harpq.integrity import sha256_file as H
 from harpq.mixtral_wsl import verify_admission
 from harpq.conditional_up import CAL_INPUT
 try:
-    from harpq.thin_step import verify_step
+    from harpq.thin_step import verify_step,host_limit
 except ModuleNotFoundError as exc:
     if exc.name!="harpq.thin_step":raise
-    from thin_step import verify_step
+    from thin_step import verify_step,host_limit
 
 GPU="GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8"
 CONST="263dea4cd6de3995d568ba2ec270068aebc02622c9f92ff14d426011fe503ace"
@@ -23,14 +23,16 @@ def board(p):
     assert rows and all(u==GPU and m.isdecimal() for u,m in rows)
     return max(int(m) for _,m in rows)
 
-def audit(d,prior,inputs,ref):
+def audit(d,prior,inputs,ref,host_mib=4096):
     assert H(inputs)==CAL_INPUT and H(prior/"audit.json")==CONST
     ids=np.fromfile(inputs,"<i8").reshape(64,64)
     records={};scopes=set()
     def enter(v):
         assert v["gpu"]==GPU and v["scope"] not in scopes
         scopes.add(v["scope"]);verify_admission(GPU,v["idle"])
-        assert 0<v["host"]<=4<<30 and all(dict(x.split() for x in v["events"].splitlines())[k]=="0" for k in ("oom","oom_kill"))
+        if "envelope" in v:host_limit(str(host_mib),v["envelope"])
+        else:assert host_mib==4096  # Original 4 GiB workers called cgroup(4) before allocating.
+        assert 0<v["host"]<=host_mib<<20 and all(dict(x.split() for x in v["events"].splitlines())[k]=="0" for k in ("oom","oom_kill"))
     def pin(p):records[str(p.relative_to(d))]=H(p)
     c=read(d/"cert.json");enter(c);pin(d/"cert.json")
     assert len(c["checks"])==len(set(c["checks"]))==227 and c["payload"]==2253774848 and c["limit"]==2560<<20
@@ -99,5 +101,6 @@ if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("study","constant","inputs","native"):p.add_argument(name,type=Path)
+    p.add_argument("--host-mib",type=int,choices=(1536,4096),default=4096)
     args=p.parse_args()
-    print(json.dumps(audit(args.study,args.constant,args.inputs,args.native),sort_keys=True,allow_nan=False))
+    print(json.dumps(audit(args.study,args.constant,args.inputs,args.native,args.host_mib),sort_keys=True,allow_nan=False))

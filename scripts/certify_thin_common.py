@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 import numpy as np
 import torch as t
-from budget_scope import cgroup, read_bytes
+from budget_scope import read_bytes
+from thin_memory import host_scope, bounds
 from harpq.integrity import sha256_file
 from harpq.mixtral_wsl import gpu_lock, check_idle, verify_cuda_mask
 from harpq.mistral_gguf_control import hf_row_order
@@ -17,7 +18,7 @@ HIGH="77323a882a4c1246ca8559fb23d759fa86bd37081d3edfafa2a84ad26eb3f640"
 
 
 def admit():
-    cg=cgroup(4)
+    cg=host_scope()
     idle=check_idle(GPU)
     verify_cuda_mask(GPU)
     t.cuda.set_per_process_memory_fraction(LIMIT/t.cuda.get_device_properties(0).total_memory,0)
@@ -64,7 +65,7 @@ def certify():
     assert len(verified)==b.calls==227 and b.paid==2253774848
     b.close()
     return dict(scope=cg.name,gpu=GPU,idle=idle,checks=verified,payload=b.paid,host=int((cg/"memory.peak").read_text()),
-                reserved=t.cuda.max_memory_reserved(),guest=read_bytes(),limit=LIMIT,events=(cg/"memory.events").read_text())
+                reserved=t.cuda.max_memory_reserved(),guest=read_bytes(),limit=LIMIT,envelope=bounds(cg),events=(cg/"memory.events").read_text())
 
 
 if __name__=="__main__":

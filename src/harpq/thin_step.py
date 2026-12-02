@@ -2,6 +2,12 @@
 import re
 
 
+def host_limit(label,observed):
+    if label not in ("1536","4096") or observed!=[int(label)<<20,0]:
+        raise ValueError("unregistered or unequal host/swap ceiling")
+    return int(label)
+
+
 def verify_step(r,j,expected):
     extra=0 if j in (4,5,6) else 210
     paid=(1596+extra)<<20
