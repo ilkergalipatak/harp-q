@@ -44,7 +44,7 @@ class Banks:
             self.ix.append((root/'index.bin').read_bytes())
         self.buf=mmap.mmap(-1,8*458752); self.total=0
     def read(self,name,row,count):
-        size={'static.pack':458752,'base.pack':327680,'res.pack':262144}[name]
+        size={'static.pack':458752,'base.pack':327680,'res.pack':262144,'mid.pack':139264}[name]
         with memoryview(self.buf)[:size*count] as view:
             assert os.preadv(self.fds[name],[view],size*row)==len(view)
             self.total+=len(view)
@@ -173,7 +173,7 @@ def greedy(e,net,state,order,ids,ref,arm,row,warm):
     return dict(steps=records,max_error=error,eos=prefix[-1]==2,arm=arm,row=row,warm=warm)
 
 
-def run(self_fed=False,*,disk_factory=Banks,trial=None):
+def run(self_fed=False,*,disk_factory=Banks,trial=None,engine_factory=Engine,refinement=None):
     if not __debug__:
         raise RuntimeError('receipt assertions must be enabled')
     if any(Path.cwd().glob('*.json')):
@@ -182,10 +182,12 @@ def run(self_fed=False,*,disk_factory=Banks,trial=None):
         cg=cgroup(4);idle=check_idle(g.GPU);verify_cuda_mask(g.GPU)
         t.cuda.set_per_process_memory_fraction((16<<30)/t.cuda.get_device_properties(0).total_memory,0)
         t.use_deterministic_algorithms(True);t.backends.cuda.matmul.allow_tf32=False;t.backends.cudnn.allow_tf32=False
-        e=Engine(disk_factory);b=g.Weights(env('G'),env('L'))
+        e=engine_factory(disk_factory);b=g.Weights(env('G'),env('L'))
         ix={n:{'shape':list(v[1])} for n,v in b.spec.items() if not n.endswith('.weight')}
         net,state,order,shared,cfg=g.anchor_skeleton(ix,e);refs={}
-        for arm,path,pin in [('static',env('S')/'quality','7fe2985a704f324d1a878b5d8a832f42cf72b406cca11f4bdfc60c3db7a79670'),('harp',env('R'),'0d36e210cd8927e883d2b3bd034616d9cec4df688861b5f3e3ae437f1c6d2cc5')]:
+        if refinement is None:
+            refinement=(env('R'),'0d36e210cd8927e883d2b3bd034616d9cec4df688861b5f3e3ae437f1c6d2cc5')
+        for arm,path,pin in [('static',env('S')/'quality','7fe2985a704f324d1a878b5d8a832f42cf72b406cca11f4bdfc60c3db7a79670'),('harp',*refinement)]:
             assert sha256_file(path/'result.json')==pin
             doc=json.loads((path/'result.json').read_bytes());assert doc['inputs']==g.CAL_INPUT and sha256_file(path/'graph.npz')==doc['output']
             with np.load(path/'graph.npz') as f:refs[arm]={k:f[k] for k in ('known','top','lz')}
