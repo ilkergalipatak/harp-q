@@ -1,5 +1,14 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Aynı bayt bütçesinde 2 bitlik temel iyileşti; dil kalitesi kararı değişmedi.**
+[Mistral vektör deneyi](MISTRAL_VECTOR_PREFIX.md): 768 kalibrasyon hedefinde
+perplexity 14,605 → 14,462. İkinci sekiz metnin yalnız dördü iyileşti;
+ikinci yarının ortalama kaybı yükseldi. 32 katmanda yalnız seçilen 960
+paketin okunduğunu ve eksik/yanlış dosyada güvenle temele dönüldüğünü ayrıca
+doğruladık. Bu ölçüm hız testi değil. [Skaler temel düzeltmesi](MISTRAL_MIDPOINT_BASE.md)
+de onay eşiğini geçmedi. Tam Mistral yayın testini açmıyoruz; bu yöntemi
+Marian veya Granite'e yaymadan önce 4 bitlik up dalını ayıracağız.
+
 **30 gruplu tam model gerçekten çalışıyor; kalite için denenen ek düzeltmeyi
 almıyoruz.** [Canlı üretim](MISTRAL_WIDE_LIVE.md): iki istem, 24/24 token ve
 1.728/1.728 sıralı grup seçimi bağımsız kuantize referansla eşleşti. 4/2 GiB'de

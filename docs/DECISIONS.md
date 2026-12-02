@@ -4,6 +4,17 @@ This log records decisions that affect the research contract or on-disk compatib
 means the Mac reference follows the decision; it does not imply the Linux implementation or paper
 claim has been validated.
 
+## D-058 — Isolate the Mistral vector prefix from deployed scalar formats
+
+Status: experimental, not promoted. HQV40001 is a four-weight vector
+residual frame with a separately authenticated HQV4CB01 dictionary. It
+does not change the HARP v2 or scalar B1-T reader. The projection, stage,
+physical coordinates, dictionary and parent identity are bound; a bad or
+absent purchased extension must leave the verified base executable.
+The [operator replay](MISTRAL_VECTOR_PREFIX.md) passed integrity/fallback,
+but calibration language did not pass the promotion rule. Existing
+serving defaults and model-family gates stay unchanged.
+
 ## D-001 — Research identity
 
 Status: accepted.

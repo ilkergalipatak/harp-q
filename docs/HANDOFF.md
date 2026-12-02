@@ -1,7 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [full W6/30 self-fed worker](MISTRAL_WIDE_LIVE.md) and
+Latest: [W2 midpoint refit](MISTRAL_MIDPOINT_BASE.md) and
+[four-weight vector prefixes](MISTRAL_VECTOR_PREFIX.md), guest roots
+`mistral-midpoint-base-v1` and `mistral-v4-prefix-v1`.
+Uniform scalar and role-restricted scalar updates failed confirmation.
+Vector calibration PPL 14.605 → 14.462, but latter-half NLL rose and only
+4/8 windows won. No development/reserve scores or default change. One-token
+operator replay read 422,051,840 optional bytes across 32 layers; missing
+and wrong-layer extensions both fell back to base. This is not a new
+self-fed or speed result. Next: isolate the W4 up residual and use a larger
+disjoint calibration split. [Evidence](evidence/mistral-midpoint-v4.sha256).
+
+Prior: [full W6/30 self-fed worker](MISTRAL_WIDE_LIVE.md) and
 [calibration vs language result](MISTRAL_BLOCK_PATCH.md), WSL
 `mistral-wide-live-v1` (substudies `proof-study` and `patch-study`).
 24/24 generated IDs, 1,728/1,728 distinct layer-position ranks; both host
