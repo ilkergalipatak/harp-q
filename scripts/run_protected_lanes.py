@@ -36,15 +36,21 @@ def cu(data):
  return t.frombuffer(bytearray(data),dtype=t.uint8).cuda()
 def unpack(raw):
  return ((raw[...,None]>>t.arange(8,device='cuda',dtype=t.uint8))&1).reshape(raw.size(0),-1)
-def weights(p,m,flag):
+def weights(p,m,flag,tail=None):
  p=p.reshape(-1,163840);m=m.reshape(-1,69632)
  z=p[:,32768:].reshape(-1,64)
  z=t.stack((z&51,(z>>2)&51),-1).reshape(-1,4,32)
  hi=t.stack((z&3,(z>>4)&3),2).reshape(-1,128,4096)
  sg=unpack(m[:,:65536]).reshape_as(hi)
  lo=unpack(m[:,65536:]).reshape(-1,128,256)
- q=(4*hi+2*sg).float()+.5
- q[:,:,flag]=q[:,:,flag]+(lo.float()-.5)
+ q=4*hi+2*sg
+ if tail is None:
+  q=q.float()+.5
+  q[:,:,flag]=q[:,:,flag]+(lo.float()-.5)
+ else:
+  q[:,:,flag]+=lo
+  q[:,:,~flag]+=unpack(tail.reshape(-1,61440)).reshape(-1,128,3840)
+  q=q.float()
  z=p[:,:32768].reshape(-1,16);a,b,c=z[:,4:8],z[:,8:12],z[:,12:16]
  s=t.cat((a&63,(c&15)|((a>>2)&48)),1);n=t.cat((b&63,(c>>4)|((b>>2)&48)),1)
  step=z[:,:2].contiguous().view(t.float16).float()*s;off=z[:,2:4].contiguous().view(t.float16).float()*n

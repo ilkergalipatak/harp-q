@@ -1,7 +1,29 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: two held **projection** screens on WSL GPU 0; no new language
+Latest: [210 MiB resident terminal: independent full-Mistral quality
+confirmation](MISTRAL_LANE_TAIL_RESIDENCY.md). Keep packed terminal bits
+for **even** layers on GPU; every layer still streams its parent+middle.
+Actual cold fill 1,008 MiB, recurring gate/up payload in a layer-major
+scoring pass 1,596 MiB, including zero further terminal bytes.
+On 256 new train-source windows / 12,032 targets: HARP PPL **12.26491**,
+native Q4 **12.22869**, static three-bit **12.45037**. HARP minus Q4
++0.296% (95% upper **+0.577%**, both halves within +1%); vs static
+−1.490% (upper **−1.115%**). All 12 isolated GPU scopes and raw external
+logits verified. Do not reopen this panel or infer BF16 quality.
+
+The [matched zero-slot clock](MISTRAL_LANE_DECODE_CLOCK.md) is a
+**different operating point**: learned middle 2,074.68 vs static 1,558.03
+ms/token median (+33.16%; no prompt wins); 1,596 vs 1,568 MiB read.
+No latency has been measured for the independently confirmed **210 MiB**
+policy. Next run actual batch-one ready-session and cold-admission clocks
+with exactly equal packed GPU cache for that policy, SQ3A0001 and native
+Q4. Keep the same GPU allocator and host caps; account for warm-fill I/O,
+KV, checksums, work buffers and per-step guest traffic. Only then decide
+on the second budget and cross-family experiments. Private WSL studies:
+`lane-screen.LByGKP/{middle-clock.xJ6yyN,tail-resident.X0vHb7}/`.
+
+Prior: two held **projection** screens on WSL GPU 0; no new language
 data, weights, or claimed speedup. [Global 256-channel allocation](MISTRAL_GLOBAL_CHANNEL_SCREEN.md)
 improved gate/up SSE 1.485% / 1.454% vs the frozen learned two-per-group
 map, with 32/32 layer wins for both. [Conditional low-bit decoding](MISTRAL_MIDDLE_PARITY.md)
