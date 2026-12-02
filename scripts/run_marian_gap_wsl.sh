@@ -13,7 +13,7 @@ paths=("$s/src" "$s/scripts" "$r/model-venv" "$r/lib" "$lib" "$unpack" "$me/mani
        "$fix/thin.pt" "$fix/meta.json" "$six/core/seal.json" "$six/cal-run/result.json")
 for i in {0..5}; do paths+=("$me/layer-$i.me1"); for j in {0..2}; do paths+=("$six/pack/fc2_$i.$j"); done; done
 mode=$tag; extra=()
-case "$tag" in intact|late|early) ;;
+case "$tag" in intact|late|early|repair) ;;
   matched-early|matched-late) mode=matched; ids="$d/$tag-ids.json"; read -r pin _ < <(sha256sum "$ids")
     paths+=("$ids"); extra=(--history "$ids" --pin "$pin");;
   *) exit 2;; esac

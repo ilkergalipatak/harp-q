@@ -51,6 +51,16 @@ over 14 prompts. No omission timing promotion. WSL `granite-gap-wait-v1`.
 Marian's selector gate remains closed; do not tune on
 either WMT panel.
 
+The [classic Marian live integrity study](MARIAN_LIVE_SUFFIX_GAP.md)
+used **only** the original 12 authored ME1 source sentences. Genuine
+streamed encoder, GPU self/cross KV, real band reads and uploads. On
+identical generated IDs, early/late fc2 deferral restored 0/54 versus
+54/54 full score rows. Cross K/V never changed. Replaying just the two
+early steps on live self-cache prefixes restored every score and cache;
+24 extra decoder forwards, equal cumulative optional bytes vs healthy
+on each source. Both raw studies replayed independently on Mac. WSL
+`marian-live-gap-v1` and `marian-live-repair-v1`; no timing promotion.
+
 The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)
 passed: two development prompts × two real no-swap host caps. Q and E
 produced identical logits/ranks/greedy histories and warm byte bills;

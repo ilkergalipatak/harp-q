@@ -62,3 +62,44 @@ weight caches or re-encode. Require the original early prefix, both hidden
 forwards and every restored visible score/self/cross KV to match their
 appropriate sealed controls. Count physical band transfers including the
 hidden calls; do not equate this diagnostic with a serving policy.
+
+## Result: replay repairs the cache but is not free computation
+
+A fresh intact process reproduced the earlier 102 rows **including all
+self/new/cross KV hashes**. A second process then ran the registered
+repair, using views into each live self K/V prefix and the original
+cross K/V tensors (same device addresses before replay). No backup KV
+was saved. On all 12 sources the first four visible steps matched early;
+all **24 non-emitting replay forwards** and **54 subsequent visible
+forwards** matched intact for the full score row, chosen band of all
+six layers, entire and newest self K/V, and cross K/V. Already emitted
+tokens were never replaced. A different prior emission cannot be
+undone by a cache repair; this panel had no such branch.
+
+Hidden work actually read **491,520 file B** and uploaded **393,216 B**
+of optional decoder bands. Four sources incurred zero hidden transfer,
+not zero compute. Over the complete requests, repair vs *unrepaired
+early* added **286,720 file B and 491,520 H2D B**. Repair vs *intact*
+had **exactly the same cumulative optional-band bill for each of
+the 12 sources**. Hidden gross bytes need not equal the net change:
+cache state changes what subsequent calls must fetch. Neither equality
+implies equal wall time, FLOPs or memory; this is 24 extra full decoder
+steps. No second source pass, latency claim, BLEU/chrF claim or new
+default. This study did not touch the closed WMT selector gate.
+
+Reproduce with `bash scripts/run_marian_gap_wsl.sh ROOT SRC FRESH_DIR
+ARM`; use the same pinned ME1/thin core/CRC/unpack libraries. Original
+arms: intact, early, late. For a branched arm use
+`audit_marian_live_gap.py STUDY ORIGINAL_RUN --make-matched ARM` and
+run the corresponding matched worker. In the separate repair study
+run intact and repair. Replay on either host:
+
+```sh
+PYTHONPATH=src:scripts python scripts/audit_marian_live_gap.py STUDY ORIGINAL_RUN
+PYTHONPATH=src:scripts python scripts/audit_marian_live_gap.py REPAIR ORIGINAL_RUN --repair-against STUDY
+```
+
+WSL: `marian-live-gap-v1` and `marian-live-repair-v1` under the same
+preflight root. Macs use the raw mirrors in `build/marian-live-{gap,repair}-evidence-v1`.
+Mac and WSL produced byte-identical reports:
+[gap ledger](evidence/marian-live-gap.sha256), [repair ledger](evidence/marian-live-repair.sha256).

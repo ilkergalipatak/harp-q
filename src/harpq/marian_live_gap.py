@@ -19,3 +19,11 @@ def tiers(bands,skips):
 def changed_layers(before,after):
     if len(before)!=6 or len(after)!=6:raise ValueError("all six decoder layers required")
     return [l for l in range(6) if before[l]!=after[l]]
+
+
+def schedule(limit,repair):
+    for t in range(limit):
+        if repair and t==4:
+            yield 2,True
+            yield 3,True
+        yield t,False

@@ -1,5 +1,21 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Üç ailede güvenilirlik bulgusu (kalite–hız üstünlüğü değil).** İlk
+decoder bloğunda iki adım ertelenen artık ağırlığı geri yüklemek,
+aynı token girdilerinde bile sonraki skorları her zaman geri getirmiyor.
+Bu davranış [yoğun Mistral](MISTRAL_LIVE_DECODE_INTEGRITY.md),
+[Granite MoE](GRANITE_LIVE_SUFFIX_GAP.md) ve [klasik encoder–decoder
+Marian](MARIAN_LIVE_SUFFIX_GAP.md) üzerinde görüldü. Marian'da bunu
+doğrudan önbellek özetleriyle ayırdık: kaynak temsili ve çapraz-dikkat
+K/V aynı kaldı; sonraki katmanların öz-dikkat geçmişi değişti. İki
+decoder konumunu tekrar hesaplamak Mistral ve Marian'da doğrulandı;
+Granite'ta tam replay sonucunu varsaymıyoruz. Son blokta aynı geçmişle
+sonraki skorların geri gelmesi, erteleme anında skorların aynı olduğu
+anlamına gelmiyor. [Granite zaman profili](GRANITE_TERMINAL_WAIT.md)
+bu terminal I/O'nun tek başına anlamlı hızlanma gerekçesi olmadığını
+gösterdi. Aynı aday için dış kalite ve iki bütçedeki gecikme şartları
+aşağıdaki gibi kalır; bu deneyler o kapıların yerine geçmez.
+
 Bu karar kuralı **gelecek** doğrulama içindir, eski sonuçların başarı
 ölçütlerini değiştirmez. Her bütçede testten önce dondurulmuş **tek**
 aday ve dış kontrol. Olumsuz deneyi başka eşikle olumluya çevirme.
