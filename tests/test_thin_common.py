@@ -7,6 +7,15 @@ from harpq.thin_common import certify, checked_read, extents
 
 
 class ThinCommonTest(unittest.TestCase):
+    def test_completed_native_scope_one_page_above_actual_cap_is_never_an_equal_budget_win(self):
+        from harpq.thin_step import host_outcome
+        cap=1536<<20
+        v=host_outcome({"harp":cap-1,"native-a":cap,"native-b":cap+253952},1536)
+        self.assertFalse(v["all_within"])
+        self.assertEqual(v["overshoot_bytes"],{"native-b":253952})
+        self.assertTrue(host_outcome({"harp":cap,"native":cap},1536)["all_within"])
+        with self.assertRaises(ValueError):host_outcome({"native":0},1536)
+
     def test_host_ceiling_requires_requested_real_limits_and_no_swap(self):
         from harpq.thin_step import host_limit
         self.assertEqual(host_limit("1536",[1536<<20,0]),1536)

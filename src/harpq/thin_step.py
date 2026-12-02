@@ -8,6 +8,13 @@ def host_limit(label,observed):
     return int(label)
 
 
+def host_outcome(peaks,mib):
+    if mib not in (1536,4096) or not peaks or any(type(n)!=int or n<=0 for n in peaks.values()):
+        raise ValueError("missing registered host peaks")
+    overs={k:n-(mib<<20) for k,n in peaks.items() if n>mib<<20}
+    return dict(all_within=not overs,overshoot_bytes=overs)
+
+
 def verify_step(r,j,expected):
     extra=0 if j in (4,5,6) else 210
     paid=(1596+extra)<<20
