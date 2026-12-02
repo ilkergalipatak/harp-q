@@ -101,6 +101,11 @@ def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT,input
         for j in range(0,input_rows,2):
             y=net.lm_head(norm(h[j:j+2]));z=y.double().logsumexp(-1).cpu().numpy()
             raw=y.cpu().numpy()
+            if getattr(a,'export_logits',False):
+                from harpq.v4_temperature import append_logits
+                if arms!=('down60-twopass',):raise ValueError('unexpected export graph')
+                append_logits(a.out/'vocabulary.f32',j,raw)
+                if j+raw.shape[0]==input_rows:e.extra_receipt['raw_vocab']=sha256_file(a.out/'vocabulary.f32')
             if getattr(a,'phase','')=='reuse-gold' and j==0:
                 if arms!=('down60-twopass',):raise ValueError('unregistered dense-prefix export')
                 dest=a.out/'prefix.npy'

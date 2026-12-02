@@ -74,7 +74,9 @@ def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('inputs','pack','shared','lib','fit','out','bank','side','maps','vbank'):p.add_argument(k,type=Path)
-    p.add_argument('phase',choices=('split-screen','split-confirm','split-proof','reuse-screen','reuse-confirm','reuse-gold'));p.add_argument('--choice',choices=list(ARMS));a=p.parse_args()
+    p.add_argument('phase',choices=('split-screen','split-confirm','split-proof','reuse-screen','reuse-confirm','reuse-gold'));p.add_argument('--choice',choices=list(ARMS))
+    p.add_argument('--export-logits',action='store_true');a=p.parse_args()
+    if a.export_logits and a.phase not in ('reuse-screen','reuse-confirm'):raise ValueError('wrong temperature panel')
     screen=a.phase=='split-screen'
     if screen==bool(a.choice) or a.choice and (a.choice==CONTROL or sum(ARMS[a.choice][0])!=92):raise ValueError('unexpected arm')
     arms=tuple(ARMS) if screen else (a.choice,) if a.phase=='split-proof' else (CONTROL,a.choice);a.vpin=VBANK;a.pin=CATALOG
