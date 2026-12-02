@@ -159,3 +159,75 @@ have the same sign. This is an accounting identity for the measured
 layout and intervention, not an online method for predicting future
 router decisions. `scripts/summarize_granite_gap.py` checks both
 identities from the actual tier column and whole-request receipts.
+
+## Replication on the other 14 development prompts
+
+All seven pairs completed on GPU 0. The 14 intact requests matched
+their own frozen native rows, before evaluating the two interventions.
+Each intervention ran as a fresh prompt-only request. Eight early
+requests branched across seven pairs; seven additional healthy workers
+consumed both actual histories in their respective pair. Healthy
+matched controls also had to reproduce the original scores, routes and
+receipts up to the first different input. The whole study (including the
+two-prompt pilot) used **31 disjoint worker scopes** on the same boot;
+no independent evaluation set was opened.
+
+| Result on replication prompts only | Block 0 gap | Block 23 gap |
+|---|---:|---:|
+| Different self-fed token sequence | 8 / 14 | 0 / 14 |
+| Bit-exact post-restoration full score rows, same actual inputs | 0 / 182 | 182 / 182 |
+| Changed expert membership / reordered only after restoration, same inputs (4,368 block decisions) | 165 / 549 | 0 / 0 |
+| Whole-request expert file reads, lower / higher than free intact | 8 / 6 | 14 / 0 |
+| Whole-request H2D, lower / higher than free intact | 8 / 6 | 14 / 0 |
+| File delta, min / median / max in bytes | −96,206,848 / −1,835,008 / +80,740,352 | −1,835,008 throughout |
+| H2D delta, min / median / max in bytes | −36,077,568 / −933,888 / +25,264,128 | −1,572,864 throughout |
+
+Early results by original zero-based development prompt, excluding the
+pilot (#0–1). A branch is the **first different input consumed**, one
+position after the first different prediction. Deltas here are in KiB
+against the free intact request. Every late row had no branch and
+the same file/H2D deltas (−1,792 / −1,536 KiB).
+
+| Prompt | First branch | Early file Δ KiB | Early H2D Δ KiB |
+|---:|---:|---:|---:|
+| 2 | 22 | −49,312 | −35,232 |
+| 3 | — | −1,792 | −1,536 |
+| 4 | — | −1,792 | −288 |
+| 5 | 20 | +24,128 | +4,704 |
+| 6 | 29 | +29,888 | +7,200 |
+| 7 | — | −6,112 | −4,032 |
+| 8 | 31 | +8,288 | −1,536 |
+| 9 | — | +1,088 | −2,784 |
+| 10 | 21 | −93,952 | +960 |
+| 11 | — | −3,232 | −4,032 |
+| 12 | 24 | +25,568 | +9,696 |
+| 13 | 20 | +78,848 | +24,672 |
+| 14 | — | −1,792 | +960 |
+| 15 | 30 | −21,952 | −1,536 |
+
+The early **increase on both pilot prompts was not universal**. Free
+traffic is a deployment outcome that includes changes in the generated
+text. Compared instead with healthy forwards on the *same* consumed
+IDs, early file deltas spanned −6,258,688 to +9,961,472 B (9/14 lower);
+H2D spanned −5,406,720 to +2,260,992 B (10/14 lower). The two-tier
+accounting identities closed exactly on every free request. In the
+late arm **all 28 score rows during the gap changed**, even though none
+of their greedy continuations branched. Only the following 182 rows
+were exact. Post-restoration recovery is therefore not proof that a
+terminal refinement is free to discard.
+
+**Decision.** Make depth and potential future routing costs explicit
+in a deadline/fallback policy, but do not enable skipping by default.
+Late deferral here saved just **0.0258–0.0281%** of whole-request
+expert file reads. No clock or external quality win follows. Before
+scaling up omissions or opening another panel, determine whether a
+late suffix is actually waiting on I/O on the critical path under a
+real deadline; a byte saving alone does not justify a latency trial.
+
+Replay all requests: `scripts/summarize_granite_gap.py STUDY
+ORIGINAL_SELF_FEED_ROOT FREQUENCY2_SLOTS EXE_SHA` with
+`PYTHONPATH=src:scripts`; each replica is under `STUDY/pair1` through
+`pair7`. The WSL and Mac summaries matched SHA-256
+`2cb1ccad6907f98cc7f31ecc417bfbfdb42f58e9174115df8800bcd941010689`.
+Final CPU suites: 1,566 tests on each host, 35 explicit skips on Mac,
+26 on WSL. The native GPU data come from WSL only.

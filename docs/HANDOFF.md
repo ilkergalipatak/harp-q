@@ -38,9 +38,16 @@ block 23 all future scores rejoined bit for bit, saving 1,835,008 file
 bytes per request. After restoring block 0 the scores stayed different
 through position 31, and changed routes raised full-request file reads
 by 2,588,672 bytes on both. Mac independently replayed all native receipts.
-Next: the other 14 development prompts, same wide cap and matched-input
-controls on branches. Marian's selector gate remains closed; do not tune
-on either WMT panel.
+Replication on the other 14 development prompts is **complete** (same wide
+cap, 31 workers including pilot and matched controls). Early: 8/14
+continuations branched, 0/182 restored score rows exact on matched
+inputs; free file reads fell in 8 and rose in 6. Late: no branches,
+182/182 restored rows exact; −1.75 MiB file / −1.50 MiB H2D per request,
+but scores changed in the 28 intervention rows. Raw records independently
+audited on Mac. WSL `granite-live-gap-v1/panel-summary.json`. Next gate:
+is there a real late-refinement I/O wait to avoid? No timing promotion
+or policy change. Marian's selector gate remains closed; do not tune on
+either WMT panel.
 
 The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)
 passed: two development prompts × two real no-swap host caps. Q and E
