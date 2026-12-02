@@ -34,8 +34,17 @@ def run(a):
     if sha256_file(a.lib)!=CRC:raise ValueError('wrong CRC')
     table=open_table(bound_bytes(a.bank/'table.page',BOOK,4096));cb=dev(table.astype('f4'))
     legacy=read(a.bank/'catalog.json',VBANK,2<<20);maps=read(a.maps/'manifest.json',MAPS)['maps'];crc=native_checksum(a.lib)
-    blob=descriptor();signs=dev(open_descriptor(blob).astype('f4'));h=dev(hadamard().astype('f4'));root=sha256(blob).digest()
-    with (a.out/'rotation.page').open('xb') as f:f.write(blob)
+    gm=getattr(a,'grams',None)
+    if gm:
+        from v4_gram_encoder import Encoder
+        from harpq.block_codec_fit import INPUT
+        fitted=read(gm/'result.json',a.fit_pin,2<<20)
+        if fitted['inputs']!=INPUT or fitted['vbank']!=VBANK or len(fitted['grams'])!=32:raise ValueError('wrong Gram training inputs')
+        root=bytes.fromhex(BOOK);identity=dict(format='HQGMUP01',gram_fit=a.fit_pin)
+    else:
+        blob=descriptor();signs=dev(open_descriptor(blob).astype('f4'));h=dev(hadamard().astype('f4'));root=sha256(blob).digest()
+        with (a.out/'rotation.page').open('xb') as f:f.write(blob)
+        identity=dict(format='HQRUP001',rotation=root.hex())
     layers={};all_stats={}
     with ExitStack() as st:
         by=original(st,a.model)
@@ -47,16 +56,26 @@ def run(a):
             if tuple(raw.shape)!=(14336,4096) or raw.dtype!=torch.bfloat16:raise ValueError('wrong original up')
             w=raw.cuda().float().index_select(0,ix);del raw
             leaves=[];parents=[];mx=0.;sse=[0.,0.]
+            witnesses=[]
+            if gm:
+                gram=np.frombuffer(bound_bytes(gm/(tag+'.gram'),fitted['grams'][n],65536),'<f4').reshape(1024,4,4)
+                if not np.isfinite(gram).all() or not np.array_equal(gram,gram.swapaxes(1,2)) or np.linalg.eigvalsh(gram).min()<.099:
+                    raise ValueError('invalid input geometry')
+                enc=Encoder(gram,cb)
             probe=torch.arange(4096,device='cuda',dtype=torch.float32).remainder(23)-11
             with (a.out/(tag+'.g0')).open('xb') as base,(a.out/(tag+'.up')).open('xb') as child:
                 for k in range(112):
-                    sl=w[k*128:(k+1)*128];rr=rotate(sl,signs[i],h);acc=torch.zeros_like(rr);par=root
-                    if k==0:
+                    sl=w[k*128:(k+1)*128];rr=sl if gm else rotate(sl,signs[i],h);acc=torch.zeros_like(rr);par=root
+                    if k==0 and not gm:
                         prod=sl@probe;other=rr@rotate(probe,signs[i],h)
                         mx=float((prod-other).double().norm()/prod.double().norm())
                         if not mx<1e-5:raise ValueError('unquantized rotation mismatch')
                     for j,fd in enumerate((base,child)):
-                        body,term=encode_device(rr-acc,cb,j);acc+=term
+                        if gm:
+                            body,term,chk=enc.encode(rr-acc,j,k==0)
+                            if chk is not None:witnesses.append(chk)
+                        else:body,term=encode_device(rr-acc,cb,j)
+                        acc+=term
                         if k==0 and not np.array_equal(decode_body(body,128,4096,table,j),term.cpu().numpy()):
                             raise ValueError('independent prefix decode')
                         rec=frame(n,k*128,0,j,root,par,body,crc);par=sha256(rec).digest();fd.write(rec)
@@ -64,9 +83,9 @@ def run(a):
                         (leaves if j else parents).append(par.hex());sse[j]+=float((rr-acc).double().square().sum())
             layers[str(i)]=dict(map=maps[mp],g0=sha256_file(a.out/(tag+'.g0')),child=sha256_file(a.out/(tag+'.up')),
                                 parents=parents,leaves=leaves,base_bytes=(a.out/(tag+'.g0')).stat().st_size,child_bytes=112*LEAF)
-            all_stats[str(i)]=dict(dot_error=mx,weight_sse=sse)
-            print('rotated up layer',i,flush=True)
-    save(a.out/'catalog.json',dict(format='HQRUP001',parent=VBANK,map=MAPS,book=BOOK,rotation=root.hex(),
+            all_stats[str(i)]=dict(weight_sse=sse,**(dict(metric_witness=witnesses) if gm else dict(dot_error=mx)))
+            print('gram up layer' if gm else 'rotated up layer',i,flush=True)
+    save(a.out/'catalog.json',dict(**identity,parent=VBANK,map=MAPS,book=BOOK,
                                   shards={n:v[1] for n,v in SHARDS.items()},layers=layers))
     save(a.out/'result.json',dict(catalog=sha256_file(a.out/'catalog.json'),stats=all_stats,gpu=GPU,idle=idle,scope=cg.name,
                                   host_peak=int((cg/'memory.peak').read_text()),events=(cg/'memory.events').read_text()))
@@ -75,5 +94,6 @@ def run(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('model','maps','bank','lib','out'):p.add_argument(n,type=Path)
-    a=p.parse_args()
+    p.add_argument('--grams',type=Path);p.add_argument('--fit-pin');a=p.parse_args()
+    if bool(a.grams)!=bool(a.fit_pin):raise ValueError('missing metric provenance')
     with wsl.gpu_lock(GPU):run(a)

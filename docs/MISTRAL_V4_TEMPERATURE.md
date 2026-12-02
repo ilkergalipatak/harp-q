@@ -54,3 +54,6 @@ scripts/v4_temperature_study.py replay OUT check`. The private evidence
 archive SHA-256 is `e20ff6bef18eefb504420302a58860c4026b781b01e4fcd6094160faae7ce580`.
 It holds the per-window curves and two complete audit windows per model,
 not the full weights. The WSL raw vocabulary remains private.
+The [ledger](evidence/mistral-v4-temperature.sha256) and model-free window
+witnesses replayed on Mac: only the last bit of one relative percentage
+differed; PPL, intervals and decisions matched.

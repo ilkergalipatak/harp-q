@@ -12,6 +12,8 @@ pack="$r/mistral-anchor.XdKuDc/packs";shared="$r/anchor-native.TVRyO7/shared"
 files=("$s" "$r/lib" "$r/model-venv" "$crc" /mnt/c/Windows/System32/nvidia-smi.exe "$l/fit/manifest.json" "$l/fit"/*.coact)
 aliases=()
 case "$phase" in
+gram-bank) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/table.page" "$v/catalog.json" "$d/gram-fit/result.json" "$d/gram-fit"/*.gram)
+    args=(scripts/pack_rotated_up.py "$model" "$l/fit" "$v" "$crc" "$out" --grams "$d/gram-fit" --fit-pin "$4");;
 rotated-bank) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/table.page" "$v/catalog.json")
     args=(scripts/pack_rotated_up.py "$model" "$l/fit" "$v" "$crc" "$out");;
 w2-bank) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/table.page")
@@ -40,12 +42,12 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen || $phase == correction-missing ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
-    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit ]];then ids="$d/block-fit-inputs.i64";fi
+    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit ]];then ids="$d/block-fit-inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
-    if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
+    if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm || $phase == gram-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
     files+=("$ids" "$shared" "$pack/manifest.json" "$pack"/*.self_attn.*.{0,1,2} "$b/bank/manifest.json"
             "$b/bank"/*.mlp.gate_proj.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top "$a/fit/manifest.json"
             "$a/fit/diag"/*.mlp.gate_proj.t1)
@@ -55,7 +57,12 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-scre
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == rotated-screen ]];then
+    if [[ $phase == gram-fit ]];then
+        args=(scripts/fit_v4_gram_up.py "${common[@]}")
+    elif [[ $phase == gram-screen || $phase == gram-confirm ]];then
+        files+=("$d/gram-bank/catalog.json" "$d/gram-bank"/*.g0 "$d/gram-bank"/*.up)
+        args=(scripts/score_rotated_up.py "${common[@]}" "$d/gram-bank" "$4" --gram "$phase")
+    elif [[ $phase == rotated-screen ]];then
         files+=("$d/rotated-bank/rotation.page" "$d/rotated-bank/catalog.json" "$d/rotated-bank"/*.g0 "$d/rotated-bank"/*.up)
         args=(scripts/score_rotated_up.py "${common[@]}" "$d/rotated-bank" "$4")
     elif [[ $phase == gain-fit || $phase == gain-screen ]];then

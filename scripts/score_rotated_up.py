@@ -11,6 +11,7 @@ from harpq.lazy_experts import bound_bytes
 from harpq.learned_bands import MAPS
 from harpq.mistral_spec import SHARDS
 from harpq.rotated_up import descriptor,hadamard,open_descriptor
+from harpq.split_purchase import INPUT_C
 from harpq.v4_prefix import BOOK,open_frame
 from harpq.w4_activation import CATALOG
 from pack_rotated_up import rotate
@@ -26,18 +27,25 @@ ARMS=('base','funded','rot')
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('inputs','pack','shared','lib','fit','out','bank','side','maps','vbank','overlay'):p.add_argument(n,type=Path)
-    p.add_argument('overlay_pin');a=p.parse_args();a.phase='rotated-screen';a.pin=CATALOG;a.vpin=VBANK
-    root=sha256(descriptor()).digest();cat=read(a.overlay/'catalog.json',a.overlay_pin,2<<20)
-    if (cat['format'],cat['parent'],cat['book'],cat['map'],cat['rotation'],cat['shards'])!=(
-        'HQRUP001',VBANK,BOOK,MAPS,root.hex(),{k:v[1] for k,v in SHARDS.items()}):raise ValueError('overlay identity')
+    p.add_argument('overlay_pin');p.add_argument('--gram',choices=('gram-screen','gram-confirm'));a=p.parse_args()
+    a.phase=a.gram or 'rotated-screen';a.pin=CATALOG;a.vpin=VBANK
+    root=bytes.fromhex(BOOK) if a.gram else sha256(descriptor()).digest()
+    cat=read(a.overlay/'catalog.json',a.overlay_pin,2<<20)
+    if (cat['format'],cat['parent'],cat['book'],cat['map'],cat['shards'])!=(
+        'HQGMUP01' if a.gram else 'HQRUP001',VBANK,BOOK,MAPS,{k:v[1] for k,v in SHARDS.items()}):raise ValueError('overlay identity')
+    if not a.gram and cat['rotation']!=root.hex():raise ValueError('wrong rotation')
+    arms=('base','gram') if a.gram else ARMS
     with wsl.gpu_lock(GPU):
-        q={k:((20,60,12 if k=='base' else 11,0),True) for k in ARMS}
-        class Net(network(a,ARMS,q,group_width=128,weight_for=lambda e,n,k:
-                  e.rotated if k=='rot' and n.endswith('.up_proj') else e.weights[n])):
+        q={k:((20,60,12 if k=='base' or a.gram else 11,0),True) for k in arms}
+        class Net(network(a,arms,q,group_width=128,weight_for=lambda e,n,k:
+                  e.overlay if k==arms[-1] and n.endswith('.up_proj') else e.weights[n])):
             def __init__(self):
                 super().__init__()
-                self.sign=dev(open_descriptor(bound_bytes(a.overlay/'rotation.page',root.hex(),4096)).astype('f4'))
-                self.h=dev(hadamard().astype('f4'));self.extra_receipt.update(overlay=a.overlay_pin,rotation=root.hex())
+                self.extra_receipt['overlay']=a.overlay_pin
+                if a.gram:self.extra_receipt['gram_fit']=cat['gram_fit']
+                else:
+                    self.sign=dev(open_descriptor(bound_bytes(a.overlay/'rotation.page',root.hex(),4096)).astype('f4'))
+                    self.h=dev(hadamard().astype('f4'));self.extra_receipt['rotation']=root.hex()
             def load(self,n,m,base,crc,fit):
                 super().load(n,m,base,crc,fit)
                 if not n.endswith('.up_proj'):return
@@ -54,10 +62,10 @@ if __name__=='__main__':
                         b[sl]=decode_device(x,128,4096,self.cb,0);c[sl]=b[sl]+decode_device(y,128,4096,self.cb,1)
                     if fb.read(1) or fc.read(1) or (hb.hexdigest(),hc.hexdigest())!=(z['g0'],z['child']):
                         raise ValueError('incomplete overlay')
-                self.rotated=[b[self.inv],c[self.inv]]
+                self.overlay=[b[self.inv],c[self.inv]]
             def linear(self,n,x,k):
                 if k=='rot' and n.endswith('.up_proj'):
                     i=int(n.split('.')[2]);self.witness[f'L{i:02d}_unrotated']=x[0,16].cpu().numpy().copy()
                     x=rotate(x,self.sign[i],self.h)
                 return super().linear(n,x,k)
-        run(a,Net,ARMS,lambda d:d['format']=='B1-T1-ACT-1',input_pin=CAL_INPUT)
+        run(a,Net,arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=INPUT_C if a.gram=='gram-confirm' else CAL_INPUT)
