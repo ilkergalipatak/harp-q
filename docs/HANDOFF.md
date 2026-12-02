@@ -1,7 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral cache admission on first use](MISTRAL_FIRST_USE_ADMISSION.md).
+Latest: [Mistral KV crossover, resident Q4 and transient packets](MISTRAL_KV_CROSSOVER.md).
+All three studies completed on WSL GPU 0. Transient high matches all 54
+constant-high score/KV pairs through 0 → 210 → 0 MiB; +1,050 MiB/request
+vs lowering precision, 16.581 vs 20.705 s at equal bytes vs streamed
+twin (4/4; p95 −4.83%). Not zero model VRAM: the common graph is ~13 GiB.
+Fully resident native Q4 medians 6.26/6.30 ms, p95 27.24/27.32 ms;
+prefer native when it fits. On 64 calibration histories the first high
+token's inherited difference is +0.01813 nats (95% interval crosses zero);
+over four high predictions +0.01009, with +0.02094 still left vs Q4.
+No new external quality or publication gate. Original private leaf
+`first-use.OqpVyS/kv-crossover.pIeFZr/`; no new model/data.
+Next: stream the 160 common projections, validate all 32 layers at
+2.5 GiB allocator cap, then match total resources against native offload.
+
+Prior: [Mistral cache admission on first use](MISTRAL_FIRST_USE_ADMISSION.md).
 Two guarded GPU-0 panels passed the same short-request time/p95 gate
 against the exact-weight streamed twin. Repeat: −29.45% request, −19.79%
 p95, 4/4. Four timing-new prompts: −19.50% / −13.64%, 3/4. HARP reads
