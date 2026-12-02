@@ -20,6 +20,7 @@
 #include <vector>
 #include <nmmintrin.h>
 #include "granite_phase.hpp"
+#include "granite_terminal_wait.hpp"
 #include "one_read.hpp"
 
 namespace gn {
@@ -170,7 +171,15 @@ public:
 private:
     static bool read_image(int fd,int n,int offset,Byte* dst,Calls& bill){
         GN_SPAN(read);
-        if(pread(fd,dst,n,offset)!=n)return false;
+#ifdef HARPQ_GRANITE_TERMINAL_WAIT
+        auto* w=gnwait::active;
+        if(w){w->n=n;w->offset=offset;w->b=gnwait::now();}
+#endif
+        auto result=pread(fd,dst,n,offset);
+#ifdef HARPQ_GRANITE_TERMINAL_WAIT
+        if(w)w->c=gnwait::now();
+#endif
+        if(result!=n)return false;
         ++bill.reads;bill.bytes+=n;bill.offsets+=offset;return true;
     }
     static int read_extent(const std::string& path,int cols,int start,int depth,Byte* dst,Calls& bill,bool small_pair=false){
@@ -208,7 +217,15 @@ private:
                 }
                 return r;
             }
-        }else if(extents){joined=prefix+"hqge1";depth=read_extent(joined,cols,start,depth,raw.get(),calls);}
+        }else if(extents){
+            joined=prefix+"hqge1";
+            auto read=[&]{return read_extent(joined,cols,start,depth,raw.get(),calls);};
+#ifdef HARPQ_GRANITE_TERMINAL_WAIT
+            depth=gnwait::extent(l,e,p,start,depth,read);
+#else
+            depth=read();
+#endif
+        }
         for(int s=start;s<depth;++s){
             auto path=extents?joined:prefix+std::to_string(s);
             int b=cols*(s?32:40),f=frame_size(cols,s),n=8*f;

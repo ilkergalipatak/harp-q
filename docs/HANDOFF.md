@@ -44,9 +44,11 @@ continuations branched, 0/182 restored score rows exact on matched
 inputs; free file reads fell in 8 and rose in 6. Late: no branches,
 182/182 restored rows exact; −1.75 MiB file / −1.50 MiB H2D per request,
 but scores changed in the 28 intervention rows. Raw records independently
-audited on Mac. WSL `granite-live-gap-v1/panel-summary.json`. Next gate:
-is there a real late-refinement I/O wait to avoid? No timing promotion
-or policy change. Marian's selector gate remains closed; do not tune on
+audited on Mac. WSL `granite-live-gap-v1/panel-summary.json`. The
+[terminal I/O profile](GRANITE_TERMINAL_WAIT.md) now closes that branch:
+the optimistic charge at gap positions was 0.297% median, 0.370% max
+over 14 prompts. No omission timing promotion. WSL `granite-gap-wait-v1`.
+Marian's selector gate remains closed; do not tune on
 either WMT panel.
 
 The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)

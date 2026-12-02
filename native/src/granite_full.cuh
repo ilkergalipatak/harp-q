@@ -132,6 +132,9 @@ int main(int argc,char** argv)try {
     bool paired=certified || compact || (argc==9 && std::string(argv[5])=="--generate-paired");
     bool gap=argc==10 && std::string(argv[5])=="--generate-gap";
     int gap_layer=gap?granite_gap::layer(argv[9]):-1;
+#ifdef HARPQ_GRANITE_TERMINAL_WAIT
+    if(!gap || gap_layer!=-1)return 2;
+#endif
     if(gap && (gap_layer==-2 || C!=32 || std::string(argv[8])!="1"))return 2;
     bool generate=gap || paired || (argc==9 && std::string(argv[5])=="--generate-extents");
     if(generate && C!=32 && C!=64)return 2;
@@ -156,6 +159,9 @@ int main(int argc,char** argv)try {
     auto before=read_bytes();int token,next=-1;
     std::vector<float> generated_row(generate?V:0);
     for(int request=0;request<2*pairs;++request)for(int pos=0;pos<C;++pos){
+#ifdef HARPQ_GRANITE_TERMINAL_WAIT
+        gnwait::begin_step(pos);
+#endif
         if(generate && pos>=16){need(next>=0,"no native continuation");token=next;}
         else need(bool(std::cin>>token)&&token>=0&&token<V,"token");
         auto step_before=(reset_only||cached)?read_bytes():0;
@@ -186,6 +192,9 @@ int main(int argc,char** argv)try {
         }else dump(scores,s.scores,V);
         if(cached){
             auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
+#ifdef HARPQ_GRANITE_TERMINAL_WAIT
+            gnwait::flush(request);
+#endif
             if(ahead)std::fprintf(stderr,"GNAHEAD %d %d %zu %zu\n",request,pos,reader.issued-submitted,reader.consumed-finished);
 #ifdef HARPQ_GRANITE_PHASES
             // The synchronous score D2H above already completed every recorded event.
