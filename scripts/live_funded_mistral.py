@@ -159,6 +159,14 @@ def run(a):
     e=engine(a.pack,ix,a.att,crc,reader_type=reader)
     e.setup(a,cat,crc);scratch=e.capacity+224+32*1536
     e.plan=plan;e.slots=placement(costs,gc-(8<<20)-DEVICE_MAP_BYTES-scratch,hc-(8<<20)-HOST_MAP_BYTES-scratch)
+    host_gate=None
+    if a.gate_arm:
+        from harpq.host_gate_placement import gate_slots
+        from host_gate_device import WarmGate
+        if not a.wide or a.proof or a.down_ahead or a.clock or not a.host_kernel:
+            raise ValueError('gate placement requires the strict wide control')
+        e.slots,names=gate_slots(costs,gc-(8<<20)-DEVICE_MAP_BYTES-scratch,hc-(8<<20)-HOST_MAP_BYTES-scratch,a.gib)
+        host_gate=WarmGate(e,names,a.gate_arm,a.host_kernel)
     for tier,dev in [('gpu','cuda'),('ram','cpu')]:
         e.pools[tier]=torch.empty(sum(z[2] for z in e.slots.values() if z[0]==tier),dtype=torch.uint8,device=dev)
     rows=DirectRow(a.shared/NAME,bound_bytes(a.rowindex,INDEX,ROWS*32))
@@ -171,6 +179,7 @@ def run(a):
                 from profile_funded_cost import Probe
                 probe=Probe(e)
             if probe:probe.reset()
+            if host_gate:host_gate.calls=0
             token=prompt[pos] if pos<16 else generated[-1];consumed.append(token)
             e.history.clear();e.route.clear();e.sources.clear();state.names.clear();e.overlap.clear()
             before=read_bytes();t=clock()
@@ -188,6 +197,9 @@ def run(a):
             steps.append(dict(ns=dt,proc_read=traffic,parents=[sum(v[k] for v in e.history) for k in (2,3)],
                               child=[sum(v[k] for v in e.route) for k in ('read','h2d','slot_bytes')],row=8192,
                               **(dict(overlap=list(e.overlap)) if a.down_ahead else {})))
+            if host_gate:
+                h=host_gate.calls
+                steps[-1]['gate_calls_d2h_h2d']=[h,4096*4*h,14336*4*h]
             scores.append(logits);routes.append(list(e.route))
             print('position',pos+1,'elapsed_ms',round(dt/1e6),'generated',generated,flush=True)
         f=a.out/'scores.npy'
@@ -197,6 +209,8 @@ def run(a):
              reserved=torch.cuda.max_memory_reserved(),cap=cap,cache_bytes={k:v.numel() for k,v in e.pools.items()},
              setup_ns=ready-start,cold=e.cold,shared_bytes=[shared_host,shared_gpu],embedding=rows.bytes,steps=steps,routes=routes,
              tokens=consumed,generated=generated,output=sha256_file(f),profiles=profiles,
+             **(dict(gate_arm=a.gate_arm,host_kernel=sha256_file(a.host_kernel),gate_slots=names)
+                if host_gate else {}),
              mode='proof' if a.proof else 'ahead' if a.down_ahead else 'clock' if a.clock else 'plain',arm='wide30' if a.wide else 'w6-23',
              staging=e.device.numel()))
     finally:rows.close();e.close()
@@ -208,5 +222,6 @@ if __name__=='__main__':
     p.add_argument('kernel_pin');p.add_argument('row',type=int,choices=PROMPTS);p.add_argument('gib',type=int,choices=(2,4))
     mode=p.add_mutually_exclusive_group();mode.add_argument('--clock',action='store_true');mode.add_argument('--down-ahead',action='store_true')
     p.add_argument('--wide',action='store_true');mode.add_argument('--proof',action='store_true')
+    p.add_argument('--gate-arm',choices=('cpu','gpu'));p.add_argument('--host-kernel',type=Path)
     p.add_argument('--new-tokens',type=int,choices=(4,12),default=4);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

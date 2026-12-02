@@ -1,7 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [dense V4 feasibility and reproduction](MISTRAL_V4_LINK_FLOOR.md),
+Latest: [W4 host gate, live integration and V4 storage replay](MISTRAL_V4_HOST_GATE.md),
+WSL `mistral-refinement-regret-v1`. The real packed gate passed CPU/CUDA
+parity. Same-history W6/30 full decode: 4 GiB mean/p95 **−13.4%/−13.8%**,
+2 GiB **−3.4%/−2.8%**; all 12 emitted IDs and all routes unchanged.
+No reduction in guest bytes; joint performance gate failed. Separate
+V4 (20;60,12,0) sweep: 2,560 optional reads/422 MB; best of ten timed
+8-lane runs **83.68 ms** with known addresses and zero compute. Do not
+pair W6/30 clocks with V4 PPL. Next: measure cross-token V4 residual
+reuse **after charging displaced parent reads**, then replay cache misses
+on ext4. No downloads, panel E, family move or promotion.
+
+Prior: [dense V4 feasibility and reproduction](MISTRAL_V4_LINK_FLOOR.md),
 WSL `mistral-refinement-regret-v1`; no downloads, no E, no serving promotion.
 [Upstream crossover and rank-eight study](MISTRAL_PAIRED_CORRECTION.md):
 all 32 local FFN errors improved on A but PPL rose 12.0280 → 13.4973.
