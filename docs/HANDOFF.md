@@ -1,13 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [power-of-two input balancing](MISTRAL_UP_BALANCE.md) passed all
+Latest: [causal cold up groups](MISTRAL_COLD_UP.md) failed the +1% PPL
+quality gate: on 1,536 calibration predictions, skipping 8/112 groups
+raised PPL 2.98%, skipping 16 raised it 6.23%. Two fresh full-model WSL
+GPU 0 runs produced identical predictions for all six arms and identical
+layer witnesses. Keep the stock base. At 16 groups, 72 MiB/token of
+parent H2D is a layout calculation, not a measured speedup. The physical
+replay has not run: local source transfer requires explicit clearance.
+Do not use native Ubuntu or count already-resident RAM as an SSD saving.
+Next quality-preserving test: compute cold up groups exactly in host RAM
+and charge activation, output transfer and CPU work.
+
+Prior: [power-of-two input balancing](MISTRAL_UP_BALANCE.md) passed all
 768 identity-prefix checks and preserved frame prices, but W4 output SSE
 increased 7.8% / 30.5% on disjoint stripe panels. No full bank, A/C/E or
-new family. Next: price causal cold FFN group omission against actual
-mandatory transfers and test the zero-skip/full-model quality control.
-Separate physical up-row savings from hypothetical down-column savings.
-Keep the live stock path and its required-base semantics unchanged.
+new family. Its requested cold-group quality screen is recorded above.
 
 Prior: [unpaid-up distillation](MISTRAL_UNPAID_DISTILL.md) fit all 3,584
 real parent frames with no new aligned pages. Held teacher KL improved
