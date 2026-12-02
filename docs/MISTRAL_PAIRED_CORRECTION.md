@@ -58,3 +58,48 @@ Check the identity SSE1 = SSE0 + norm² − 2·dot. Reproduce the prior language
 logits byte-for-byte. Report equal-layer mean SSE ratio, pooled ratio, layers
 improving, both halves and paired two-sided window bootstrap (10,000, seed
 620522). Contrast with the fit-panel ratios; no new weights or candidate.
+
+## Measured results — no promotion
+
+WSL2 RTX 4090 GPU 0, Mistral-7B-v0.1, FP32 causal evaluation, deterministic
+cuBLAS, TF32 and KV off, isolated 4 GiB no-swap scopes. Not latency runs.
+The 000 and 001 outputs were byte-identical to earlier controls. The
+four full down-input tensor digests differed **between** upstream modes
+and matched exactly **within** each D pair. Positive ΔNLL means that
+substituting the original down weights made final predictions worse.
+
+| Original upstream projections | Original down minus V4 down ΔNLL | Joint 95% interval |
+|---|---:|---:|
+| None | +0.012253 | [+0.005554,+0.018952] |
+| Layer 1 upstream only | +0.005181 | [−0.001518,+0.011880] |
+| Layer 0 only | +0.011118 | [+0.004418,+0.017817] |
+| Both | +0.005742 | [−0.000957,+0.012441] |
+
+The layer-1-upstream-only interaction vs neither was −0.007072
+[−0.013771,−0.000373]. The primary both-vs-neither interaction was
+−0.006511 [−0.013210,+0.000188]; layer 0 only was −0.001135
+[−0.007835,+0.005564]. This is a conditional effect on A, not proof of
+a general compensation mechanism, and no arm is a full BF16 model.
+
+| Language condition (A, 3,072 targets) | PPL ↓ | Logical optional bytes/position |
+|---|---:|---:|
+| V4 incumbent | 12.02804 | 422,051,840 |
+| Drop one W6 group/layer, no correction | 12.02600 | 417,464,320 |
+| Same funded path + rank-eight correction | **13.49726** | 421,789,696 |
+| Matched Q4_K_M | 11.68322 | not comparable |
+
+Correction vs incumbent +12.215% PPL, halves +12.905% / +11.529%,
+upper +15.554%; vs funded +12.234%, vs Q4 +15.527% (upper +19.227%).
+All 32 independent FP64 checks of the applied correction passed (maximum
+relative L2 1.52e−6). With all 32 records absent from the filesystem
+view, all corrected logits matched funded byte-for-byte. There were
+2,592 planned reads vs 2,560, not fewer physical reads. This is distinct
+from the earlier [rank-16 reachable-teacher study](MISTRAL_BLOCK_PATCH.md).
+
+**The local objective generalized but the language outcome did not.**
+Mean of layer SSE ratios on fit: 0.86105, 32/32 improvements. On A:
+0.89417 [0.88700,0.90291] on the funded trajectory and 0.89718
+[0.89016,0.90606] on the corrected one, 32/32 improvements on both.
+Pooled ratios 0.78842 / 0.77754; both halves improved on each carrier.
+Identical observed vs unobserved logits and score witnesses. Do not
+retune this local objective or apply these records in the serving path.

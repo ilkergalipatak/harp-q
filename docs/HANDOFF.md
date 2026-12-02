@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral equal-budget transfer and reproduction](MISTRAL_DOWN_BUDGET_TRANSFER.md),
+Latest: [dense V4 feasibility and reproduction](MISTRAL_V4_LINK_FLOOR.md),
+WSL `mistral-refinement-regret-v1`; no downloads, no E, no serving promotion.
+[Upstream crossover and rank-eight study](MISTRAL_PAIRED_CORRECTION.md):
+all 32 local FFN errors improved on A but PPL rose 12.0280 → 13.4973.
+[Four language-fitted gains](MISTRAL_CAUSAL_GAIN.md) retained identity
+on independent fit; [up-only signed rotation](MISTRAL_ROTATED_UP.md)
+gave 12.1282 vs matched Q4 11.6832. Do not continue local SSE sweeps.
+At the old 1,728 MiB process allocator the link alone would take at least
+53.45 ms at the incumbent quota, even if entirely usable for weights.
+Next: test the actual packed W4 gate on CPU RAM (both host caps); require
+parity and sufficient measured savings before a full-model rerun.
+
+Prior: [Mistral equal-budget transfer and reproduction](MISTRAL_DOWN_BUDGET_TRANSFER.md),
 guest `mistral-refinement-regret-v1`. No downloads, E unscored. On A,
 [fixed-input geometry](MISTRAL_DOWN_ERROR_GEOMETRY.md) improved on 31/32
 layers; layer 1 SSE fell 67%, yet the [causal swap](MISTRAL_DOWN_SENSITIVITY.md)

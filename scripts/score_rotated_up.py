@@ -1,0 +1,63 @@
+"""Score the rotated up overlay against both unmodified, independently reproducible controls."""
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import torch
+from audit_ffn_floor import read
+from harpq import mixtral_wsl as wsl
+from harpq.channel_bands import LEAF
+from harpq.conditional_up import CAL_INPUT,VBANK
+from harpq.lazy_experts import bound_bytes
+from harpq.learned_bands import MAPS
+from harpq.mistral_spec import SHARDS
+from harpq.rotated_up import descriptor,hadamard,open_descriptor
+from harpq.v4_prefix import BOOK,open_frame
+from harpq.w4_activation import CATALOG
+from pack_rotated_up import rotate
+from qgroup_study import GPU
+from score_ffn_floor import run
+from score_learned_bands import dev
+from score_split_purchase import network
+from v4_device import decode_device
+
+ARMS=('base','funded','rot')
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for n in ('inputs','pack','shared','lib','fit','out','bank','side','maps','vbank','overlay'):p.add_argument(n,type=Path)
+    p.add_argument('overlay_pin');a=p.parse_args();a.phase='rotated-screen';a.pin=CATALOG;a.vpin=VBANK
+    root=sha256(descriptor()).digest();cat=read(a.overlay/'catalog.json',a.overlay_pin,2<<20)
+    if (cat['format'],cat['parent'],cat['book'],cat['map'],cat['rotation'],cat['shards'])!=(
+        'HQRUP001',VBANK,BOOK,MAPS,root.hex(),{k:v[1] for k,v in SHARDS.items()}):raise ValueError('overlay identity')
+    with wsl.gpu_lock(GPU):
+        q={k:((20,60,12 if k=='base' else 11,0),True) for k in ARMS}
+        class Net(network(a,ARMS,q,group_width=128,weight_for=lambda e,n,k:
+                  e.rotated if k=='rot' and n.endswith('.up_proj') else e.weights[n])):
+            def __init__(self):
+                super().__init__()
+                self.sign=dev(open_descriptor(bound_bytes(a.overlay/'rotation.page',root.hex(),4096)).astype('f4'))
+                self.h=dev(hadamard().astype('f4'));self.extra_receipt.update(overlay=a.overlay_pin,rotation=root.hex())
+            def load(self,n,m,base,crc,fit):
+                super().load(n,m,base,crc,fit)
+                if not n.endswith('.up_proj'):return
+                i=int(n.split('.')[2]);z=cat['layers'][str(i)];path=f'L{i:02d}';size=z['base_bytes']//112
+                if z['base_bytes']!=self.proof[n] or z['child_bytes']!=112*LEAF:raise ValueError('packet geometry')
+                b=torch.empty(14336,4096,device='cuda');c=torch.empty_like(b);hb=sha256();hc=sha256()
+                with (a.overlay/(path+'.g0')).open('rb') as fb,(a.overlay/(path+'.up')).open('rb') as fc:
+                    for k in range(112):
+                        sl=slice(128*k,128*(k+1));u=fb.read(size);v=fc.read(LEAF);hb.update(u);hc.update(v)
+                        ph=sha256(u).digest()
+                        if ph.hex()!=z['parents'][k] or sha256(v).hexdigest()!=z['leaves'][k]:raise ValueError('different stripe')
+                        x=open_frame(u,n,128*k,0,0,root,root,36*4096,crc)
+                        y=open_frame(v,n,128*k,0,1,root,ph,34*4096,crc)
+                        b[sl]=decode_device(x,128,4096,self.cb,0);c[sl]=b[sl]+decode_device(y,128,4096,self.cb,1)
+                    if fb.read(1) or fc.read(1) or (hb.hexdigest(),hc.hexdigest())!=(z['g0'],z['child']):
+                        raise ValueError('incomplete overlay')
+                self.rotated=[b[self.inv],c[self.inv]]
+            def linear(self,n,x,k):
+                if k=='rot' and n.endswith('.up_proj'):
+                    i=int(n.split('.')[2]);self.witness[f'L{i:02d}_unrotated']=x[0,16].cpu().numpy().copy()
+                    x=rotate(x,self.sign[i],self.h)
+                return super().linear(n,x,k)
+        run(a,Net,ARMS,lambda d:d['format']=='B1-T1-ACT-1',input_pin=CAL_INPUT)

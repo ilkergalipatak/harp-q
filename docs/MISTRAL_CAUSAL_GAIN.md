@@ -27,3 +27,13 @@ also require same-funded upper NLL <0. External +1% upper PPL margin
 separate. A is reused, not publication evidence. No speed or measured
 I/O claims. A passing internal candidate needs independent, newly sealed
 development histories and physical replay before promotion. E remains closed.
+
+## Result: the rule retained identity in all four blocks
+
+All nine blind fit outputs were checked on 1,536 suffix targets; unit
+logits matched the earlier funded fit byte-for-byte. The closest probe
+was +1/16 in layers 8–15: mean ΔNLL −0.001728, SE 0.001838 (half means
+−0.001289, −0.002167). It did not clear the frozen criterion. All other
+probes had positive pooled ΔNLL. Steps [0,0,0,0]. No candidate descriptor
+was emitted, no A run was opened for this family, no threshold changed.
+This does not rule out all end-to-end quantization calibration.

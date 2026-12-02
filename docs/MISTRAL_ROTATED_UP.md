@@ -29,3 +29,20 @@ External Q4_K_M upper PPL ≤+1% evaluated separately. No local-SSE
 promotion, post-hoc seed or layer selection. On an internal pass require
 independent fresh calibration and a physical selected-row GPU replay.
 E/publication stay closed; no other model/download.
+
+## Result: equal-price transformed up did not improve language
+
+Converted 32 layers on WSL2 RTX 4090 GPU 0. The independent up overlay
+costs 543,162,368 B of parents and 513,802,240 B of optional children
+on disk, plus the 4,096 B descriptor (catalog stored separately). Both
+full-precision sides of the transform preserved the unquantized sampled
+dot to relative L2 ≤3.20e−7; CPU transform vs the real GPU input was
+≤2.10e−7. All 64 large files were hashed again on WSL. Both normal
+controls reproduced the earlier compact predictions byte-for-byte.
+
+On 3,072 panel-A targets: incumbent 12.02804, same-funded plain 12.02600,
+rotated 12.12819, Q4_K_M 11.68322 PPL. Rotated vs incumbent +0.833%
+(halves +1.254%, +0.413%; upper +2.010%; 26/64 wins), vs funded
++0.850% (upper +2.029%), vs external +3.809% (upper +5.062%). The
+conservative logical cost is 417,595,392 B even buying the descriptor
+32 times. No physical/clock promotion. No seed or layer search.

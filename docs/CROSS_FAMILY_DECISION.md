@@ -1,5 +1,17 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Yoğun Mistral için yalnız kuantizeri değil, hesabın yerini değiştirmek
+gerekiyor.** A panelinde 32/32 FFN yerel hatası iyileşirken öğrendiğimiz
+düzeltme dil perplexity’sini %12,2 artırdı. Dört katsayılı dil-kaybı
+denemesi eğitimde elendi; sadece up ağırlıklarının dönüşümü de V4’ü
+geçmedi. Hız açısından ayrı bulgu: mevcut paketler GPU’da hesaplanırsa
+ve süreç ayırıcısının 1.728 MiB'inin tamamı ağırlığa verilse bile
+PCIe alt sınırı 53,45 ms/token. Önceki iki geniş-bütçe Q4 koşusundan
+%10 daha hızlı olma hedefi 51,64–52,34 ms. Bu bir süre ölçümü veya
+genel imkânsızlık kanıtı değil; yeni çalışma önce RAM’deki zorunlu
+gate ağırlıklarını GPU’ya taşımadan işlemenin bedelini ölçecek.
+[Varsayımlar ve denetim](MISTRAL_V4_LINK_FLOOR.md).
+
 **Mistral: ek paketi doğru katmana koymak için yerel hata tek başına
 yeterli değil.** İkinci decoder bloğunda (indis 1) iki durumlu kod,
 aynı girdide projeksiyon hatasını yaklaşık %67 azalttı; tek başına
