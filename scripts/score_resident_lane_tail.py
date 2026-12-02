@@ -32,7 +32,8 @@ def env(k):
 
 
 class Resident:
-    def __init__(self):
+    def __init__(self, *, meter_each_read=True):
+        self.meter_each_read = meter_each_read
         p = env("P")
         meta, self.lanes = catalog(p)
         self.crc = native_checksum(env("C"))
@@ -62,7 +63,7 @@ class Resident:
     def read(self, k, row):
         size = SIZES[k]
         assert row % 8 == 0 and 0 <= row <= 3576
-        guest = read_bytes()
+        guest = read_bytes() if self.meter_each_read else None
         with memoryview(self.buf)[:8*size] as v:
             assert os.preadv(self.fds[k], [v], size*row) == len(v)
             for j in range(8):
@@ -75,7 +76,8 @@ class Resident:
                 body = bytes(v[j*size:(j+1)*size])
                 assert self.crc(body) == crc and sha256(body).digest() == pin
             data = bytearray(v)
-        assert read_bytes()-guest == len(data)
+        if guest is not None:
+            assert read_bytes()-guest == len(data)
         self.bill[k] += len(data)
         return data
 

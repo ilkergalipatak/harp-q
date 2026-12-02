@@ -115,7 +115,7 @@ class Engine:
         return t.nn.functional.linear(x,weight)
 
 
-def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False):
+def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False,expected=None,epoch_ns=None):
     engine.arm=arm; assert engine.pending is None
     cache=DynamicCache(); results=[]
     for step in range(9):
@@ -123,7 +123,7 @@ def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False):
         # Input IDs ready at request receipt; synchronize before the stopwatch.
         x=t.as_tensor(tok.copy(),device='cuda')[None,:]
         state.names.clear();engine.visits.clear();before=engine.disk.total
-        if layout_witness:
+        if layout_witness or expected is not None:
             prior_calls=engine.disk.calls
         t.cuda.synchronize();start_io=read_bytes();begin=time.perf_counter_ns()
         out=net(input_ids=x,past_key_values=cache,use_cache=True)
@@ -131,7 +131,7 @@ def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False):
         t.cuda.synchronize();stop=time.perf_counter_ns();guest=read_bytes()-start_io
         bill=engine.disk.total-before;pos=15+step
         assert engine.visits==list(range(32)) and state.names==order and engine.pending is None
-        assert bill==(1568 if arm=='static' else 1596)<<20
+        assert bill==(expected[0] if expected is not None else (1568 if arm=='static' else 1596)<<20)
         if not warm:assert guest==bill,(arm,row,step,guest,bill)
         arrays=tuple(cache.key_cache)+tuple(cache.value_cache)
         assert out.past_key_values is cache and len(arrays)==64
@@ -140,6 +140,12 @@ def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False):
         le=abs(lz-ref['lz'][row,pos]);ke=abs(float(logit[int(gold)])-ref['known'][row,pos])
         assert top==ref['top'][row,pos] and max(le,ke)<0.004,(arm,row,step,le,ke,top==ref['top'][row,pos])
         results.append(dict(step=step,ns=stop-begin,payload=bill,guest=guest,lz_err=le,target_err=float(ke),kv=sum(v.nbytes for v in arrays)))
+        if expected is not None:
+            calls=engine.disk.calls-prior_calls
+            assert calls==expected[1]
+            results[-1]["calls"]=calls
+        if epoch_ns is not None and step==0:
+            results[-1]["first"]=stop-epoch_ns
         if layout_witness:
             calls=engine.disk.calls-prior_calls
             assert not engine.disk.todo and calls=={"group":896,"harp":2352,"static":448}[arm]

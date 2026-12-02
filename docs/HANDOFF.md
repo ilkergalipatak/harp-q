@@ -1,7 +1,25 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [210 MiB resident terminal: independent full-Mistral quality
+Latest: [matched 210 MiB full-Mistral serving clocks](MISTRAL_EQUAL_CACHE_CLOCK.md).
+Single-pass GPU expansion for **all three arms** passed all 192 matrix
+checks, then six fresh full-graph scopes. HARP median fell from 2,060.08
+to **1,628.50 ms**, but Q4 now measures **1,580.49** and static-three
+**1,259.83**. No latency gate: +3.04% / +29.26% respectively, zero
+prompt wins, HARP p95 2,180.75 ms. No change in weights or bytes.
+Next: pair parent/middle within one physical read, preserve per-stage
+authentication, retest same budget and both controls before generalizing.
+WSL evidence: `tail-resident.X0vHb7/equal-clock.7XBjgU/{.,single}`.
+
+Original eager baseline: six independent processes, 64 checked gate/up matrices per method,
+four matched A histories. HARP read 1,596 vs Q4 1,806 vs static-three
+1,358 MiB per forward; HARP median 2,060.08 vs 1,670.39 vs 1,388.82
+ms/token, respectively. No speed win. A fenced profile found a bigger
+HARP–Q4 difference in expansion/layout than in the whole source path.
+The Q4 clock is the native packed weight format on the matched graph,
+not llama.cpp serving. No model or data download.
+
+Prior: [210 MiB resident terminal: independent full-Mistral quality
 confirmation](MISTRAL_LANE_TAIL_RESIDENCY.md). Keep packed terminal bits
 for **even** layers on GPU; every layer still streams its parent+middle.
 Actual cold fill 1,008 MiB, recurring gate/up payload in a layer-major
@@ -15,12 +33,9 @@ logits verified. Do not reopen this panel or infer BF16 quality.
 The [matched zero-slot clock](MISTRAL_LANE_DECODE_CLOCK.md) is a
 **different operating point**: learned middle 2,074.68 vs static 1,558.03
 ms/token median (+33.16%; no prompt wins); 1,596 vs 1,568 MiB read.
-No latency has been measured for the independently confirmed **210 MiB**
-policy. Next run actual batch-one ready-session and cold-admission clocks
-with exactly equal packed GPU cache for that policy, SQ3A0001 and native
-Q4. Keep the same GPU allocator and host caps; account for warm-fill I/O,
-KV, checksums, work buffers and per-step guest traffic. Only then decide
-on the second budget and cross-family experiments. Private WSL studies:
+Do not apply that zero-slot latency to the 210 MiB policy. The matched
+210 MiB measurements now account for warm-fill I/O, KV, checksums,
+work buffers and per-step guest reads. Private WSL studies:
 `lane-screen.LByGKP/{middle-clock.xJ6yyN,tail-resident.X0vHb7}/`.
 
 Prior: two held **projection** screens on WSL GPU 0; no new language

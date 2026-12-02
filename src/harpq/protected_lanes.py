@@ -40,6 +40,14 @@ def mask(lanes, width):
     return flag.ravel()
 
 
+def lane_ranks(lanes, width):
+    """Protected bit index or complemented terminal bit index for each channel."""
+    if not 0 < width <= 32768:
+        raise ValueError("rank must fit signed int16")
+    keep = mask(lanes, width)
+    return np.where(keep, np.cumsum(keep)-1, -np.cumsum(~keep)).astype(np.int16)
+
+
 def split(digits,lanes):
     q=np.asarray(digits)
     if q.ndim!=2 or not q.size or q.dtype!=np.uint8 or q.max()>3:
