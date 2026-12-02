@@ -12,7 +12,7 @@ from score_ffn_floor import run
 from score_v4_bank import engine
 
 
-def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
+def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None,unpaid_up=None):
     class E(base or engine(a)):
         def __init__(self):
             super().__init__();self.routes={k:{} for k in arms};self.extra_receipt.update(witness_arm=arms[-1],position=[0,16])
@@ -33,6 +33,7 @@ def network(a,arms,policy=ARMS,base=None,*,group_width=None,weight_for=None):
                 return p.repeat_interleave(width,-1).index_select(-1,self.inv)
             if n.endswith('up_proj'):
                 lo=linear(x,w[0]);ru=rank(self.g if two else lo*self.g)
+                if unpaid_up is not None:lo=unpaid_up(self,n,x,arm,lo)
                 y=torch.where(mask(ru,q[0]),linear(x,w[1]),lo) if q[0] else lo
                 rd=rank(y*self.g) if two else ru
                 if a.phase in ('reuse-screen','reuse-confirm'):

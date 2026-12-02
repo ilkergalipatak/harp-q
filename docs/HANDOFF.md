@@ -1,15 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [whole GGUF control and two reciprocal role experiments](MISTRAL_GGUF_BACKEND_CONTROL.md).
+Latest: [unpaid-up distillation](MISTRAL_UNPAID_DISTILL.md) fit all 3,584
+real parent frames with no new aligned pages. Held teacher KL improved
+4.35% vs zero, but only 0.52% vs the equal-size local control (paired
+upper crosses zero). Exploratory visible-target PPL: stock 14.67495,
+local 14.62129, distilled 14.63160 on 752 predictions. No robust language
+gain, no A/C/E, promotion or new model. Keep stock. Next: screen exactly
+compensated input-channel balancing for W2 up and its rebound W4 child;
+require identity parity, actual price and disjoint reconstruction controls.
+
+Prior: [whole GGUF control and two reciprocal role experiments](MISTRAL_GGUF_BACKEND_CONTROL.md).
 Same weights on both math backends: 98.54% top-1 agreement, −0.168% PPL;
 same-backend Q4_K_M 11.66360 vs incumbent 12.02804 on A. Both eight-arm
 factorials replayed both endpoints exactly. FFN accounted for 89.3% of
 the paired NLL gap; replacing up alone with full Q4 yields 11.70898
 but does **not** fit the current purchase price. Keep the incumbent.
-Next: unpaid-up conditional correction distilled on disjoint calibration
-logits, with a zero and same-byte local-fit control. Price/validate before
-opening A again. No new model/text, no claim of a live gain, C/E stay closed.
+The resulting unpaid-up correction trial is now recorded above.
 
 Prior: **retain the stock Mistral path and codec**. [Completion-driven
 verification](MISTRAL_V4_COMPLETION_REPLAY.md) reduced isolated read+proof
