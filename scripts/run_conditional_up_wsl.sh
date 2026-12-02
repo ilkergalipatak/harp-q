@@ -12,6 +12,10 @@ pack="$r/mistral-anchor.XdKuDc/packs";shared="$r/anchor-native.TVRyO7/shared"
 files=("$s" "$r/lib" "$r/model-venv" "$crc" /mnt/c/Windows/System32/nvidia-smi.exe "$l/fit/manifest.json" "$l/fit"/*.coact)
 aliases=()
 case "$phase" in
+w2-bank) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/table.page")
+    args=(scripts/pack_v4_bank.py "$model" "$l/fit" "$v/table.page" "$crc" "$out" --trellis);;
+w2-screen) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/table.page" "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top)
+    args=(scripts/screen_w2_trellis.py "$model" "$l/fit" "$b/side" "$v/table.page" "$out");;
 sub-pack) files+=("$v/catalog.json" "$v"/*.joint);args=(scripts/pack_subband32.py "$v" "$crc" "$out");;
 split-direct|split-faults|split-missing|sub-direct|sub-faults|sub-missing)
     proof="$d/${phase%-*}-proof";files+=("$v/catalog.json" "$v/table.page" "$v"/*.g0 "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top
@@ -34,7 +38,7 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof|regret-screen)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
@@ -43,10 +47,13 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen
             "$a/fit/diag"/*.mlp.gate_proj.t1)
     if [[ $phase == scalar ]];then
         files+=("$l/bank" "$l/fit"/*.freq "$b/bank"/*.mlp.{up,down}_proj.g0 "$b/bank"/*.mlp.down_proj.{t1,t2,t3} "$a/fit/diag"/*.mlp.up_proj.t1)
+    elif [[ $phase == trellis-screen ]];then v="$d/w2-bank";files+=("$v")
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == regret-screen ]];then
+    if [[ $phase == trellis-screen ]];then
+        args=(scripts/score_trellis_cal.py "${common[@]}" "$4")
+    elif [[ $phase == regret-screen ]];then
         args=(scripts/score_refinement_regret.py "${common[@]}")
     elif [[ $phase == sub-* ]];then
         args=(scripts/score_subband32.py "${common[@]}" "$d/sub-pack" "$4" "$phase")

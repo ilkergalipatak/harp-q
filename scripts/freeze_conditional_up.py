@@ -16,7 +16,7 @@ PATHS=('anchor-allocate.LRK8uR/panels','anchor-causal.jtPIT7/panels','anchor-cau
        'qpredict.Nw7uUv/panels','qleaf.xD1fct/panels','qlang.1JZevn/panels','qswap.BHjozY/panels')
 
 
-def freeze(root,out,after=None,after_b=None,after_c=None):
+def freeze(root,out,after=None,after_b=None,after_c=None,after_d=None):
     src=root/'anchor-allocate.LRK8uR/train.parquet';tok=root/'input-recovery.Jcxe4w/tok'
     if sha256_file(src)!=TRAIN_SHA:raise ValueError('different train source')
     for n,h in TOKENIZER_FILES.items():
@@ -56,6 +56,10 @@ def freeze(root,out,after=None,after_b=None,after_c=None):
         if after_b is None:raise ValueError('panel D must exclude C')
         from harpq.split_purchase import SEAL_C
         third=load(after_c,SEAL_C);check_rows(after_c,'targets',third['targets'],third['starts']);seed=620516
+    if after_d is not None:
+        if after_c is None:raise ValueError('panel E must exclude D')
+        from harpq.subband32 import SEAL_D
+        fourth=load(after_d,SEAL_D);check_rows(after_d,'targets',fourth['targets'],fourth['starts']);seed=620517
     starts,rows=stratified(ids,64,spans,[],seed)
     out.mkdir(mode=0o700);np.save(out/'targets.npy',rows,allow_pickle=False)
     raw=rows[:,:64].astype('<i8').tobytes()
@@ -65,11 +69,12 @@ def freeze(root,out,after=None,after_b=None,after_c=None):
     if after is not None:rec['after']=sha256_file(after/'seal.json')
     if after_b is not None:rec['after_b']=sha256_file(after_b/'seal.json')
     if after_c is not None:rec['after_c']=sha256_file(after_c/'seal.json')
+    if after_d is not None:rec['after_d']=sha256_file(after_d/'seal.json')
     with (out/'seal.json').open('x') as f:json.dump(rec,f,sort_keys=True)
     print(sha256_file(out/'seal.json'),rec['inputs'],rec['targets'])
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('out',type=Path)
-    for k in ('after','after-b','after-c'):p.add_argument('--'+k,type=Path)
-    a=p.parse_args();freeze(a.root,a.out,a.after,a.after_b,a.after_c)
+    for k in ('after','after-b','after-c','after-d'):p.add_argument('--'+k,type=Path)
+    a=p.parse_args();freeze(a.root,a.out,a.after,a.after_b,a.after_c,a.after_d)

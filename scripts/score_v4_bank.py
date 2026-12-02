@@ -23,15 +23,18 @@ from score_learned_bands import dev
 from score_mistral_anchor import PacketLinear
 from score_w4_tiers import family
 from v4_device import decode_device
+from harpq import w2_trellis as tc
+from w2_trellis_device import decode_parent
 
 
-def base_frames(root,n,r,c,pin,book,cb,crc):
+def base_frames(root,n,r,c,pin,book,cb,crc,dual=None):
     parts=[];hs=[];mat=torch.empty(r,c,device='cuda');digest=sha256()
     size=(HEAD.size+36*c+4095)//4096*4096
     with (root/(n+'.g0')).open('rb') as f:
         for row in range(0,r,128):
             raw=f.read(size);digest.update(raw);body=open_frame(raw,n,row,0,0,book,book,36*c,crc)
-            parts.append(body);hs.append(sha256(raw).digest());mat[row:row+128]=decode_device(body,128,c,cb,0)
+            parts.append(body);hs.append(sha256(raw).digest())
+            mat[row:row+128]=decode_device(body,128,c,cb,0) if dual is None else decode_parent(body,128,c,dual)
         if f.read(1) or digest.hexdigest()!=pin:raise ValueError('V4 parent file identity')
     return mat,parts,hs
 
@@ -44,14 +47,16 @@ def decode_column(body,cb,j):
 
 def engine(a):
     cat=read(a.vbank/'catalog.json',a.vpin,2<<20);maps=read(a.maps/'manifest.json',MAPS)['maps']
-    sx=read(a.side/'manifest.json',SIDE)['matrices'];book=bytes.fromhex(BOOK)
-    if (cat['book'],cat['maps'],cat['format'],cat['shards'])!=(BOOK,MAPS,'HQV4BANK1',{n:v[1] for n,v in SHARDS.items()}):
+    sx=read(a.side/'manifest.json',SIDE)['matrices'];trellis=getattr(a,'trellis',False)
+    bid=tc.BOOK if trellis else BOOK;book=bytes.fromhex(bid)
+    if (cat['book'],cat['maps'],cat['format'],cat['shards'])!=(bid,MAPS,'HQTCBANK1' if trellis else 'HQV4BANK1',{n:v[1] for n,v in SHARDS.items()}):
         raise ValueError('V4 catalog identity')
-    table=open_table(bound_bytes(a.vbank/'table.page',BOOK,4096))
+    table=(tc.open_descriptor if trellis else open_table)(bound_bytes(a.vbank/'table.page',bid,4096))
     class E(family(a.bank,a.side,a.fit.parent)):
         def __init__(self):
             super().__init__();self.routes={'v4':{}};self.cb=dev(table.astype('f4'))
-            self.extra_receipt=dict(vbank=a.vpin,book=BOOK,maps=MAPS);self.witness={}
+            self.dual=dev(tc.books(table)) if trellis else None
+            self.extra_receipt=dict(vbank=a.vpin,book=bid,maps=MAPS);self.witness={}
         def load(self,n,m,root,crc,fit):
             r,c=m['shape']
             if n.endswith('gate_proj'):return super().load(n,m,root,crc,fit)
@@ -66,7 +71,7 @@ def engine(a):
             i=int(n.split('.')[2]);cm=cat['layers'][str(i)]
             up=n.endswith('up_proj');role='up' if up else 'down';name=f'L{i:02d}.coact'
             if cm['map']!=maps[name]:raise ValueError('map identity')
-            mat,parts,hs=base_frames(a.vbank,n,r,c,cm[role],book,self.cb,crc)
+            mat,parts,hs=base_frames(a.vbank,n,r,c,cm[role],book,self.cb,crc,self.dual)
             self.proof[n]=cm[role+'_bytes']
             if up:
                 self.perm=dev(decode_map(bound_bytes(a.maps/name,maps[name],32768),i).astype('i8'));self.inv=self.perm.argsort()
@@ -84,7 +89,8 @@ def engine(a):
                     packed=b''.join(column_body(p,128,c,k,0) for p in parts);anc=sha256(packed).digest()
                     if anc.hex()!=pins[0]:raise ValueError('wrong down G0 column')
                     y=ws[0][:,sl]
-                    if not torch.equal(y,decode_column(packed,self.cb,0)):raise ValueError('base column order')
+                    col=decode_parent(packed,4096,128,self.dual,column=True) if trellis else decode_column(packed,self.cb,0)
+                    if not torch.equal(y,col):raise ValueError('base column order')
                     for j in (1,2,3):
                         b=open_frame(fs[j],n,0,k,j,book,anc,34*4096,crc);anc=sha256(fs[j]).digest()
                         step=decode_column(b,self.cb,j);y=y+step;ws[j][:,sl]=y
