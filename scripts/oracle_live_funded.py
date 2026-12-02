@@ -21,7 +21,8 @@ from qgroup_study import CRC,GPU
 def run(a):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
-    ids=np.frombuffer(bound_bytes(a.history,a.pin,2*19*8),'<i8').reshape(2,19)
+    ids=np.frombuffer(bound_bytes(a.history,a.pin,2*27*8),'<i8').reshape(2,-1)
+    if ids.shape[1] not in (19,27):raise ValueError('unknown oracle horizon')
     if ids.min()<0 or ids.max()>=32000 or sha256_file(a.lib)!=CRC:raise ValueError('bad oracle input')
     ix=read(a.pack/'manifest.json',MANIFEST)['matrices'];fit=read(a.fit,CATALOG,3<<20)['matrices']
     arm='w6-23';a.refit_pin=PACKED;a.isolate=False;e=variant(a,(arm,))();crc=native_checksum(a.lib)
@@ -38,7 +39,7 @@ def run(a):
         del e.weights
         print('oracle layer',i,flush=True)
     z=net.lm_head(norm(h)).cpu().numpy();routes=np.stack(r,axis=2)
-    if not np.isfinite(z).all() or z.shape!=(2,19,32000) or routes.shape!=(2,19,32,23):raise ValueError('oracle shape')
+    if not np.isfinite(z).all() or z.shape!=(*ids.shape,32000) or routes.shape!=(*ids.shape,32,23):raise ValueError('oracle shape')
     f=a.out/'reference.npz'
     with f.open('xb') as fp:np.savez_compressed(fp,logits=z,routes=routes)
     save(a.out/'result.json',dict(history=a.pin,output=sha256_file(f),bank=PACKED,manifest=MANIFEST,

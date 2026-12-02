@@ -27,4 +27,6 @@ done
 fs+=(--bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/harpq-gpu-locks")
 args=("$d/prompt-$row.i64" "$pack" "$virt" "$a/fit/manifest.json" "$l/bank" "$l/fit" "$b/side"
       "$shared" "$index" "$crc" "$att" "$b1" "$kernel" "$out" "$pin" "$row" "$gib")
+case "${6:-original}" in original);; clock) args+=(--clock);; plain) args+=(--new-tokens 12);;
+    ahead) args+=(--new-tokens 12 --down-ahead);; *) exit 2;; esac
 systemd-run --user --quiet --scope -p MemoryMax="${gib}G" -p MemorySwapMax=0 -- bwrap "${fs[@]}" --chdir "$s" -- "$py" -u scripts/live_funded_mistral.py "${args[@]}"

@@ -30,15 +30,15 @@ def physical_exceptions(indices, words, perm, rows):
 
 def compare_logits(live, oracle, tokens, generated):
     x,y=(np.asarray(z) for z in (live,oracle))
-    if (x.shape!=y.shape or x.ndim!=2 or x.shape[0]!=19 or x.shape[1]<2 or
+    if (x.shape!=y.shape or x.ndim!=2 or x.shape[0] not in (19,27) or x.shape[1]<2 or
         x.dtype!=np.float32 or y.dtype!=np.float32 or not np.isfinite(x).all() or not np.isfinite(y).all()
-        or len(tokens)!=19 or len(generated)!=4 or any(type(i) is not int or not 0<=i<x.shape[1] for i in tokens+generated)
-        or tokens[16:]!=generated[:3] or x[15:].argmax(-1).tolist()!=generated):
+        or len(tokens)!=len(x) or len(generated)!=len(x)-15 or any(type(i) is not int or not 0<=i<x.shape[1] for i in tokens+generated)
+        or tokens[16:]!=generated[:-1] or x[15:].argmax(-1).tolist()!=generated):
         raise ValueError("invalid or non-self-fed history")
     x,y=x.astype('f8'),y.astype('f8')
     def nll(z):
         z=z[:-1];m=z.max(-1)
-        return m+np.log(np.exp(z-m[:,None]).sum(-1))-z[np.arange(18),tokens[1:]]
+        return m+np.log(np.exp(z-m[:,None]).sum(-1))-z[np.arange(len(z)),tokens[1:]]
     absn=np.abs(nll(x)-nll(y))
     rel=np.linalg.norm(x-y,axis=1)/np.maximum(np.linalg.norm(y,axis=1),1e-12)
     same=generated==y[15:].argmax(-1).tolist()

@@ -36,6 +36,8 @@ CELL = length(4096,'t1') + 32*sum(length(128,t) for t in ('t1','t2','t3'))
 
 
 class Live(DirectEngine):
+    direct=staticmethod(direct)
+
     def setup(self,a,cat,crc):
         self.cat,self.a,self.crc=cat,a,crc
         self.b1=B1Fused(a.b1)
@@ -46,7 +48,8 @@ class Live(DirectEngine):
         self.stage=torch.empty(23*CELL,dtype=torch.uint8,pin_memory=True)
         self.child=torch.empty_like(self.stage,device='cuda')
         self.slot=torch.empty(112,dtype=torch.int16,device='cuda')
-        self.maps=[];self.ex=[];self.route=[];self.cold=[0,0]
+        self.maps=[];self.ex=[];self.route=[];self.cold=[0,0];self.host_stage=self.stage.numpy()
+        self.overlap=[]
         mp=read(a.maps/'manifest.json',MAPS)['maps'];sx=read(a.side/'manifest.json',SIDE)['matrices']
         for i in range(32):
             name=f'L{i:02d}.coact';raw,z=direct(a.maps/name,0,32768,32768)
@@ -59,29 +62,41 @@ class Live(DirectEngine):
             self.ex.append(torch.from_numpy(np.frombuffer(ix.tobytes()+word.tobytes(),'u1').copy()).cuda())
             self.cold[0]+=z+g;self.cold[1]+=2*p.nbytes+1536
 
-    def request(self,i,up,ids):
+    def put_joint(self,i,k,up,down,pins,blob,parent,slot):
+        if sha256(blob).hexdigest()!=pins[1]:return False
+        frames=split_bundle(blob,pins[2:]);p=[unwrap(frames[0],up,128*k,4096,'t1',parent,self.crc)]
+        root=bytes.fromhex(pins[0])
+        for j in (1,2,3):
+            p.append(open_band(frames[j],down,k,j,root,32*length(128,f't{j}'),self.crc))
+            root=bytes.fromhex(pins[2+j])
+        self.host_stage[slot*CELL:(slot+1)*CELL]=np.frombuffer(b''.join(p),'u1')
+        return True
+
+    def send_children(self,ids,good,size):
+        if size:self.child[:size].copy_(self.stage[:size])
+        self.slot.copy_(torch.from_numpy(routing_slots(ids,good)))
+
+    def gather(self,i,up,ids):
         parent=self.reader.ff.admitted[up,'g0'];down=up.replace('up_proj','down_proj')
         catalog=self.cat[str(i)]['pages'];good=[];faults=[];guest=0
         for k in ids:
             pins=catalog[k]
-            try:blob,z=direct(self.a.joint/f'L{i:02d}.joint',4*k*LEAF,4*LEAF,448*LEAF)
+            try:blob,z=self.direct(self.a.joint/f'L{i:02d}.joint',4*k*LEAF,4*LEAF,448*LEAF)
             except FileNotFoundError:
                 faults.append([k,'missing']);continue
             guest+=z
-            if sha256(blob).hexdigest()!=pins[1]:
-                faults.append([k,'invalid']);continue
-            # Both G0 files and their per-band roots are bound by one pinned catalog.
-            frames=split_bundle(blob,pins[2:]);p=[unwrap(frames[0],up,128*k,4096,'t1',parent[k],self.crc)]
-            root=bytes.fromhex(pins[0])
-            for j in (1,2,3):
-                p.append(open_band(frames[j],down,k,j,root,32*length(128,f't{j}'),self.crc))
-                root=bytes.fromhex(pins[2+j])
-            dst=self.stage.numpy()[len(good)*CELL:(len(good)+1)*CELL]
-            dst[:]=np.frombuffer(b''.join(p),'u1');good.append(k)
+            if self.put_joint(i,k,up,down,pins,blob,parent[k],len(good)):good.append(k)
+            else:faults.append([k,'invalid'])
+        return good,faults,guest
+
+    def finish_children(self,i,ids,batch):
+        good,faults,guest=batch
         size=len(good)*CELL
-        if size:self.child[:size].copy_(self.stage[:size])
-        self.slot.copy_(torch.from_numpy(routing_slots(ids,good)))
+        self.send_children(ids,good,size)
         self.route.append(dict(layer=i,ids=ids,faults=faults,read=guest,h2d=size,slot_bytes=224))
+
+    def request(self,i,up,ids,x,prefix):
+        self.finish_children(i,ids,self.gather(i,up,ids))
 
     def dot(self,buf,i,x,y,down):
         x=x.contiguous()
@@ -99,7 +114,7 @@ class Live(DirectEngine):
             y=self.b1(buf,x,r,c,'t',1)
             power=(self.gate*y).reshape(112,128).double().square().sum(-1)
             ids=power.argsort(descending=True,stable=True)[:23].sort().values.tolist()
-            self.request(i,n,ids);self.dot(buf,i,x,y,False);return y.index_select(-1,inv)
+            self.request(i,n,ids,x,prefix);self.dot(buf,i,x,y,False);return y.index_select(-1,inv)
         y=x.new_empty(1,1,r);self.dot(buf,i,x.index_select(-1,p),y,True);return y
 
 
@@ -123,7 +138,17 @@ def run(a):
     plan={n:(meta[n]['limit'] if n in meta else 3) for n in ix}
     costs={n:(cost(meta[n],'t',d) if n in meta else sizes(ix[n],d)) for n,d in plan.items()}
     gc,hc,cap=admission_limits(a.gib);torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
-    crc=native_checksum(a.crc);e=Live(a.pack,ix,a.att,crc,reader_type=lambda *_,**kw:Mixed(a.pack,ix,a.bank,meta,'t',crc))
+    crc=native_checksum(a.crc);engine=Live
+    if a.down_ahead:
+        from funded_down_ahead import down_ahead
+        engine=down_ahead(Live)
+    def reader(*_,**kw):
+        obj=Mixed(a.pack,ix,a.bank,meta,'t',crc)
+        if a.down_ahead:
+            from harpq.funded_cost import paired_staging
+            obj.max_payload,obj.half=paired_staging(obj.max_payload,112*length(4096,'g0'),8<<20)
+        return obj
+    e=engine(a.pack,ix,a.att,crc,reader_type=reader)
     e.setup(a,cat,crc);scratch=23*CELL+224+32*1536
     e.plan=plan;e.slots=placement(costs,gc-(8<<20)-DEVICE_MAP_BYTES-scratch,hc-(8<<20)-HOST_MAP_BYTES-scratch)
     for tier,dev in [('gpu','cuda'),('ram','cpu')]:
@@ -132,13 +157,19 @@ def run(a):
     try:
         net,state,order,shared_host,shared_gpu=attach_shared(a.shared,ix,e,stream_input=True);cache=DynamicCache();state.prefix=plan
         torch.cuda.synchronize();ready=clock();steps=[];scores=[];routes=[];generated=[];consumed=[]
-        for pos in range(19):
+        probe=None;profiles=[]
+        for pos in range(15+a.new_tokens):
+            if a.clock and pos==16:
+                from profile_funded_cost import Probe
+                probe=Probe(e)
+            if probe:probe.reset()
             token=prompt[pos] if pos<16 else generated[-1];consumed.append(token)
-            e.history.clear();e.route.clear();e.sources.clear();state.names.clear()
+            e.history.clear();e.route.clear();e.sources.clear();state.names.clear();e.overlap.clear()
             before=read_bytes();t=clock()
             emb=torch.from_numpy(np.frombuffer(rows.read(token),'<u2').copy()).view(torch.bfloat16).cuda().float().view(1,1,4096)
             y=net(inputs_embeds=emb,use_cache=True,past_key_values=cache);z=y.logits[0,0]
             pred=int(z.argmax().item());torch.cuda.synchronize();dt=clock()-t;traffic=read_bytes()-before
+            if probe:profiles.append(probe.receipt(dt))
             if pos>=15:generated.append(pred)
             logits=z.cpu().numpy().copy()
             if (not np.isfinite(logits).all() or logits.shape!=(32000,) or pred!=logits.argmax() or
@@ -147,7 +178,8 @@ def run(a):
                 [v[:2] for v in e.history]!=[(n,plan[n]) for n in order] or [v['layer'] for v in e.route]!=list(range(32))):
                 raise ValueError('graph, cache, prefix or prediction mismatch')
             steps.append(dict(ns=dt,proc_read=traffic,parents=[sum(v[k] for v in e.history) for k in (2,3)],
-                              child=[sum(v[k] for v in e.route) for k in ('read','h2d','slot_bytes')],row=8192))
+                              child=[sum(v[k] for v in e.route) for k in ('read','h2d','slot_bytes')],row=8192,
+                              **(dict(overlap=list(e.overlap)) if a.down_ahead else {})))
             scores.append(logits);routes.append(list(e.route))
             print('position',pos+1,'elapsed_ms',round(dt/1e6),'generated',generated,flush=True)
         f=a.out/'scores.npy'
@@ -156,12 +188,15 @@ def run(a):
              gpu=GPU,idle=idle,scope=cg.name,events=(cg/'memory.events').read_text(),host_peak=int((cg/'memory.peak').read_text()),
              reserved=torch.cuda.max_memory_reserved(),cap=cap,cache_bytes={k:v.numel() for k,v in e.pools.items()},
              setup_ns=ready-start,cold=e.cold,shared_bytes=[shared_host,shared_gpu],embedding=rows.bytes,steps=steps,routes=routes,
-             tokens=consumed,generated=generated,output=sha256_file(f)))
+             tokens=consumed,generated=generated,output=sha256_file(f),profiles=profiles,
+             mode='ahead' if a.down_ahead else 'clock' if a.clock else 'plain',staging=e.device.numel()))
     finally:rows.close();e.close()
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('prompt','pack','bank','fit','joint','maps','side','shared','rowindex','crc','att','b1','kernel','out'):p.add_argument(n,type=Path)
-    p.add_argument('kernel_pin');p.add_argument('row',type=int,choices=PROMPTS);p.add_argument('gib',type=int,choices=(2,4));a=p.parse_args()
+    p.add_argument('kernel_pin');p.add_argument('row',type=int,choices=PROMPTS);p.add_argument('gib',type=int,choices=(2,4))
+    mode=p.add_mutually_exclusive_group();mode.add_argument('--clock',action='store_true');mode.add_argument('--down-ahead',action='store_true')
+    p.add_argument('--new-tokens',type=int,choices=(4,12),default=4);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
