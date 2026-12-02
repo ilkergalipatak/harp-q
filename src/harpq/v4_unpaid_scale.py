@@ -5,6 +5,16 @@ LAYERS=(0,8,16,24)
 BANDS=(0,16,32,48,64,80,96,111)
 
 
+def merge_child(old,new,take):
+    """Select whole ordinary W4 residual groups (FP16 scale and 32 four-vector indices)."""
+    mask=np.asarray(take)
+    if (mask.ndim!=1 or mask.dtype!=bool or not mask.size or
+            len(old)!=len(new) or len(old)!=34*mask.size):raise ValueError('W4 group geometry')
+    a,b=(np.frombuffer(z,'u1') for z in (old,new));k=2*mask.size
+    return np.where(mask[:,None],b[:k].reshape(-1,2),a[:k].reshape(-1,2)).tobytes()+np.where(
+        mask[:,None],b[k:].reshape(-1,32),a[k:].reshape(-1,32)).tobytes()
+
+
 def refit(phi,scale,target,weight):
     x,s,y,w=map(np.asarray,(phi,scale,target,weight))
     if (x.ndim!=2 or not x.size or s.shape!=(x.shape[1],) or s.dtype!=np.dtype('<f2') or

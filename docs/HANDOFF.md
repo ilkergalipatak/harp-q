@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [mandatory-parent DMA and integrity](MISTRAL_V4_PARENT_OVERLAP.md)
+Latest quality decision on the existing Mistral: **do not ship the scale fit**.
+[Temperature alone](MISTRAL_V4_TEMPERATURE.md) could not close the matched Q4 gap;
+[activation-weighted V4](MISTRAL_V4_GRAM_UP.md) raised A PPL to 12.0606.
+[Paid vs unpaid diagnostics](MISTRAL_V4_ROLE_STRATA.md) found that exact BF16
+only on unpaid up groups yields 11.6548, but those weights are not funded.
+The [W2-only scale preflight](MISTRAL_V4_UNPAID_SCALE.md) reduced held-out local
+error 5.85%. The [full equal-size conversion](MISTRAL_V4_UNPAID_FULL.md)
+gave 12.0580 vs 12.0280 original and 11.6832 Q4 on A. Keeping original paid
+endpoints exactly (diagnostic) gave only 12.0179. No C, E, latency credit or
+family promotion. Raw ledgers are under `docs/evidence/mistral-v4-*.sha256`;
+WSL evidence stays in `mistral-refinement-regret-v1`.
+
+Prior: [mandatory-parent DMA and integrity](MISTRAL_V4_PARENT_OVERLAP.md)
 and [two longer Mistral histories, matched Q4 and quality-gap decomposition](MISTRAL_V4_LONG_HISTORY.md).
 Short two-order gate: use parent overlap at 2 and 4 GiB; native four-worker
 verification only qualifies at 4 GiB. In the 4 GiB replication (two new timing

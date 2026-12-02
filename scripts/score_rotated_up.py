@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 from audit_ffn_floor import read
 from harpq import mixtral_wsl as wsl
+from harpq.block_codec_fit import INPUT as FIT_INPUT
 from harpq.channel_bands import LEAF
 from harpq.conditional_up import CAL_INPUT,VBANK
 from harpq.lazy_experts import bound_bytes
@@ -22,28 +23,41 @@ from score_split_purchase import network
 from v4_device import decode_device
 
 ARMS=('base','funded','rot')
+UNPAID=('base','parent-only','child-only','scale')
+
+
+def endpoints(e,n,k):
+    w=e.weights[n]
+    if not n.endswith('.up_proj'):return w
+    # The diagnostic crosses select complete, independently authenticated matrices.
+    if k in ('scale','gram','rot'):return e.overlay
+    if k=='parent-only':return [e.overlay[0],w[1]]
+    if k=='child-only':return [w[0],e.overlay[1]]
+    return w
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('inputs','pack','shared','lib','fit','out','bank','side','maps','vbank','overlay'):p.add_argument(n,type=Path)
-    p.add_argument('overlay_pin');p.add_argument('--gram',choices=('gram-screen','gram-confirm'));a=p.parse_args()
-    a.phase=a.gram or 'rotated-screen';a.pin=CATALOG;a.vpin=VBANK
-    root=bytes.fromhex(BOOK) if a.gram else sha256(descriptor()).digest()
+    p.add_argument('overlay_pin');group=p.add_mutually_exclusive_group()
+    group.add_argument('--gram',choices=('gram-screen','gram-confirm'));group.add_argument('--unpaid',choices=('unpaid-screen','unpaid-confirm'))
+    a=p.parse_args();ordinary=a.gram or a.unpaid
+    a.phase=ordinary or 'rotated-screen';a.pin=CATALOG;a.vpin=VBANK
+    root=bytes.fromhex(BOOK) if ordinary else sha256(descriptor()).digest()
     cat=read(a.overlay/'catalog.json',a.overlay_pin,2<<20)
     if (cat['format'],cat['parent'],cat['book'],cat['map'],cat['shards'])!=(
-        'HQGMUP01' if a.gram else 'HQRUP001',VBANK,BOOK,MAPS,{k:v[1] for k,v in SHARDS.items()}):raise ValueError('overlay identity')
-    if not a.gram and cat['rotation']!=root.hex():raise ValueError('wrong rotation')
-    arms=('base','gram') if a.gram else ARMS
+        'HQUSUP01' if a.unpaid else 'HQGMUP01' if a.gram else 'HQRUP001',VBANK,BOOK,MAPS,{k:v[1] for k,v in SHARDS.items()}):raise ValueError('overlay identity')
+    if not ordinary and cat['rotation']!=root.hex():raise ValueError('wrong rotation')
+    if a.unpaid and cat['inputs']!=FIT_INPUT:raise ValueError('wrong scale fit')
+    arms=UNPAID if a.unpaid else ('base','gram') if a.gram else ARMS
     with wsl.gpu_lock(GPU):
-        q={k:((20,60,12 if k=='base' or a.gram else 11,0),True) for k in arms}
-        class Net(network(a,arms,q,group_width=128,weight_for=lambda e,n,k:
-                  e.overlay if k==arms[-1] and n.endswith('.up_proj') else e.weights[n])):
+        q={k:((20,60,12 if k=='base' or ordinary else 11,0),True) for k in arms}
+        class Net(network(a,arms,q,group_width=128,weight_for=endpoints)):
             def __init__(self):
                 super().__init__()
                 self.extra_receipt['overlay']=a.overlay_pin
                 if a.gram:self.extra_receipt['gram_fit']=cat['gram_fit']
-                else:
+                elif not a.unpaid:
                     self.sign=dev(open_descriptor(bound_bytes(a.overlay/'rotation.page',root.hex(),4096)).astype('f4'))
                     self.h=dev(hadamard().astype('f4'));self.extra_receipt['rotation']=root.hex()
             def load(self,n,m,base,crc,fit):
@@ -68,4 +82,4 @@ if __name__=='__main__':
                     i=int(n.split('.')[2]);self.witness[f'L{i:02d}_unrotated']=x[0,16].cpu().numpy().copy()
                     x=rotate(x,self.sign[i],self.h)
                 return super().linear(n,x,k)
-        run(a,Net,arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=INPUT_C if a.gram=='gram-confirm' else CAL_INPUT)
+        run(a,Net,arms,lambda d:d['format']=='B1-T1-ACT-1',input_pin=INPUT_C if a.phase.endswith('-confirm') else CAL_INPUT)
