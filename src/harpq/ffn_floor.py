@@ -72,13 +72,13 @@ def open_selected(blob,name,row,cols,parent,seal,crc):
     return body
 
 
-def recover(raw,ids):
+def recover(raw,ids,*,rows=64):
     """Restore all 64 losses outside the scorer; it never receives the 65th ID."""
-    if ids.shape!=(64,65) or ids.dtype!=np.int64 or ids.min()<0 or ids.max()>=32000:raise ValueError('bad targets')
-    for k,shape,dtype in [('known',(64,63),'f4'),('last',(64,32000),'f4'),('lz',(64,64),'f8'),('top',(64,64),'u2')]:
+    if rows not in (32,64) or ids.shape!=(rows,65) or ids.dtype!=np.int64 or ids.min()<0 or ids.max()>=32000:raise ValueError('bad targets')
+    for k,shape,dtype in [('known',(rows,63),'f4'),('last',(rows,32000),'f4'),('lz',(rows,64),'f8'),('top',(rows,64),'u2')]:
         if raw[k].shape!=shape or raw[k].dtype!=dtype or not np.isfinite(raw[k]).all():raise ValueError('invalid compact logits')
     if raw['top'].max()>=32000:raise ValueError('invalid top ID')
-    chosen=np.column_stack((raw['known'],raw['last'][np.arange(64),ids[:,-1]]))
+    chosen=np.column_stack((raw['known'],raw['last'][np.arange(rows),ids[:,-1]]))
     loss=raw['lz']-chosen
     if loss.min()<0:raise ValueError('negative NLL')
     return loss

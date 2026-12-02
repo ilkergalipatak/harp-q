@@ -31,10 +31,10 @@ CORRECT='c9788b681cef55f5bdd636a78bee0c7c351f256681abad07451b09f48395a224'
 ARMS={'s2':('s',1),'g2':('g',1),'s4':('s',2),'g4':('g',2),'t4':('t',2),'t6':('t',3),'t8':('t',4)}
 CELLS=(('t4',0,4),('t4',32,2),('g2',0,4),('t4',0,2),('t4',32,4),('g2',32,4))
 
-def evaluate(folder,key,pin,ids):
+def evaluate(folder,key,pin,ids,*,rows=64):
     v=load(folder/(key+'.npz'),pin,16<<20)
     if set(v)!={'known','last','lz','top'}:raise ValueError('incomplete predictions')
-    loss=recover(v,ids);x=v['last'].astype('f8');m=x.max(1)
+    loss=recover(v,ids,rows=rows);x=v['last'].astype('f8');m=x.max(1)
     if (not np.array_equal(v['top'][:,-1],x.argmax(1)) or
             not np.allclose(v['lz'][:,-1],m+np.log(np.exp(x-m[:,None]).sum(1)),rtol=0,atol=1e-10)):
         raise ValueError('blind final vocabulary mismatch')

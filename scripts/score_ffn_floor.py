@@ -76,7 +76,7 @@ class Layer:
 def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT,input_rows=64):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
-    if input_rows not in (16,64):raise ValueError('unknown scoring panel size')
+    if input_rows not in (16,32,64):raise ValueError('unknown scoring panel size')
     ids=np.frombuffer(bound_bytes(a.inputs,input_pin,input_rows*64*8),'<i8').reshape(input_rows,64)
     ix=read(a.pack/'manifest.json',MANIFEST)['matrices'];doc=read(a.fit,a.pin,3<<20)
     if ((doc['manifest']!=MANIFEST if catalog_check is None else not catalog_check(doc))
