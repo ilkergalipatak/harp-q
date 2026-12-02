@@ -42,6 +42,9 @@ struct Ring {
         int rc=shared.map(fd,n,IORING_OFF_SQ_RING);
         return rc?rc:entries.map(fd,depth*sizeof(io_uring_sqe),IORING_OFF_SQES);
     }
+#ifdef HARPQ_STUDY_V4_CQE
+#include "v4_study_cq.inc"
+#endif
     int batch(int source,unsigned first,unsigned n,const U* offsets,const unsigned* lens,
               unsigned char* data,U* stats,U* trace){
         auto& s=cfg.sq_off;auto& c=cfg.cq_off;
@@ -70,6 +73,9 @@ struct Ring {
             done=moved;
         }
         stats[2]+=n;
+#ifdef HARPQ_STUDY_V4_CQE
+        if(notify)return harvest(first,n,lens,stats,trace,head,cqmask,cq);
+#endif
         while(load(word(c.tail))-head<n){
             ++stats[3];
             long rc=syscall(SYS_io_uring_enter,fd,0,n,IORING_ENTER_GETEVENTS,nullptr,0);
