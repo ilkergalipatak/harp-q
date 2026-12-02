@@ -1,7 +1,23 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral language value per paid layer](MISTRAL_LAYER_PURCHASE_RANK.md).
+Latest: [independent Mistral fixed-stride confirmation](MISTRAL_FIXED_STRIDE_CONFIRMATION.md).
+Four fresh, actual 1,904-child reads; 256 nonoverlapping histories, 12,032
+targets. HARP PPL 13.66046 vs matched native llama.cpp Q4_K_M 13.00608
+(+5.031%, upper +5.866%, halves +4.674%/+5.390%): **failed +1%**.
+Full [paired](MISTRAL_RECOVERABLE_PAIRS.md) and [separate gate/up](MISTRAL_SEPARATE_ROLE_READS.md)
+endpoints exactly reproduce same-backend Q4; neither fitted placement nor
+the separate-role primary passed the smaller development screen. Follow-up
+[lossless transport](MISTRAL_RECOVERABLE_TRANSPORT_PRICE.md) misses the cold
+cap by 381,668,388 B and the 5% equal-cache advantage at both budgets.
+Do not retune on the 256 histories, spend another timing panel on these
+candidates, or promote them to Marian/Granite. Next decision: on fit-only
+data quantify the actual read budget needed to preserve dense Q4 quality;
+compare the resulting curve to static Q4 at the same charged residency.
+Do not call an above-budget point a pass at the original budget.
+Evidence stays on WSL in `mistral-refinement-regret-v1/recover-q4.Aro0hB`.
+
+Prior: [Mistral language value per paid layer](MISTRAL_LAYER_PURCHASE_RANK.md).
 On 64 new WSL GPU-0 histories, 32 single-layer purchases were evaluated
 against both endpoints. Frozen top/bottom groups separated on held text,
 but rank correlation 0.407 missed 0.50. No combined eight-layer policy or
