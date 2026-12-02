@@ -1,0 +1,30 @@
+"""Research MBL1 admission: only absent optional files may degrade."""
+from hashlib import sha256
+import os
+import stat
+
+MISTRAL_BYTES=12288+224*65536
+
+
+def inventory(root, catalog, size, mode):
+    """Catalog must already be digest-bound. Selected frames are verified by fetch()."""
+    if mode not in ('whole','selected') or type(size)!=int or size<=0:raise ValueError('invalid admission')
+    present=[];scanned=0
+    for n in sorted(catalog):
+        p=root/(n+'.mbl1')
+        try:st=p.lstat()
+        except FileNotFoundError:
+            if mode=='selected':continue
+            raise
+        if not stat.S_ISREG(st.st_mode) or st.st_size!=size:raise ValueError('invalid optional file')
+        if mode=='whole':
+            digest=sha256();total=0
+            with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+                opened=os.fstat(f.fileno())
+                if (opened.st_dev,opened.st_ino)!=(st.st_dev,st.st_ino):raise ValueError('file changed during admission')
+                for block in iter(lambda:f.read(1<<20),b''):
+                    digest.update(block);total+=len(block)
+            if total!=size or digest.hexdigest()!=catalog[n]['sha']:raise ValueError('changed sidecar')
+            scanned+=total
+        present.append(n)
+    return present,scanned

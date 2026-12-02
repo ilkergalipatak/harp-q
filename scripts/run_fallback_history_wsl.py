@@ -6,11 +6,13 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import numpy as np
 from harpq import qlang
 from harpq.stream_transfer import ARMS as DEV_ARMS,inputs
 from harpq.rank_overlap_clock import validate_mode
 from harpq.rank_budget import FREE,validate_budget
+from harpq.sidecar_admission import inventory,MISTRAL_BYTES
 from harpq.physical_cohort import PROMPT_DEV
 from harpq.down_generation import PACK,DOWNS
 from harpq.fallback_history import depth
@@ -22,6 +24,10 @@ from audit_qcompact import MANIFEST
 CAT='a35ca884e2c3ade64dbee910d1de1ce8cbe42b7f840d99581b34ea994b55d868'
 
 def launch(a):
+    startup=a.first_token_admission
+    if startup and (a.arms!=['learned-prompt-union'] or a.dev_row is not None or a.host_gib!=2):
+        raise ValueError('first-token study requires the registered learned prompt')
+    if a.capture_gap and startup!='selected':raise ValueError('gap capture requires selected admission')
     validate_budget(a.host_gib,a.arms)
     validate_mode(a.early_down_rank,a.arms,a.projection_clock)
     spot=a.dev_row is not None
@@ -35,7 +41,13 @@ def launch(a):
     names=json.loads(bound_bytes(a.original/'manifest.json',MANIFEST,1<<20))['matrices']
     catalog=json.loads(bound_bytes(a.leaves/'catalog.json',CAT,65536))['matrices']
     if set(catalog)!=DOWNS or sha256_file(a.mc1/'manifest.json')!=PACK:raise ValueError('sidecars')
-    if any(sha256_file(a.leaves/(n+'.mbl1'))!=catalog[n]['sha'] for n in catalog):raise ValueError('changed sidecar')
+    if startup:
+        from budget_scope import read_bytes
+        start_io=read_bytes()
+    tick=time.monotonic_ns()
+    present,scanned=inventory(a.leaves,catalog,MISTRAL_BYTES,startup or 'whole')
+    scan_ns=time.monotonic_ns()-tick
+    if startup:scan_guest=read_bytes()-start_io
     src=Path(__file__).resolve().parents[1];locks=Path.home()/'.cache/harpq-gpu-locks'
     for arm in a.arms:
         full=arm in ('full','decode-full')
@@ -51,7 +63,7 @@ def launch(a):
         bind(a.mc1/'manifest.json',a.original/'mc1.json')
         for n in names:
             dw=n in DOWNS
-            if dw and not full:bind(a.leaves/(n+'.mbl1'))
+            if dw and not full and n in present:bind(a.leaves/(n+'.mbl1'))
             root=a.mc1 if dw else a.group if n.endswith('.up_proj') else a.original
             for j in range(depth(n,full=full)):
                 file=f'{wire_name(n) if dw else n}.{j}';bind(root/file,a.original/file)
@@ -61,11 +73,22 @@ def launch(a):
         if arm=='decode-queue' or spot:cmd+=['--down-ring',a.down_ring]
         if a.projection_clock:cmd+=['--projection-clock']
         if a.early_down_rank:cmd+=['--early-down-rank']
+        if startup:cmd+=['--first-token-admission',startup]
+        if a.capture_gap:cmd+=['--capture-gap']
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
             count=24 if arm.startswith('decode-') else 16 if arm in ('learned-prompt-union',FREE) else 64
-            ret=subprocess.run(cmd,input=' '.join(map(str,row[:count])).encode(),stdout=f,stderr=subprocess.STDOUT,
-                               env=dict(os.environ,TMPDIR=str(out/'tmp'))).returncode
+            data=' '.join(map(str,row[:count])).encode();env=dict(os.environ,TMPDIR=str(out/'tmp'))
+            if startup:
+                print('HARPQ_ADMISSION',startup,scanned,scan_ns,len(present),scan_guest,flush=True)
+                with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env) as proc:
+                    proc.stdin.write(data);proc.stdin.close()
+                    for line in proc.stdout:
+                        if line.startswith(b'HARPQ_FIRST_ID '):print(line.decode('ascii').strip(),flush=True)
+                        f.write(line.decode(errors='replace'))
+                    ret=proc.wait()
+            else:
+                ret=subprocess.run(cmd,input=data,stdout=f,stderr=subprocess.STDOUT,env=env).returncode
         if ret:raise RuntimeError((out/'worker.log').read_text()[-2400:])
         print('sealed',arm,sha256_file(out/'result.json'),flush=True)
 
@@ -78,4 +101,5 @@ if __name__=='__main__':
     p.add_argument('--dev-row',type=int,choices=(0,32))
     p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
     p.add_argument('--early-down-rank',action='store_true')
+    p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
     launch(p.parse_args())

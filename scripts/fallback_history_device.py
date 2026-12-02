@@ -54,6 +54,8 @@ class Streaming(Packed):
             self.rank_host=torch.empty(112,dtype=torch.int64,pin_memory=True)
             self.rank_ready=torch.cuda.Event();self.tickets=[]
         self.side=a.leaves
+        self.allow_absent=a.first_token_admission=='selected'
+        self.capture_gap=a.capture_gap;self.gap_arrays={}
         cat=json.loads(bound_bytes(self.side/'catalog.json',a.catalog,65536))
         if cat['pack']!=PACK or set(cat['matrices'])!=set(self.cells):raise ValueError('sidecar scope')
         self.headers=cat['matrices'];self.calls=[]
@@ -84,6 +86,19 @@ class Streaming(Packed):
                for v in x[0]]
         ordered=[sorted(r) for r in ranks];ids=union_ids(ordered,224)
         bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,checksum=self.crc)
+        if not bodies and not reads and self.allow_absent:
+            # No upper file in the request namespace. Compute with the already
+            # authenticated lower prefix and its learned missing-band table.
+            ys=[]
+            for j,v in enumerate(x[0]):
+                ys.append(self.band(p,self.buf[:0],v.contiguous(),4096,14336,d+1))
+                self.calls.append((i,j,ranks[j]))
+            out=torch.stack(ys)[None]
+            self.groups.append(dict(layer=i,reads=[],copies=[],absent=True))
+            if self.capture_gap:
+                self.gap_arrays['x'+str(i)]=x[0].cpu().numpy()
+                self.gap_arrays['y'+str(i)]=out[0].cpu().numpy()
+            return out
         if set(bodies)!=set(ids) or reads!=[(0,12288),*map(tuple,ranges(ids))]:raise ValueError('group I/O')
         wire=memoryview(group_wire(bodies,ordered,4096,14336));del bodies
         if len(wire)!=16*4096+len(ids)*65536:raise ValueError('group wire')
@@ -174,6 +189,7 @@ class FullUpper(Packed):
 
 @torch.inference_mode()
 def run(a):
+    if a.first_token_admission and a.mode_name!='learned-prompt-union':raise ValueError('first-token mode requires grouped prompt')
     validate_mode(a.early_down_rank,[a.mode_name],a.projection_clock)
     validate_budget(a.host_gib,[a.mode_name])
     a.micro=True;a.mode='scan';a.budget='small';a.placement='row'
@@ -209,6 +225,9 @@ def run(a):
                 len(cache.key_cache)!=32 or len(cache.value_cache)!=32 or
                 any(not z.is_cuda or z.shape!=(1,8,start+count,128) for z in (*cache.key_cache,*cache.value_cache)) or
                 logits.shape!=(count,32000) or not np.isfinite(logits).all()):raise ValueError('incomplete forward')
+            if a.first_token_admission:
+                emitted=int(logits[-1].argmax());emit_ns=time.monotonic_ns()
+                print('HARPQ_FIRST_ID',emitted,flush=True)
             for (n,d,f,h),tier in zip(e.base.history,e.base.sources,strict=True):
                 level=depth(n,full=full);nf,nh=sizes(e.mats[n],level);want=e.base.slots.get(n,('disk',))[0] if start else 'disk'
                 if tier!=want or (d,f,h)!=(level,nf*(tier=='disk'),nh*(tier!='gpu')):raise ValueError('base placement')
@@ -248,6 +267,11 @@ def run(a):
         if trial or spot:record.update(begin=begin,end=time.monotonic_ns(),ring=RING if spot or a.mode_name=='decode-queue' else None)
         if a.early_down_rank:
             record.update(rank_schedule='same-input-before-base',rank_pinned_bytes=e.rank_host.numel()*e.rank_host.element_size())
+        if a.first_token_admission:
+            record.update(begin=begin,emit=emit_ns,end=time.monotonic_ns(),first_id=emitted)
+            if a.capture_gap:
+                with (a.out/'gap.npz').open('xb') as f:np.savez(f,**e.gap_arrays)
+                record['gap']=sha256_file(a.out/'gap.npz')
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
@@ -258,5 +282,6 @@ if __name__=='__main__':
     for k in ('packs','shared','maps','fit','group','row_index','leaf_queue','crc','kernel','band','leaves','table','out'):
         p.add_argument(k,type=Path)
     p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
+    p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
     p.add_argument('--early-down-rank',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)
