@@ -138,3 +138,24 @@ whole-request signed file and H2D changes. For branched requests, run
 the intact worker on the actual consumed IDs. Do not pool away branches
 or use this development panel to claim task accuracy. No new download,
 held-out opening, or timing promotion.
+
+### Why a local saving need not be a request saving
+
+With this fixed 24-layer top-eight layout, the same number of expert
+calls is made even if the IDs change. A W6 *parent* here means both
+projections of one selected expert. It costs 1,474,560 file bytes on
+a disk read and 1,277,952 H2D bytes when served from disk or RAM
+(zero parent H2D on a GPU hit). Other W8 suffixes have a fixed
+charge independent of ID and prior tier. Thus for either gap arm:
+
+```text
+change in expert file bytes = 1,474,560 × change in disk-served parent calls − 1,835,008
+change in expert H2D bytes  = 1,277,952 × change in uploaded parent calls    − 1,572,864
+```
+
+One net additional W6 parent still leaves a small saving; **two net
+additional parents reverse it** on that link. File and H2D need not
+have the same sign. This is an accounting identity for the measured
+layout and intervention, not an online method for predicting future
+router decisions. `scripts/summarize_granite_gap.py` checks both
+identities from the actual tier column and whole-request receipts.

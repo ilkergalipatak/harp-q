@@ -13,18 +13,30 @@ PROMPTS = "360a1c823ce923457190011b9ef7d599e80519c1e8a99290c6e8244d346ef7e8"
 REFERENCE = "18acd2b2b5b35d4dafd3b471038084a628775140db82a1df6386254a34831a8b"
 
 
-def freeze(old):
-    full = workload(old/"prompts-0.txt", PROMPTS, 5, positions=32, prompt_only=True)
-    return b"".join(full.splitlines(keepends=True)[2:4])
+def panel(pair):
+    if type(pair)!=int or pair not in range(8):
+        raise ValueError("unknown frozen development pair")
+    wave,offset=divmod(pair,4)
+    return (wave,2+2*offset,
+            (PROMPTS,"db923a556ba1823ac29a5eb93985d6ccfba978193e3781d5ca3e604a3125d3ec")[wave],
+            (REFERENCE,"139ab6443afa7d56255aecabaad943f0fec809c2a52e742eef3b2393cfd05f6b")[wave])
 
 
-def run(root, gn, study, exe_pin, arm):
+def freeze(old,pair=0):
+    wave,start,prompt_pin,_=panel(pair)
+    full = workload(old/f"prompts-{wave}.txt", prompt_pin, 5, positions=32, prompt_only=True)
+    return b"".join(full.splitlines(keepends=True)[start:start+2])
+
+
+def run(root, gn, base, exe_pin, arm, pair=0):
     old = gn/"context32-v1/self-feed-v1"
-    data = freeze(old)
-    if digest(old/"wide/w0/period.json") != REFERENCE:
+    wave,_,_,prior_pin=panel(pair)
+    study=base/f"pair{pair}" if pair else base
+    data = freeze(old,pair)
+    if digest(old/f"wide/w{wave}/period.json") != prior_pin:
         raise ValueError("wrong intact baseline")
-    exe = study/"build/native/cuda/harpq_granite_full"
-    period = study/"src/scripts/granite_native_period.py"
+    exe = base/"build/native/cuda/harpq_granite_full"
+    period = base/"src/scripts/granite_native_period.py"
     slots = gn/"small-cache-v1/maps/frequency2.slots"
     if digest(exe) != exe_pin or digest(slots) != "a9d97b6d478887148fd49f6c279df4dd9cd2b216b4c4e972680b0f427a39e7ae":
         raise ValueError("wrong worker or placement")
@@ -71,5 +83,6 @@ if __name__ == "__main__":
         p.add_argument(key,type=Path)
     p.add_argument("exe_pin")
     p.add_argument("arm",choices=("intact","early","late","matched-early","matched-late"))
+    p.add_argument("--pair",type=int,choices=range(8),default=0)
     a=p.parse_args()
-    run(a.root,a.gn,a.study,a.exe_pin,a.arm)
+    run(a.root,a.gn,a.study,a.exe_pin,a.arm,a.pair)

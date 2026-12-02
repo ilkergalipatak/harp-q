@@ -7,7 +7,7 @@ import numpy as np
 from audit_granite_native_cache import scope
 from audit_marian_bands import read, require
 from granite_native_period import digest, feed_history
-from run_granite_gap import freeze, GPU, REFERENCE
+from run_granite_gap import freeze, panel, GPU
 from harpq.granite_extent import check_ranges
 from harpq.granite_rtn_wire import projection_bill
 from harpq.mixtral_wsl import verify_admission
@@ -26,6 +26,13 @@ def first_diff(before, after):
     return next((i for i,(a,b) in enumerate(zip(before,after)) if a!=b), None)
 
 
+def common_prefix(intact, control, q):
+    """A healthy matched control must rejoin intact up to its first different input."""
+    end=first_diff(intact["inputs"][q],control["inputs"][q])
+    require(all(np.array_equal(control[k][q,:end].view("u1"),intact[k][q,:end].view("u1"))
+                for k in ("z","ids","tr")), "control differs on the common input prefix")
+
+
 def arrays(d, n, r):
     for name, key in (("scores.bin","scores"),("routes.bin","routes"),("io.txt","io")):
         require(digest(d/name)==r[key], "unsealed "+name)
@@ -35,20 +42,22 @@ def arrays(d, n, r):
     return z,ids,tr
 
 
-def intact_gate(study, old):
-    prior=read(old/"wide/w0/period.json", REFERENCE)
+def intact_gate(study, old, pair=0):
+    wave,start,_,prior_pin=panel(pair)
+    archived=old/f"wide/w{wave}"
+    prior=read(archived/"period.json", prior_pin)
     r=json.loads((study/"intact/period.json").read_bytes())
-    require(r["rc"]==0 and r["gap_arm"]=="intact" and r["inputs"]==prior["inputs"][2:4] and
-            r["prompt_sha"]==sha256(freeze(old)).hexdigest(), "intact history")
-    for new,previous in zip(arrays(study/"intact",2,r),arrays(old/"wide/w0",10,prior)):
-        require(np.array_equal(new.view("u1"),previous[2:4].view("u1")), "intact differs from frozen worker")
+    require(r["rc"]==0 and r["gap_arm"]=="intact" and r["inputs"]==prior["inputs"][start:start+2] and
+            r["prompt_sha"]==sha256(freeze(old,pair)).hexdigest(), "intact history")
+    for new,previous in zip(arrays(study/"intact",2,r),arrays(archived,10,prior)):
+        require(np.array_equal(new.view("u1"),previous[start:start+2].view("u1")), "intact differs from frozen worker")
 
 
 def rows(text):
     return np.array([list(map(int,row.split())) for row in text],dtype=np.int64)
 
 
-def worker(study, old, arm, slots, exe):
+def worker(study, old, arm, slots, exe, pair=0):
     d=study/arm
     adm=json.loads((study/(arm+"-admission.json")).read_bytes())
     require(adm["gpu"]==GPU and adm["exe"]==exe, "wrong GPU/worker")
@@ -60,7 +69,7 @@ def worker(study, old, arm, slots, exe):
     ordered=np.sort(ids,axis=-1)
     require(np.isfinite(z).all() and ordered.min()>=0 and ordered.max()<32 and
             (np.diff(ordered,axis=-1)>0).all(), "nonfinite or invalid routes")
-    prompt=freeze(old)
+    prompt=freeze(old,pair)
     history=("\n".join(r["inputs"])+"\n").encode()
     require(sha256(history).hexdigest()==r["history_sha"] and
             np.array_equal(rows(r["inputs"])[:,:16],rows(prompt.splitlines())), "unsealed inputs")
@@ -118,12 +127,13 @@ def compare(arm, control, q):
                 delta_guest_read_bytes=(arm["guest"][q]-control["guest"][q]).tolist())
 
 
-def audit(study, old, slots_path, exe):
-    intact_gate(study,old)
+def audit(study, old, slots_path, exe, pair=0):
+    _,start,_,prior_pin=panel(pair)
+    intact_gate(study,old,pair)
     slots=slots_path.read_bytes()
     require(sha256(slots).hexdigest()=="a9d97b6d478887148fd49f6c279df4dd9cd2b216b4c4e972680b0f427a39e7ae",
             "wrong wide placement")
-    workers={arm:worker(study,old,arm,slots,exe) for arm in ("intact","early","late")}
+    workers={arm:worker(study,old,arm,slots,exe,pair) for arm in ("intact","early","late")}
     intact=workers["intact"]
     reports={}
     for arm,layer in (("early",0),("late",23)):
@@ -134,12 +144,10 @@ def audit(study, old, slots_path, exe):
         control=intact
         if not np.array_equal(w["inputs"],intact["inputs"]):
             name="matched-"+arm
-            control=workers[name]=worker(study,old,name,slots,exe)
+            control=workers[name]=worker(study,old,name,slots,exe,pair)
         require(np.array_equal(w["inputs"],control["inputs"]), "no exact same-input reference")
         for q in range(2):
-            if np.array_equal(intact["inputs"][q],control["inputs"][q]):
-                require(all(np.array_equal(control[k][q].view("u1"),intact[k][q].view("u1"))
-                            for k in ("z","ids","tr")), "control did not reproduce unbranched request")
+            common_prefix(intact,control,q)
         cases=[]
         for q in range(2):
             raw=w["tr"][q,17:19,layer]
@@ -157,7 +165,7 @@ def audit(study, old, slots_path, exe):
             and len({v["supervisor"] for v in values})==1
             and all(0<a<b for a,b in times) and all(x[1]<=y[0] for x,y in zip(times,times[1:])),
             "reused or overlapping scopes, reboot, or supervisor change")
-    return dict(schema="granite-live-gap-1",exe=exe,reference=REFERENCE,old_rows=[2,3],
+    return dict(schema="granite-live-gap-1",exe=exe,reference=prior_pin,old_rows=[start,start+1],
                 workers={k:{**{key:w[key] for key in ("period","host_peak","peak")},
                             "expert_file_h2d":w["bill"].sum(axis=1).tolist(),
                             "guest_read_bytes":w["guest"].sum(axis=1).tolist()} for k,w in workers.items()},
@@ -168,5 +176,6 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for key in ("study","old","slots"):p.add_argument(key,type=Path)
     p.add_argument("exe_sha")
+    p.add_argument("--pair",type=int,choices=range(8),default=0)
     args=p.parse_args()
-    print(json.dumps(audit(args.study,args.old,args.slots,args.exe_sha),sort_keys=True,allow_nan=False))
+    print(json.dumps(audit(args.study,args.old,args.slots,args.exe_sha,args.pair),sort_keys=True,allow_nan=False))
