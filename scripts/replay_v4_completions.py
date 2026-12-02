@@ -19,12 +19,11 @@ from harpq.conditional_up import VBANK
 from harpq.integrity import sha256_file
 from harpq.mc1_band_uring import Ring
 from harpq.mistral_packing import native_checksum
-from harpq.v4_completion_replay import check_role
+from harpq.v4_completion_replay import check_role,BUILD
 from harpq.v4_frame_store import FrameStore,PAYLOAD
 from harpq.v4_prefix import BOOK,HEAD,frame,column_body
 from v4_live_auth import Auth
 
-BUILD='32eb760b30458e30ce9f21513ecafedcb26922a3fb51fbbcc7ccb7fc2627ed86'
 MODES=('stock','barrier','ready')
 
 

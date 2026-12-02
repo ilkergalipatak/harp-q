@@ -1,5 +1,15 @@
 """Compare disjoint, full-role service clocks; never call these model token clocks."""
 from .channel_bands import LEAF
+BUILD='32eb760b30458e30ce9f21513ecafedcb26922a3fb51fbbcc7ccb7fc2627ed86'
+
+class Ticket:
+    def __init__(self,identity,rc):
+        if rc not in (0,1):raise ValueError('invalid native proof result')
+        self.identity=identity;self.rc=rc
+    def consume(self,identity):
+        original,self.identity=self.identity,None
+        if original is None or original!=identity:raise ValueError('crossed or reused completion proof')
+        return self.rc
 
 def check_role(req,bill,actual,witness,mode):
     submit,peak,sq,wait,cq,size=bill

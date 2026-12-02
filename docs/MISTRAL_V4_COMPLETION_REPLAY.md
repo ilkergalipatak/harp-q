@@ -22,3 +22,19 @@ Require at least 10% lower mean AND p95 vs BOTH controls per row/order,
 nonzero witnessed early starts in every ready run, equal bytes/ranges and
 successful corruption/ancestor fixtures before live integration. If it
 fails, do not alter the serving path or assign a GPU speedup.
+
+### Conditional live gate (registered after the storage pass, before GPU clocks)
+
+All four paired storage comparisons passed. Integrate behind an explicit
+research flag. The ring's attestation covers one role, the returned slab,
+its exact frame indices and immutable catalog pins. Consume once; a failed
+proof must still use the serial longest-valid-prefix decoder. Repeat the
+fault fixtures at this boundary before timing. No change to model arithmetic,
+cache admission/placement, OpenMP settings, pinned pools or GPU workspace.
+In fresh WSL GPU 0 scopes, row 16 stock/ready, row 48 ready/stock, then
+repeat both in reverse order. Use all 64 tokens, score positions 16–63.
+Require every score file bit-identical to its historical original, equal
+trace/range hashes and counts, warm guest bytes, parent & child transfers,
+4 GiB no swap, original CUDA cap, and ≥5% lower uninstrumented mean AND
+p95 in **all four** pairs. Report all comparisons (even a tail failure).
+Never add a storage replay saving to measured model time.
