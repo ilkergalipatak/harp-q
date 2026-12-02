@@ -1,7 +1,24 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [materialized exact-weight twin and live Mistral budget clocks](MISTRAL_STATIC_LANE_TWIN.md).
+Latest: [Mistral cache admission on first use](MISTRAL_FIRST_USE_ADMISSION.md).
+Two guarded GPU-0 panels passed the same short-request time/p95 gate
+against the exact-weight streamed twin. Repeat: −29.45% request, −19.79%
+p95, 4/4. Four timing-new prompts: −19.50% / −13.64%, 3/4. HARP reads
+14,574 MiB per request (−798 vs bulk HARP), twin 15,624. Actual 0 →
+210 → 0 MiB packed cache, common graph still ~13 GiB resident. All 162
+cross-arm score and KV pairs verified, including the constant-high control.
+Constant-high also favored HARP, at equal bytes; do not attribute the
+whole relative advantage to adaptation. Not an external serving win.
+Actual mixed KV on 64 calibration histories / 576 targets: PPL 19.58172
+vs native Q4 19.28420 (+1.543%, one-sided 95% upper +2.883%): failed +1%.
+Better than static three-bit 19.91562 (upper −0.065%). Seventy-two
+eight-history logit/KV digest pairs and all 576 losses exact vs twin.
+Next: separate inherited low-history KV from current high weights on the
+same input. Do not reopen spent confirmation or generalize across families.
+WSL `paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/`. No downloads.
+
+Prior: [materialized exact-weight twin and live Mistral budget clocks](MISTRAL_STATIC_LANE_TWIN.md).
 Fixed 210 MiB: HARP 1,446.15 vs twin 1,426.33 ms/token; both read 1,596
 MiB and give identical scores; neither cleared the 5% gate. Live low →
 high → low in one request: HARP median total **15.813 vs 21.184 s**
