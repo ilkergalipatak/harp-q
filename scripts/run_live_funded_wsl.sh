@@ -10,6 +10,10 @@ pack="$r/mistral-anchor.XdKuDc/packs";crc="$r/e6-clock.lqHZpI/libharpq_clock.so"
 index="$r/qlayer.cxf0UF/rows.sha";att="$r/qcompact.V3blrA/build/native/cuda/libharpq_anchor_fused.so"
 b1="$b/native/native/cuda/libharpq_w2_first.so";kernel="$d/native/native/cuda/libharpq_funded_live.so"
 pin=2cc5f30c2160320c46503dfaaf17386008a795b32b36cb0337821a531307dc03
+if [[ ${6:-original} == wide || ${6:-original} == proof ]]; then
+    kernel="$d/native/native/cuda/libharpq_wide_live.so"
+    pin=f4446ae331dc359ca7971343829c4e18bf76d39975a4e41d127c4e70dad51e63
+fi
 mkdir -m700 "$out" "$out/tmp"
 export PYTHONPATH="$s/src:$s/scripts" PYTHONDONTWRITEBYTECODE=1 TMPDIR="$out/tmp"
 export CUDA_VISIBLE_DEVICES=GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8 CUBLAS_WORKSPACE_CONFIG=:4096:8
@@ -28,5 +32,6 @@ fs+=(--bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/ha
 args=("$d/prompt-$row.i64" "$pack" "$virt" "$a/fit/manifest.json" "$l/bank" "$l/fit" "$b/side"
       "$shared" "$index" "$crc" "$att" "$b1" "$kernel" "$out" "$pin" "$row" "$gib")
 case "${6:-original}" in original);; clock) args+=(--clock);; plain) args+=(--new-tokens 12);;
-    ahead) args+=(--new-tokens 12 --down-ahead);; *) exit 2;; esac
+    ahead) args+=(--new-tokens 12 --down-ahead);; wide) args+=(--new-tokens 12 --wide);;
+    proof) args+=(--new-tokens 12 --wide --proof);; *) exit 2;; esac
 systemd-run --user --quiet --scope -p MemoryMax="${gib}G" -p MemorySwapMax=0 -- bwrap "${fs[@]}" --chdir "$s" -- "$py" -u scripts/live_funded_mistral.py "${args[@]}"

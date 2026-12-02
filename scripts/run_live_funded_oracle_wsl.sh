@@ -15,4 +15,4 @@ files=("$s" "$r/lib" "$r/model-venv" "$crc" "$shared" "$history" "$pack/manifest
 fs=(--ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" --tmpfs /mnt/c --unshare-net)
 for f in "${files[@]}";do fs+=(--ro-bind "$f" "$f");done
 fs+=(--bind "$out" "$out" --bind "$HOME/.cache/harpq-gpu-locks" "$HOME/.cache/harpq-gpu-locks")
-systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 -- bwrap "${fs[@]}" --chdir "$s" -- "$py" -u scripts/oracle_live_funded.py "$history" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank" "$pin"
+systemd-run --user --quiet --scope -p MemoryMax=4G -p MemorySwapMax=0 -- bwrap "${fs[@]}" --chdir "$s" -- "$py" -u scripts/oracle_live_funded.py "$history" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank" "$pin" --arm "${5:-w6-23}"

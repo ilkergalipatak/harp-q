@@ -8,6 +8,11 @@ namespace {
 using byte = unsigned char;
 constexpr int up1=32+34*4096, tile1=32+34*128, tail=34*128;
 constexpr int cell=up1+32*(tile1+2*tail);
+#ifdef HARPQ_WIDE
+constexpr int slab=30*(cell-32*tail)+2*32*tail;
+#else
+constexpr int slab=23*cell;
+#endif
 __device__ float h(const byte* p,int i){return __half2float(reinterpret_cast<const __half*>(p)[i]);}
 __device__ int digit(const byte* p,int i){return (p[i/4]>>(2*(i%4)))&3;}
 template<bool Down>
@@ -20,7 +25,11 @@ __device__ float weight(const byte* base,const byte* children,const short* slots
     const float a=h(b,g), high=h(b+2*c,g);
     int slot=slots[Down?col/128:stripe];
     if(slot<0)return (q&2?-1.f:1.f)*(q&1?high:a);
+#ifdef HARPQ_WIDE
+    const byte* chunk=children+slot*(cell-32*tail)+min(slot,2)*32*tail;
+#else
     const byte* chunk=children+slot*cell;
+#endif
     const byte* p=Down?chunk+up1+stripe*tile1:chunk;
     constexpr int width=Down?128:4096;
     int at=Down?sub*128+col%128:flat;
@@ -31,6 +40,9 @@ __device__ float weight(const byte* base,const byte* children,const short* slots
     if constexpr(Down){
         const byte* t=chunk+up1+32*tile1+stripe*tail;
         v=__fadd_rn(v,h(t,sub)*(digit(t+256,at)-1));
+#ifdef HARPQ_WIDE
+        if(slot>=2)return v;
+#endif
         t+=32*tail;
         v=__fadd_rn(v,h(t,sub)*(digit(t+256,at)-1));
     }
@@ -67,7 +79,7 @@ __global__ void project(const byte* b,const byte* child,const short* slots,const
 }
 extern "C" int hq_funded_project(const byte* b,size_t nb,const byte* ch,size_t nc,const short* slots,
                                  const byte* ex,const float* x,float* y,int down,cudaStream_t s){
-    if(!b||!ch||!slots||!ex||!x||!y||(down!=0&&down!=1)||nc!=23ull*cell||
+    if(!b||!ch||!slots||!ex||!x||!y||(down!=0&&down!=1)||nc!=slab||
        nb!=36ull*4096*112 || (reinterpret_cast<uintptr_t>(b)|reinterpret_cast<uintptr_t>(ch)|
        reinterpret_cast<uintptr_t>(ex)|reinterpret_cast<uintptr_t>(x)|reinterpret_cast<uintptr_t>(y))%4||
        reinterpret_cast<uintptr_t>(slots)%2)return int(cudaErrorInvalidValue);

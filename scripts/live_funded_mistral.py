@@ -37,6 +37,10 @@ CELL = length(4096,'t1') + 32*sum(length(128,t) for t in ('t1','t2','t3'))
 
 class Live(DirectEngine):
     direct=staticmethod(direct)
+    capacity=23*CELL
+
+    def select(self,power):
+        return power.argsort(descending=True,stable=True)[:23].sort().values.tolist()
 
     def setup(self,a,cat,crc):
         self.cat,self.a,self.crc=cat,a,crc
@@ -45,7 +49,7 @@ class Live(DirectEngine):
         self.project=self.dll.hq_funded_project
         self.project.argtypes=[ct.c_void_p,ct.c_size_t,ct.c_void_p,ct.c_size_t,*([ct.c_void_p]*4),ct.c_int,ct.c_void_p]
         self.project.restype=ct.c_int
-        self.stage=torch.empty(23*CELL,dtype=torch.uint8,pin_memory=True)
+        self.stage=torch.empty(self.capacity,dtype=torch.uint8,pin_memory=True)
         self.child=torch.empty_like(self.stage,device='cuda')
         self.slot=torch.empty(112,dtype=torch.int16,device='cuda')
         self.maps=[];self.ex=[];self.route=[];self.cold=[0,0];self.host_stage=self.stage.numpy()
@@ -113,13 +117,14 @@ class Live(DirectEngine):
         if n.endswith('up_proj'):
             y=self.b1(buf,x,r,c,'t',1)
             power=(self.gate*y).reshape(112,128).double().square().sum(-1)
-            ids=power.argsort(descending=True,stable=True)[:23].sort().values.tolist()
+            ids=self.select(power)
             self.request(i,n,ids,x,prefix);self.dot(buf,i,x,y,False);return y.index_select(-1,inv)
         y=x.new_empty(1,1,r);self.dot(buf,i,x.index_select(-1,p),y,True);return y
 
 
 @torch.inference_mode()
 def run(a):
+    if a.proof and not a.wide:raise ValueError('proof receipts require a wide layout')
     if Path('/mnt/c/Users').exists() or not Path(wsl.WINDOWS_SMI).is_file():
         raise RuntimeError('invalid Windows-drive isolation or GPU admission tool missing')
     cg=cgroup(a.gib);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
@@ -139,9 +144,12 @@ def run(a):
     costs={n:(cost(meta[n],'t',d) if n in meta else sizes(ix[n],d)) for n,d in plan.items()}
     gc,hc,cap=admission_limits(a.gib);torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
     crc=native_checksum(a.crc);engine=Live
+    if a.wide:
+        from wide_funded_engine import wide
+        engine=wide(engine)
     if a.down_ahead:
         from funded_down_ahead import down_ahead
-        engine=down_ahead(Live)
+        engine=down_ahead(engine)
     def reader(*_,**kw):
         obj=Mixed(a.pack,ix,a.bank,meta,'t',crc)
         if a.down_ahead:
@@ -149,7 +157,7 @@ def run(a):
             obj.max_payload,obj.half=paired_staging(obj.max_payload,112*length(4096,'g0'),8<<20)
         return obj
     e=engine(a.pack,ix,a.att,crc,reader_type=reader)
-    e.setup(a,cat,crc);scratch=23*CELL+224+32*1536
+    e.setup(a,cat,crc);scratch=e.capacity+224+32*1536
     e.plan=plan;e.slots=placement(costs,gc-(8<<20)-DEVICE_MAP_BYTES-scratch,hc-(8<<20)-HOST_MAP_BYTES-scratch)
     for tier,dev in [('gpu','cuda'),('ram','cpu')]:
         e.pools[tier]=torch.empty(sum(z[2] for z in e.slots.values() if z[0]==tier),dtype=torch.uint8,device=dev)
@@ -189,7 +197,8 @@ def run(a):
              reserved=torch.cuda.max_memory_reserved(),cap=cap,cache_bytes={k:v.numel() for k,v in e.pools.items()},
              setup_ns=ready-start,cold=e.cold,shared_bytes=[shared_host,shared_gpu],embedding=rows.bytes,steps=steps,routes=routes,
              tokens=consumed,generated=generated,output=sha256_file(f),profiles=profiles,
-             mode='ahead' if a.down_ahead else 'clock' if a.clock else 'plain',staging=e.device.numel()))
+             mode='proof' if a.proof else 'ahead' if a.down_ahead else 'clock' if a.clock else 'plain',arm='wide30' if a.wide else 'w6-23',
+             staging=e.device.numel()))
     finally:rows.close();e.close()
 
 
@@ -198,5 +207,6 @@ if __name__=='__main__':
     for n in ('prompt','pack','bank','fit','joint','maps','side','shared','rowindex','crc','att','b1','kernel','out'):p.add_argument(n,type=Path)
     p.add_argument('kernel_pin');p.add_argument('row',type=int,choices=PROMPTS);p.add_argument('gib',type=int,choices=(2,4))
     mode=p.add_mutually_exclusive_group();mode.add_argument('--clock',action='store_true');mode.add_argument('--down-ahead',action='store_true')
+    p.add_argument('--wide',action='store_true');mode.add_argument('--proof',action='store_true')
     p.add_argument('--new-tokens',type=int,choices=(4,12),default=4);a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

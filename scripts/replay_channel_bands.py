@@ -20,15 +20,23 @@ from native_w2_first import SIDE
 from qgroup_study import CRC,GPU
 from score_w2_first import expand
 
+class DirectGeometryError(ValueError):
+    """File exists but does not contain the promised immutable extent."""
+
+
+class ShortExtentError(IOError):
+    """A read of an optional extent did not return its full prefix."""
+
+
 def direct(p,off,z,total,*,counter=read_bytes):
     if min(z,total)<=0 or min(off,total-off-z)<0 or any(v%4096 for v in (off,z,total)):raise ValueError('unaligned range')
     fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECT)
     try:
         st=os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size!=total:raise ValueError('unexpected direct file')
+        if not stat.S_ISREG(st.st_mode) or st.st_size!=total:raise DirectGeometryError('unexpected direct file')
         with mmap.mmap(-1,z) as buf:
             before=counter()
-            if os.preadv(fd,[buf],off)!=z:raise IOError('short direct read')
+            if os.preadv(fd,[buf],off)!=z:raise ShortExtentError('short direct read')
             charged=counter()-before
             if charged<z:raise IOError('missing guest charge')
             return buf[:],charged
