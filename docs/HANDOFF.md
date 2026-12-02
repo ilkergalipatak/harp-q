@@ -1,7 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [equal-budget two-role placement and real packed layer reads](MISTRAL_ZERO_SUM_PAIRS.md).
+Latest: [Mistral language value per paid layer](MISTRAL_LAYER_PURCHASE_RANK.md).
+On 64 new WSL GPU-0 histories, 32 single-layer purchases were evaluated
+against both endpoints. Frozen top/bottom groups separated on held text,
+but rank correlation 0.407 missed 0.50. No combined eight-layer policy or
+serving change. On the held half full/base PPL 13.74265/15.04362 vs
+13.35034 external Q4. The separate ggml decode reproduced 192 window
+means to 1.34e-15. Next: test a recoverable Q4 endpoint on both gate/up
+roles. The byte preflight verified that 1,904/3,584 paired children fit
+the old payload read budget; it requires 420 MiB extra disk payload.
+Receipts remain in the WSL study; no new model family or download.
+
+Prior: [equal-budget two-role placement and real packed layer reads](MISTRAL_ZERO_SUM_PAIRS.md).
 Windows/WSL GPU 0, no downloads. Held SwiGLU error −18.67% vs one-high,
 but full A PPL 11.83886 vs 11.84262 one-high and 11.68322 external Q4.
 External paired upper +2.309% misses +1%. With no child file mounted,
