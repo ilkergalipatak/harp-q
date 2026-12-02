@@ -4,6 +4,13 @@ from .granite_rtn_wire import projection_bill
 from .granite_selected import _routes
 
 
+def expert_transfer(part, depth, prior):
+    """Extent-layout file/H2D charge; cache slots contain W6 parents only."""
+    if depth not in (3,4) or prior not in (0,1,2):raise ValueError('invalid cached expert receipt')
+    file,h2d=projection_bill(part,depth);base_file,base_h2d=projection_bill(part,3)
+    return file-base_file*(prior!=0),h2d-base_h2d*(prior==1)
+
+
 def counts(trace):
     x=_routes(trace)
     if x.ndim!=4 or min(x.shape[:3])<1:raise ValueError("expected window, time, layer, gate rank")

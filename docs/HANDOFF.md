@@ -8,11 +8,17 @@ eliminated the 470,155,264-byte duplicate admission scan with identical
 the historical default. Three 16-token prompts actually read 99.73–99.87%
 of optional down bodies; all 96 subsequent single-ID decode steps in the
 two development sessions read 50% each. This is a cold-sidecar result,
-not cold NVMe or a serving-throughput result. Next functional test:
-exercise missing-optional and corrupt-selected semantics during real
-width-one decode, with live GPU KV, before extending the opt-in to that
-path. Compare lower fallback on the same input to an independent multiply,
-and require no emitted token from a corrupt step.
+not cold NVMe or a serving-throughput result.
+
+The [live Mistral decode integrity test](MISTRAL_LIVE_DECODE_INTEGRITY.md)
+passed on two development prompts, ten fresh requests, WSL GPU 0 only.
+After a two-step down-sidecar gap, restoring layer 31 alone restored all
+scores; restoring layer 0 left all 32,000 scores different on the same
+inputs. Replaying just those two KV positions under healthy weights
+restored all scores on both histories. It cost 7.474 GB file / 8.094 GB
+H2D extra per request: keep it diagnostic. Damage produced no token
+from the affected step. Raw reports replayed on Mac; no policy default
+changed. WSL `live-decode-window-v1/{early-v1,row32-v1}`.
 
 The [Granite weight-scope and context study](GRANITE_Q6_WEIGHT_SCOPE.md)
 found that the same HARP policy beats an experts-only Q6 control on both
@@ -23,6 +29,13 @@ release. Standard Q6 is still a separate baseline. No new weights downloaded.
 Completing the same-engine factorial found the expert penalty fell by
 0.04411 / 0.03294 nat per target with eight prior IDs; both paired upper
 changes were below zero. Shared effects did not show this pattern.
+The [Granite replay traffic screen](GRANITE_LIVE_SUFFIX_GAP.md)
+verified both native self-fed memory envelopes: even free W6 parents
+leave a 24× full-replay suffix floor vs the local one-block gap saving.
+Next WSL physical target: an actual two-position layer-0 / layer-23
+MoE refinement deferral on two frozen prompts. Do not treat the traffic
+screen as evidence about MoE score recovery. Marian's selector gate
+remains closed; do not tune on either WMT panel.
 
 The [two-budget self-fed Mistral crossover](MISTRAL_RANK_BUDGET.md)
 passed: two development prompts × two real no-swap host caps. Q and E
