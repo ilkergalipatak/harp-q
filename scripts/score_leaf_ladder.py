@@ -17,15 +17,19 @@ def ladder(a):
     class E(variant(a,('w6-23',))):
         def __init__(self):
             super().__init__();self.routes={k:{} for k in ARMS}
+        def policy(self,arm):
+            return 'wide30' if arm=='hybrid30' else arm
+        def cheap(self,w,arm):
+            return w['lo']
         def linear(self,n,x,arm):
             if arm=='w6-23':return super().linear(n,x,arm)
-            policy='wide30' if arm=='hybrid30' else arm
+            policy=self.policy(arm)
             w=self.weights[n];ks=counts(policy)
             if '.self_attn.' in n:return linear(x,w[3])
             if n.endswith('gate_proj'):
                 y=linear(x,w['diag']);self.gate=silu(y);self.routes[arm][n]='diag';return y
             if n.endswith('up_proj'):
-                cheap=linear(x,w['lo']);perm=self.orders['coact']
+                cheap=linear(x,self.cheap(w,arm));perm=self.orders['coact']
                 energy=(cheap*self.gate).index_select(-1,perm).reshape(*x.shape[:2],112,128).double().square().sum(-1)
                 rank=energy.argsort(dim=-1,descending=True,stable=True)
                 self.masks={}
@@ -44,11 +48,11 @@ def ladder(a):
                 self.routes[arm][n]=list(ks);return y
             # Disjoint depth masks so a group buys one endpoint, not two residuals
             # twice. Exact coordinates have identical values in all endpoints.
-            y=linear(x,w['lo'])
+            low=self.cheap(w,arm);y=linear(x,low)
             for k,deeper,key in zip(ks[1:],(*ks[2:],0),('mid4','mid6','hi'),strict=True):
                 if k<=deeper:continue
                 mask=self.masks[k] if not deeper else self.masks[k]&~self.masks[deeper]
-                y+=linear(x*mask,w[key]-w['lo'])
+                y+=linear(x*mask,w[key]-low)
             i=int(n.split('.')[2]);self.witness[f'L{i:02d}_{arm}_down']=y[0,16].cpu().numpy().copy()
             self.routes[arm][n]='paired-'+arm;return y
     return E

@@ -73,10 +73,11 @@ class Layer:
 
 
 @torch.inference_mode()
-def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT):
+def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT,input_rows=64):
     cg=cgroup(4);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
     torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
-    ids=np.frombuffer(bound_bytes(a.inputs,input_pin,32768),'<i8').reshape(64,64)
+    if input_rows not in (16,64):raise ValueError('unknown scoring panel size')
+    ids=np.frombuffer(bound_bytes(a.inputs,input_pin,input_rows*64*8),'<i8').reshape(input_rows,64)
     ix=read(a.pack/'manifest.json',MANIFEST)['matrices'];doc=read(a.fit,a.pin,3<<20)
     if ((doc['manifest']!=MANIFEST if catalog_check is None else not catalog_check(doc))
             or set(doc['matrices'])!=set(NAMES) or sha256_file(a.lib)!=CRC):raise ValueError('source identity')
@@ -97,7 +98,7 @@ def run(a,engine_type=Layer,arms=ARMS,catalog_check=None,*,input_pin=INPUT):
     pins={}
     for arm,h in hidden.items():
         known=[];last=[];lz=[];top=[]
-        for j in range(0,64,2):
+        for j in range(0,input_rows,2):
             y=net.lm_head(norm(h[j:j+2]));z=y.double().logsumexp(-1).cpu().numpy()
             raw=y.cpu().numpy()
             v=raw.astype('f8');mx=v.max(-1);independent=mx+np.log(np.exp(v-mx[:,:,None]).sum(-1))
