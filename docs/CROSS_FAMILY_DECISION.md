@@ -1,5 +1,15 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Ağırlık hatası azalırken Mistral dil kaybı artabildi.** [İki durumlu
+W2 deneyi](MISTRAL_W2_TRELLIS.md): aynı hız/bellek iddiası olmadan,
+aynı paket boyunda 32 katmanın tümünde iki dalın W2 ağırlık hatası
+yaklaşık %6,1 azaldı. Fakat kalibrasyon A'da V4 12,028 iken yeni kod
+12,096 PPL verdi (Q4_K_M 11,683). Yalnız up 11,920, yalnız down 12,225;
+up kazanımı da doğrulama eşiğini geçmedi. [Ayrı seçim deneyi](MISTRAL_REFINEMENT_REGRET.md)
+düzeltmeleri önceden görmenin yalnız %0,27 fark yarattığını gösterdi.
+Yeni E paneli puanlanmadı. Down dalındaki farkı gerçek aktivasyonlarda
+ölçmeden Marian/Granite'e veya yayına geçilmiyor.
+
 **Aynı 422.051.840 ek baytta daha ince paketler Mistral kalite eşiğini
 geçmedi.** İki yeni 64 metinlik panelde sınadık. Panel C’de bağımsız
 up/down seçimi önceki yoldan ortalama %0,33 daha iyi; panel D’de

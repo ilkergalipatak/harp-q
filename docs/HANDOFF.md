@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [split up/down purchases](MISTRAL_SPLIT_PURCHASE.md) and
+Latest: [privileged purchase diagnostic](MISTRAL_REFINEMENT_REGRET.md) and
+[two-state W2 codec](MISTRAL_W2_TRELLIS.md), guest directory
+`mistral-refinement-regret-v1`. Same 422,051,840 applied optional bytes,
+no new model/data. On train calibration A, privileged up/down bought only
+−0.271% PPL vs cheap (upper +0.255%). New W2 reduced sampled weight SSE
+~6.1% in both roles across 32/32 layers. Full causal cheap-router PPL:
+V4 12.028, two-state 12.096, Q4_K_M 11.683. Crossed: only-up 11.920
+(upper +0.068% vs V4), only-down 12.225. Keep V4. E exists, unscored;
+no new speed, family or publication claims. Next: matched-input down
+projection error and active/inactive cross-term against BF16, before
+fitting any new base. [Evidence](evidence/mistral-regret-trellis.sha256).
+
+Prior: [split up/down purchases](MISTRAL_SPLIT_PURCHASE.md) and
 [32-channel physical purchases](MISTRAL_SUBBAND32.md), guest root
 `mistral-split-purchase-v1` (prior `mistral-conditional-up-v1`).
 Two new disjoint 64-window train panels, no downloads. C: coarse split

@@ -4,6 +4,18 @@ This log records decisions that affect the research contract or on-disk compatib
 means the Mac reference follows the decision; it does not imply the Linux implementation or paper
 claim has been validated.
 
+## D-061 — Bind the W2 trellis to the descriptor, not to the file extension
+
+HQTCBANK1 keeps the V4 envelope and prices, but its 4 KiB dictionary
+page starts with HQTCBK01. Its distinct SHA-256 is in every frame and
+the catalog. Reset the 1-bit state at each 64-weight scale group; a
+missing band never changes the decode state in a different band. Never
+attach original V4 residuals to a two-state parent. This is an opt-in
+research decoder, not a public pack-version change. The [crossed language
+test](MISTRAL_W2_TRELLIS.md) did not justify deploying it despite favorable
+weight SSE. Adding [privileged selector information](MISTRAL_REFINEMENT_REGRET.md)
+did not pass the predictor gate either.
+
 ## D-060 — Keep role dependencies independent and price the actual frames
 
 The V4 up refinement and first down refinement require their **own**
