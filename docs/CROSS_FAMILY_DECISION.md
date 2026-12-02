@@ -1,5 +1,14 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Mistral'da kaliteyi geniş kapsama yaklaştırıyor; aynı bayta sığdırma
+sorunu açık.** [İki yeni panel ve kapsam deneyi](MISTRAL_CONDITIONAL_UP.md):
+ilk 64 metinde V4 skalerden %2,68 daha düşük perplexity verdi. Sonraki
+64 metinde ortalama fark −%1,09 olsa da güven üst sınırı +%0,57:
+bağımsız tekrar eşiği geçilmedi. Q4_K_M 12,398; V4/30 13,313;
+112 grubun en derin yolu 12,442 fakat 422 MB yerine 2,055 GB **mantıksal**
+ek paket istiyor. Hız ölçülmedi. Ek sözlüğü almıyoruz; aynı bütçede
+hangi up/down paketinin daha çok işe yaradığını ayırmadan aile terfisi yok.
+
 **Aynı bayt bütçesinde 2 bitlik temel iyileşti; dil kalitesi kararı değişmedi.**
 [Mistral vektör deneyi](MISTRAL_VECTOR_PREFIX.md): 768 kalibrasyon hedefinde
 perplexity 14,605 → 14,462. İkinci sekiz metnin yalnız dördü iyileşti;

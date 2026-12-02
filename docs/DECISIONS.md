@@ -4,6 +4,16 @@ This log records decisions that affect the research contract or on-disk compatib
 means the Mac reference follows the decision; it does not imply the Linux implementation or paper
 claim has been validated.
 
+## D-059 — Bind the experimental conditional-up book, do not deploy it
+
+HQCU0001 is a weight-only calibration oracle tied to the original V4
+dictionary and immutable physical bank digest, with its own size, padding,
+CRC32C and SHA-256. It never reinterprets a scalar frame or silently
+changes the V4 default. The [full-model comparison](MISTRAL_CONDITIONAL_UP.md)
+did not justify the extra 528,384 bytes; no conditional bank was promoted.
+Benchmark admission continues to use the observed peak, not just a
+configured memory.max; a completed job can still be inadmissible.
+
 ## D-058 — Isolate the Mistral vector prefix from deployed scalar formats
 
 Status: experimental, not promoted. HQV40001 is a four-weight vector

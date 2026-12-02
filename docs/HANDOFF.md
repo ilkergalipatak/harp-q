@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [W2 midpoint refit](MISTRAL_MIDPOINT_BASE.md) and
+Latest: [two fresh Mistral calibration panels and a coverage ablation](MISTRAL_CONDITIONAL_UP.md),
+WSL `mistral-conditional-up-v1`. The conditional up table reduced held
+weight SSE 13% overall (all 32 layers improved) but is not justified by language. Plain
+V4/30 improved mean PPL over scalar on both 64-window panels; its
+independent paired upper on panel B was +0.57%, not a confirmed internal
+win. External B: V4 13.313 vs Q4_K_M 12.398. Full coverage 12.442 but
+4.87× the logical optional bytes, upper relative PPL +1.40% (goal ≤+1%).
+No new weights, reserve, speed or family claims. Next: separate up vs
+down coverage and retest at 92 paid leaves. [Hashes](evidence/mistral-conditional-up.sha256).
+
+Prior: [W2 midpoint refit](MISTRAL_MIDPOINT_BASE.md) and
 [four-weight vector prefixes](MISTRAL_VECTOR_PREFIX.md), guest roots
 `mistral-midpoint-base-v1` and `mistral-v4-prefix-v1`.
 Uniform scalar and role-restricted scalar updates failed confirmation.
