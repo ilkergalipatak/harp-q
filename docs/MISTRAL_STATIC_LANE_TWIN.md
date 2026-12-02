@@ -1,6 +1,6 @@
 # Can the fixed policy be replicated by a static mixed Mistral?
 
-Frozen comparator, not a performance result. The 210 MiB HARP candidate
+Original frozen comparator design. Results follow below. The 210 MiB HARP candidate
 retains terminals on even layers for the entire request. It does not
 change quality with the token. On this schedule a static model can choose
 *the identical gate and up matrices*. This control matters even if HARP
@@ -44,3 +44,75 @@ Then test a varying budget or demand *only if defined prospectively*. At
 fixed quality, cache and histories, a static twin winning is evidence
 against attributing a latency benefit to the progressive format. It does
 not test the separate ability to change precision without another model.
+
+## Fixed 210 MiB clock: no HARP advantage over the exact-weight twin
+
+Completed on physical RTX 4090 GPU 0, driver 610.88, Windows/WSL2 ext4,
+PyTorch 2.7.1+cu126, Triton 3.3.1, deterministic FP32, TF32 disabled.
+Batch one, 16 input tokens then eight teacher-forced decode steps.
+AB/BA isolated processes, one unmeasured request per scope, four matched
+A histories / 32 measured decode observations per arm. Same 4 GiB/no-swap
+host scope and 16 GiB PyTorch allocator cap. Pack and cache bytes below are
+gate/up only. Both arms also keep 13,934,542,848 B of common tensors on GPU;
+this is not a near-zero-total-VRAM result.
+
+| Fixed policy, same weights | Paired HARP | Static mixed twin |
+|---|---:|---:|
+| Ready first token median, ms | 1,554.76 | 1,506.71 |
+| Median decode, ms/token | 1,446.15 | 1,426.33 |
+| Decode p95, ms | 1,491.31 | 1,475.83 |
+| Actual guest read per forward, MiB / calls | 1,596 / 448 | 1,596 / 398 |
+| Cold cache admission, MiB / calls | 1,008 / 672 | 210 / 50 |
+| Admission time in two fresh scopes, ms | 944 / 929 | 196 / 187 |
+| Process model-open to first argmax, s | 20.24 / 20.36 | 18.71 / 18.79 |
+| Peak reserved GPU / guest host bytes | 14,740,881,408 / 1,078,390,784 | 14,745,075,712 / 1,082,322,944 |
+
+HARP medians on prompts 0–3: 1,460.616 / 1,453.468 / 1,432.011 /
+1,427.152 ms. Twin: 1,431.973 / 1,428.392 / 1,431.996 / 1,424.074.
+**HARP − twin:** +1.39% median, +1.05% p95, +3.19% ready first
+token; 0/4 prompt wins. The twin was nominally faster on 4/4, but its
+1.37% median reduction also **missed** the >5% effect size. Neither
+passes; this is not a statistical test of equivalence. The prior win over
+uniform Q4 cannot be interpreted as a speed advantage over *all* static
+formats. Its paired I/O gain vs the separate HARP layout remains valid.
+
+The 1,806 MiB twin was materialized and every selected source stripe was
+authenticated, including both odd-layer components. Both implementations
+match the same independent matrix oracle (128 checks); all 54 full-vocab
+score vectors matched bitwise and the largest archived-score error was
+0.0000210. A separate 2,253,774,848-byte common-weight pack excludes every
+gate/up tensor; the original GGUF is not opened even at startup. The WSL
+Python file-open guards witnessed only the appropriate projection pack
+alongside the common pack; these are application-level checks, not device
+telemetry. All 227 common tensors passed the original dual-decoder and
+content checks. The change of common-weight startup source means cold
+times should only be compared **within** this study.
+
+## Next gate: can the twin also change precision?
+
+Do not force the static comparator to load a second model on a budget
+change. Before timing transitions, test a cheaper alternative: on even
+layers extract the native Q4 digit from the *same* compact twin group;
+preserve it on the learned protected channels and use `(digit & 14)+0.5`
+on the remaining channels, with the original Q4 scale/minimum. Odd layers
+already store the learned middle. Require all 64 device matrix hashes to
+equal the independent all-middle oracle. This identity gate is **not**
+a zero-cache clock. If it passes, compare both paths across one live
+0 → 210 → 0 MiB budget trace. Batch one, prefill 16 at low precision,
+decode steps 1–2 low, 3–6 high, 7–8 low. Keep the same growing KV history;
+charge actual cache admission, evictions and each transfer at its step.
+Do not substitute scores from an independently restarted high/low graph
+for a mixed-history reference, or infer quality from matched argmax alone.
+
+For the live trace, both processes must start with zero packed projection
+cache (not a logical quota on a prefilled allocation). Admit at step 3
+and release at step 7 inside the stopwatch; synchronize and allow the
+allocator to return unoccupied blocks. The previous GPU KV tensors must
+survive both transitions. Fresh AB/BA processes, row 4 warmup and the
+same four matched A requests. Primary: median full nine-forward request
+time from the sum of charged intervals, excluding score auditing; require
+>5% lower, >=3/4 matched request wins and non-worse pooled decode p95.
+Report both directions and signed differences. Distinguish physical
+guest reads, packed cache and allocator peaks. Separately check the
+mixed-history logits against each other at all steps; archived static
+sequence scores are not an oracle once histories diverge.

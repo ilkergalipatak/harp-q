@@ -24,6 +24,8 @@ def write(name, obj):
 
 
 def reference(arm):
+    if arm == "twin":
+        arm = "resident"
     root, pin = {
         "resident": (env("RT")/"quality", "77323a882a4c1246ca8559fb23d759fa86bd37081d3edfafa2a84ad26eb3f640"),
         "three": (env("S")/"quality", "7fe2985a704f324d1a878b5d8a832f42cf72b406cca11f4bdfc60c3db7a79670"),
@@ -131,7 +133,7 @@ def validate_identity(engine_type=None):
     return key
 
 
-def run(arm, block, engine_type, *, bills=BILLS, verify=validate_identity, seal_last=False):
+def run(arm, block, engine_type, *, bills=BILLS, verify=validate_identity, seal_last=False, common_factory=g.Weights):
     key = verify(engine_type)
     logical = "resident" if arm == "paired" else arm
     root, doc = reference(logical)
@@ -142,7 +144,25 @@ def run(arm, block, engine_type, *, bills=BILLS, verify=validate_identity, seal_
     cg, idle = admit()
     start = time.perf_counter_ns()
     e = engine_type(arm)
-    b = g.Weights(env("G"), env("L"))
+    b = common_factory(env("G"), env("L"))
+    net, state, order, live = common_graph(e, b, doc)
+    rows = []
+    for row in (4, 2*block, 2*block+1):
+        cold = row == 4
+        steps = request(e, net, state, order, ids, scores, logical, row, cold, seal_last=seal_last,
+                        expected=(bills[arm][0]*MIB, bills[arm][1]), epoch_ns=start if cold else None)["steps"]
+        fields = ("step", "ns", "payload", "guest", "calls", "kv", "lz_err", "target_err")
+        rows.append(dict(row=row, cold=cold, first=steps[0].get("first"),
+                         steps=[[s[k] for k in fields] for s in steps]))
+        if seal_last:
+            rows[-1]["seals"] = [s["seal"] for s in steps]
+    write(f"{block}.{arm}.json", dict(arm=arm, block=block, rows=rows, fill_ns=e.fill_ns, cold=e.cold,
+          common=live, host=int((cg/"memory.peak").read_text()), device=t.cuda.max_memory_reserved(),
+          events=(cg/"memory.events").read_text(), scope=cg.name, gpu=g.GPU, idle=idle,
+          torch=t.__version__, identity=key))
+
+
+def common_graph(e, b, doc):
     ix = {n: {"shape": list(v[1])} for n, v in b.spec.items() if not n.endswith(".weight")}
     net, state, order, shared, cfg = g.anchor_skeleton(ix, e)
     live = 0
@@ -160,20 +180,7 @@ def run(arm, block, engine_type, *, bills=BILLS, verify=validate_identity, seal_
     assert len(b.audit) == 227 and live == 13934542848
     net.model.rotary_emb = g.MistralRotaryEmbedding(cfg, device="cuda")
     net.eval()
-    rows = []
-    for row in (4, 2*block, 2*block+1):
-        cold = row == 4
-        steps = request(e, net, state, order, ids, scores, logical, row, cold, seal_last=seal_last,
-                        expected=(bills[arm][0]*MIB, bills[arm][1]), epoch_ns=start if cold else None)["steps"]
-        fields = ("step", "ns", "payload", "guest", "calls", "kv", "lz_err", "target_err")
-        rows.append(dict(row=row, cold=cold, first=steps[0].get("first"),
-                         steps=[[s[k] for k in fields] for s in steps]))
-        if seal_last:
-            rows[-1]["seals"] = [s["seal"] for s in steps]
-    write(f"{block}.{arm}.json", dict(arm=arm, block=block, rows=rows, fill_ns=e.fill_ns, cold=e.cold,
-          common=live, host=int((cg/"memory.peak").read_text()), device=t.cuda.max_memory_reserved(),
-          events=(cg/"memory.events").read_text(), scope=cg.name, gpu=g.GPU, idle=idle,
-          torch=t.__version__, identity=key))
+    return net, state, order, live
 
 
 def audit():

@@ -76,7 +76,7 @@ class PairedSource:
         if admit:
             self._admit()
 
-    def _admit(self):
+    def load_terminals(self):
         self.tail = torch.empty((16, 112, SIZES[2]), dtype=torch.uint8, device="cuda")
         for i in range(0, 32, 2):
             for j in range(0, 112, 8):
@@ -86,6 +86,9 @@ class PairedSource:
                     body = self._check(row, stage)
                 self.tail[i//2, j:j+8].copy_(torch.frombuffer(body, dtype=torch.uint8).reshape(8, -1))
         torch.cuda.synchronize()
+
+    def _admit(self):
+        self.load_terminals()
         os.close(self.fd.pop())
         assert (self.total, self.calls) == (1008 << 20, 672)
         self.cold, self.bill = self.bill, [0, 0, 0]

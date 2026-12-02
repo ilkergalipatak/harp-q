@@ -19,10 +19,13 @@ def _emit(src, mid, tail, rank, dst, arm: tl.constexpr, has_tail: tl.constexpr, 
     linear = tl.program_id(0)*block + tl.arange(0, block)
     role_stripe, i = linear//524288, linear%524288
     sb, g, lane = i//256, (i//32)%8, i%32
-    if arm == 4:  # Native Q4_K: 144 bytes per 256 weights.
+    if arm == 4 or arm == 5:  # Native Q4_K; optionally reproduce learned middle.
         header = src + role_stripe*294912 + 144*sb
         pair = tl.load(header+16+(g//2)*32+lane).to(tl.int32)
         q = (pair >> (4*(g%2))) & 15
+        if arm == 5:
+            r = tl.load(rank+i%4096)
+            q = tl.where(r>=0, q.to(tl.float32), (q&14).to(tl.float32)+0.5)
     elif arm == 3:  # Static three planes, one midpoint reconstruction.
         stripe = src + role_stripe*229376
         header = stripe + 16*sb

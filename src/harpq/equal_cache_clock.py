@@ -34,7 +34,11 @@ def assess(records):
 
 
 def assess_paired(records):
-    result = _assess(records, PAIR_BILLS, PAIR_ORDERS, "paired")
+    return assess_identical(records, PAIR_BILLS, PAIR_ORDERS, "paired", "resident")
+
+
+def assess_identical(records, bills, orders, candidate, identical):
+    result = _assess(records, bills, orders, candidate)
     keyed = {(r["block"], r["arm"]): r for r in records}
     for r in records:
         for row in r["rows"]:
@@ -42,8 +46,8 @@ def assess_paired(records):
             if len(seals) != 9 or any(not isinstance(s, str) or len(s) != 64
                                      or any(c not in "0123456789abcdef" for c in s) for s in seals):
                 raise ValueError("missing full-vocabulary logit identity")
-    for b in range(len(PAIR_ORDERS)):
-        a, z = (keyed[b,k]["rows"] for k in ("paired", "resident"))
+    for b in range(len(orders)):
+        a, z = (keyed[b,k]["rows"] for k in (candidate, identical))
         if any(x["seals"] != y["seals"] for x, y in zip(a, z, strict=True)):
             raise ValueError("physical layout changed model logits")
     return result
