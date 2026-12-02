@@ -64,7 +64,7 @@ class Engine(DirectEngine):
             y=self.b1(buf,x,r,c,'t',d);self.gate=torch.nn.functional.silu(y).index_select(-1,perm);return y
         up=n.endswith('up_proj')
         z=self.gate if up else self.intermediate
-        ids=z.reshape(112,128).double().square().sum(-1).argsort(descending=True,stable=True)[:20 if up else 60].tolist()
+        ids=self.rank(z,up)
         if reorder and self.dma_mode in ('overlap','witness'):
             if self.pending or self.event is not None:raise RuntimeError('parent buffer still owned')
             self.event=self.dma_event
@@ -88,6 +88,10 @@ class Engine(DirectEngine):
             self.intermediate=self.gate*y
             return y.index_select(-1,inv)
         return y
+
+    @staticmethod
+    def rank(z,up):
+        return z.reshape(112,128).double().square().sum(-1).argsort(descending=True,stable=True)[:20 if up else 60].tolist()
 
     def pack_role(self,n,i,up,ids):
         path=self.bank/f'L{i:02d}.joint';tags=np.full((2,112),-1,'<i2');used=hits=bill=0;faults=[]
@@ -157,9 +161,9 @@ def run(a):
         net,state,order,_,_=attach_shared(a.shared,ix,e,stream_input=True);state.prefix=e.plan
         kv=DynamicCache();scores=[];traces=[];steps=[];profile=None
         for pos,token in enumerate(ids):
-            if a.profile and pos==16:
-                from v4_live_profile import Profile
-                profile=Profile(e,host)
+            if (a.profile or a.service_profile) and pos==16:
+                from v4_live_profile import Profile,ServiceProfile
+                profile=(ServiceProfile if a.service_profile else Profile)(e,host)
             host.calls=0;e.history.clear();e.sources.clear();e.route.clear();state.names.clear()
             io=read_bytes();t=monotonic_ns()
             emb=torch.from_numpy(np.frombuffer(rows.read(int(token)),'<u2').copy()).view(torch.bfloat16).cuda().float().view(1,1,4096)
@@ -200,7 +204,9 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('ids','hot','attention','bank','gates','fit','maps','side','shared','index','att','b1','host','kernel','crc','out'):
         p.add_argument(k,type=Path)
-    p.add_argument('--profile',action='store_true')
+    profiles=p.add_mutually_exclusive_group()
+    profiles.add_argument('--profile',action='store_true')
+    profiles.add_argument('--service-profile',action='store_true')
     p.add_argument('--history-row',type=int,choices=HISTORIES,default=0)
     p.add_argument('--role-ring',type=Path)
     p.add_argument('--parent-dma',choices=('blocking','ordered','overlap','witness'),default='blocking')

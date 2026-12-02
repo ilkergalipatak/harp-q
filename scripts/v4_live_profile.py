@@ -32,6 +32,27 @@ class Profile:
     def finish(self,total):
         row=self.wall.finish(total);ms={'ffn':[],'attention':[]}
         # The live driver has already synchronized and stopped its clock.
-        for key,a,b in self.events:ms[key].append(a.elapsed_time(b))
+        for key,a,b in self.events:ms.setdefault(key,[]).append(a.elapsed_time(b))
         self.events.clear();row['cuda_ms']=ms
         return row
+
+
+class ServiceProfile(Profile):
+    """No added synchronization; enable only after cold fill on the optimized path."""
+    def __init__(self,e,host):
+        if e.dma_mode!='overlap' or e.auth is None or e.auth.workers!=4 or len(host.names)!=32:
+            raise ValueError('requires overlapped, native-four, fully RAM-resident gates')
+        super().__init__(e,host)
+        w=self.wall
+        original=e.linear
+        gate=w.wrap('gate_boundary',original)
+        def dispatch(n,x,plan):
+            return (gate if n in host.names else original)(n,x,plan)
+        e.linear=dispatch
+        for obj,name,key in ((e,'rank','live_rank'),(e.auth,'fn','native_hash'),
+                             (e.auth,'pack','auth_pack'),(e,'release_host','parent_fence')):
+            setattr(obj,name,w.wrap(key,getattr(obj,name)))
+        # These intervals may include stream idle time between host calls.
+        # They are not pure hardware DMA durations and are never added to wall time.
+        for attr,key in (('upload','parent_upload'),('copy_role','child_upload')):
+            setattr(e,attr,self.device(key,getattr(e,attr),e.stream))

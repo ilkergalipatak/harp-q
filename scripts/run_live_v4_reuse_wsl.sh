@@ -7,6 +7,11 @@ label=${5:-live}
 args=();extra=()
 case "$label" in
   live|repeat|control-a|control-b|serial-a|serial-b) ;;
+  service-plain|service-probe)
+    [[ $g == 4 && $cache == 1 ]] || exit 2
+    extra+=("$d/v4-role-ring.so" "$d/v4-frame-auth.so")
+    args+=(--role-ring "$d/v4-role-ring.so" --parent-dma overlap --frame-auth "$d/v4-frame-auth.so" --workers 4)
+    if [[ $label == service-probe ]];then args+=(--service-profile);fi;;
   profile-a|profile-b) args+=(--profile);;
   queue-profile-a|queue-profile-b) extra+=("$d/v4-role-ring.so");args+=(--role-ring "$d/v4-role-ring.so" --profile);;
   dma-blocking-[ab]|dma-ordered-[ab]|dma-overlap-[ab]|dma-witness-a)
