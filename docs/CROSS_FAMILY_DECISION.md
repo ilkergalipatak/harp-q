@@ -1,5 +1,15 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**30 gruplu tam model gerçekten çalışıyor; kalite için denenen ek düzeltmeyi
+almıyoruz.** [Canlı üretim](MISTRAL_WIDE_LIVE.md): iki istem, 24/24 token ve
+1.728/1.728 sıralı grup seçimi bağımsız kuantize referansla eşleşti. 4/2 GiB'de
+sıcak misafir okuması 422,06 MB / 2,175 GB. Paket doğrulama tekrarını azaltmak
+4 GiB'de hızlandırdı ama 2 GiB'de %10 hedefini geçmedi.
+[Eş-bayt kalite deneyi](MISTRAL_BLOCK_PATCH.md): kalibrasyon yerel hatası
+%13,95 azalsa da seçici düzeltme iki panelde mevcut yöntemi güvenilir biçimde
+geçmedi (PPL 12,938 / 14,003). Varsayılan değişmedi; Q4 üstünlüğü, yeni aile
+ve yayın testine geçiş yok.
+
 **Aynı 422 MB ile 30 grup, 23 gruptan daha iyi; dış eşik hâlâ kapalı.**
 [Eşit bayt deneyi](MISTRAL_EQUAL_LEAVES.md): perplexity 12,924 / 14,026;
 Q4 kontrolü 11,973 / 13,313. 46 gruba sığ hassasiyet yaymak iki panelde

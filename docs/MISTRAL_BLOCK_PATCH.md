@@ -42,3 +42,54 @@ as before. No manual layer exclusions or threshold sweep. Keep exactly 92
 leaves in either case. Reproduce the always-patch and incumbent arrays on both
 panels before interpreting the hybrid. Require improvement over incumbent on
 both (upper paired NLL <0); independently report the external +1% dev gate.
+
+## Outcome: local prediction improved, language did not
+
+On the 512 held-out positions per sentinel, patch/incumbent squared FFN error
+was 1.242 / 0.965 / 0.975 / 0.840 at layers 0/10/21/31. The pooled ratio
+was 0.861 (bias alone 0.936, no patch after dropping both leaves 1.020).
+This was enough for the screen, not for a language claim. All four pages
+reproduced byte-for-byte in the 32-layer fit. Calibration selected patches
+in layers 2–31; layers 0 and 1 kept their deep leaves. Always applying the
+patch in layer 1 gave 35.76× the incumbent local squared error. These are
+on fixed teacher activations, not free-running perplexity.
+
+| Full-model path | Development PPL | Second panel PPL |
+|---|---:|---:|
+| External llama.cpp Q4_K_M | 11.9734 | 13.3127 |
+| W6/30 incumbent | 12.9241 | 14.0257 |
+| Donor (remove the two deep leaves) | 13.0163 | 14.1168 |
+| Always apply the rank-16 patch | 13.2785 | 14.7066 |
+| Calibration-selected layers only | 12.9380 | 14.0033 |
+
+Both panel controls reproduced the sealed incumbent compact arrays exactly.
+The selected hybrid changed relative PPL vs incumbent by **+0.108% /
+−0.160%** (paired one-sided 95% upper **+0.641% / +0.411%**, 29/64 and
+31/64 window wins). Its upper gaps to external were +9.85% / +7.05%.
+Neither the language improvement gate nor the +1% external gate passed.
+Reject promotion. The affine patch is not part of live W6/30; do not give it
+that worker's clocks. Equal planned optional bytes are not a measurement of
+a live patch read. The local squared error screen was insufficient to predict
+language quality; the hybrid does not establish that local fit caused the
+loss. Hold publication/other-family validation closed.
+
+Same GPU, stack and sealed sources as [the live report](MISTRAL_WIDE_LIVE.md).
+Language: two pre-existing 64-window panels, batch 64, 64 positions, last 48
+targets/window (3,072 per panel), causal FP32, no TF32 or KV; fresh 4 GiB
+no-swap scopes, no original weights or external labels in model workers.
+All-layer fitting sees only the calibration file; no parameters fitted on the
+two scoring panels. Repeated development evaluations are not publication tests.
+Next: screen changes to the **mandatory unselected W2 representation** on
+calibration next-token loss as well as local distortion; keep the old path,
+total bytes and packet ancestry as controls. Do not retune rank or exempt
+additional layers using these two panels.
+
+Reproduction: `patch-screen`, `patch-fit`, then `patch-score`, `patch-gate`,
+`patch-hybrid`, `patch-hybrid-gate` in `scripts/run_seven_gains_wsl.sh`.
+Last four take the SHA-256 of `patch-fit/result.json` as the fourth argument.
+Use `audit_block_patch.py --pages` in the WSL study and
+`audit_patch_language.py --hybrid` with the existing controls. Checkpoints:
+`1c61314` (screen), `3e0cd2b` (all-layer language), `1d9104e` (hybrid).
+Model-free Mac reanalysis reproduced decisions and paired bounds; three
+floating-point entries differed only in the last displayed digit.
+Digest ledger: [mistral-wide-live.sha256](evidence/mistral-wide-live.sha256).

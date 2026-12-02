@@ -67,6 +67,9 @@ of slot indices; KV stays on the device. Equal *file* bytes to W6/23 did
 not mean equal payload transfers. Each rank-ordered compact child stage
 holds 12,843,968 B; no unpurchased fourth leaf in shallow slots.
 
+On a fresh study path with the sources in `src`, build with
+`bash scripts/run_w2_first_wsl.sh kernel-wide ROOT STUDY`. Check library
+SHA-256 `f4446ae331dc359ca7971343829c4e18bf76d39975a4e41d127c4e70dad51e63`.
 Reproduce with the existing isolated launcher, using mode `wide` or
 `proof` and the pinned `harpq_wide_live` SM89 build; see
 [`audit_wide_live.py`](../scripts/audit_wide_live.py).

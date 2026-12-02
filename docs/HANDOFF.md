@@ -1,7 +1,20 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [equal-byte precision ladder](MISTRAL_EQUAL_LEAVES.md) and
+Latest: [full W6/30 self-fed worker](MISTRAL_WIDE_LIVE.md) and
+[calibration vs language result](MISTRAL_BLOCK_PATCH.md), WSL
+`mistral-wide-live-v1` (substudies `proof-study` and `patch-study`).
+24/24 generated IDs, 1,728/1,728 distinct layer-position ranks; both host
+budgets reproduced all logits. Strict warm decode 1.99–2.01 s at 4 GiB,
+2.96 s at 2 GiB; an optional fresh-SHA proof path improved wide mean
+19–20%, tight 5.5–6.8%, short of its all-cell threshold. The equal-byte
+rank-16 correction passed its local screen but not end-to-end language:
+hybrid PPL 12.938/14.003 vs incumbent 12.924/14.026. Keep incumbent,
+do not open reserve or promote another family. Next: improve the affordable
+W2 base on calibration next-token loss instead of optimizing local MSE alone.
+No new weights or data. [Digest ledger](evidence/mistral-wide-live.sha256).
+
+Prior: [equal-byte precision ladder](MISTRAL_EQUAL_LEAVES.md) and
 [live bottleneck/overlap](MISTRAL_FUNDED_COST.md), WSL
 `mistral-funded-cost-v1`. Eager down acquisition while verifying real
 children cut mean/p95 ~14% tight but only 7–8% wide; not a default.

@@ -7,10 +7,12 @@ model="$r/dense-mistral-goal.4mPGTo/model"; pack="$r/mistral-anchor.XdKuDc/packs
 original="$r/mistral-ffn-floor-v1"; shared="$r/anchor-native.TVRyO7/shared"; crc="$r/e6-clock.lqHZpI/libharpq_clock.so"
 srcs=("$s" "$r/model-venv" "$r/lib" "$crc"); gib=4
 case "$phase" in
-kernel)
+kernel|kernel-wide)
     # Existing, immutable offline toolchain. Install compiler debs only in the disposable build container.
     mkdir "$d/native"
-    docker run --rm --network=none --pull=never --entrypoint /bin/sh \
+    targets='harpq_w2_first harpq_w2_exception';lib=harpq_w2_first
+    if [[ $phase == kernel-wide ]];then targets=harpq_wide_live;lib=harpq_wide_live;fi
+    docker run --rm --network=none --pull=never --entrypoint /bin/sh -e HARPQ_TARGETS="$targets" \
       -v "$s:/src:ro" -v "$r/anchor-native.TVRyO7/compiler-debs:/debs:ro" \
       -v "$r/anchor-allocate.LRK8uR/tools/cmake/data:/cmake:ro" -v "$d/native:/build" \
       sha256:ee4aa7089fa71510297b404e13e026c7adfffea997be05a34accfd0cdad9fd9b -ec '
@@ -18,8 +20,8 @@ kernel)
         /cmake/bin/cmake -S /src -B /build -DHARPQ_ENABLE_CUDA=ON -DHARPQ_ENABLE_IO_URING=OFF \
           -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12 \
           -DCMAKE_CXX_COMPILER=/usr/bin/g++-12 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-        /cmake/bin/cmake --build /build --target harpq_w2_first harpq_w2_exception -j2'
-    sha256sum "$d/native/native/cuda/libharpq_w2_first.so";exit;;
+        /cmake/bin/cmake --build /build --target $HARPQ_TARGETS -j2'
+    sha256sum "$d/native/native/cuda/lib$lib.so";exit;;
 build)
     out="$bank";srcs+=("$model"/model-0000{1,2}-of-00002.safetensors)
     args=(scripts/build_w2_first.py "$model" "$crc" "$out");;
