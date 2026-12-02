@@ -1,6 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+Current checkpoint: [attention-funded W6/23](MISTRAL_ATTENTION_FUNDING.md)
+and [seven-group calibration](MISTRAL_SEVEN_GAINS.md), WSL
+`mistral-seven-gains-v1`. Scalar gains help plain seven but do not
+reliably beat eight. W6 attention + 23 real FFN groups does beat the
+incumbent on both panels: 13.052 / 14.135 vs 13.610 / 14.769, still
+above Q4 11.973 / 13.313. Wide warm sweep read 422,051,840 B, entirely
+optional children; tight 2,174,550,016 B. W8 attention files were not
+mounted in the restricted repeat. Next: full batch-one streaming W6/23
+decode and actual residency/KV accounting, not a speed claim from
+read sweeps or escalation to new model families.
+
 The [learned Mistral channel groups](MISTRAL_LEARNED_BANDS.md) are
 complete in `mistral-learned-bands-v1`. Physical eight-band routing cut
 development/replication PPL from 16.100/16.941 to 13.610/14.769;

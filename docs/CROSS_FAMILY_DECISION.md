@@ -1,5 +1,14 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Attention bütçesinin bir bölümünü ihtiyaç duyulan FFN paketlerine
+aktarmak iki panelde de işe yaradı.** [W6/23 deneyi](MISTRAL_ATTENTION_FUNDING.md):
+4 GiB sıcak okuma 422,05 MB/token; PPL 13,05 / 14,13. Eşleşen Q4_K_M
+kontrolü 11,97 / 13,31; üst fark +%10,92 / +%8,20 (hedef +%1).
+[Yedi grup ve küçük katsayı tabloları](MISTRAL_SEVEN_GAINS.md) sekiz
+grup karşısında güvenilir kazanç sağlamadı. Bundan sonra W6/23'ü
+gerçek batch-1 decode yoluna bağlayıp canlı belleği ve gecikmeyi
+ölçmek gerekiyor. Yayın verisi ve yeni ailelere terfi kapalı.
+
 **Öğrenilmiş kanal grupları iki panelde de yararlı, dış eşik kapalı.**
 [WSL GPU 0 deneyleri](MISTRAL_LEARNED_BANDS.md): sekiz fiziksel pakette
 eski HARP-Q’ya göre perplexity geliştirme panelinde %15,46, ayrı
