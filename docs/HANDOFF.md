@@ -1,7 +1,24 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: **retain stock V4; no alternative up codec or layer mask qualified.**
+Latest: [optimized 4 GiB live profile](MISTRAL_V4_SERVICE_PROFILE.md) and
+[equal-capacity adaptive RAM replay](MISTRAL_V4_CAUSAL_CACHE.md). Keep the
+incumbent. Fresh unprofiled mean/p95: 359/419 and 335/369 ms on C rows
+16 and 48. All logits and paid reads reproduced. No named foreground cost
+alone cleared 20%; guest reads and native verification both matter. Hindsight
+could cut ~20% of guest bytes, but the past-only frequency rule saved 0.23%
+on A, so no causal C run or deployment. No Q4 superiority, new text or model.
+
+Next on this host: determine whether read and authentication can overlap
+*within an already selected role*. Replay that role's real extent list
+and full frame proofs; measure completion-to-validation on the same returned
+bytes under equal worker, ring-slab and host caps. Compare to the existing
+read-all/verify-all barrier in reversed order. No lookahead to another
+role; gate real integration on reproducible improvement plus bad-frame and
+ancestor recovery. This addresses two serial costs; do not project an external
+Q4 win or equate a storage replay with full-model token latency.
+
+Prior: **retain stock V4; no alternative up codec or layer mask qualified.**
 [Full versus tile error feedback](MISTRAL_V4_VECTOR_FEEDBACK.md) isolated
 overfitting of full-input propagation. [Tile-conditional assignment without
 feedback](MISTRAL_V4_SCHUR_ASSIGNMENT.md) passed disjoint-weight validation
@@ -13,13 +30,8 @@ new serving clocks. Four SHA ledgers and raw archives are recorded in those
 reports. 1,726 Python tests ran on each machine (36 explicit Mac skips,
 26 WSL); Mac CPU-only CTest zero failures. No new model or text.
 
-Next: return to the deployed on-demand path. Attribute the **already
-optimized** 4 GiB incumbent on WSL GPU 0 (queued reads, overlap, four
-verification workers) using the existing C histories and matched unprofiled
-controls. Separate host gate, queue/verification, parent/child transfer and
-CUDA compute; do not add overlapping spans or call guest reads NAND traffic.
-Check identical live logits, read receipts and memory caps before pursuing the
-largest reproducible remaining cost. Do not run more Schur/damping sweeps on A.
+The optimized-path profile requested after those experiments is now complete.
+Do not run more Schur/damping sweeps on A.
 
 Prior: **keep the original W2 and the uniform 20-up-leaf schedule**.
 [Eight unpaid input directions](MISTRAL_V4_UNPAID_SUBSPACE.md) reduced held-out
