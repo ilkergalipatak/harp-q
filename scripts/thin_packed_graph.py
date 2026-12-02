@@ -53,11 +53,13 @@ class Projections:
     @property
     def calls(self):return self.b.calls
     def __contains__(self,n):return n in self.all
+    def _upload(self,n):
+        return t.frombuffer(self.b.read(n),dtype=t.uint8).cuda()
     def __getitem__(self,n):
         self.names.append(n)
         if self.e.pending is not None:raise RuntimeError("gate/up pair in use")
         wire,(rows,cols),heads=self.b.spec[n]
-        p=self.cache.get(n,lambda key:t.frombuffer(self.b.read(key),dtype=t.uint8).cuda())
+        p=self.cache.get(n,self._upload)
         dest=self.e.w[0].view(-1)[:rows*cols].view(rows,cols)
         return expand(p,dest,self.b.rows[wire][3]=="Q6_K",bool(heads))
 
@@ -68,3 +70,38 @@ class Projections:
 
     def receipt(self):
         return dict(packed_cache=self.cache.bytes,entries=len(self.cache.values))
+
+
+class HostProjections(Projections):
+    """Fill disjoint host slots on first use; host hits still copy their packed bytes."""
+    def __init__(self,b,e,names):
+        super().__init__(b,e,names)
+        try:from harpq.host_extents import HostExtents
+        except ModuleNotFoundError as exc:
+            if exc.name!="harpq.host_extents":raise
+            from host_extents import HostExtents
+        sizes={n:b.extents[b.spec[n][0]][1] for n in names}
+        host=placement([n for n in names if n not in self.plan],sizes,384<<20)
+        if len(host)!=29 or sum(host.values())!=400490496:
+            raise ValueError("unregistered second-tier layout")
+        self.ram=HostExtents(host)
+        self.sent=self.copies=0
+        self.previous=(0,0,0,0)
+
+    def _upload(self,n):
+        # A read-only CPU alias is used only as the source of a synchronous H2D copy.
+        device=t.frombuffer(self.ram.get(n,self.b.read),dtype=t.uint8).cuda()
+        self.sent+=device.nbytes;self.copies+=1
+        return device
+
+    def receipt(self):
+        current=(self.ram.hit_bytes,self.ram.hits,self.sent,self.copies)
+        delta=[a-b for a,b in zip(current,self.previous,strict=True)]
+        self.previous=current
+        return dict(super().receipt(),ram_bytes=self.ram.bytes,ram_entries=len(self.ram.values),
+                    ram_hits=delta[:2],projection_h2d=delta[2:])
+
+    def clear(self):
+        super().clear()
+        self.ram.clear()
+        self.sent=self.copies=0;self.previous=(0,0,0,0)

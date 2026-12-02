@@ -1,6 +1,7 @@
 """Matched HARP run with packed vocabulary and a charged, first-use 1 GiB projection cache."""
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
 import numpy as np
 import torch as t
@@ -15,7 +16,7 @@ except ModuleNotFoundError as exc:
     from thin_step import verify_packed
 
 
-def run(block,archived):
+def run(block,archived,host_cache=False):
     cg,idle=admit()
     prior=Path(os.environ["F"])/"constant";op=prior/f"{block}.paired.json"
     assert H(prior/"audit.json")==CONST and H(op)==json.loads((prior/"audit.json").read_bytes())["receipts"][op.name]
@@ -39,7 +40,16 @@ def run(block,archived):
         else:
             module,attr=n.rsplit(".",1)
             setattr(net.get_submodule(module),attr,t.nn.Parameter(b.tensor(n),requires_grad=False))
-    e.common=Projections(b,e,[n for n in order if b.spec[n][0] in b.rows])
+    projections=Projections
+    verify_receipt=verify_packed
+    if host_cache:
+        from thin_packed_graph import HostProjections
+        try:from harpq.host_extents import validate_host_step
+        except ModuleNotFoundError as exc:
+            if exc.name!="harpq.host_extents":raise
+            from host_extents import validate_host_step
+        projections,verify_receipt=HostProjections,validate_host_step
+    e.common=projections(b,e,[n for n in order if b.spec[n][0] in b.rows])
     net.model.rotary_emb=g.MistralRotaryEmbedding(cfg,device="cuda");net.eval()
     assert (b.calls,b.paid,e.counters())==(67,182312960,(0,0))
     startup=dict(paid=b.paid,calls=b.calls,allocated=t.cuda.memory_allocated())
@@ -47,12 +57,15 @@ def run(block,archived):
     def verify(r,j,ref):
         if r["hashes"]!=ref:
             raise ValueError(f"step {j} failed score/KV identity: {[a==z for a,z in zip(r['hashes'],ref)]}")
-        verify_packed(r,j,ref)
-    for row in rows:
-        assert e.held()==0 and e.common.cache.bytes==0
-        records.append(history(e,e.common,net,state,order,ids,row,verify=verify,extras=e.common.receipt))
-        e.common.clear()
-        print("verified packed history",row["row"],flush=True)
+        verify_receipt(r,j,ref)
+    with (open("scores.f32","xb") if host_cache else nullcontext(None)) as raw:
+        for row in rows:
+            assert e.held()==0 and e.common.cache.bytes==0
+            records.append(history(e,e.common,net,state,order,ids,row,verify=verify,extras=e.common.receipt,
+                                  capture=raw.write if raw else None))
+            e.common.clear()
+            if host_cache:assert e.common.ram.bytes==0 and not e.common.ram.values
+            print("verified packed history",row["row"],flush=True)
     assert opened==allowed and t.cuda.max_memory_reserved()<=LIMIT
     b.close()
     return dict(block=block,scope=cg.name,gpu=GPU,idle=idle,limit=LIMIT,inputs=g.CAL_INPUT,old=H(op),
@@ -64,6 +77,6 @@ if __name__=="__main__":
     if not __debug__:raise RuntimeError("evidence requires assertions")
     import argparse
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("block",type=int,choices=(0,1))
-    p.add_argument("--archive-worker",action="store_true");a=p.parse_args()
-    with gpu_lock(GPU),t.inference_mode(),t.jit.optimized_execution(False):v=run(a.block,a.archive_worker)
-    with open(f"{a.block}.packed.json","x") as f:json.dump(v,f,sort_keys=True)
+    p.add_argument("--archive-worker",action="store_true");p.add_argument("--host-cache",action="store_true");a=p.parse_args()
+    with gpu_lock(GPU),t.inference_mode(),t.jit.optimized_execution(False):v=run(a.block,a.archive_worker,a.host_cache)
+    with open(f"{a.block}.{'host' if a.host_cache else 'packed'}.json","x") as f:json.dump(v,f,sort_keys=True)

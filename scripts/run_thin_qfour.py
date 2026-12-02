@@ -15,7 +15,7 @@ from harpq.mixtral_wsl import gpu_lock,check_idle,verify_cuda_mask
 GPU="GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8"
 
 
-def run(period,row):
+def run(period,row,step_io=False):
     assert period in (0,1) and row in range(4)
     root=Path(os.environ["ROOTR"])
     suite=root/"mistral-external-history-v1"
@@ -24,6 +24,9 @@ def run(period,row):
     pins=suite/"toolchain.sha256"
     assert H(pins)=="08d383e8edaf62ea6bdf18788f53301120a23b435e87443b74f632991df73fc3"
     sp.run(["sha256sum","--check","--status",str(pins)],check=True)
+    if step_io:
+        tool=suite/"control-io"
+        assert H(tool)=="0413430d0812d46568a50588ee307f4fabcea2b5fffe9c2b03353ee2836b4532"
     ids=Path(os.environ["I"])
     assert H(ids)==CAL_INPUT and gg.stat().st_size==4368439488
     wire=" ".join(map(str,np.fromfile(ids,"<i8").reshape(64,64)[row])).encode()
@@ -54,10 +57,16 @@ def run(period,row):
                 wire=sha256(wire).hexdigest(),pins=H(pins),events=events,raw=H(Path("raw.f32")),
                 log=H(Path("native.log")),board=H(Path("board.csv")),peak=max(int(m) for _,m in samples),
                 host=int((cg/"memory.peak").read_text()),envelope=bounds(cg),ms=[ns/1e6 for _,_,ns in ticks[1:9]])
+    if step_io:result["instrument"]=H(tool)
     with open("receipt.json","x") as f:json.dump(result,f,sort_keys=True)
     print(period,row,result["peak"],flush=True)
 
 
 if __name__=="__main__":
     if not __debug__:raise RuntimeError("evidence requires assertions")
-    with gpu_lock(GPU):run(*map(int,sys.argv[1:]))
+    import argparse
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("period",type=int);ap.add_argument("row",type=int)
+    ap.add_argument("--step-io",action="store_true")
+    args=ap.parse_args()
+    with gpu_lock(GPU):run(args.period,args.row,args.step_io)

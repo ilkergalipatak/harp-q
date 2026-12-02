@@ -59,7 +59,7 @@ def graph(e,b):
     return net,state,order
 
 
-def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{}):
+def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{},capture=None):
     row=old["row"]
     warm=old["warm"]
     ck=DynamicCache()
@@ -86,9 +86,11 @@ def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{}):
         digest=sha256()
         for v in kv:digest.update(v.contiguous().cpu().numpy())
         end,c=e.counters()
+        scores=y.cpu().numpy()
+        if capture is not None:capture(scores)
         r=dict(step=j,ns=ns,guest=guest,common=[b.paid-p0,b.calls-n0],gates=[end-a0,c-c0],
                held=e.held(),reserved=t.cuda.memory_reserved(),kv_bytes=sum(v.nbytes for v in kv),
-               hashes=[sha256(y.cpu().numpy()).hexdigest(),digest.hexdigest()],**extras())
+               hashes=[sha256(scores).hexdigest(),digest.hexdigest()],**extras())
         ref=old["steps"][j][11:13]
         if warm:
             # Unmeasured warming may fault additional executable pages. Preserve the real counter.
