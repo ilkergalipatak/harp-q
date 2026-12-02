@@ -28,7 +28,7 @@ class ShortExtentError(IOError):
     """A read of an optional extent did not return its full prefix."""
 
 
-def direct(p,off,z,total,*,counter=read_bytes):
+def direct(p,off,z,total,*,counter=read_bytes,preadv=None):
     if min(z,total)<=0 or min(off,total-off-z)<0 or any(v%4096 for v in (off,z,total)):raise ValueError('unaligned range')
     fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECT)
     try:
@@ -36,7 +36,7 @@ def direct(p,off,z,total,*,counter=read_bytes):
         if not stat.S_ISREG(st.st_mode) or st.st_size!=total:raise DirectGeometryError('unexpected direct file')
         with mmap.mmap(-1,z) as buf:
             before=counter()
-            if os.preadv(fd,[buf],off)!=z:raise ShortExtentError('short direct read')
+            if (preadv or os.preadv)(fd,[buf],off)!=z:raise ShortExtentError('short direct read')
             charged=counter()-before
             if charged<z:raise IOError('missing guest charge')
             return buf[:],charged

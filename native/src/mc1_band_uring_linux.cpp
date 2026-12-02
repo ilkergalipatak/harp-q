@@ -99,7 +99,8 @@ extern "C" int hq_mbl_ring_open(unsigned depth,void** handle){
 extern "C" int hq_mbl_ring_close(void* handle){
     auto* r=static_cast<Ring*>(handle);if(!r||!r->owner())return -EINVAL;delete r;return 0;
 }
-extern "C" int hq_mbl_ring_read(void* handle,int fd,const U* offsets,const unsigned* lens,unsigned n,
+template<bool V4>
+static int read_extents(void* handle,int fd,const U* offsets,const unsigned* lens,unsigned n,
                                 unsigned char* out,U bytes,U* stats,U* trace){
     auto* r=static_cast<Ring*>(handle);
     if(!r||!r->owner()||!offsets||!lens||!out||!stats||!trace||!n||n>224||bytes>16u*1024*1024)return -EINVAL;
@@ -108,10 +109,16 @@ extern "C" int hq_mbl_ring_read(void* handle,int fd,const U* offsets,const unsig
     if(statx(fd,"",AT_EMPTY_PATH,STATX_BASIC_STATS|STATX_DIOALIGN,&st)<0)return -errno;
     if(!(st.stx_mask&STATX_DIOALIGN)||!st.stx_dio_mem_align||!st.stx_dio_offset_align)return -EOPNOTSUPP;
     if(!S_ISREG(st.stx_mode)||reinterpret_cast<uintptr_t>(out)%st.stx_dio_mem_align)return -EINVAL;
+    constexpr U frame=35*4096;
+    if constexpr(V4) if(st.stx_size!=448*frame || n>60 || bytes>72*frame)return -EINVAL;
     U total=0,end=0;
     for(unsigned j=0;j<n;++j){
         const U a=offsets[j],b=lens[j];
-        if(a<12288||a<=end||!b||a%4096||b%4096||a%st.stx_dio_offset_align||b%st.stx_dio_offset_align||
+        if constexpr(V4){
+            U stage=a/frame%4;
+            if(a%frame || stage>2 || (b!=frame && !(stage==1 && b==2*frame)))return -EINVAL;
+        }
+        if((!V4&&a<12288)||((j||!V4)&&a<=end)||!b||a%4096||b%4096||a%st.stx_dio_offset_align||b%st.stx_dio_offset_align||
            total%st.stx_dio_mem_align||a>st.stx_size||b>st.stx_size-a||b>bytes-total)return -EINVAL;
         total+=b;end=a+b;
     }
@@ -124,4 +131,13 @@ extern "C" int hq_mbl_ring_read(void* handle,int fd,const U* offsets,const unsig
         first+=k;
     }
     return 0;
+}
+
+extern "C" int hq_mbl_ring_read(void* h,int fd,const U* offsets,const unsigned* lens,unsigned n,
+                                unsigned char* out,U bytes,U* stats,U* trace){
+    return read_extents<false>(h,fd,offsets,lens,n,out,bytes,stats,trace);
+}
+extern "C" int hq_v4_role_read(void* h,int fd,const U* offsets,const unsigned* lens,unsigned n,
+                               unsigned char* out,U bytes,U* stats,U* trace){
+    return read_extents<true>(h,fd,offsets,lens,n,out,bytes,stats,trace);
 }

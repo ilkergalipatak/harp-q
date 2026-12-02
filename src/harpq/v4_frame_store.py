@@ -17,6 +17,17 @@ class FrameStore:
         self.frames=np.empty((int(hot.sum()),LEAF),'u1');self.frames.fill(0)
         self.crc=crc;self.read_extent=read_extent;self.unavailable=unavailable
 
+    def request_ranges(self,i,up,ids):
+        """The current role only; ranks determine depth, cache state determines extents."""
+        if (not 0<=i<32 or len(ids)!=(20 if up else 60) or len(set(ids))!=len(ids)
+                or min(ids)<0 or max(ids)>=112):raise ValueError('wrong live V4 role')
+        j=int(not up);out=[]
+        for rank,k in sorted(enumerate(ids),key=lambda item:item[1]):
+            first=(112*i+k)*3+j
+            miss=[t for t in range(1+int(not up and rank<12)) if not self.valid[first+t]]
+            if miss:out.append(((4*k+j+miss[0])*LEAF,len(miss)*LEAF))
+        return out
+
     def fetch(self,path,i,k,role,depth,n,parent,page):
         up=role=='up';j=0 if up else 1;first=(112*i+k)*3+j
         if depth not in ((1,) if up else (1,2)):raise ValueError('bad paid prefix')

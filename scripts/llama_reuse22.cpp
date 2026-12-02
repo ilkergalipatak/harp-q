@@ -16,7 +16,13 @@ int main(int argc, char **argv) {
     if (std::cin >> extra) return 2;
     ggml_backend_load_all();
     llama_backend_init();
-    auto mp=llama_model_default_params(); mp.n_gpu_layers=14; mp.use_mmap=true;
+    auto mp=llama_model_default_params();
+#ifdef HARPQ_SMALLER_BOARD
+    mp.n_gpu_layers=10;
+#else
+    mp.n_gpu_layers=14;
+#endif
+    mp.use_mmap=true;
     auto *model=llama_model_load_from_file(argv[1],mp);
     if (!model || llama_vocab_n_tokens(llama_model_get_vocab(model))!=32000) return 3;
     auto cp=llama_context_default_params(); cp.n_ctx=256; cp.n_batch=cp.n_ubatch=128;
