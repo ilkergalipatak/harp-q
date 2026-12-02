@@ -1,5 +1,15 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Yoğun Mistral için dış kontrol:** [Aynı adayla iki RAM sınırında
+ölçülen kalite ve decode süresi](MISTRAL_EXTERNAL_HISTORY_CLOCK.md).
+Geliştirme istemlerinin birinde Q4_K_M'ye göre PPL +%2,380, öbüründe
+−%2,961. Her iki bütçede ve her iki istemde HARP-Q daha yavaş. Geniş
+bütçede mevcut 4,047 GB/token H2D yükünün tek yönlü, iyimser hat süresi
+126,48 ms; ana dış kontrol 57–58 ms sürüyor. Bu yerleşimde yalnız son
+hassasiyet paketlerini kaldırmak aradaki farkı kapatamaz. Bu sonuç
+Mistral'ın ölçülen yoğun yoluyla sınırlıdır; seyrek MoE'yi veya farklı
+bir hesap yerleşimini reddetmez. Korumalı belgeler kapalı kalıyor.
+
 **Üç ailede güvenilirlik bulgusu (kalite–hız üstünlüğü değil).** İlk
 decoder bloğunda iki adım ertelenen artık ağırlığı geri yüklemek,
 aynı token girdilerinde bile sonraki skorları her zaman geri getirmiyor.

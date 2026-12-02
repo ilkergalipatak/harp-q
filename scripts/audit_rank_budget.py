@@ -71,11 +71,12 @@ def reprice(record, raw, ref, index, gib, early, full):
             for group in st['groups']:
                 f+=sum(sz for _,sz in group['reads']);h+=sum(sz for _,_,sz in group['copies'])
         else:
-            native=st['native'] if record['arm']==FREE else [v[4] for v in st['phases']]
+            phased=record['arm'] not in (FREE,'dev-learned')
+            native=[v[4] for v in st['phases']] if phased else st['native']
             for layer,(route,bill,rec) in enumerate(zip(raw['down'][t],st['down'],native,strict=True)):
                 spans=ranges(sorted(route.tolist()));check_bill(rec,spans,64);cqes+=rec['cqes']
                 if bill!=[1+len(spans),12288+112*65536,4096+112*65536]:raise ValueError('wrong down charge')
-                if record['arm']!=FREE and st['phases'][layer][0]!=layer:raise ValueError('bad phase order')
+                if phased and st['phases'][layer][0]!=layer:raise ValueError('bad phase order')
                 f+=bill[1];h+=bill[2]
         if t and [f,h]!=EXPECTED[gib,full]:raise ValueError('warm byte prediction failed')
         if early and t:

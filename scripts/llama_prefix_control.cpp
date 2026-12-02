@@ -10,6 +10,15 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#ifdef HARPQ_HISTORY_IO
+#include <fstream>
+static uint64_t history_read_bytes() {
+    std::ifstream f("/proc/self/io");
+    std::string key; uint64_t count;
+    while (f >> key >> count) if (key == "read_bytes:") return count;
+    std::abort();
+}
+#endif
 #ifdef HARPQ_ANCHOR_ADMISSION
 extern "C" int hq_client_witness();
 #endif
@@ -34,8 +43,25 @@ static int score(llama_context *ctx, int rows, int columns, bool history=false) 
             if (!(std::cin >> b.token[i]) || b.token[i]<0 || b.token[i]>=32000) return 2;
             b.pos[i]=start+i; b.n_seq_id[i]=1; b.seq_id[i][0]=0; b.logits[i]=1;
           }
+#ifdef HARPQ_HISTORY_IO
+          const auto before_io = history_read_bytes();
+#endif
+#ifdef HARPQ_HISTORY_PROFILE
+          const auto begin = now_ns();
+#endif
           if (llama_decode(ctx,b)) return 4;
           llama_synchronize(ctx);
+#ifdef HARPQ_HISTORY_PROFILE
+          if (history) {
+            if (!llama_get_logits_ith(ctx,b.n_tokens-1)) return 5;
+            std::cerr << "history_step " << start << ' ' << b.n_tokens << ' '
+                      << now_ns()-begin << '\n';
+          }
+#endif
+#ifdef HARPQ_HISTORY_IO
+          const auto after_io = history_read_bytes();
+          std::cerr << "history_io " << start << ' ' << before_io << ' ' << after_io << '\n';
+#endif
           for (int i=0; i<b.n_tokens; ++i) {
             const auto *y=llama_get_logits_ith(ctx,i);
             if (!y || std::fwrite(y,sizeof(float),32000,stdout)!=32000) return 5;

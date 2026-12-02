@@ -5,7 +5,7 @@ FREE = 'free-learned'
 def validate_budget(gib, arms):
     if type(gib) is not int or gib not in (2, 4) or not arms:
         raise ValueError('unregistered host budget')
-    if gib == 4 and not set(arms) <= {'decode-queue', 'decode-full', FREE}:
+    if gib == 4 and not set(arms) <= {'decode-queue', 'decode-full', 'dev-learned', FREE}:
         raise ValueError('unregistered four-GiB comparison')
 
 

@@ -1,6 +1,20 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
+The [same-history external Mistral study](MISTRAL_EXTERNAL_HISTORY_CLOCK.md)
+prices precisely the learned healthy early-rank path against b6000 Q4_K_M.
+Two common histories × two host caps: exact HARP logits/routes vs its
+previous numerical donor but no external joint quality/clock win.
+At 4 GiB, merely transmitting the existing 4.047 GB H2D/token takes
+at least 126.48 ms at the theoretical Gen4 x16 raw rate, versus
+57–58 ms measured for the primary control. The 10-layer comparator
+used less sampled board memory than HARP and remained faster in all
+four cells. Separate row-0 Q4 replays found 2.437 GB vs 112 kB of
+mean guest reads/token (2/4 GiB); scores matched. 14 fresh scopes,
+70 raw file hashes, Mac replay identical. WSL `mistral-external-history-v1`.
+Do not escalate terminal
+suffix omission or open the publication reserve to address this gap.
+
 The [Mistral request-to-first-token study](MISTRAL_FIRST_TOKEN_ADMISSION.md)
 eliminated the 470,155,264-byte duplicate admission scan with identical
 512,000 scores and tested real missing/invalid residuals. TTFT fell

@@ -6,6 +6,7 @@ class RankBudget(unittest.TestCase):
     def test_admission_is_explicit(self):
         for g in (2, 4):
             validate_budget(g, ['decode-queue', 'decode-full', FREE])
+            validate_budget(g, ['dev-learned'])
         for g, arms in [(3, [FREE]), (4, ['dev-ordinary']), (4, []), (True, [FREE])]:
             with self.assertRaises(ValueError): validate_budget(g, arms)
 
