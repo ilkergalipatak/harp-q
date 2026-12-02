@@ -1,7 +1,15 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral activation weighting and equal-byte gate/up swap](MISTRAL_Q2_UP_IMPORTANCE.md).
+Latest: [complementary gate/up stripes](MISTRAL_COMPLEMENTARY_STRIPES.md).
+GPU 0: all 3,584 packed pairs round-tripped; 1,673,914,919 B including
+index and manifest. Held product SSE −11.27% vs best uniform. On A, PPL
+11.84262 vs 11.92903 best matched static and 11.68322 native Q4: external
+paired upper +2.368% misses +1%. No C/E or latency test. Keep serving
+unchanged. Next: check whether funding both projections in some pairs
+with both-low donors at identical total bytes improves the trade-off.
+
+Prior: [Mistral activation weighting and equal-byte gate/up swap](MISTRAL_Q2_UP_IMPORTANCE.md).
 Five full-model GPU 0 quality arms on A, unchanged Q4 replay bit for bit.
 Flat-up 11.93445 PPL, activation-weighted up 11.95349, equal-size flat-gate
 12.04839, Q4 11.68322. None clears the external +1% margin. Selecting the
