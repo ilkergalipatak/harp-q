@@ -60,7 +60,20 @@ def live_bill(arm, step):
             m<<20, calls, (210 if high else 0)<<20)
 
 
-def assess_live(records):
+def first_use_bill(arm, step, *, constant_high=False):
+    """Expected direct I/O. The first high forward fills its cache within the read path."""
+    _, _, low_bytes, low_calls, held = live_bill(arm, step)
+    first = 0 if constant_high else 3
+    if step == first:
+        return 0, 0, 1806<<20, (672 if arm=="paired" else 448), 210<<20
+    if constant_high:
+        return live_bill(arm, 4)
+    return 0, 0, low_bytes, low_calls, held
+
+
+def assess_live(records, *, panel="bulk"):
+    if panel not in ("bulk","repeat","constant","fresh"):
+        raise ValueError("unknown live panel")
     order = [(b,a) for b,arms in enumerate(TWIN_ORDERS) for a in arms]
     if [(r["block"],r["arm"]) for r in records] != order or len({r["scope"] for r in records}) != 4:
         raise ValueError("incomplete or unbalanced live trial")
@@ -68,20 +81,21 @@ def assess_live(records):
     for rec in records:
         a,b = rec["arm"],rec["block"]
         events = dict(l.split() for l in rec["events"].splitlines())
-        if (rec["common"] != 13934542848 or rec["initial"] != [0,0] or rec["cold"] != 0
+        if (rec.get("panel","bulk") != panel or rec["common"] != 13934542848 or rec["initial"] != [0,0] or rec["cold"] != 0
                 or not 0 < rec["host"] <= 4<<30 or not 0 < rec["device"] <= 16<<30
                 or events.get("oom") != "0" or events.get("oom_kill") != "0" or len(rec["rows"]) != 3):
             raise ValueError("invalid memory or initial admission")
         m = methods.setdefault(a,dict(request=[],decode=[],buy=[],drop=[]))
         for i,(r,row) in enumerate(zip(rec["rows"],(4,2*b,2*b+1),strict=True)):
-            if r["row"] != row or r["warm"] != (not i) or len(r["steps"]) != 9:
+            if r["row"] != row+(16 if panel=="fresh" else 0) or r["warm"] != (not i) or len(r["steps"]) != 9:
                 raise ValueError("unmatched live history")
             prev = 0
             times = []
             for j,s in enumerate(r["steps"]):
                 st,ns,transition,buy,n,p,c,guest,old,held,kv,logit,cache,alloc,reserved = s
+                bill = live_bill(a,j) if panel=="bulk" else first_use_bill(a,j,constant_high=panel=="constant")
                 if (st != j or not 0 < transition < ns or old != prev or kv != 262144*(16+j)
-                        or (buy,n,p,c,held) != live_bill(a,j) or (i and guest != buy+p)
+                        or (buy,n,p,c,held) != bill or (i and guest != buy+p)
                         or not rec["common"]+held+kv <= alloc <= reserved <= rec["device"]
                         or any(not re.fullmatch("[0-9a-f]{64}",v) for v in (logit,cache))):
                     raise ValueError("incorrect forward, memory or transition receipt")
@@ -93,11 +107,12 @@ def assess_live(records):
             if i:
                 m["request"].append(sum(times))
                 m["decode"].extend(times[1:])
-                m["buy"].append(r["steps"][3][2]/1e6)
-                m["drop"].append(r["steps"][7][2]/1e6)
+                m["buy"].append(r["steps"][0 if panel=="constant" else 3][2]/1e6)
+                if panel!="constant":
+                    m["drop"].append(r["steps"][7][2]/1e6)
     summary = {a:dict(requests=m["request"],request_ms=float(np.median(m["request"])),
                       median_ms=float(np.median(m["decode"])),p95_ms=float(np.quantile(m["decode"],.95)),
-                      buy_ms=float(np.median(m["buy"])),drop_ms=float(np.median(m["drop"])))
+                      buy_ms=float(np.median(m["buy"])),drop_ms=float(np.median(m["drop"])) if m["drop"] else None)
                for a,m in methods.items()}
     comparisons = {}
     for a,other in (("paired","twin"),("twin","paired")):

@@ -16,21 +16,45 @@ from clock_protected_middle import LANE_ORACLE, LANE_REF
 from clock_static_twin import guard, validate
 from clock_three_bit_decode import Engine, to_gpu
 from harpq.equal_cache_clock import CAP, write_receipt
+from harpq.first_use_groups import PairedAdmission, TwinAdmission
 from harpq.integrity import sha256_file as digest
 from harpq.mixtral_wsl import gpu_lock, verify_admission
 from harpq.protected_lanes import lane_ranks
-from harpq.static_lane_twin import TWIN_ORDERS, assess_live, live_bill
+from harpq.static_lane_twin import TWIN_ORDERS, assess_live, first_use_bill, live_bill
 from paired_extent_source import PairedSource
+from score_resident_lane_tail import SIZES
 from single_pass_expand import _emit
 from twin_common_bank import Common
 from twin_weight_bank import Fixed
 
 
+class FirstPaired(PairedAdmission, PairedSource):
+    def load_terminals(self):
+        self.ready = set()
+        self.tail = t.empty((16,112,SIZES[2]),device="cuda",dtype=t.uint8)
+
+    def store_terminal(self, row):
+        self._fetch(row,2)
+        checked = self._check(row,2)
+        layer,j = divmod(row,112)
+        self.tail[layer//2,j:j+8].copy_(t.frombuffer(checked,dtype=t.uint8).reshape(8,-1))
+
+
+class FirstFixed(TwinAdmission, Fixed):
+    def admit(self):
+        self.ready = set()
+        self.cache = t.empty(CAP,device="cuda",dtype=t.uint8)
+
+    def write_slot(self, offset, length, value):
+        self.cache[offset:offset+length].copy_(value)
+
+
 class Live(Engine):
-    def __init__(self, arm):
+    def __init__(self, arm, *, first_use=False):
         self.arm, self.common, self.pending, self.visits = arm, {}, None, []
         self.w = t.empty((2,14336,4096),device="cuda")
-        self.source = PairedSource(admit=False) if arm=="paired" else Fixed(admit=False)
+        source = (FirstPaired if first_use else PairedSource) if arm=="paired" else (FirstFixed if first_use else Fixed)
+        self.source = source(admit=False)
         self.ranks = [t.as_tensor(lane_ranks(np.asarray(l,dtype="u1"),4096),device="cuda")
                       for l in self.source.lanes]
         self.attr = "tail" if arm=="paired" else "cache"
@@ -93,7 +117,7 @@ def low_identity():
                   checks=64,oracle=LANE_ORACLE,cache=0,bytes=e.source.total,calls=e.source.calls))
 
 
-def request(e,net,state,order,ids,gold,row,warm):
+def request(e,net,state,order,ids,gold,row,warm,panel):
     ck = DynamicCache()
     def kv():
         return tuple(ck.key_cache)+tuple(ck.value_cache)
@@ -110,7 +134,9 @@ def request(e,net,state,order,ids,gold,row,warm):
         old = e.held()
         io = read_bytes()
         start = time.perf_counter_ns()
-        if j in (3,7):
+        if panel=="constant" and j==0:
+            e.switch(True)
+        elif panel!="constant" and j in (3,7):
             e.switch(j==3)
         mid = time.perf_counter_ns()
         p1,n1 = e.counters()
@@ -122,10 +148,13 @@ def request(e,net,state,order,ids,gold,row,warm):
         stop = time.perf_counter_ns()
         guest = read_bytes()-io
         p2,n2 = e.counters()
-        assert (p1-p0,n1-n0,p2-p1,n2-n1,e.held()) == live_bill(e.arm,j) and (warm or guest==p2-p0)
+        bill = live_bill(e.arm,j) if panel=="bulk" else first_use_bill(e.arm,j,constant_high=panel=="constant")
+        assert (p1-p0,n1-n0,p2-p1,n2-n1,e.held()) == bill and (warm or guest==p2-p0)
+        if panel!="bulk" and e.held():
+            assert len(e.source.ready)==(224 if e.arm=="paired" else 50)
         assert out.past_key_values is ck and e.visits==list(range(32)) and state.names==order and e.pending is None
         assert len(kv())==64 and all(v.is_cuda and v.shape==(1,8,pos+1,128) and v.dtype==t.float32 for v in kv())
-        if j<=2:
+        if panel!="constant" and j<=2:
             assert top==gold["top"][row,pos] and abs(float(t.logsumexp(y.double(),0))-gold["lz"][row,pos])<.004
             assert abs(float(y[int(ids[row,pos+1])])-gold["known"][row,pos])<.004
         h = sha256()
@@ -134,6 +163,8 @@ def request(e,net,state,order,ids,gold,row,warm):
         steps.append([j,stop-start,mid-start,p1-p0,n1-n0,p2-p1,n2-n1,guest,old,e.held(),sum(v.nbytes for v in kv()),
                       sha256(y.contiguous().cpu().numpy()).hexdigest(),h.hexdigest(),
                       t.cuda.memory_allocated(),t.cuda.memory_reserved()])
+    if panel=="constant":
+        e.switch(False)  # Tear down after all nine charged high forwards.
     return dict(row=row,warm=warm,steps=steps)
 
 
@@ -145,7 +176,7 @@ def low_key():
     return digest(path)
 
 
-def run(arm,block):
+def run(arm,block,panel):
     high,low = validate(),low_key()
     _,ref = clock.reference("resident")
     p = clock.env("P")/"quality"
@@ -158,14 +189,15 @@ def run(arm,block):
         gold = {k:z[k] for k in ("known","top","lz")}
     cg,idle = clock.admit()
     opened = guard(arm)
-    e = Live(arm)
+    e = Live(arm,first_use=panel!="bulk")
     bank = Common(None,clock.env("L"))
     net,state,order,live = clock.common_graph(e,bank,ref)
     assert e.counters()==(0,0)
-    rows = [request(e,net,state,order,ids,gold,j,j==4) for j in (4,2*block,2*block+1)]
+    offset = 16 if panel=="fresh" else 0
+    rows = [request(e,net,state,order,ids,gold,j+offset,j==4,panel) for j in (4,2*block,2*block+1)]
     assert opened=={"common.pack","coupled.pack" if arm=="paired" else "twin.pack"}
     write_receipt(Path(f"{block}.{arm}.json"),dict(arm=arm,block=block,rows=rows,gpu=clock.g.GPU,idle=idle,
-          scope=cg.name,common=live,cold=e.held(),initial=[0,0],device=t.cuda.max_memory_reserved(),
+          panel=panel,opened=sorted(opened),scope=cg.name,common=live,cold=e.held(),initial=[0,0],device=t.cuda.max_memory_reserved(),
           host=int((cg/"memory.peak").read_text()),events=(cg/"memory.events").read_text(),high=high,low=low))
 
 
@@ -175,6 +207,7 @@ if __name__ == "__main__":
     os.environ["TWIN_SOURCE_EQ"] = os.environ["EQ"]
     os.environ["EQ"] = os.environ["TWIN"]
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--panel",choices=("bulk","repeat","constant","fresh"),default="bulk")
     sub = ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("low-identity")
     sub.add_parser("audit")
@@ -190,8 +223,10 @@ if __name__ == "__main__":
                 r = json.loads(Path(f"{b}.{a}.json").read_bytes())
                 assert (r["high"],r["low"],r["gpu"],r["arm"],r["block"]) == (high,low,clock.g.GPU,a,b)
                 verify_admission(clock.g.GPU,r["idle"])
+                if args.panel!="bulk":
+                    assert r["opened"]==["common.pack","coupled.pack" if a=="paired" else "twin.pack"]
                 records.append(r)
-        print(json.dumps(assess_live(records),sort_keys=True))
+        print(json.dumps(assess_live(records,panel=args.panel),sort_keys=True))
     else:
         with gpu_lock(clock.g.GPU),t.inference_mode(),t.jit.optimized_execution(False):
-            low_identity() if args.cmd=="low-identity" else run(args.arm,args.block)
+            low_identity() if args.cmd=="low-identity" else run(args.arm,args.block,args.panel)

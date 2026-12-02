@@ -3,6 +3,73 @@ from harpq.static_lane_twin import static_twin, fixed_groups
 
 
 class StaticLaneTwinTest(unittest.TestCase):
+    def test_terminal_is_not_admitted_until_matching_middle_and_terminal_verify(self):
+        from harpq.first_use_groups import PairedAdmission
+        class Reader:
+            def read(self,stage,row):
+                if stage == 1 and row != self.parent:
+                    raise ValueError("no verified parent")
+                self.parent = row if stage==0 else None
+                return (stage,row)
+        class Bank(PairedAdmission, Reader):
+            tail, parent, valid = object(), None, False
+            def store_terminal(self,row):
+                if not self.valid:
+                    raise ValueError("corrupt terminal")
+        bank = Bank()
+        bank.ready = set()
+        with self.assertRaises(ValueError):
+            bank.read(1,0)
+        bank.read(0,0)
+        with self.assertRaises(ValueError):
+            bank.read(1,0)
+        self.assertFalse(bank.ready)
+        bank.valid = True
+        for row in (112,0):
+            bank.read(0,row)
+            self.assertEqual(bank.read(1,row),(1,row))
+        self.assertEqual(bank.ready,{0})
+        bank.valid = False
+        bank.read(0,0)
+        bank.read(1,0)  # the verified terminal survives, not the ancestors
+
+    def test_fixed_twin_does_not_read_an_uninitialized_or_failed_slot(self):
+        from harpq.first_use_groups import TwinAdmission
+        class Bank(TwinAdmission):
+            offset=[(0,1,0),(1,1,None)]
+            cache,ready=None,set()
+            reads=0
+            def fetch(self,k):
+                self.reads+=1
+                if self.reads==2:
+                    raise ValueError("bad stripe")
+                return bytes([10+k])
+            def write_slot(self,c,n,value):
+                self.cache[c:c+n]=value
+        bank=Bank()
+        self.assertEqual(bank.get(0),b"\x0a")
+        bank.cache=bytearray(1)
+        with self.assertRaises(ValueError):bank.get(0)
+        self.assertFalse(bank.ready)
+        self.assertEqual(bank.get(0),b"\x0a")
+        self.assertEqual(bank.get(0),b"\x0a")
+        self.assertEqual(bank.get(1),b"\x0b")
+        self.assertEqual(bank.reads,4)
+
+    def test_first_use_bills_the_whole_first_touch_without_rebuying_ancestors(self):
+        from harpq.static_lane_twin import first_use_bill
+        for arm, first_calls, total, calls in (("paired",672,14574,4256), ("twin",448,15624,3882)):
+            steps = [first_use_bill(arm,j) for j in range(9)]
+            self.assertEqual(steps[3], (0,0,1806<<20,first_calls,210<<20))
+            self.assertEqual(sum(s[2] for s in steps), total<<20)
+            self.assertEqual(sum(s[3] for s in steps), calls)
+            self.assertEqual([j for j,s in enumerate(steps) if s[-1]], [3,4,5,6])
+            high = [first_use_bill(arm,j,constant_high=True) for j in range(9)]
+            self.assertEqual(high[0],steps[3])
+            self.assertTrue(all(s==steps[4] for s in high[1:]))
+        with self.assertRaises(ValueError):
+            first_use_bill("twin",-1)
+
     def test_live_audit_detects_invisible_kv_drift_and_uncharged_transitions(self):
         from copy import deepcopy
         from harpq.static_lane_twin import live_bill, assess_live, TWIN_ORDERS
@@ -21,6 +88,22 @@ class StaticLaneTwinTest(unittest.TestCase):
                 records.append(dict(arm=arm,block=b,scope=f"{b}{arm}",cold=0,initial=[0,0],host=1<<30,
                                     device=16<<30,common=13934542848,events="oom 0\noom_kill 0",rows=rows))
         self.assertEqual(assess_live(records)["matches"], 54)
+        for panel in ("repeat","fresh","constant"):
+            from harpq.static_lane_twin import first_use_bill
+            changed = deepcopy(records)
+            for rec in changed:
+                rec["panel"]=panel
+                for row in rec["rows"]:
+                    row["row"]+=16 if panel=="fresh" else 0
+                    old=0
+                    for j,s in enumerate(row["steps"]):
+                        x,n,p,c,held=first_use_bill(rec["arm"],j,constant_high=panel=="constant")
+                        s[3:10]=[x,n,p,c,p,old,held]
+                        old=held
+            self.assertEqual(assess_live(changed,panel=panel)["matches"],54)
+            changed[1]["rows"][1]["steps"][0 if panel=="constant" else 3][7]-=1
+            with self.assertRaises(ValueError):
+                assess_live(changed,panel=panel)
         for k,val in ((3,0),(7,0),(8,0),(12,"f"*64)):
             broken = deepcopy(records)
             broken[3]["rows"][2]["steps"][7 if k==8 else 3][k] = val
