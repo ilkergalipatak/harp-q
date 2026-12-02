@@ -1,0 +1,167 @@
+"""Single-position self-fed Mistral, directly from the W6/23 compressed bank."""
+import argparse
+import ctypes as ct
+from hashlib import sha256
+from pathlib import Path
+from time import monotonic_ns as clock
+
+import numpy as np
+import torch
+from transformers.cache_utils import DynamicCache
+from anchor_device import DirectEngine, attach_shared
+from audit_ffn_floor import MANIFEST, read
+from audit_qcompact import LIB
+from budget_scope import cgroup, read_bytes, save
+from harpq import mixtral_wsl as wsl
+from harpq.anchor_residency import sizes
+from harpq.b1_reader import cost, placement
+from harpq.channel_bands import LEAF, open_band, split_bundle
+from harpq.funded_live import physical_exceptions, routing_slots
+from harpq.integrity import sha256_file
+from harpq.lazy_experts import bound_bytes
+from harpq.learned_bands import DEVICE_MAP_BYTES, HOST_MAP_BYTES, MAPS, PACKED, decode_map
+from harpq.mistral_packing import native_checksum
+from harpq.qresident import DirectRow, INDEX, NAME, ROWS
+from harpq.qsmall import admission_limits
+from harpq.w2_first import length, unwrap
+from harpq.w2_sparse import unpage
+from harpq.w4_activation import CATALOG, replacement
+from native_w2_first import BANK, SIDE, B1Fused, Mixed
+from qgroup_study import CRC, GPU
+from replay_channel_bands import direct
+
+PROMPTS = {0:'c1ff19adf300d20dafae2ca7bd7b8324bb3f6f08397e3be19c949cdf1dcc9062',
+           32:'7d5ec87cf9bc745acdfd6bb1fbe635957c7a3c9cca90fa5cc2463df615b355ad'}
+CELL = length(4096,'t1') + 32*sum(length(128,t) for t in ('t1','t2','t3'))
+
+
+class Live(DirectEngine):
+    def setup(self,a,cat,crc):
+        self.cat,self.a,self.crc=cat,a,crc
+        self.b1=B1Fused(a.b1)
+        self.dll=ct.CDLL(str(a.kernel.resolve()))
+        self.project=self.dll.hq_funded_project
+        self.project.argtypes=[ct.c_void_p,ct.c_size_t,ct.c_void_p,ct.c_size_t,*([ct.c_void_p]*4),ct.c_int,ct.c_void_p]
+        self.project.restype=ct.c_int
+        self.stage=torch.empty(23*CELL,dtype=torch.uint8,pin_memory=True)
+        self.child=torch.empty_like(self.stage,device='cuda')
+        self.slot=torch.empty(112,dtype=torch.int16,device='cuda')
+        self.maps=[];self.ex=[];self.route=[];self.cold=[0,0]
+        mp=read(a.maps/'manifest.json',MAPS)['maps'];sx=read(a.side/'manifest.json',SIDE)['matrices']
+        for i in range(32):
+            name=f'L{i:02d}.coact';raw,z=direct(a.maps/name,0,32768,32768)
+            if sha256(raw).hexdigest()!=mp[name] or cat[str(i)]['map']!=mp[name]:raise ValueError('channel map ancestry')
+            p=decode_map(raw,i).astype('i8');self.maps.append([torch.from_numpy(x).cuda() for x in (p,np.argsort(p))])
+            n=f'model.layers.{i}.mlp.down_proj';raw,g=direct(a.side/(n+'.top'),0,4096,4096)
+            if sha256(raw).hexdigest()!=sx[n]['top']:raise ValueError('exact page identity')
+            ix,word=unpage(raw,n,BANK,4096*14336,'top')
+            ix,word=physical_exceptions(ix,word,p,4096)
+            self.ex.append(torch.from_numpy(np.frombuffer(ix.tobytes()+word.tobytes(),'u1').copy()).cuda())
+            self.cold[0]+=z+g;self.cold[1]+=2*p.nbytes+1536
+
+    def request(self,i,up,ids):
+        parent=self.reader.ff.admitted[up,'g0'];down=up.replace('up_proj','down_proj')
+        catalog=self.cat[str(i)]['pages'];good=[];faults=[];guest=0
+        for k in ids:
+            pins=catalog[k]
+            try:blob,z=direct(self.a.joint/f'L{i:02d}.joint',4*k*LEAF,4*LEAF,448*LEAF)
+            except FileNotFoundError:
+                faults.append([k,'missing']);continue
+            guest+=z
+            if sha256(blob).hexdigest()!=pins[1]:
+                faults.append([k,'invalid']);continue
+            # Both G0 files and their per-band roots are bound by one pinned catalog.
+            frames=split_bundle(blob,pins[2:]);p=[unwrap(frames[0],up,128*k,4096,'t1',parent[k],self.crc)]
+            root=bytes.fromhex(pins[0])
+            for j in (1,2,3):
+                p.append(open_band(frames[j],down,k,j,root,32*length(128,f't{j}'),self.crc))
+                root=bytes.fromhex(pins[2+j])
+            dst=self.stage.numpy()[len(good)*CELL:(len(good)+1)*CELL]
+            dst[:]=np.frombuffer(b''.join(p),'u1');good.append(k)
+        size=len(good)*CELL
+        if size:self.child[:size].copy_(self.stage[:size])
+        self.slot.copy_(torch.from_numpy(routing_slots(ids,good)))
+        self.route.append(dict(layer=i,ids=ids,faults=faults,read=guest,h2d=size,slot_bytes=224))
+
+    def dot(self,buf,i,x,y,down):
+        x=x.contiguous()
+        rc=self.project(buf.data_ptr(),buf.numel(),self.child.data_ptr(),self.child.numel(),self.slot.data_ptr(),
+                        self.ex[i].data_ptr(),x.data_ptr(),y.data_ptr(),int(down),self.stream.cuda_stream)
+        if rc:raise RuntimeError(f'funded projection CUDA error {rc}')
+
+    def linear(self,n,x,prefix):
+        buf,d=self.acquire(n,x,prefix);r,c=self.index[n]['shape']
+        if n not in self.reader.ff.meta:return self.op(buf,x,r,c,d)
+        i=int(n.split('.')[2]);p,inv=self.maps[i]
+        if n.endswith('gate_proj'):
+            y=self.b1(buf,x,r,c,'t',d);self.gate=torch.nn.functional.silu(y).index_select(-1,p);return y
+        if n.endswith('up_proj'):
+            y=self.b1(buf,x,r,c,'t',1)
+            power=(self.gate*y).reshape(112,128).double().square().sum(-1)
+            ids=power.argsort(descending=True,stable=True)[:23].sort().values.tolist()
+            self.request(i,n,ids);self.dot(buf,i,x,y,False);return y.index_select(-1,inv)
+        y=x.new_empty(1,1,r);self.dot(buf,i,x.index_select(-1,p),y,True);return y
+
+
+@torch.inference_mode()
+def run(a):
+    if Path('/mnt/c/Users').exists() or not Path(wsl.WINDOWS_SMI).is_file():
+        raise RuntimeError('invalid Windows-drive isolation or GPU admission tool missing')
+    cg=cgroup(a.gib);idle=wsl.check_idle(GPU);wsl.verify_cuda_mask(GPU)
+    torch.use_deterministic_algorithms(True);torch.backends.cuda.matmul.allow_tf32=False
+    start=clock();prompt=np.frombuffer(bound_bytes(a.prompt,PROMPTS[a.row],128),'<i8').tolist()
+    if len(prompt)!=16 or any(not 0<=v<ROWS for v in prompt):raise ValueError('prompt')
+    if sha256_file(a.att)!=LIB or sha256_file(a.crc)!=CRC or sha256_file(a.kernel)!=a.kernel_pin:raise ValueError('kernel identity')
+    ix=read(a.pack/'manifest.json',MANIFEST)['matrices'];base=read(a.bank/'manifest.json',BANK)['matrices']
+    fit=read(a.fit,CATALOG,3<<20)['matrices'];ref=read(a.joint/'catalog.json',PACKED,2<<20)
+    if (ref['maps'],ref['source'],ref['up'])!=(MAPS,BANK,CATALOG):raise ValueError('catalog ancestry')
+    cat=ref['layers'];meta=replacement(base,fit,'diag')
+    for n,m in meta.items():
+        if n.endswith('gate_proj'):continue
+        role=n.rsplit('.',1)[-1].split('_')[0]
+        m.update(sha={'g0':cat[n.split('.')[2]][role]},limit=1)
+    plan={n:(meta[n]['limit'] if n in meta else 3) for n in ix}
+    costs={n:(cost(meta[n],'t',d) if n in meta else sizes(ix[n],d)) for n,d in plan.items()}
+    gc,hc,cap=admission_limits(a.gib);torch.cuda.set_per_process_memory_fraction(cap/torch.cuda.get_device_properties(0).total_memory)
+    crc=native_checksum(a.crc);e=Live(a.pack,ix,a.att,crc,reader_type=lambda *_,**kw:Mixed(a.pack,ix,a.bank,meta,'t',crc))
+    e.setup(a,cat,crc);scratch=23*CELL+224+32*1536
+    e.plan=plan;e.slots=placement(costs,gc-(8<<20)-DEVICE_MAP_BYTES-scratch,hc-(8<<20)-HOST_MAP_BYTES-scratch)
+    for tier,dev in [('gpu','cuda'),('ram','cpu')]:
+        e.pools[tier]=torch.empty(sum(z[2] for z in e.slots.values() if z[0]==tier),dtype=torch.uint8,device=dev)
+    rows=DirectRow(a.shared/NAME,bound_bytes(a.rowindex,INDEX,ROWS*32))
+    try:
+        net,state,order,shared_host,shared_gpu=attach_shared(a.shared,ix,e,stream_input=True);cache=DynamicCache();state.prefix=plan
+        torch.cuda.synchronize();ready=clock();steps=[];scores=[];routes=[];generated=[];consumed=[]
+        for pos in range(19):
+            token=prompt[pos] if pos<16 else generated[-1];consumed.append(token)
+            e.history.clear();e.route.clear();e.sources.clear();state.names.clear()
+            before=read_bytes();t=clock()
+            emb=torch.from_numpy(np.frombuffer(rows.read(token),'<u2').copy()).view(torch.bfloat16).cuda().float().view(1,1,4096)
+            y=net(inputs_embeds=emb,use_cache=True,past_key_values=cache);z=y.logits[0,0]
+            pred=int(z.argmax().item());torch.cuda.synchronize();dt=clock()-t;traffic=read_bytes()-before
+            if pos>=15:generated.append(pred)
+            logits=z.cpu().numpy().copy()
+            if (not np.isfinite(logits).all() or logits.shape!=(32000,) or pred!=logits.argmax() or
+                y.past_key_values is not cache or any(len(ts)!=32 or any(not v.is_cuda or v.shape!=(1,8,pos+1,128)
+                    for v in ts) for ts in (cache.key_cache,cache.value_cache)) or state.names!=order or
+                [v[:2] for v in e.history]!=[(n,plan[n]) for n in order] or [v['layer'] for v in e.route]!=list(range(32))):
+                raise ValueError('graph, cache, prefix or prediction mismatch')
+            steps.append(dict(ns=dt,proc_read=traffic,parents=[sum(v[k] for v in e.history) for k in (2,3)],
+                              child=[sum(v[k] for v in e.route) for k in ('read','h2d','slot_bytes')],row=8192))
+            scores.append(logits);routes.append(list(e.route))
+            print('position',pos+1,'elapsed_ms',round(dt/1e6),'generated',generated,flush=True)
+        f=a.out/'scores.npy'
+        with f.open('xb') as fp:np.save(fp,scores)
+        save(a.out/'result.json',dict(gib=a.gib,row=a.row,prompt=PROMPTS[a.row],kernel=a.kernel_pin,bank=PACKED,manifest=MANIFEST,
+             gpu=GPU,idle=idle,scope=cg.name,events=(cg/'memory.events').read_text(),host_peak=int((cg/'memory.peak').read_text()),
+             reserved=torch.cuda.max_memory_reserved(),cap=cap,cache_bytes={k:v.numel() for k,v in e.pools.items()},
+             setup_ns=ready-start,cold=e.cold,shared_bytes=[shared_host,shared_gpu],embedding=rows.bytes,steps=steps,routes=routes,
+             tokens=consumed,generated=generated,output=sha256_file(f)))
+    finally:rows.close();e.close()
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for n in ('prompt','pack','bank','fit','joint','maps','side','shared','rowindex','crc','att','b1','kernel','out'):p.add_argument(n,type=Path)
+    p.add_argument('kernel_pin');p.add_argument('row',type=int,choices=PROMPTS);p.add_argument('gib',type=int,choices=(2,4));a=p.parse_args()
+    with wsl.gpu_lock(GPU):run(a)
