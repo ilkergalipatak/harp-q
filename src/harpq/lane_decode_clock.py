@@ -9,7 +9,8 @@ def assess(rows):
         raise ValueError("missing paired requests or mixed sessions")
     for i, r in enumerate(rows):
         static = r["arm"] == "static"
-        if (r["ordinal"] != i or r["policy"] != ("SQ3A0001" if static else "HQLAN001")
+        if (r["arm"] not in ("harp", "static") or r["ordinal"] != i
+                or r["policy"] != ("SQ3A0001" if static else "HQLAN001")
                 or r["warm"] != (i < 2) or (i < 2 and (r["row"], static) != (4, i == 1))
                 or len(r["steps"]) != 9 or r["common"] != 13934542848
                 or not r["common"] <= r["peak"] <= 16 << 30):

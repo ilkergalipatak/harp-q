@@ -26,6 +26,7 @@ class LaneClockTest(unittest.TestCase):
 
     def test_reject_relabelled_old_codec_or_wrong_reads_even_on_warmup(self):
         for edit in (lambda a: a[0].update(policy="HARP1904"),
+                     lambda a: a[0].update(arm="unknown"),
                      lambda a: a[4]["steps"][2].update(streams=[448, 0, 0]),
                      lambda a: a[1]["steps"][5].update(streams=[0, 448, 448]),
                      lambda a: a[0].update(ordinal=1),
