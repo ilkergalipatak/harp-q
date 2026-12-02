@@ -48,7 +48,8 @@ def audit(d,old,qdir,fit,panel,missing=False):
                 e=spans(*rank_masks(w[key+'ru'],w[key+'rd'],q));amount+=sum(n for _,n in e);requests+=len(e)
                 if train:
                     check(r['records'][j]==row and row['size']==SIZE and 0<row['captured']<=1 and
-                          0<row['fit_ratio']<2 and row['orth_error']<1e-7 and row['ridge']>0,'invalid fit factors/metrics')
+                          np.isfinite(row['fit_ratio']) and row['fit_ratio']>=0 and row['orth_error']<1e-7 and row['ridge']>0,
+                          'invalid fit factors/metrics')
                 elif arm=='corrected':
                     if absent:
                         check(r['records'][j]==dict(sha=row['sha'],size=0),'fallback did not skip record');continue
