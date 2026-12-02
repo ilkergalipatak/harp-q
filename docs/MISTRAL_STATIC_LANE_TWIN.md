@@ -116,3 +116,72 @@ Report both directions and signed differences. Distinguish physical
 guest reads, packed cache and allocator peaks. Separately check the
 mixed-history logits against each other at all steps; archived static
 sequence scores are not an oracle once histories diverge.
+
+## Live result: quicker requests, worse tail at admission
+
+The compact twin reconstructed the exact low endpoint: all 32 converted
+even-layer gate/up GPU matrices and all 32 already-middle odd-layer
+matrices matched the independently sealed middle oracle. This first WSL
+identity run reused its packed cache to isolate decoding. The subsequent
+timed runs really started at zero: no projection prefill, no projection
+read and no packed device cache before the first low forward.
+
+| Live 0 → 210 → 0 MiB, transition time charged | Paired HARP | Exact-weight twin |
+|---|---:|---:|
+| Median charged time for all nine forwards, s | **15.813** | **21.184** |
+| Median decode step, ms | 1,523.07 | 2,388.54 |
+| Decode p95, ms | **3,118.25** | **2,531.55** |
+| Median fill / release at the switch, ms | 970.01 / 1.55 | 244.06 / 1.89 |
+| Actual guest reads per request, MiB | 15,372 | 15,624 |
+| Direct reads per request | 4,704 | 3,882 |
+| PyTorch reserved MiB after steps 2 → 3 → 7 | 13,798 → 14,008 → 13,798 | 13,798 → 14,008 → 13,798 |
+| Process peak device / guest host bytes | 14,734,589,952 / 1,080,238,080 | 14,734,589,952 / 1,082,589,184 |
+
+Four matched request times in seconds: HARP 15.951 / 16.108 / 15.675 /
+15.620; twin 21.403 / 21.697 / 20.965 / 20.889. HARP was **25.36%
+lower** on the median total, 4/4 wins, but its pooled decode p95 was
+**23.18% higher**. Neither arm met the registered joint gate. All four
+slowest HARP decode steps occurred at admission (3,032–3,141 ms). The
+initial bulk fill re-authenticated parents and middles before terminals:
+1,008 MiB against the twin's 210 MiB. This identifies a concrete tail
+cost, not the sole cause of the whole-request difference. For example,
+even high steps 4–6 were slower for the twin here than in the separate
+fixed clock. Do not attribute the entire 25% to a 252 MiB traffic
+difference. This is one balanced pilot on four reused prompts.
+
+Both arms kept the same active KV objects across the switch. Across
+all 54 matched forwards, **every full-vocabulary score vector and every
+full live KV content digest** agreed. The three initial low forwards
+per request also matched the archived pure-middle reference within the
+score tolerance. Input histories were teacher-forced, not generated
+independently. No KV was paged to SSD; hashing used transient CPU copies
+outside timing. No BF16 quality or long-service tail claim.
+
+### Next controlled test
+
+Replace bulk admission with admission *on first use* for **both** arms.
+When HARP first needs an even layer at high precision, its parent and
+middle have just been read and authenticated for that very forward; fetch
+and authenticate the terminal once at that group, use it immediately and
+retain only its packed bytes. No ancestor check is elided. The static
+twin should fill its chosen groups on the first high forward too, not
+pay a gratuitous second read. Keep a constant-high run with the same
+live workers as a timing sanity control; then repeat with genuinely
+fresh timing prompts before claiming robust adaptive serving.
+
+### Reproduction and scope
+
+Use the [paired clock environment](MISTRAL_PAIRED_EXTENT_CLOCK.md) and
+`TWIN` (fresh absolute directory), `PAIR` (original paired directory),
+`EQ` (original Q4 bank directory). Link `PAIR/coupled.pack` and
+`PAIR/layout.json` into TWIN without copying model weights. In the
+original 4 GiB/no-swap scopes run `scripts/clock_static_twin.py pack`,
+then `identity`, then `run paired 0`, `run twin 0`, `run twin 1`,
+`run paired 1` and `audit`. For live replay first run
+`scripts/clock_twin_live.py low-identity`, then use a fresh cwd for
+the same four `run` calls and `audit`. The replay low-identity command
+uses **no** packed cache (unlike the original untimed identity probe);
+the same 64 output hashes are required. Evidence comes from the private
+WSL workers, not from Mac timings. Original directory
+`paired.Ux1VDl/twin.ls01Rt/{.,live}`.
+[Receipt identities](evidence/mistral-exact-twin.sha256).

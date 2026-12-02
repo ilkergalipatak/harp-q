@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [paired extent four-way Mistral clock](MISTRAL_PAIRED_EXTENT_CLOCK.md).
+Latest: [materialized exact-weight twin and live Mistral budget clocks](MISTRAL_STATIC_LANE_TWIN.md).
+Fixed 210 MiB: HARP 1,446.15 vs twin 1,426.33 ms/token; both read 1,596
+MiB and give identical scores; neither cleared the 5% gate. Live low →
+high → low in one request: HARP median total **15.813 vs 21.184 s**
+(−25.36%, 4/4), but p95 decode **3,118 vs 2,532 ms** (+23.18%): no
+joint win. Peak at step 3: HARP paid 1,008 MiB/970 ms for bulk admission
+vs 210 MiB/244 ms. Packed cache actually released on both arms. All 54
+live score and KV digests match; the twin can change precision from its
+one compact bank. Next: charge both arms for just-in-time first-use
+admission, then fresh timing prompts; do not claim cross-family victory.
+WSL `paired.Ux1VDl/twin.ls01Rt/{.,live}`; no new download.
+
+Prior: [paired extent four-way Mistral clock](MISTRAL_PAIRED_EXTENT_CLOCK.md).
 Same 210 MiB packed cache and 1,596 MiB gate/up payload: one authenticated
 vectored read per group cut recurring calls from 896 to 448. Median
 decode **1,429.71 ms**, vs separate HARP **1,628.39** (−12.20%),
@@ -10,9 +22,8 @@ native-Q4-format weights **1,576.45** (−9.31%) and SQ3 **1,262.06**
 separate and Q4 (4/4 prompt wins each), not SQ3 (0/4). HARP's cold
 first token was still slower than Q4. Q4 p95 was affected by one unusually
 slow history. All 54 paired HARP logits and all 256 GPU matrices verified.
-Next: measure the [same-weight static twin](MISTRAL_STATIC_LANE_TWIN.md):
-64/64 real matrix hashes already match, 398 prospective reads vs 448
-at identical cache and bytes. No static-twin latency measured yet.
+The subsequently measured same-weight twin has 398 reads vs 448 at
+identical cache and bytes; see the current comparison above.
 Private WSL: `equal-clock.7XBjgU/paired.Ux1VDl/`. No downloads.
 
 Prior: [matched 210 MiB full-Mistral serving clocks](MISTRAL_EQUAL_CACHE_CLOCK.md).
