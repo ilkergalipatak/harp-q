@@ -42,10 +42,10 @@ q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/ancho
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-affine-screen|v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|strata-screen|depth-screen|upshift-screen|upshift-confirm|unpaid-scale-fit|unpaid-subspace-fit|feedback-fit|feedback-tile-fit|schur-verify|schur-bank|schur-screen|schur-confirm|map-fit|map-pair-fit|map-pair-hold|map-hold|map-screen|map-confirm|unpaid-bank|unpaid-screen|unpaid-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
+balance-fit|affine-screen|v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|reuse-screen|reuse-confirm|reuse-gold|temperature-screen|temperature-confirm|gram-fit|gram-screen|gram-confirm|strata-screen|depth-screen|upshift-screen|upshift-confirm|unpaid-scale-fit|unpaid-subspace-fit|feedback-fit|feedback-tile-fit|schur-verify|schur-bank|schur-screen|schur-confirm|map-fit|map-pair-fit|map-pair-hold|map-hold|map-screen|map-confirm|unpaid-bank|unpaid-screen|unpaid-confirm|bonus-screen|bonus-confirm|sub-screen|sub-confirm|sub-proof|regret-screen|trellis-screen|roles-screen|down-errors-screen|add-screen|remove-screen|codec-fit|codec-map-screen|transfer-screen|upstream-screen|correction-fit|correction-screen|correction-missing|correction-geometry-screen|gain-fit|gain-screen|rotated-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen || $phase == correction-missing ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
-    if [[ $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit || $phase == unpaid-scale-fit || $phase == unpaid-bank || $phase == unpaid-subspace-fit || $phase == feedback-fit || $phase == feedback-tile-fit || $phase == schur-verify || $phase == schur-bank ]];then ids="$d/block-fit-inputs.i64";fi
+    if [[ $phase == balance-fit || $phase == codec-fit || $phase == correction-fit || $phase == gain-fit || $phase == gram-fit || $phase == unpaid-scale-fit || $phase == unpaid-bank || $phase == unpaid-subspace-fit || $phase == feedback-fit || $phase == feedback-tile-fit || $phase == schur-verify || $phase == schur-bank ]];then ids="$d/block-fit-inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
     if [[ $phase == reuse-confirm || $phase == reuse-gold || $phase == bonus-confirm || $phase == temperature-confirm || $phase == gram-confirm || $phase == unpaid-confirm || $phase == upshift-confirm || $phase == schur-confirm || $phase == map-confirm ]];then ids="$r/mistral-split-purchase-v1/panel/inputs.i64";fi
     if [[ $phase == map-fit || $phase == map-pair-fit ]];then ids="$d/schur-first.i64";elif [[ $phase == map-hold || $phase == map-pair-hold ]];then ids="$d/schur-last.i64";fi
@@ -58,7 +58,10 @@ affine-screen|v4|conditional|scalar|coverage|split-screen|split-confirm|split-pr
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == affine-screen ]];then
+    if [[ $phase == balance-fit ]];then
+        files+=("$model"/model-0000{1,2}-of-00002.safetensors)
+        args=(scripts/screen_up_balance.py "${common[@]}" "$model")
+    elif [[ $phase == affine-screen ]];then
         files+=("$d/q4-affine-bank-v1/catalog.json" "$d/q4-affine-bank-v1"/*.g0 "$d/q4-affine-bank-v1"/*.up)
         args=(scripts/score_q4_affine.py "${common[@]}" "$d/q4-affine-bank-v1" "$4")
     elif [[ $phase == schur-screen || $phase == schur-confirm || $phase == map-* ]];then

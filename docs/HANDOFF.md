@@ -1,14 +1,21 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [unpaid-up distillation](MISTRAL_UNPAID_DISTILL.md) fit all 3,584
+Latest: [power-of-two input balancing](MISTRAL_UP_BALANCE.md) passed all
+768 identity-prefix checks and preserved frame prices, but W4 output SSE
+increased 7.8% / 30.5% on disjoint stripe panels. No full bank, A/C/E or
+new family. Next: price causal cold FFN group omission against actual
+mandatory transfers and test the zero-skip/full-model quality control.
+Separate physical up-row savings from hypothetical down-column savings.
+Keep the live stock path and its required-base semantics unchanged.
+
+Prior: [unpaid-up distillation](MISTRAL_UNPAID_DISTILL.md) fit all 3,584
 real parent frames with no new aligned pages. Held teacher KL improved
 4.35% vs zero, but only 0.52% vs the equal-size local control (paired
 upper crosses zero). Exploratory visible-target PPL: stock 14.67495,
 local 14.62129, distilled 14.63160 on 752 predictions. No robust language
-gain, no A/C/E, promotion or new model. Keep stock. Next: screen exactly
-compensated input-channel balancing for W2 up and its rebound W4 child;
-require identity parity, actual price and disjoint reconstruction controls.
+gain, no A/C/E, promotion or new model. The subsequent input balancing
+trial is now recorded above.
 
 Prior: [whole GGUF control and two reciprocal role experiments](MISTRAL_GGUF_BACKEND_CONTROL.md).
 Same weights on both math backends: 98.54% top-1 agreement, −0.168% PPL;
