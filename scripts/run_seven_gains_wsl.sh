@@ -41,15 +41,20 @@ io-[1-4])
         "$pack"/*.self_attn.*.{0,1,2,3} "$l/bank" "$d/score/result.json" "$d/score/witness.npz")
     args=(scripts/sweep_learned_bands.py "$pack" "$b/bank" "$a/fit" "$l/bank" "$d/score" "$out/receipt.json" "$gib" --gain-score "$4")
     if [[ $phase == io-3 || $phase == io-4 ]];then args+=(--reverse);fi;;
-fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate|ladder|ladder-gate|patch-screen)
-    case "$phase" in fit|patch-screen) inputs="$a/panel/fit.npy";; *gate) inputs="$l/check-inputs.i64";; esac
+fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate|ladder|ladder-gate|patch-screen|patch-fit|patch-score|patch-gate)
+    case "$phase" in fit|patch-screen|patch-fit) inputs="$a/panel/fit.npy";; *gate) inputs="$l/check-inputs.i64";; esac
     srcs+=("$inputs" "$shared" "$a/fit/manifest.json" "$a/fit/diag"/*.mlp.{up,gate}_proj.t1 "$pack"/*.self_attn.*.{0,1,2}
         "$b/bank/manifest.json" "$b/bank"/*.g0 "$b/bank"/*.mlp.down_proj.{t1,t2,t3} "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top
         "$l/fit/manifest.json" "$l/fit"/*.coact "$l/fit"/*.freq "$l/bank")
     args=(scripts/seven_gain_study.py "$phase" "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank" "$d/fit")
-    if [[ $phase != swap-paid && $phase != ladder* && $phase != patch-screen ]];then srcs+=("$pack"/*.self_attn.*.3);fi
-    if [[ $phase == patch-screen ]];then
+    if [[ $phase != swap-paid && $phase != ladder* && $phase != patch-* ]];then srcs+=("$pack"/*.self_attn.*.3);fi
+    if [[ $phase == patch-screen || $phase == patch-fit ]];then
         args=(scripts/screen_block_patch.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank")
+        if [[ $phase == patch-fit ]];then args+=(--all-layers);fi
+    elif [[ $phase == patch-* ]];then
+        srcs+=("$d/patch-fit/result.json" "$d/patch-fit"/*.patch)
+        args=(scripts/score_block_patch.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank" "$d/patch-fit" "$4")
+        if [[ $phase == patch-gate ]];then args+=(--gate);fi
     elif [[ $phase == ladder* ]];then
         args=(scripts/score_leaf_ladder.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank")
         if [[ $phase == ladder-gate ]];then args+=(--gate);fi
@@ -67,7 +72,7 @@ export PYTHONPATH="$s/src:$s/scripts" PYTHONDONTWRITEBYTECODE=1 TMPDIR="$out/tmp
 export CUDA_VISIBLE_DEVICES=GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8 CUBLAS_WORKSPACE_CONFIG=:4096:8
 export LD_LIBRARY_PATH="$r/lib:/usr/lib/wsl/lib" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 fs=(--ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$r" --unshare-net)
-if [[ $phase == ladder* || $phase == patch-screen ]];then
+if [[ $phase == ladder* || $phase == patch-* ]];then
     sm=/mnt/c/Windows/System32/nvidia-smi.exe
     fs+=(--tmpfs /mnt/c --ro-bind "$sm" "$sm")
 fi

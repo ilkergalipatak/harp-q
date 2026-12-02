@@ -28,7 +28,7 @@ def screen(a):
             super().__init__();self.rows={};self.pages={}
 
         def linear(self,n,x,arm):
-            i=int(n.split('.')[2]);w=self.weights[n];probe=i in SENTINELS
+            i=int(n.split('.')[2]);w=self.weights[n];probe=a.all_layers or i in SENTINELS
             if '.self_attn.' in n:return linear(x,w[3])
             if n.endswith('gate_proj'):
                 y=linear(x,w['diag'])
@@ -92,5 +92,5 @@ def run(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('inputs','pack','shared','crc','fit','out','bank','side','maps','refit'):p.add_argument(n,type=Path)
-    a=p.parse_args()
+    p.add_argument('--all-layers',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

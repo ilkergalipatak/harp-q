@@ -21,3 +21,14 @@ results. Compare sums of squared FFN output error to the reachable teacher;
 require ≥5% pooled error reduction against (i) and improvements in ≥3 of 4
 layers to advance to an all-layer blinded language test. Always report bias-only
 and donor ablations. A hit funds a language test, not a deployment claim.
+
+The four-sentinel screen passed (3/4, pooled −13.95% error) despite layer
+0 worsening. For the subsequent language experiment freeze the same fit
+on the same 24 rows at **all 32 layers including 0**. The four repeated
+pages must be byte-identical. No exemptions, ridge/rank updates, or corpus
+fitting. On both already-open 64-window scoring panels compare the incumbent,
+donor without patch and all-layer patch on their own causal histories.
+The incumbent compact predictions must replay exactly. Advance a new
+deployment only if the patch beats both donor and incumbent on both panels
+(paired 95% upper NLL <0) and separately report the +1% external development
+Q4_K_M gate. Exact physical transfer and speed remain separate.
