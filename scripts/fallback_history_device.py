@@ -20,6 +20,7 @@ from harpq.fallback_history import depth,extents,union_copies
 from harpq.stream_transfer import ARMS as DEV_ARMS
 from harpq.rank_overlap_clock import validate_mode
 from harpq.rank_budget import FREE,validate_budget,step_ids
+from harpq.sidecar_admission import decode_side,lower_only
 from harpq.integrity import sha256_file
 from harpq.lazy_experts import bound_bytes
 from harpq.mc1_band_device import leaf_wire
@@ -54,7 +55,7 @@ class Streaming(Packed):
             self.rank_host=torch.empty(112,dtype=torch.int64,pin_memory=True)
             self.rank_ready=torch.cuda.Event();self.tickets=[]
         self.side=a.leaves
-        self.allow_absent=a.first_token_admission=='selected'
+        self.allow_absent=a.first_token_admission=='selected' or a.decode_window is not None
         self.capture_gap=a.capture_gap;self.gap_arrays={}
         cat=json.loads(bound_bytes(self.side/'catalog.json',a.catalog,65536))
         if cat['pack']!=PACK or set(cat['matrices'])!=set(self.cells):raise ValueError('sidecar scope')
@@ -86,7 +87,7 @@ class Streaming(Packed):
                for v in x[0]]
         ordered=[sorted(r) for r in ranks];ids=union_ids(ordered,224)
         bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,checksum=self.crc)
-        if not bodies and not reads and self.allow_absent:
+        if lower_only(self.allow_absent,bodies,reads):
             # No upper file in the request namespace. Compute with the already
             # authenticated lower prefix and its learned missing-band table.
             ys=[]
@@ -144,6 +145,13 @@ class Streaming(Packed):
             phase={} if self.trial else None
             bodies,reads=fetch(self.side/(n+'.mbl1'),spec,self.headers[n]['header'],ids,direct=True,
                                checksum=self.crc,phase=phase,read_many=self.ring.read if self.ring else None)
+            if lower_only(self.allow_absent,bodies,reads) and self.spot and x.shape[1]==1:
+                value=self.band(p,self.buf[:0],v.contiguous(),4096,14336,d+1)
+                ys.append(value);self.native.append(None);self.calls.append((i,j,ids,0,0,0))
+                if self.capture_gap:
+                    key=f'{self.position}_{i}';self.gap_arrays['x'+key]=v.cpu().numpy()
+                    self.gap_arrays['y'+key]=value.cpu().numpy()
+                continue
             if reads!=extents(ids) or set(bodies)!=set(ids):raise ValueError('unexpected down-body read')
             if self.trial:pack_start=time.monotonic_ns()
             b=leaf_wire(bodies,4096,14336)
@@ -190,6 +198,8 @@ class FullUpper(Packed):
 @torch.inference_mode()
 def run(a):
     if a.first_token_admission and a.mode_name!='learned-prompt-union':raise ValueError('first-token mode requires grouped prompt')
+    if a.decode_window is not None and (a.mode_name!=FREE or not a.early_down_rank or a.host_gib!=2 or
+            a.first_token_admission or a.projection_clock):raise ValueError('wrong decode window mode')
     validate_mode(a.early_down_rank,[a.mode_name],a.projection_clock)
     validate_budget(a.host_gib,[a.mode_name])
     a.micro=True;a.mode='scan';a.budget='small';a.placement='row'
@@ -211,7 +221,9 @@ def run(a):
             clocks=attach(e)
         net,state,order,shfile,shdevice=attach_shared(a.shared,idx,e,stream_input=True)
         cache=DynamicCache();e.reset();logs=[];ranks=[];down=[];pred=[];fed=[];steps=[]
-        for start in ([0] if joint else [0,*range(16,24 if trial else 64 if spot else 68)]):
+        for start in ([0] if joint else [0,*range(16,20 if a.decode_window is not None else 24 if trial else 64 if spot else 68)]):
+            if a.decode_window is not None:
+                e.position=start;e.side=decode_side(a.leaves,a.decode_window,start)
             count=16 if not start else 1;tokens=step_ids(a.mode_name,ids,pred,start)
             e.begin();e.calls=[];e.prompt_block=16 if not start else False
             if clocks is not None:clocks.clear()
@@ -253,6 +265,8 @@ def run(a):
                 steps[-1]['phases']=[[i,phase,ev[0].elapsed_time(ev[1]),ev[2].elapsed_time(ev[3]),receipt]
                                      for i,phase,ev,receipt in e.phases];e.phases.clear()
             fed.extend(tokens);pred.extend(logits.argmax(1).tolist());logs.append(logits.copy());ranks.append(up)
+            if a.decode_window is not None:
+                print('HARPQ_DECODE_ID',start,pred[-1],start+count,sha256(logits.tobytes()).hexdigest(),flush=True)
             if not start or start%8==0:print('positions',start+count,flush=True)
         data=a.out/'outputs.npz'
         with data.open('xb') as f:np.savez_compressed(f,logits=np.concatenate(logs),up=np.concatenate(ranks),down=np.concatenate(down))
@@ -269,9 +283,9 @@ def run(a):
             record.update(rank_schedule='same-input-before-base',rank_pinned_bytes=e.rank_host.numel()*e.rank_host.element_size())
         if a.first_token_admission:
             record.update(begin=begin,emit=emit_ns,end=time.monotonic_ns(),first_id=emitted)
-            if a.capture_gap:
-                with (a.out/'gap.npz').open('xb') as f:np.savez(f,**e.gap_arrays)
-                record['gap']=sha256_file(a.out/'gap.npz')
+        if a.capture_gap:
+            with (a.out/'gap.npz').open('xb') as f:np.savez(f,**e.gap_arrays)
+            record['gap']=sha256_file(a.out/'gap.npz')
         save(a.out/'result.json',record)
     finally:rows.close();e.close()
 
@@ -283,5 +297,6 @@ if __name__=='__main__':
         p.add_argument(k,type=Path)
     p.add_argument('catalog');p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
     p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
+    p.add_argument('--decode-window',type=Path)
     p.add_argument('--early-down-rank',action='store_true');a=p.parse_args()
     with wsl.gpu_lock(GPU):run(a)

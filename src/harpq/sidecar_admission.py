@@ -6,6 +6,18 @@ import stat
 MISTRAL_BYTES=12288+224*65536
 
 
+def decode_side(ordinary, window, start):
+    """Registered four-step diagnostic; never substitute model inputs or clear KV."""
+    if start not in (0,16,17,18,19):raise ValueError('unregistered decode position')
+    return window if start in (17,18) else ordinary
+
+
+def lower_only(enabled, bodies, reads):
+    # fetch returns this pair on ENOENT for a nonempty selection. Integrity
+    # and short-read errors raise before this point; never mask a partial read.
+    return enabled and not bodies and not reads
+
+
 def inventory(root, catalog, size, mode):
     """Catalog must already be digest-bound. Selected frames are verified by fetch()."""
     if mode not in ('whole','selected') or type(size)!=int or size<=0:raise ValueError('invalid admission')

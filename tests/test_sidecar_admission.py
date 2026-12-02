@@ -6,6 +6,18 @@ from harpq.sidecar_admission import inventory
 
 
 class SidecarAdmission(unittest.TestCase):
+    def test_same_request_switches_only_for_two_decode_steps(self):
+        from harpq.sidecar_admission import decode_side
+        self.assertEqual([decode_side('good','window',p) for p in (0,16,17,18,19)],
+                         ['good','good','window','window','good'])
+
+    def test_decode_absence_is_not_a_partial_fetch_or_failed_check(self):
+        from harpq.sidecar_admission import lower_only
+        self.assertTrue(lower_only(True,{},[]))
+        self.assertFalse(lower_only(False,{},[]))
+        self.assertFalse(lower_only(True,{},[(0,12288)]))
+        self.assertFalse(lower_only(True,{3:b'x'},[]))
+
     def test_install_reads_every_byte_but_request_only_checks_shape(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'down.mbl1';p.write_bytes(b'1234')

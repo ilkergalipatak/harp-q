@@ -27,7 +27,10 @@ def launch(a):
     startup=a.first_token_admission
     if startup and (a.arms!=['learned-prompt-union'] or a.dev_row is not None or a.host_gib!=2):
         raise ValueError('first-token study requires the registered learned prompt')
-    if a.capture_gap and startup!='selected':raise ValueError('gap capture requires selected admission')
+    window=a.decode_window
+    if window is not None and (startup or a.arms!=[FREE] or a.dev_row!=0 or a.host_gib!=2 or
+            not a.early_down_rank or a.projection_clock):raise ValueError('unsupported paired decode study')
+    if a.capture_gap and startup!='selected' and window is None:raise ValueError('gap capture requires selected admission')
     validate_budget(a.host_gib,a.arms)
     validate_mode(a.early_down_rank,a.arms,a.projection_clock)
     spot=a.dev_row is not None
@@ -45,7 +48,11 @@ def launch(a):
         from budget_scope import read_bytes
         start_io=read_bytes()
     tick=time.monotonic_ns()
-    present,scanned=inventory(a.leaves,catalog,MISTRAL_BYTES,startup or 'whole')
+    present,scanned=inventory(a.leaves,catalog,MISTRAL_BYTES,'selected' if window is not None else startup or 'whole')
+    if window is not None:
+        bound_bytes(window/'catalog.json',CAT,65536)
+        if set(present)!=DOWNS:raise ValueError('registered prompt bank incomplete')
+        win_present,_=inventory(window,catalog,MISTRAL_BYTES,'selected')
     scan_ns=time.monotonic_ns()-tick
     if startup:scan_guest=read_bytes()-start_io
     src=Path(__file__).resolve().parents[1];locks=Path.home()/'.cache/harpq-gpu-locks'
@@ -64,6 +71,7 @@ def launch(a):
         for n in names:
             dw=n in DOWNS
             if dw and not full and n in present:bind(a.leaves/(n+'.mbl1'))
+            if dw and window is not None and window!=a.leaves and n in win_present:bind(window/(n+'.mbl1'))
             root=a.mc1 if dw else a.group if n.endswith('.up_proj') else a.original
             for j in range(depth(n,full=full)):
                 file=f'{wire_name(n) if dw else n}.{j}';bind(root/file,a.original/file)
@@ -75,21 +83,25 @@ def launch(a):
         if a.early_down_rank:cmd+=['--early-down-rank']
         if startup:cmd+=['--first-token-admission',startup]
         if a.capture_gap:cmd+=['--capture-gap']
+        if window is not None:cmd+=['--decode-window',window]
         print('starting',arm,flush=True)
         with (out/'worker.log').open('x') as f:
             count=24 if arm.startswith('decode-') else 16 if arm in ('learned-prompt-union',FREE) else 64
             data=' '.join(map(str,row[:count])).encode();env=dict(os.environ,TMPDIR=str(out/'tmp'))
-            if startup:
-                print('HARPQ_ADMISSION',startup,scanned,scan_ns,len(present),scan_guest,flush=True)
+            if startup or window is not None:
+                if startup:print('HARPQ_ADMISSION',startup,scanned,scan_ns,len(present),scan_guest,flush=True)
                 with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env) as proc:
                     proc.stdin.write(data);proc.stdin.close()
                     for line in proc.stdout:
-                        if line.startswith(b'HARPQ_FIRST_ID '):print(line.decode('ascii').strip(),flush=True)
+                        if line.startswith((b'HARPQ_FIRST_ID ',b'HARPQ_DECODE_ID ')):print(line.decode('ascii').strip(),flush=True)
                         f.write(line.decode(errors='replace'))
                     ret=proc.wait()
             else:
                 ret=subprocess.run(cmd,input=data,stdout=f,stderr=subprocess.STDOUT,env=env).returncode
-        if ret:raise RuntimeError((out/'worker.log').read_text()[-2400:])
+        if ret:
+            diagnostic=(out/'worker.log').read_text()[-2400:]
+            if window is not None:diagnostic='\n'.join(s for s in diagnostic.splitlines() if not s.startswith('HARPQ_DECODE_ID '))
+            raise RuntimeError(diagnostic)
         print('sealed',arm,sha256_file(out/'result.json'),flush=True)
 
 if __name__=='__main__':
@@ -102,4 +114,5 @@ if __name__=='__main__':
     p.add_argument('--down-ring',type=Path);p.add_argument('--projection-clock',action='store_true')
     p.add_argument('--early-down-rank',action='store_true')
     p.add_argument('--first-token-admission',choices=('whole','selected'));p.add_argument('--capture-gap',action='store_true')
+    p.add_argument('--decode-window',type=Path)
     launch(p.parse_args())
