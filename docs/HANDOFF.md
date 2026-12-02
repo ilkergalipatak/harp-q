@@ -1,16 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Current checkpoint: [attention-funded W6/23](MISTRAL_ATTENTION_FUNDING.md)
+Latest: [live self-fed W6/23](MISTRAL_LIVE_FUNDED.md), WSL
+`mistral-live-funded-v1`. Two prompts at both 2/4 GiB, four new tokens
+each, 1,216/1,216 oracle routing matches. Wide/tight warm reads including
+embedding: 422,060,032 / 2,174,558,208 B; same 2,495,462,400 B weight/row
+H2D. Approx. 2.12 / 3.06–3.16 seconds per post-prefill token. Next: profile
+the clock without weakening integrity and address the external quality loss.
+
+Previous checkpoint: [attention-funded W6/23](MISTRAL_ATTENTION_FUNDING.md)
 and [seven-group calibration](MISTRAL_SEVEN_GAINS.md), WSL
 `mistral-seven-gains-v1`. Scalar gains help plain seven but do not
 reliably beat eight. W6 attention + 23 real FFN groups does beat the
 incumbent on both panels: 13.052 / 14.135 vs 13.610 / 14.769, still
 above Q4 11.973 / 13.313. Wide warm sweep read 422,051,840 B, entirely
 optional children; tight 2,174,550,016 B. W8 attention files were not
-mounted in the restricted repeat. Next: full batch-one streaming W6/23
-decode and actual residency/KV accounting, not a speed claim from
-read sweeps or escalation to new model families.
+mounted in the restricted repeat. The new live experiment above supersedes
+storage-only timing for this candidate; no escalation to new model families.
 
 The [learned Mistral channel groups](MISTRAL_LEARNED_BANDS.md) are
 complete in `mistral-learned-bands-v1`. Physical eight-band routing cut
