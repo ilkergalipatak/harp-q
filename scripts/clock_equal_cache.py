@@ -11,7 +11,7 @@ import score_gguf_control as g
 from budget_scope import cgroup
 from clock_three_bit_decode import Engine, env, request, three, to_gpu
 from equal_cache_source import Flat, four, pack
-from harpq.equal_cache_clock import BILLS, CAP, MIB, ORDERS, assess
+from harpq.equal_cache_clock import BILLS, CAP, MIB, ORDERS, assess, write_receipt
 from harpq.integrity import sha256_file as digest
 from harpq.mixtral_wsl import check_idle, gpu_lock, verify_admission, verify_cuda_mask
 from harpq.protected_lanes import mask
@@ -20,8 +20,7 @@ from score_resident_lane_tail import Resident, SIZES
 
 
 def write(name, obj):
-    with (env("EQ")/name).open("x") as f:
-        json.dump(obj, f, sort_keys=True)
+    write_receipt(env("EQ")/name, obj)
 
 
 def reference(arm):
@@ -51,13 +50,13 @@ class Execution(Engine):
             return sum(v//(8*s) for v, s in zip(self.source.bill, SIZES, strict=True))
         return self.source.calls
 
-    def __init__(self, arm):
+    def __init__(self, arm, *, resident_factory=Resident):
         self.arm, self.common, self.visits, self.pending = arm, {}, [], None
         self.w = t.empty((2, 14336, 4096), device="cuda")
         t.cuda.synchronize()
         start = time.perf_counter_ns()
         if arm == "resident":
-            self.source = Resident(meter_each_read=False)
+            self.source = resident_factory(meter_each_read=False)
             self.flags = [t.tensor(mask(lanes, 4096), device="cuda") for lanes in self.source.lanes]
             cold_calls = sum(v//(8*s) for v, s in zip(self.source.cold, SIZES, strict=True))
             self.cold = [sum(self.source.cold), cold_calls, self.source.tail.nbytes]
@@ -91,11 +90,13 @@ def admit():
     return cg, idle
 
 
-def identity(engine_type):
-    cg, _ = admit()
+def identity(engine_type, *, bills=BILLS, arms=("three", "four", "resident"), extra=None):
+    cg, idle = admit()
     checks = {}
-    for arm in ("three", "four", "resident"):
-        _, doc = reference(arm)
+    witness = {} if extra is None else extra()
+    assert set(arms) == set(bills) and len(arms) == len(bills)
+    for arm in arms:
+        _, doc = reference("resident" if arm == "paired" else arm)
         e = engine_type(arm)
         if arm == "four":
             hashes = json.loads((env("EQ")/"four.json").read_bytes())["matrices"]
@@ -108,10 +109,12 @@ def identity(engine_type):
             for k in (0, 1):
                 assert sha256(e.w[k].cpu().numpy()).hexdigest() == hashes[i][k]
         checks[arm] = [64, e.total-base, e.calls-calls, *e.cold]
-        assert checks[arm][1:3] == [BILLS[arm][0]*MIB, BILLS[arm][1]]
+        assert checks[arm][1:3] == [bills[arm][0]*MIB, bills[arm][1]]
+        if hasattr(e.source, "close"):
+            e.source.close()
         del e
         t.cuda.empty_cache()
-    write("identity.json", dict(gpu=g.GPU, scope=cg.name, checks=checks, kernel=engine_type.__name__))
+    write("identity.json", dict(gpu=g.GPU, scope=cg.name, idle=idle, checks=checks, kernel=engine_type.__name__, **witness))
 
 
 def validate_identity(engine_type=None):
@@ -128,9 +131,10 @@ def validate_identity(engine_type=None):
     return key
 
 
-def run(arm, block, engine_type):
-    key = validate_identity(engine_type)
-    root, doc = reference(arm)
+def run(arm, block, engine_type, *, bills=BILLS, verify=validate_identity, seal_last=False):
+    key = verify(engine_type)
+    logical = "resident" if arm == "paired" else arm
+    root, doc = reference(logical)
     with np.load(root/"graph.npz") as z:
         scores = {k: z[k] for k in ("top", "known", "lz")}
     assert digest(env("I")) == g.CAL_INPUT
@@ -159,11 +163,13 @@ def run(arm, block, engine_type):
     rows = []
     for row in (4, 2*block, 2*block+1):
         cold = row == 4
-        steps = request(e, net, state, order, ids, scores, arm, row, cold,
-                        expected=(BILLS[arm][0]*MIB, BILLS[arm][1]), epoch_ns=start if cold else None)["steps"]
+        steps = request(e, net, state, order, ids, scores, logical, row, cold, seal_last=seal_last,
+                        expected=(bills[arm][0]*MIB, bills[arm][1]), epoch_ns=start if cold else None)["steps"]
         fields = ("step", "ns", "payload", "guest", "calls", "kv", "lz_err", "target_err")
         rows.append(dict(row=row, cold=cold, first=steps[0].get("first"),
                          steps=[[s[k] for k in fields] for s in steps]))
+        if seal_last:
+            rows[-1]["seals"] = [s["seal"] for s in steps]
     write(f"{block}.{arm}.json", dict(arm=arm, block=block, rows=rows, fill_ns=e.fill_ns, cold=e.cold,
           common=live, host=int((cg/"memory.peak").read_text()), device=t.cuda.max_memory_reserved(),
           events=(cg/"memory.events").read_text(), scope=cg.name, gpu=g.GPU, idle=idle,

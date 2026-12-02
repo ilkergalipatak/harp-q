@@ -67,7 +67,7 @@ def engine_type(base):
     class Single(base):
         def __init__(self, arm):
             super().__init__(arm)
-            if arm == "resident":
+            if self.arm == "resident":
                 start = time.perf_counter_ns()
                 self.ranks = [torch.as_tensor(lane_ranks(v, 4096), device="cuda") for v in self.source.lanes]
                 torch.cuda.synchronize()

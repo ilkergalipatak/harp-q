@@ -115,7 +115,7 @@ class Engine:
         return t.nn.functional.linear(x,weight)
 
 
-def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False,expected=None,epoch_ns=None):
+def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False,expected=None,epoch_ns=None,seal_last=False):
     engine.arm=arm; assert engine.pending is None
     cache=DynamicCache(); results=[]
     for step in range(9):
@@ -139,13 +139,15 @@ def request(engine,net,state,order,ids,ref,arm,row,warm,*,layout_witness=False,e
         gold=ids[row,pos+1];lz=float(t.logsumexp(logit.double(),0))
         le=abs(lz-ref['lz'][row,pos]);ke=abs(float(logit[int(gold)])-ref['known'][row,pos])
         assert top==ref['top'][row,pos] and max(le,ke)<0.004,(arm,row,step,le,ke,top==ref['top'][row,pos])
-        results.append(dict(step=step,ns=stop-begin,payload=bill,guest=guest,lz_err=le,target_err=float(ke),kv=sum(v.nbytes for v in arrays)))
+        results.append(dict(step=step,ns=stop-begin,payload=bill,guest=guest,lz_err=float(le),target_err=float(ke),kv=sum(v.nbytes for v in arrays)))
         if expected is not None:
             calls=engine.disk.calls-prior_calls
             assert calls==expected[1]
             results[-1]["calls"]=calls
         if epoch_ns is not None and step==0:
             results[-1]["first"]=stop-epoch_ns
+        if seal_last:
+            results[-1]["seal"]=hashlib.sha256(logit.contiguous().cpu().numpy()).hexdigest()
         if layout_witness:
             calls=engine.disk.calls-prior_calls
             assert not engine.disk.todo and calls=={"group":896,"harp":2352,"static":448}[arm]
