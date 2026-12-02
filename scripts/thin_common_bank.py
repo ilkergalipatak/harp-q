@@ -31,11 +31,16 @@ class StreamCommon:
         self.calls=self.paid=0
         self.names=[]
 
-    def tensor(self,name,work=None):
-        wire,shape,heads=self.spec[name]
+    def read(self,name):
+        wire=self.spec[name][0]
         body=self._read(lambda off,view:os.preadv(self.fd,[view],off),self.buf,
                         self.extents[wire],self.seals[wire])
         self.paid+=len(body);self.calls+=1;self.names.append(name)
+        return body
+
+    def tensor(self,name,work=None):
+        wire,shape,heads=self.spec[name]
+        body=self.read(name)
         if len(shape)==1:
             return t.frombuffer(body,dtype=t.float32).cuda()
         rows,cols=shape

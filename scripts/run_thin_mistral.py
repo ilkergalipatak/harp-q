@@ -59,7 +59,7 @@ def graph(e,b):
     return net,state,order
 
 
-def history(e,b,net,state,order,ids,old):
+def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{}):
     row=old["row"]
     warm=old["warm"]
     ck=DynamicCache()
@@ -88,14 +88,14 @@ def history(e,b,net,state,order,ids,old):
         end,c=e.counters()
         r=dict(step=j,ns=ns,guest=guest,common=[b.paid-p0,b.calls-n0],gates=[end-a0,c-c0],
                held=e.held(),reserved=t.cuda.memory_reserved(),kv_bytes=sum(v.nbytes for v in kv),
-               hashes=[sha256(y.cpu().numpy()).hexdigest(),digest.hexdigest()])
+               hashes=[sha256(y.cpu().numpy()).hexdigest(),digest.hexdigest()],**extras())
         ref=old["steps"][j][11:13]
         if warm:
             # Unmeasured warming may fault additional executable pages. Preserve the real counter.
             minimum=r["common"][0]+r["gates"][0]
             assert guest>=minimum
-            verify_step(dict(r,guest=minimum),j,ref)
-        else:verify_step(r,j,ref)
+            verify(dict(r,guest=minimum),j,ref)
+        else:verify(r,j,ref)
         records.append(r)
     return dict(row=row,warm=warm,steps=records)
 
