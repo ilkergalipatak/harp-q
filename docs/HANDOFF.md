@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [live self-fed W6/23](MISTRAL_LIVE_FUNDED.md), WSL
+Latest: [equal-byte precision ladder](MISTRAL_EQUAL_LEAVES.md) and
+[live bottleneck/overlap](MISTRAL_FUNDED_COST.md), WSL
+`mistral-funded-cost-v1`. Eager down acquisition while verifying real
+children cut mean/p95 ~14% tight but only 7–8% wide; not a default.
+W6/30 with two deep bands beat W6/23 on both panels at the same measured
+422,051,840 optional bytes. PPL 12.924/14.026 vs external 11.973/13.313;
+outside the +1% quality gate. Next: integrate compact variable-depth
+30/30/30/2 paid extents into full live CUDA, then retest both host caps.
+Do not combine 23-band clocks with the 30-band quality result.
+
+Prior: [live self-fed W6/23](MISTRAL_LIVE_FUNDED.md), WSL
 `mistral-live-funded-v1`. Two prompts at both 2/4 GiB, four new tokens
 each, 1,216/1,216 oracle routing matches. Wide/tight warm reads including
 embedding: 422,060,032 / 2,174,558,208 B; same 2,495,462,400 B weight/row

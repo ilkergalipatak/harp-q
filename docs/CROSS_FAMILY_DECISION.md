@@ -1,5 +1,13 @@
 # Hangi sonuçla bir sonraki model ailesine geçeriz?
 
+**Aynı 422 MB ile 30 grup, 23 gruptan daha iyi; dış eşik hâlâ kapalı.**
+[Eşit bayt deneyi](MISTRAL_EQUAL_LEAVES.md): perplexity 12,924 / 14,026;
+Q4 kontrolü 11,973 / 13,313. 46 gruba sığ hassasiyet yaymak iki panelde
+de geriletti. 30 grupta gerçek kısmi okumalar ve yerel hesap doğrulandı,
+henüz bu yolun uçtan uca saati yok. Ayrı [23 gruplu canlı saat](MISTRAL_FUNDED_COST.md)
+deneyinde 2 GiB'de yaklaşık %14, 4 GiB'de %7–8 kazanç gözlendi. İki
+deneyin sonuçları tek bir kalite–hız noktası olarak raporlanamaz.
+
 **Attention bütçesinin bir bölümünü ihtiyaç duyulan FFN paketlerine
 aktarmak iki panelde de işe yaradı.** [W6/23 deneyi](MISTRAL_ATTENTION_FUNDING.md):
 4 GiB sıcak okuma 422,05 MB/token; PPL 13,05 / 14,13. Eşleşen Q4_K_M
