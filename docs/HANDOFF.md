@@ -1,7 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral KV crossover, resident Q4 and transient packets](MISTRAL_KV_CROSSOVER.md).
+Latest: [full Mistral under a 2,560 MiB allocator limit](MISTRAL_WHOLE_STREAM.md).
+All 224 block projections stream on demand; 227 common weight identities
+and 54 complete score/KV signatures passed on WSL GPU 0, no downloads.
+4 GiB host: HARP 3,597 ms median decode vs 61/63 ms for native Q4 (14
+GPU layers). At 1,536 MiB host, packed vocabulary + 1,023.75 MiB charged
+first-use cache cut request 31.577 → 23.562 s (4/4) and p95 by 19.67%
+vs streamed HARP. Same high scores/KV, 32.621 → 24.623 GiB read per
+request, sampled board peak 2,538 MiB. Native's two medians ~1,011 ms
+are descriptive here: 4/8 actual host peaks exceeded the ceiling by
+148–248 KiB; exact-cap audit rejected. No external speed/quality win.
+WSL leaf `kv-crossover.pIeFZr/whole-stream.RD2Km8/` (including
+`tight/`, `packed-vocab/`, `verdict/`). Next: symmetric reclaim headroom,
+then target steady traffic; do not open the quality reserve or infer
+Marian/Granite performance from this dense pilot.
+
+Prior: [Mistral KV crossover, resident Q4 and transient packets](MISTRAL_KV_CROSSOVER.md).
 All three studies completed on WSL GPU 0. Transient high matches all 54
 constant-high score/KV pairs through 0 → 210 → 0 MiB; +1,050 MiB/request
 vs lowering precision, 16.581 vs 20.705 s at equal bytes vs streamed
