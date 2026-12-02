@@ -19,7 +19,8 @@ def ladder(a):
             super().__init__();self.routes={k:{} for k in ARMS}
         def linear(self,n,x,arm):
             if arm=='w6-23':return super().linear(n,x,arm)
-            w=self.weights[n];ks=counts(arm)
+            policy='wide30' if arm=='hybrid30' else arm
+            w=self.weights[n];ks=counts(policy)
             if '.self_attn.' in n:return linear(x,w[3])
             if n.endswith('gate_proj'):
                 y=linear(x,w['diag']);self.gate=silu(y);self.routes[arm][n]='diag';return y
@@ -34,7 +35,7 @@ def ladder(a):
                     self.masks[k]=mask
                 i=int(n.split('.')[2]);key=f'L{i:02d}_{arm}_'
                 top=rank[...,:ks[0]].byte().cpu().numpy();self.witness[key+'rank']=top
-                self.witness[key+'extents']=extent_lengths(arm,rank[0,16].cpu().numpy())
+                self.witness[key+'extents']=extent_lengths(policy,rank[0,16].cpu().numpy())
                 # Store one physical-input witness for independent sparse partial reads.
                 self.witness[key+'x']=x[0,16].cpu().numpy().copy()
                 self.witness[key+'gate']=self.gate[0,16].cpu().numpy().copy()

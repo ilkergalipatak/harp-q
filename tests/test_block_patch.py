@@ -31,3 +31,12 @@ class PatchTests(unittest.TestCase):
         self.assertTrue(verdict(rows)['advance'])
         rows['0']['patch']=[-1.]*8
         with self.assertRaises(ValueError):verdict(rows)
+
+    def test_layer_choice_requires_local_magnitude_and_row_breadth(self):
+        from harpq.block_patch import patch_layers
+        rows={str(i):dict(incumbent=[1.]*8,patch=[1.]*8) for i in range(32)}
+        rows['4']['patch']=[.5]*6+[1.1]*2
+        rows['5']['patch']=[.01]*5+[1.1]*3
+        rows['6']['patch']=[.99]*7+[5.]
+        self.assertEqual(patch_layers(rows),[4])
+        with self.assertRaises(ValueError):patch_layers({'4':rows['4']})

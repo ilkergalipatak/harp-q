@@ -41,7 +41,7 @@ io-[1-4])
         "$pack"/*.self_attn.*.{0,1,2,3} "$l/bank" "$d/score/result.json" "$d/score/witness.npz")
     args=(scripts/sweep_learned_bands.py "$pack" "$b/bank" "$a/fit" "$l/bank" "$d/score" "$out/receipt.json" "$gib" --gain-score "$4")
     if [[ $phase == io-3 || $phase == io-4 ]];then args+=(--reverse);fi;;
-fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate|ladder|ladder-gate|patch-screen|patch-fit|patch-score|patch-gate)
+fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate|ladder|ladder-gate|patch-screen|patch-fit|patch-score|patch-gate|patch-hybrid|patch-hybrid-gate)
     case "$phase" in fit|patch-screen|patch-fit) inputs="$a/panel/fit.npy";; *gate) inputs="$l/check-inputs.i64";; esac
     srcs+=("$inputs" "$shared" "$a/fit/manifest.json" "$a/fit/diag"/*.mlp.{up,gate}_proj.t1 "$pack"/*.self_attn.*.{0,1,2}
         "$b/bank/manifest.json" "$b/bank"/*.g0 "$b/bank"/*.mlp.down_proj.{t1,t2,t3} "$b/side/manifest.json" "$b/side"/*.mlp.down_proj.top
@@ -54,7 +54,8 @@ fit|score|gate|swap|swap-gate|swap-paid|unit-score|unit-gate|ladder|ladder-gate|
     elif [[ $phase == patch-* ]];then
         srcs+=("$d/patch-fit/result.json" "$d/patch-fit"/*.patch)
         args=(scripts/score_block_patch.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank" "$d/patch-fit" "$4")
-        if [[ $phase == patch-gate ]];then args+=(--gate);fi
+        if [[ $phase == *gate ]];then args+=(--gate);fi
+        if [[ $phase == patch-hybrid* ]];then args+=(--hybrid);fi
     elif [[ $phase == ladder* ]];then
         args=(scripts/score_leaf_ladder.py "$inputs" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$l/bank")
         if [[ $phase == ladder-gate ]];then args+=(--gate);fi

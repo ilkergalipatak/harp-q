@@ -64,3 +64,14 @@ def verdict(rows):
                 pooled_ratios=dict(zip(keys,(totals/totals[0]).tolist())),
                 layer_ratios={str(i):dict(zip(keys,v.tolist())) for i,v in zip(layers,ratios)},
                 heldout_row_wins=(a[:,3]<a[:,0]).sum(1).tolist())
+
+
+def patch_layers(rows):
+    if set(rows)!={str(i) for i in range(32)}:raise ValueError('incomplete selection panel')
+    chosen=[]
+    for i in range(32):
+        a,b=(np.asarray(rows[str(i)][k],'f8') for k in ('incumbent','patch'))
+        if any(v.shape!=(8,) or not np.isfinite(v).all() or np.any(v<0) for v in (a,b)):
+            raise ValueError('invalid layer calibration errors')
+        if b.sum()<a.sum() and np.count_nonzero(b<a)>=6:chosen.append(i)
+    return chosen

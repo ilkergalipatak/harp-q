@@ -32,3 +32,13 @@ The incumbent compact predictions must replay exactly. Advance a new
 deployment only if the patch beats both donor and incumbent on both panels
 (paired 95% upper NLL <0) and separately report the +1% external development
 Q4_K_M gate. Exact physical transfer and speed remain separate.
+
+Before inspecting the full-panel language contrasts, the all-layer calibration
+receipt showed a strong reversal in the earliest layers. Predeclare **one**
+calibration-only deployment rule: choose the patch in a layer only when its
+withheld sum of squared error is below the incumbent and it wins at least
+six of eight withheld calibration windows; otherwise buy the two deep leaves
+as before. No manual layer exclusions or threshold sweep. Keep exactly 92
+leaves in either case. Reproduce the always-patch and incumbent arrays on both
+panels before interpreting the hybrid. Require improvement over incumbent on
+both (upper paired NLL <0); independently report the external +1% dev gate.

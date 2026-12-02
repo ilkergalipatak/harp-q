@@ -10,7 +10,7 @@ from audit_live_funded import check
 from audit_seven_gains import GATE_Q4,identical
 from audit_w2_first import evaluate
 from audit_w4_activation import GATE,array
-from harpq.block_patch import PAGE
+from harpq.block_patch import PAGE,patch_layers
 from harpq.channel_bands import LEAF
 from harpq.ffn_floor import NAMES,contrast
 from harpq.integrity import sha256_file
@@ -19,7 +19,7 @@ from harpq.physical_cohort import PROMPT_DEV
 from harpq.w4_activation import CATALOG,FIT,distinct_windows
 
 
-def audit(root,prior,ext,w4,lb,floor):
+def audit(root,prior,ext,w4,lb,floor,hybrid=False):
     screen_pin='a98988997a3f9de02c0fca1e1da927791d11a75ad1d6f0f11a4cae7310011f6a'
     s=read(root/'patch-screen/result.json',screen_pin)
     check(screen(root/'patch-screen')['advance'],'screen not passed')
@@ -36,6 +36,8 @@ def audit(root,prior,ext,w4,lb,floor):
     check(qd['panel']==PROMPT_DEV and qg['inputs']==GATE_INPUT,'external controls')
     result={'beats_both_on_both':True,'panels':{},'planned_optional_bytes':32*(90*LEAF+PAGE)}
     seen={f['scope'],s['scope']}
+    if hybrid:
+        result['hybrid_layers']=patch_layers(f['rows']);result['hybrid_beats_incumbent_on_both']=True
     for phase,oldphase,ids,ip,q in [('patch-score','ladder',dev,INPUT,np.asarray(qd['rows'])),
                                       ('patch-gate','ladder-gate',gate,GATE_INPUT,evaluate(lb/'gate-q4','q4',qg['output'],gate)[0])]:
         p=root/phase;r=json.loads((p/'result.json').read_text());scope(r)
@@ -56,14 +58,33 @@ def audit(root,prior,ext,w4,lb,floor):
         result['panels'][phase]=dict(ppl=vals,contrasts=cs)
         result['beats_both_on_both'] &= all(cs[k]['upper95_nll']<0 for k in ('donor','incumbent'))
         if phase=='patch-score':result['passes_external_dev']=cs['external']['upper95_pct']<=1
+        if hybrid:
+            hp=root/('patch-hybrid' if phase=='patch-score' else 'patch-hybrid-gate')
+            h=json.loads((hp/'result.json').read_text());scope(h)
+            check(h['scope'] not in seen and set(h['pins'])=={'wide30','patch30','hybrid30'} and
+                  all(h[k]==r[k] for k in ('inputs','manifest','fit','maps','refit','patches')) and
+                  h['patch_layers']==result['hybrid_layers'],'different hybrid sources or allocation')
+            seen.add(h['scope'])
+            for k in ('wide30','patch30'):identical(hp,k,h,p,k,r)
+            trace=h['routes']['hybrid30'];check(set(trace)==set(NAMES),'missing hybrid projections')
+            for n,v in trace.items():
+                if int(n.split('.')[2]) not in h['patch_layers']:check(v=='deep-tail','unfunded deep leaves')
+                elif n.endswith('down_proj'):check(v==[90,PAGE],'wrong patch funding')
+                elif n.endswith('up_proj'):check(v[0]==30 and len(bytes.fromhex(v[1]))==32,'bad route')
+                else:check(v=='diag','bad gate')
+            hv=evaluate(hp,'hybrid30',h['pins']['hybrid30'],ids)[0]
+            hc={k:contrast(hv,v) for k,v in {'incumbent':loss['wide30'],'always_patch':loss['patch30'],'external':q}.items()}
+            result['panels'][phase].update(hybrid_ppl=float(np.exp(hv[:,16:].mean())),hybrid_contrasts=hc)
+            result['hybrid_beats_incumbent_on_both'] &= hc['incumbent']['upper95_nll']<0
+            if phase=='patch-score':result['hybrid_external_dev']=hc['external']['upper95_pct']<=1
     return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('root','prior','ext','w4','lb','floor'):p.add_argument(n,type=Path)
-    p.add_argument('--out',type=Path);a=p.parse_args()
-    raw=json.dumps(audit(a.root,a.prior,a.ext,a.w4,a.lb,a.floor),sort_keys=True,indent=2,allow_nan=False)
+    p.add_argument('--out',type=Path);p.add_argument('--hybrid',action='store_true');a=p.parse_args()
+    raw=json.dumps(audit(a.root,a.prior,a.ext,a.w4,a.lb,a.floor,a.hybrid),sort_keys=True,indent=2,allow_nan=False)
     if a.out:
         with a.out.open('x') as f:f.write(raw+'\n')
     print(raw)
