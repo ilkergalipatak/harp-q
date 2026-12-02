@@ -3,6 +3,48 @@ from harpq.static_lane_twin import static_twin, fixed_groups
 
 
 class StaticLaneTwinTest(unittest.TestCase):
+    def test_transient_high_reads_once_after_verified_parent_and_middle(self):
+        from harpq.first_use_groups import TransientTerminal
+        class Reader:
+            tail = None
+            def read(self,stage,row):
+                if stage==1 and self.base!=row:raise ValueError("unverified parent")
+                self.base=row if stage==0 else None
+                return stage
+            def fetch_terminal(self,row):return row
+        class Bank(TransientTerminal,Reader):pass
+        b=Bank(); b.base=None
+        with self.assertRaises(ValueError):b.take_terminal(0)
+        b.read(0,0)
+        with self.assertRaises(ValueError):b.take_terminal(0)
+        b.read(1,0)
+        self.assertEqual(b.take_terminal(0),0)
+        with self.assertRaises(ValueError):b.take_terminal(0)
+        b.read(0,0);b.read(1,0);b.read(0,8)
+        with self.assertRaises(ValueError):b.take_terminal(0)
+        with self.assertRaises(ValueError):b.read(1,16)
+        with self.assertRaises(ValueError):b.take_terminal(16)
+        b.tail=object();b.read(0,0);b.read(1,0)
+        with self.assertRaises(ValueError):b.take_terminal(0)
+
+    def test_hold_and_precision_are_independent_accounting_dimensions(self):
+        from harpq.static_lane_twin import ephemeral_bill
+        for arm,calls in (("paired",5376),("twin",3882)):
+            seq=[ephemeral_bill(arm,j) for j in range(9)]
+            self.assertEqual(sum(x[2] for x in seq),15624<<20)
+            self.assertEqual(sum(x[3] for x in seq),calls)
+            self.assertEqual([x[4]>>20 for x in seq],[0,0,0,210,210,210,210,0,0])
+
+    def test_zero_retention_must_still_reproduce_constant_high_scores_and_kv(self):
+        from copy import deepcopy
+        from harpq.static_lane_twin import constant_equivalence
+        r={"arm":"paired","block":0,"rows":[dict(row=i,warm=(i==4),
+                steps=[[j]+[None]*10+["1"*64,"2"*64] for j in range(9)]) for i in (4,0,1)]}
+        c=deepcopy(r)
+        self.assertEqual(constant_equivalence(r,c),27)
+        c["rows"][1]["steps"][8][12]="3"*64
+        with self.assertRaises(ValueError):constant_equivalence(r,c)
+
     def test_language_screen_scores_the_same_nine_predictions_per_real_history(self):
         import numpy as np
         from harpq.lane_residency import classify_live_trace, trace_targets

@@ -71,8 +71,27 @@ def first_use_bill(arm, step, *, constant_high=False):
     return 0, 0, low_bytes, low_calls, held
 
 
+def ephemeral_bill(arm, step):
+    bill = first_use_bill(arm,step)
+    if bill[-1]==0 and arm=="paired":
+        return 0,0,1806<<20,672,0
+    return bill
+
+
+def constant_equivalence(candidate, baseline):
+    if any(candidate[k]!=baseline[k] for k in ("arm","block")) or len(candidate["rows"])!=3:
+        raise ValueError("unmatched constant-high trial")
+    for r,b in zip(candidate["rows"],baseline["rows"],strict=True):
+        if r["row"]!=b["row"] or r["warm"]!=b["warm"] or len(r["steps"])!=9:
+            raise ValueError("unmatched constant-high history")
+        for s,t in zip(r["steps"],b["steps"],strict=True):
+            if s[0]!=t[0] or len(s[11:13])!=2 or s[11:13]!=t[11:13]:
+                raise ValueError("nonresident high failed to reproduce constant-high scores/KV")
+    return 27
+
+
 def assess_live(records, *, panel="bulk"):
-    if panel not in ("bulk","repeat","constant","fresh"):
+    if panel not in ("bulk","repeat","constant","fresh","ephemeral"):
         raise ValueError("unknown live panel")
     order = [(b,a) for b,arms in enumerate(TWIN_ORDERS) for a in arms]
     if [(r["block"],r["arm"]) for r in records] != order or len({r["scope"] for r in records}) != 4:
@@ -94,6 +113,8 @@ def assess_live(records, *, panel="bulk"):
             for j,s in enumerate(r["steps"]):
                 st,ns,transition,buy,n,p,c,guest,old,held,kv,logit,cache,alloc,reserved = s
                 bill = live_bill(a,j) if panel=="bulk" else first_use_bill(a,j,constant_high=panel=="constant")
+                if panel=="ephemeral":
+                    bill = ephemeral_bill(a,j)
                 if (st != j or not 0 < transition < ns or old != prev or kv != 262144*(16+j)
                         or (buy,n,p,c,held) != bill or (i and guest != buy+p)
                         or not rec["common"]+held+kv <= alloc <= reserved <= rec["device"]

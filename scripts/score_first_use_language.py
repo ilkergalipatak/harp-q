@@ -60,9 +60,9 @@ def batch(e, net, state, order, ids, gold, row):
     return dict(row=row,steps=steps)
 
 
-def run(arm):
+def run(arm, *, evaluator=batch, panel="language", include_high_reference=False):
     high,low = validate(),low_key()
-    _,ref = clock.reference("resident")
+    hi,ref = clock.reference("resident")
     p = clock.env("P")/"quality"
     assert digest(p/"result.json")==LANE_REF
     root = json.loads((p/"result.json").read_bytes())
@@ -70,15 +70,18 @@ def run(arm):
     ids = np.fromfile(clock.env("I"),"<i8").reshape(64,64)
     with np.load(p/"graph.npz") as z:
         gold = {k:z[k] for k in ("known","lz")}
+    if include_high_reference:
+        with np.load(hi/"graph.npz") as z:
+            gold = {"L":gold,"H":{k:z[k] for k in ("known","lz")}}
     cg,idle = clock.admit()
     opened = guard(arm)
     e = Live(arm,first_use=True)
     net,state,order,common = clock.common_graph(e,Common(None,clock.env("L")),ref)
     assert e.counters()==(0,0)
-    rows = [batch(e,net,state,order,ids,gold,i) for i in range(0,64,8)]
+    rows = [evaluator(e,net,state,order,ids,gold,i) for i in range(0,64,8)]
     assert sorted(opened)==["common.pack","coupled.pack" if arm=="paired" else "twin.pack"]
     f = Path(f"0.{arm}.json")
-    write_receipt(f,dict(arm=arm,block=0,panel="language",inputs=clock.g.CAL_INPUT,
+    write_receipt(f,dict(arm=arm,block=0,panel=panel,inputs=clock.g.CAL_INPUT,
                         gpu=clock.g.GPU,idle=idle,scope=cg.name,device=t.cuda.max_memory_reserved(),
                         host=int((cg/"memory.peak").read_text()),events=(cg/"memory.events").read_text(),
                         common=common,cold=e.held(),initial=[0,0],high=high,low=low,rows=rows))

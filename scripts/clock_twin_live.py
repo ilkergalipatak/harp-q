@@ -16,11 +16,11 @@ from clock_protected_middle import LANE_ORACLE, LANE_REF
 from clock_static_twin import guard, validate
 from clock_three_bit_decode import Engine, to_gpu
 from harpq.equal_cache_clock import CAP, write_receipt
-from harpq.first_use_groups import PairedAdmission, TwinAdmission
+from harpq.first_use_groups import PairedAdmission, TransientTerminal, TwinAdmission
 from harpq.integrity import sha256_file as digest
 from harpq.mixtral_wsl import gpu_lock, verify_admission
 from harpq.protected_lanes import lane_ranks
-from harpq.static_lane_twin import TWIN_ORDERS, assess_live, first_use_bill, live_bill
+from harpq.static_lane_twin import TWIN_ORDERS, assess_live, constant_equivalence, ephemeral_bill, first_use_bill, live_bill
 from paired_extent_source import PairedSource
 from score_resident_lane_tail import SIZES
 from single_pass_expand import _emit
@@ -40,6 +40,12 @@ class FirstPaired(PairedAdmission, PairedSource):
         self.tail[layer//2,j:j+8].copy_(t.frombuffer(checked,dtype=t.uint8).reshape(8,-1))
 
 
+class EphemeralPaired(TransientTerminal, FirstPaired):
+    def fetch_terminal(self,row):
+        self._fetch(row,2)
+        return to_gpu(self._check(row,2)).reshape(8,-1)
+
+
 class FirstFixed(TwinAdmission, Fixed):
     def admit(self):
         self.ready = set()
@@ -50,10 +56,13 @@ class FirstFixed(TwinAdmission, Fixed):
 
 
 class Live(Engine):
-    def __init__(self, arm, *, first_use=False):
+    def __init__(self, arm, *, first_use=False, ephemeral=False):
         self.arm, self.common, self.pending, self.visits = arm, {}, None, []
+        self.ephemeral = ephemeral
         self.w = t.empty((2,14336,4096),device="cuda")
         source = (FirstPaired if first_use else PairedSource) if arm=="paired" else (FirstFixed if first_use else Fixed)
+        if ephemeral and arm=="paired":
+            source = EphemeralPaired
         self.source = source(admit=False)
         self.ranks = [t.as_tensor(lane_ranks(np.asarray(l,dtype="u1"),4096),device="cuda")
                       for l in self.source.lanes]
@@ -89,8 +98,9 @@ class Live(Engine):
             row = i*112+j
             if self.arm == "paired":
                 x,m = [to_gpu(self.source.read(k,row)) for k in (0,1)]
-                term = high and not i%2
-                y = self.source.tail[i//2,j:j+8] if term else x
+                term = (high or self.ephemeral) and not i%2
+                y = ((self.source.tail[i//2,j:j+8] if high else self.source.take_terminal(row))
+                     if term else x)
                 kind, rank = 0,self.ranks[i]
             else:
                 v = self.source.get(row//8)
@@ -99,7 +109,7 @@ class Live(Engine):
                     x,m,y,rank,kind = v[:2621440],v[2621440:],v,self.ranks[i],0
                 else:
                     x=m=y=v
-                    rank,kind = (v,4) if high else (self.ranks[i],5)
+                    rank,kind = (v,4) if high or self.ephemeral else (self.ranks[i],5)
             _emit[(8192,)](x,m,y,rank,self.w[0,128*j],kind,term,1024,enable_fp_fusion=False)
 
 
@@ -149,12 +159,14 @@ def request(e,net,state,order,ids,gold,row,warm,panel):
         guest = read_bytes()-io
         p2,n2 = e.counters()
         bill = live_bill(e.arm,j) if panel=="bulk" else first_use_bill(e.arm,j,constant_high=panel=="constant")
+        if panel=="ephemeral":
+            bill = ephemeral_bill(e.arm,j)
         assert (p1-p0,n1-n0,p2-p1,n2-n1,e.held()) == bill and (warm or guest==p2-p0)
         if panel!="bulk" and e.held():
             assert len(e.source.ready)==(224 if e.arm=="paired" else 50)
         assert out.past_key_values is ck and e.visits==list(range(32)) and state.names==order and e.pending is None
         assert len(kv())==64 and all(v.is_cuda and v.shape==(1,8,pos+1,128) and v.dtype==t.float32 for v in kv())
-        if panel!="constant" and j<=2:
+        if panel=="ephemeral" or (panel!="constant" and j<=2):
             assert top==gold["top"][row,pos] and abs(float(t.logsumexp(y.double(),0))-gold["lz"][row,pos])<.004
             assert abs(float(y[int(ids[row,pos+1])])-gold["known"][row,pos])<.004
         h = sha256()
@@ -178,18 +190,18 @@ def low_key():
 
 def run(arm,block,panel):
     high,low = validate(),low_key()
-    _,ref = clock.reference("resident")
+    hi,ref = clock.reference("resident")
     p = clock.env("P")/"quality"
     assert digest(p/"result.json") == LANE_REF
     meta = json.loads((p/"result.json").read_bytes())
     assert digest(p/"graph.npz")==meta["output"] and meta["inputs"]==clock.g.CAL_INPUT
     assert digest(clock.env("I"))==clock.g.CAL_INPUT
     ids = np.fromfile(clock.env("I"),"<i8").reshape(64,64)
-    with np.load(p/"graph.npz") as z:
+    with np.load((hi if panel=="ephemeral" else p)/"graph.npz") as z:
         gold = {k:z[k] for k in ("known","top","lz")}
     cg,idle = clock.admit()
     opened = guard(arm)
-    e = Live(arm,first_use=panel!="bulk")
+    e = Live(arm,first_use=panel!="bulk",ephemeral=panel=="ephemeral")
     bank = Common(None,clock.env("L"))
     net,state,order,live = clock.common_graph(e,bank,ref)
     assert e.counters()==(0,0)
@@ -207,7 +219,8 @@ if __name__ == "__main__":
     os.environ["TWIN_SOURCE_EQ"] = os.environ["EQ"]
     os.environ["EQ"] = os.environ["TWIN"]
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--panel",choices=("bulk","repeat","constant","fresh"),default="bulk")
+    ap.add_argument("--panel",choices=("bulk","repeat","constant","fresh","ephemeral"),default="bulk")
+    ap.add_argument("--constant-reference",type=Path,help="original sealed constant-high clock (ephemeral audit)")
     sub = ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("low-identity")
     sub.add_parser("audit")
@@ -217,6 +230,12 @@ if __name__ == "__main__":
     args = ap.parse_args()
     if args.cmd=="audit":
         high,low = validate(),low_key()
+        if args.panel=="ephemeral":
+            if args.constant_reference is None:
+                ap.error("ephemeral audit requires --constant-reference")
+            f = args.constant_reference/"audit.json"
+            assert digest(f)=="263dea4cd6de3995d568ba2ec270068aebc02622c9f92ff14d426011fe503ace"
+            const = json.loads(f.read_bytes())["receipts"]
         records = []
         for b,arms in enumerate(TWIN_ORDERS):
             for a in arms:
@@ -225,6 +244,10 @@ if __name__ == "__main__":
                 verify_admission(clock.g.GPU,r["idle"])
                 if args.panel!="bulk":
                     assert r["opened"]==["common.pack","coupled.pack" if a=="paired" else "twin.pack"]
+                if args.panel=="ephemeral":
+                    old = args.constant_reference/f"{b}.{a}.json"
+                    assert digest(old)==const[old.name]
+                    constant_equivalence(r,json.loads(old.read_bytes()))
                 records.append(r)
         print(json.dumps(assess_live(records,panel=args.panel),sort_keys=True))
     else:
