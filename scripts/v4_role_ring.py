@@ -16,9 +16,6 @@ LIB='35dfa7f15376d1d31f49305e7748863e8ba2425d14742a6268f06e0a72b5846e'
 class RoleRing(Ring):
     def __init__(self,lib):
         if sha256_file(lib)!=LIB:raise ValueError('wrong V4 queue build')
-        self._open_role(lib)
-
-    def _open_role(self,lib):
         super().__init__(lib,64)
         self.op=self.lib.hq_v4_role_read;self.op.argtypes=self.lib.hq_mbl_ring_read.argtypes
         self.slab=mmap.mmap(-1,72*LEAF);self.fds={};self.pending={};self.log=[]

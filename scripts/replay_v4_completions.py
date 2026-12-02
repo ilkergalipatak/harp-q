@@ -18,7 +18,6 @@ from harpq.channel_bands import LEAF
 from harpq.conditional_up import VBANK
 from harpq.integrity import sha256_file
 from harpq.mc1_band_uring import Ring
-from harpq.mistral_packing import native_checksum
 from harpq.v4_completion_replay import check_role,BUILD
 from harpq.v4_frame_store import FrameStore,PAYLOAD
 from harpq.v4_prefix import BOOK,HEAD,frame,column_body
@@ -69,10 +68,11 @@ def metadata(bank,auth):
     return bindings
 
 
-def archived(d,row):
+def archived(d,row,hot_root=None):
     p=d/f'history-r{row}-auth-4-a-4-1/data/result.json'
-    check(sha256_file(p)==PINS[row] and sha256_file(d/'reuse-hot.bool')==HOT,'wrong history')
-    old=json.loads(p.read_text());return old,expected(old['traces'],np.fromfile(d/'reuse-hot.bool','?'))
+    hot=(d if hot_root is None else hot_root)/'reuse-hot.bool'
+    check(sha256_file(p)==PINS[row] and sha256_file(hot)==HOT,'wrong history')
+    old=json.loads(p.read_text());return old,expected(old['traces'],np.fromfile(hot,'?'))
 
 
 def run(d,bank,out,row,mode):
@@ -100,6 +100,7 @@ def run(d,bank,out,row,mode):
 
 
 def fixtures(d,wd,crc):
+    from harpq.mistral_packing import native_checksum
     crc=native_checksum(crc);book=bytes.fromhex(BOOK);n='model.layers.0.mlp.down_proj';name=sha256(n.encode()).digest()
     root=sha256(b'fixture root').digest();a=frame(n,0,0,1,book,root,bytes([7])*PAYLOAD,crc)
     child=frame(n,0,0,2,book,sha256(a).digest(),bytes([9])*PAYLOAD,crc)

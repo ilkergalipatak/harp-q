@@ -135,19 +135,11 @@ def run(a):
     e.dma_mode=a.parent_dma;e.dma_log=[]
     if e.dma_mode in ('overlap','witness'):e.dma_event=torch.cuda.Event()
     e.ring=None
-    if a.completion_ring is not None:
-        from v4_ready_role import CompletingRing
-        if a.role_ring or not a.frame_auth or a.workers!=4 or a.parent_dma!='overlap' or (a.gib,a.cache)!=(4,1):
-            raise ValueError('wrong completion treatment')
-        e.ring=CompletingRing(a.completion_ring);e.store.read_extent=e.ring.take
-    elif a.role_ring is not None:
+    if a.role_ring is not None:
         from v4_role_ring import RoleRing
         e.ring=RoleRing(a.role_ring);e.store.read_extent=e.ring.take
     e.auth=None
-    if a.completion_ring is not None:
-        from v4_ready_role import install
-        install(e,a.frame_auth)
-    elif a.frame_auth is not None:
+    if a.frame_auth is not None:
         from v4_live_auth import Auth
         if e.ring is None:raise ValueError('native verifier requires a role-local queue')
         e.auth=Auth(a.frame_auth,a.workers)
@@ -195,9 +187,6 @@ def run(a):
                 steps[-1]['parent_dma']=[e.dma_mode,e.dma_log];e.dma_log=[]
             if e.auth is not None:
                 steps[-1]['frame_auth']=[e.auth.workers,e.auth.log];e.auth.log=[]
-            if a.completion_ring is not None:
-                if len(e.ring.receipts)!=64:raise RuntimeError('missing completion role')
-                steps[-1]['joined']=e.ring.receipts;e.ring.receipts=[]
             scores.append(raw);traces.append(list(e.route));print('position',pos,'ms',round(elapsed/1e6),flush=True)
         dest=a.out/'scores.npy'
         with dest.open('xb') as f:np.save(f,np.stack(scores))
@@ -220,7 +209,6 @@ if __name__=='__main__':
     profiles.add_argument('--service-profile',action='store_true')
     p.add_argument('--history-row',type=int,choices=HISTORIES,default=0)
     p.add_argument('--role-ring',type=Path)
-    p.add_argument('--completion-ring',type=Path)
     p.add_argument('--parent-dma',choices=('blocking','ordered','overlap','witness'),default='blocking')
     p.add_argument('--frame-auth',type=Path);p.add_argument('--workers',choices=(1,4),type=int,default=4)
     p.add_argument('gib',choices=(2,4),type=int);p.add_argument('cache',choices=(0,1),type=int);a=p.parse_args()

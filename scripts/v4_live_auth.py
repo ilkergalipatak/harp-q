@@ -29,10 +29,6 @@ class Auth:
             self.meta[n]=(sha256(n.encode()).digest(),pin)
         return self.meta[n]
 
-    def validate(self,buf,physical,pin,name,up):
-        return self.fn(buf.ctypes.data,buf.nbytes,physical.ctypes.data,len(physical),pin.ctypes.data,pin.nbytes,
-                       name,self.book,int(up),self.workers)
-
     def pack(self,e,n,i,up,ids,tags):
         q=e.ring;s=e.store
         if q.error or q.retry:
@@ -41,7 +37,8 @@ class Auth:
         keys,k,t,source,physical=layout(i,up,ids,s.valid,q.pending)
         nr=len(physical);buf=np.frombuffer(q.slab,'u1',count=nr*LEAF).reshape(nr,LEAF)
         if nr:
-            rc=self.validate(buf,physical,pin,name,up)
+            rc=self.fn(buf.ctypes.data,buf.nbytes,physical.ctypes.data,nr,pin.ctypes.data,pin.nbytes,
+                       name,self.book,int(up),self.workers)
             if rc<0:raise ValueError('invalid native frame geometry')
             if rc:
                 self.log.append(None);return None

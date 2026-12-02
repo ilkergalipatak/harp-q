@@ -7,13 +7,6 @@ label=${5:-live}
 args=();extra=()
 case "$label" in
   live|repeat|control-a|control-b|serial-a|serial-b) ;;
-  join-stock-[ab]|join-ready-[ab])
-    [[ $g == 4 && $cache == 1 ]] || exit 2
-    args+=(--parent-dma overlap --frame-auth "$d/v4-frame-auth.so" --workers 4)
-    extra+=("$d/v4-frame-auth.so")
-    if [[ $label == join-ready-* ]];then
-      extra+=("$d/completion-replay-v1/ready.so");args+=(--completion-ring "$d/completion-replay-v1/ready.so")
-    else extra+=("$d/v4-role-ring.so");args+=(--role-ring "$d/v4-role-ring.so");fi;;
   service-plain|service-probe)
     [[ $g == 4 && $cache == 1 ]] || exit 2
     extra+=("$d/v4-role-ring.so" "$d/v4-frame-auth.so")

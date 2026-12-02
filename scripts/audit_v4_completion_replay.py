@@ -11,10 +11,10 @@ from harpq.conditional_up import VBANK
 from harpq.v4_completion_replay import check_role,qualifies
 from replay_v4_completions import archived,BUILD,MODES
 
-def audit(d,wd):
+def audit(d,wd,hot_root=None):
     seen=set();cells={}
     for row in PINS:
-        hist,requests=archived(d,row)
+        hist,requests=archived(d,row,hot_root)
         for wave in 'ab':
             for mode in MODES:
                 key=f'{row}-{wave}-{mode}';o=json.loads((wd/f'{key}.json').read_text())
@@ -45,5 +45,6 @@ def audit(d,wd):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('d','wd','out'):p.add_argument(k,type=Path)
-    a=p.parse_args();v=audit(a.d,a.wd)
+    p.add_argument('--hot-root',type=Path)
+    a=p.parse_args();v=audit(a.d,a.wd,a.hot_root)
     with a.out.open('x') as f:json.dump(v,f,indent=2,sort_keys=True,allow_nan=False);f.write('\n')
