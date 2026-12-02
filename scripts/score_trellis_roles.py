@@ -14,7 +14,7 @@ from score_split_purchase import network
 from score_v4_bank import engine
 
 
-def mixed(a,arms=ROLES):
+def mixed(a,arms=ROLES,selector=uses_trellis):
     b=copy(a);b.vbank=a.alternate;b.vpin=a.alt_pin;b.trellis=True
     Alt=engine(b)
     class M(engine(a)):
@@ -28,7 +28,7 @@ def mixed(a,arms=ROLES):
             if self.alt.proof[n]!=self.proof[n] or not torch.equal(self.perm,self.alt.perm):
                 raise ValueError('different physical work or group map')
     return network(a,arms,{k:(QUOTA,True) for k in arms},M,group_width=128,
-                   weight_for=lambda e,n,k:(e.alt if uses_trellis(k,n) else e).weights[n])
+                   weight_for=lambda e,n,k:(e.alt if selector(k,n) else e).weights[n])
 
 
 if __name__=='__main__':
