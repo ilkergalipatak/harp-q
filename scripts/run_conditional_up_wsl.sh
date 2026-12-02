@@ -23,16 +23,18 @@ split-direct|split-faults|split-missing|sub-direct|sub-faults|sub-missing)
         aliases+=(--ro-bind "$origin/L01.$suffix" "$d/fault-view/L00.$suffix" --ro-bind "$origin/L18.$suffix" "$d/fault-view/L17.$suffix")
         args+=(--fault-view "$d/fault-view")
     elif [[ $phase == *-missing ]];then args+=(--missing --fault-view "$d/not-mounted");fi;;
-q4|split-q4|sub-q4) ex="$r/mistral-external-history-v1";libs="$r/anchor-allocate.LRK8uR/llama-build/bin"
+q4|split-q4|sub-q4|regret-q4) ex="$r/mistral-external-history-v1";libs="$r/anchor-allocate.LRK8uR/llama-build/bin"
     ids="$d/panel/inputs.i64";if [[ $phase == sub-q4 ]];then ids="$d/panel-d/inputs.i64";fi
+    if [[ $phase == regret-q4 ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
     files=("$s" "$r/lib" "$r/model-venv" /mnt/c/Windows/System32/nvidia-smi.exe "$ids" "$ex/toolchain.sha256"
            "$ex/control" "$ex/private/q4.gguf" "$libs")
     opt=--conditional-replica;if [[ $phase == split-q4 ]];then opt=--split-c;fi
     if [[ $phase == sub-q4 ]];then opt=--sub-d;fi
+    if [[ $phase == regret-q4 ]];then opt=--regret-a;fi
     args=(scripts/learned_gate_external.py "$ids" "$ex/toolchain.sha256" "$ex/control" "$ex/private/q4.gguf" "$out" "$opt");;
 fit) files+=("$model"/model-0000{1,2}-of-00002.safetensors "$v/catalog.json" "$v/table.page" "$v"/*.mlp.up_proj.g0 "$v"/*.joint)
     args=(scripts/fit_conditional_up.py "$model" "$v" "$l/fit" "$crc" "$out");;
-v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof)
+v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen|sub-confirm|sub-proof|regret-screen)
     ids="$d/panel/inputs.i64"
     if [[ $phase == *-screen ]];then ids="$r/mistral-conditional-up-v1/panel/inputs.i64";fi
     if [[ $phase == sub-confirm || $phase == sub-proof ]];then ids="$d/panel-d/inputs.i64";fi
@@ -44,7 +46,9 @@ v4|conditional|scalar|coverage|split-screen|split-confirm|split-proof|sub-screen
     elif [[ $phase == sub-* ]];then files+=("$d/sub-pack" "$v/catalog.json" "$v/table.page" "$v"/*.g0)
     else files+=("$v");fi
     common=("$ids" "$pack" "$shared" "$crc" "$a/fit/manifest.json" "$out" "$b/bank" "$b/side" "$l/fit" "$v")
-    if [[ $phase == sub-* ]];then
+    if [[ $phase == regret-screen ]];then
+        args=(scripts/score_refinement_regret.py "${common[@]}")
+    elif [[ $phase == sub-* ]];then
         args=(scripts/score_subband32.py "${common[@]}" "$d/sub-pack" "$4" "$phase")
         if [[ $phase != sub-screen ]];then args+=(--choice "$5");fi
     elif [[ $phase == split-* ]];then

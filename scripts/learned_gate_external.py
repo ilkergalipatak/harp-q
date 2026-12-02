@@ -45,9 +45,9 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('inputs','tool','exe','gguf','out'):p.add_argument(n,type=Path)
     flags=p.add_mutually_exclusive_group()
-    for flag in ('conditional-replica','split-c','sub-d'):flags.add_argument('--'+flag,action='store_true')
+    for flag in ('conditional-replica','split-c','sub-d','regret-a'):flags.add_argument('--'+flag,action='store_true')
     a=p.parse_args()
-    from harpq.conditional_up import REPL_INPUT
+    from harpq.conditional_up import REPL_INPUT,CAL_INPUT
     from harpq.split_purchase import INPUT_C
     from harpq.subband32 import INPUT_D
-    with wsl.gpu_lock(GPU):run(a,INPUT_D if a.sub_d else INPUT_C if a.split_c else REPL_INPUT if a.conditional_replica else GATE_INPUT)
+    with wsl.gpu_lock(GPU):run(a,CAL_INPUT if a.regret_a else INPUT_D if a.sub_d else INPUT_C if a.split_c else REPL_INPUT if a.conditional_replica else GATE_INPUT)
