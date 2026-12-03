@@ -38,6 +38,16 @@ def verdict(times,raw_warm,lut_warm,raw_disk,lut_disk):
             "bank_extra_percent":100*(raw_disk-lut_disk)/lut_disk}
 
 
+def check_process(scope,scopes,steps):
+    if not isinstance(scope,str) or not scope.endswith(".scope") or scope in scopes:
+        raise ValueError("missing or reused process scope")
+    for step in steps:
+        io,forward,verified=(step[k] for k in ("io_ns","forward_ns","verified_step_ns"))
+        if any(type(t) is not int for t in (io,forward,verified)) or not 0<io<=forward<=verified:
+            raise ValueError("inconsistent physical-read, forward or witness timer")
+    scopes.add(scope)
+
+
 def audit(root,prior,builder_pin):
     ref=checked(prior/"split.json",BASE)
     ot=checked(prior/"split-trace.json",ref["trace"])
@@ -56,19 +66,21 @@ def audit(root,prior,builder_pin):
     runs={}
     warms={}
     times=[]
+    scopes=set()
     for tag in TAGS:
         d=root/tag
         pins={f:h for h,f in (line.split() for line in (d/"receipt.sha256").read_text().splitlines())}
         c=checked(d/"codec.json",pins["codec.json"])
         r=checked(d/"split.json",pins["split.json"])
         tr=checked(d/"split-trace.json",pins["split-trace.json"])
+        check_process(r["scope"],scopes,r["steps"])
         mode=tag.split("-")[1]
         if (c["mode"]!=mode or c["lib"]!=LIB or c["builder"]!=builder_pin or
                 c["bank"]!=(CODED if mode=="lut" else build["literal"]) or
                 (c["calls"]>0)!=(mode=="lut") or c["result"]!=pins["split.json"] or
                 r["trace"]!=pins["split-trace.json"] or r["io_mode"]!="single" or
                 r["arm"]!="split" or r["quality_scored"] or
-                any(r[k]!=ref[k] for k in ("gpu","fit","prompt","startup","generated","sources")) or
+                any(r[k]!=ref[k] for k in ("gpu","cuda","torch","fit","prompt","startup","generated","sources")) or
                 not 0<r["gpu_reserved"]<=4<<30 or not 0<r["host_peak"]<=4<<30 or
                 compare(ref["steps"],r["steps"],PROMPT_IDS,4)!=r["generated"]):
             raise ValueError("incorrect decoder, source, scope or numerical outcome")

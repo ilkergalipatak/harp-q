@@ -3,10 +3,20 @@ import sys
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from audit_decode_codec import literal_trace, verdict
+from audit_decode_codec import check_process, literal_trace, verdict
 
 
 class DecodeCodecAuditTest(unittest.TestCase):
+    def test_no_reusing_a_finished_run_as_the_reverse_order_replicate(self):
+        scopes=set()
+        step={"io_ns":10,"forward_ns":100,"verified_step_ns":120}
+        check_process("first.scope",scopes,[step])
+        with self.assertRaises(ValueError):
+            check_process("first.scope",scopes,[step])
+        for changes in ({"io_ns":0},{"io_ns":101},{"forward_ns":121},{"forward_ns":float("nan")}):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                check_process("second.scope",scopes,[step|changes])
+        check_process("second.scope",scopes,[step])
     def test_tail_file_is_dense_only_across_even_layers(self):
         trace=[[-1,-1,0,73728],[0,0,0,1],[13,2,0,1],[28,2,0,1],[29,1,0,1]]
         out=literal_trace(trace)
