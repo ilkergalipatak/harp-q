@@ -96,3 +96,70 @@ For descriptive sensitivity, keep both histories from a process block
 together when removing one block or resampling four blocks (all
 256 draws). This is not the registered decision statistic, a new
 quality panel, or an interval covering deployment environments.
+
+## Uninstrumented internal decision
+
+All 12 fresh scopes and all 72 measured forwards per arm qualified;
+same 23,234,347,008 guest B / 5,888 direct calls per request,
+2,538 MiB sampled board, no high/max events or OOM. Same HARP
+weights, logits and KV; no new quality claim.
+
+| Default glibc, batch one | Median 9-forward sum (s) | Median decode (ms) | Decode p95 (ms) | Peak host (B) |
+|---|---:|---:|---:|---:|
+| B: existing down loan | 12.176 | 1,272.05 | 1,319.69 | 1,500,696,576 |
+| S: terminal ticket at demand | 12.311 | 1,293.69 | 1,343.53 | 1,499,639,808 |
+| E: early terminal ticket | **11.244** | **1,122.74** | **1,167.18** | 1,501,184,000 |
+
+E passed **both** registered comparisons: −7.65% median / −11.56%
+p95 vs B and −8.67% / −13.13% vs S. Eight of eight requests won
+against each. E won all 40 terminal-reading decode positions against
+both (mean −153.85 / −174.04 ms). On the 24 resident positions it
+won 14 vs B, 11 vs S (means −10.04 / +2.35 ms). Against B the
+paired mean change was −153.88 ms prefill and −799.35 ms summed
+decode. These are elapsed forward clocks, not time from launch to
+text; no claim that SSD bytes or language loss fell.
+
+## Conditional next screen (before the external result)
+
+If the native gate fails, do not sweep packet layouts on these
+eight clocks. Ask one specific question using existing records only:
+could earlier reads of **all 32 already-required same-layer down
+projections on cold prefill**, including first-use host/GPU cache
+fills, justify a new physical probe? Never credit decode savings.
+Reconcile the previous foreground service times, previous H2D and
+same-buffer ownership, and current E's observed prefill extents and
+parent-proof windows on rows 40/41. Charge one window per layer:
+the smaller of original checked service and current first-base-end
+to last-middle-end; do not add overlapping clock intervals across
+traces. Reject as a next intervention if even this cross-trace proxy
+fails to exceed 5% of E on either request, or if fresh E's decode
+p95 is worse than native (a prefill-only change does not repair
+that). A passing opportunity is **not** a claim of contemporaneous
+service, DMA lifetime proof, actual speedup, or permission to
+speculate beyond the current layer. If the primary native gate
+passes, prioritize independent replication, not another tuning pass.
+
+## Reproduction
+
+Use the existing sealed environment from [the rolling study](MISTRAL_ROLLING_TICKET.md#replay),
+with `WV` still pointing to its accepted, fixed-allocator leaf.
+Set `PC` to a **fresh child** of WV and stage this study's drivers,
+auditors and pure modules there. Run in that directory:
+
+```sh
+bash launch_parent_copies.sh
+bash launch_default_ticket.sh witness
+bash launch_default_ticket.sh clock
+(set -C; "$py" "$WV/analyze_rolling_phases.py" > phases.json)
+```
+
+The three steps are gated: reject rather than time an unqualified
+witness. Check the copy screen before selecting a staging change.
+The default launcher unsets glibc mmap/trim/arena overrides and
+`GLIBC_TUNABLES` in the measured process. Do not use the older
+fixed-threshold launcher for this experiment. Only after both
+internal comparisons pass, run `"$py" external_group_lookahead.py
+default-launch` and create `external-phases.json` from
+`"$py" "$WV/analyze_wave_external.py"`. Finish by recording
+`"$py" summarize_default_panel.py` in `summary.json` with
+noclobber and replaying the audits. No overwrite or redownload.
