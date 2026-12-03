@@ -1,0 +1,145 @@
+{
+  "directories": [
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr/whole-stream.RD2Km8",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr/whole-stream.RD2Km8/packed-vocab",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr/whole-stream.RD2Km8/reclaim.B2OcGD/host",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr/whole-stream.RD2Km8/reclaim.B2OcGD/spans.TI4dLJ/groups.THS3uN",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr/whole-stream.RD2Km8/reclaim.B2OcGD/spans.TI4dLJ/groups.THS3uN/panel.KiZSkA",
+    "mistral-refinement-regret-v1/recover-q4.Aro0hB/parent-hist.Bh0Iql/lane-screen.LByGKP/tail-resident.X0vHb7/equal-clock.7XBjgU/paired.Ux1VDl/twin.ls01Rt/first-use.OqpVyS/kv-crossover.pIeFZr/whole-stream.RD2Km8/tight",
+    "mistral-refinement-regret-v1/src/scripts"
+  ],
+  "gguf_reader": {
+    "anchor-allocate.LRK8uR/llama/gguf-py/gguf/__init__.py": "3ccfc0104cd7ea88c6028743b7bf3f2c89b5f474425de03a217a6072320d7c2f",
+    "anchor-allocate.LRK8uR/llama/gguf-py/gguf/gguf_reader.py": "eae238bda2de442d8c255fae52382c468519f9176cce2f2613f6c43f09e4e901"
+  },
+  "modules": {
+    "budget_scope": [
+      10,
+      "fa45e435d80cf142b8392035959e0a322e37191fb81702e1e65d8d0af3613313"
+    ],
+    "certify_thin_common": [
+      9,
+      "8c2414f6682c7d0a9cad315d38ec4238e0c5474895132f3d73049503f1e0fd7c"
+    ],
+    "execution": [
+      1,
+      "77e03fb9325ccbc7756748a2fddf3cfab1247664ab07df575c9e654790baf80e"
+    ],
+    "expand_gpu": [
+      1,
+      "c654d61dc8d494bd3e257b1e3547b330817d18a730b0ead784be37b008c87608"
+    ],
+    "first_banks": [
+      2,
+      "659a606c8cec5083b6c935b784a23e2c10f43e98bed92263a2e51d7adc705c80"
+    ],
+    "host_extents": [
+      6,
+      "993b7341ead71635642a63b1981a485527bd68ba8b9fa5f5af329cff6805c9a6"
+    ],
+    "lane_group_auth": [
+      7,
+      "9e2ca3774292d99fafd5debcc889f00a961567d96dc3a5173638644db0b94ab9"
+    ],
+    "lane_replication": [
+      8,
+      "7ba80fc4dbf4239fbe20806b811b8a405f585c63ecfc117910c04b071c22cf44"
+    ],
+    "laneio": [
+      0,
+      "651e33665fcc9851a4e68dcd601d97281d9f42dd8e8cb3d453f64075e9726f0a"
+    ],
+    "live_banks": [
+      1,
+      "e1d9a8cdc12ec7119fc7ec181389e720194c6ab9d23159cdaa51e8198a87dc22"
+    ],
+    "native_midpoint": [
+      1,
+      "294b203d48ddbb47f89897b76150f5e011581015dfe213484dfc0c49f817679c"
+    ],
+    "one_gpu": [
+      3,
+      "8cac15f9093287d3dd2593a39803bc42a7c1d2e459de8fa6886284e12c853bd1"
+    ],
+    "one_tail": [
+      3,
+      "97641cce6fad0d71113a09597d8b51b48973036b596f81f64d365ef1de4c0f9a"
+    ],
+    "paired_gpu": [
+      1,
+      "c06f12394704656be1238f8ebb257cae02546884145e31abdf60e4c0a64bf867"
+    ],
+    "paired_io": [
+      1,
+      "3104372f6af34480a69070c7707f5f0b78fd56bc74fcb2eeb4565c3e52d8ecd0"
+    ],
+    "run_lane_auth_clock": [
+      8,
+      "7c7b4d5ac1b1aea748451b938fb71eacf1a983c232e0e878773f644315e43edc"
+    ],
+    "run_packed_thin": [
+      8,
+      "e7ed1b5cdcf91f87cc108b969ebaf54fe32530c334ddeb350f446738d6ea7382"
+    ],
+    "run_thin_mistral": [
+      8,
+      "08d3ba74ec90c42a2dd70700056565bbf82ec917c6e2d1de63a2a6ebb6191b0b"
+    ],
+    "run_thin_qfour": [
+      8,
+      "6becc060711074cbf580fbf983ec3c661905a79523fbdde3608ab3d277fe1f35"
+    ],
+    "score_gguf_control": [
+      10,
+      "05f0e1ae6ac44de9da636de1b0b2a0607a71783cabcf2d7e08cc4de8b924c126"
+    ],
+    "score_mistral_anchor": [
+      10,
+      "3f021f032b7f0c564057330f37f5e6125860b763261fe640dd43ae8d95152a1e"
+    ],
+    "thin_common": [
+      4,
+      "603635edafeee5d8b01faa309acb87d29e5bde593bf2b7160e530dbc1722d15d"
+    ],
+    "thin_common_bank": [
+      5,
+      "0308fab74441811569d98426ff06546a95bf074d8d6b4d057fd7697db6cef648"
+    ],
+    "thin_k_expand": [
+      4,
+      "31327de675365f0625f9778e6c0e9a29c8013fbc1ca37bfef43aa6860e7148ec"
+    ],
+    "thin_memory": [
+      9,
+      "e9ebc78db379db0339734a03d193b8fd490112f8c49452a01e25e1b6d019cd82"
+    ],
+    "thin_packed": [
+      5,
+      "ba8d65916a117c1c22d411e436eb6064888a5e28a9c52feb4a8eeb5642477485"
+    ],
+    "thin_packed_graph": [
+      6,
+      "40d97be205a63e4decb8161ea0a8161cf1b5ce92967023ef554b1096c3f747bd"
+    ],
+    "thin_step": [
+      5,
+      "ef4954f064be2d334c25c0e2b411c21597ca76bddcf366e27e505c148b1988a2"
+    ]
+  },
+  "python": [
+    3,
+    12,
+    13
+  ],
+  "versions": {
+    "numpy": "2.3.5",
+    "nvidia-cuda-cupti-cu12": "12.6.80",
+    "torch": "2.7.1+cu126",
+    "transformers": "4.51.3",
+    "triton": "3.3.1"
+  }
+}
