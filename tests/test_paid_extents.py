@@ -1,8 +1,33 @@
 import unittest
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 from harpq.paid_extents import quote, ranges
 
 
 class PaidExtentTest(unittest.TestCase):
+    def test_launcher_passes_program_then_bank_and_quote(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp).resolve()/"worker"
+            folder.mkdir()
+            script=folder/"launch_paid_extents.sh"
+            shutil.copyfile(Path(__file__).resolve().parents[1]/"scripts"/script.name,script)
+            shim = """
+            systemd-run() {
+                while [[ $1 != -- ]]; do shift; done; shift
+                [[ $# == 4 && $1 == fixture-python && $2 == "$TEST_DIR/replay_paid_extents.py" &&
+                   $3 == fixture-bank && $4 == "$TEST_DIR/../cost-quote.json" ]] || return 3
+                echo fixture-ok
+            }
+            sha256sum() { :; }
+            source "$TEST_DIR/launch_paid_extents.sh" fixture-bank
+            """
+            run=subprocess.run(["bash","-c",shim,str(script)], env=dict(os.environ,py="fixture-python",
+                    TEST_DIR=str(folder),PYTHONPATH=""),text=True,capture_output=True)
+            self.assertEqual(run.returncode,0,run.stderr)
+            self.assertEqual((folder/"replay.json").read_text().strip(),"fixture-ok")
     def test_range_members_cover_exactly_the_original_frames_within_commit_barriers(self):
         trace=[(-1,-1,0,4096),(0,0,0,4096),(0,1,0,4096),(1,0,4096,4096),
                (1,1,4096,4096),(1,2,0,4096)]
