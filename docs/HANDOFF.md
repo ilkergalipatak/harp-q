@@ -1,7 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral live progressive projection and rate–distortion bound](MISTRAL_LIVE_PROJECTION.md).
+Latest: [direct-read cold partial → warm exact Q4_K](MISTRAL_PACKET_ANCHOR.md)
+and [the independent canonical-packet bound](MISTRAL_PACKET_QUALITY.md).
+Four Mistral GPU histories, 96 disjoint target inputs; canonical packet
+redistribution rejected. Exact-Q4 framing with 60/64 low planes improves
+on canonical W4 but loses to equal-price rotation. A *separate* 848 KiB
+RAM witness, seeded from the first call's already-bought packets, served
+all 64 children on every later call. 40/40 actual O_DIRECT calls under
+30 MiB each; 36/36 warm local projections matched GPU Q4_K within 2.98e-7.
+Consumer was CPU. Next: GPU in-graph cold-to-warm drift, equal charged RAM,
+and no raw KV on disk. No cross-model or timing confirmation yet.
+
+Prior: [Mistral live progressive projection and rate–distortion bound](MISTRAL_LIVE_PROJECTION.md).
 Two independent GPU runs, one real layer-16 matrix, W2/W4/W6/W8:
 identical repeats, 9/9 same greedy IDs as the same-prefix oracle, 345 MiB
 aligned reads, no persistent KV in the fresh verification. Memory.high

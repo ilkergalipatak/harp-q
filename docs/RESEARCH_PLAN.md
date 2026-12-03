@@ -11,9 +11,12 @@ on-demand packet mechanism. Do not infer a universal quality or latency win.
 [Live progressive projection](MISTRAL_LIVE_PROJECTION.md): on one actual
 Mistral matrix the native v2 stream matches its same-prefix independent
 reference. But even a perfect call-level selector on one known input misses
-the Q4_K distortion anchor at both tested byte budgets. Use packet-level
-quality bounds and disjoint activations before expanding the live runtime;
-the host pressure gate remains closed for timing.
+the Q4_K distortion anchor at both tested byte budgets. [Whole-packet
+optimization on four disjoint histories](MISTRAL_PACKET_QUALITY.md) did
+not close that gap. The [exact-endpoint cold/warm replay](MISTRAL_PACKET_ANCHOR.md)
+did restore the target projection at 30 MiB per call after one cold
+partial call and 848 KiB of genuine reuse. Test that specific transition
+inside the real GPU model; the pressure gate remains closed for timing.
 
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
