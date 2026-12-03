@@ -8,6 +8,13 @@ denominators; distinguish packet padding from launch-inclusive disk reads.
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
 
+[Live progressive projection](MISTRAL_LIVE_PROJECTION.md): on one actual
+Mistral matrix the native v2 stream matches its same-prefix independent
+reference. But even a perfect call-level selector on one known input misses
+the Q4_K distortion anchor at both tested byte budgets. Use packet-level
+quality bounds and disjoint activations before expanding the live runtime;
+the host pressure gate remains closed for timing.
+
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
 unchanged weights, storage traffic and memory limits. Native llama.cpp

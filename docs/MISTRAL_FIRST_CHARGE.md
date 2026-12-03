@@ -1,5 +1,8 @@
 # Mistral: RAM before the first eligible host packet
 
+Follow-up: [apply the native consumer to real inputs, then switch
+canonical HARP-Q prefixes inside the same graph](MISTRAL_LIVE_PROJECTION.md).
+
 Resource diagnosis of the [fixed-start refusal](MISTRAL_RENEWED_CLOCK.md).
 Why was the process near memory.high **before it could cache even one
 extent**? Which part of the charge varies between fresh processes? How

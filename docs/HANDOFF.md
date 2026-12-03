@@ -1,12 +1,20 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [first host charge and standalone native Mistral weight expansion](MISTRAL_FIRST_CHARGE.md).
+Latest: [Mistral live progressive projection and rate–distortion bound](MISTRAL_LIVE_PROJECTION.md).
+Two independent GPU runs, one real layer-16 matrix, W2/W4/W6/W8:
+identical repeats, 9/9 same greedy IDs as the same-prefix oracle, 345 MiB
+aligned reads, no persistent KV in the fresh verification. Memory.high
+vetoes timing. Even the optimistic 300/450 MiB call selector misses the
+Q4_K distortion anchor on this input. Next test packet-granular quality
+headroom with a disjoint check; do not open cross-model confirmation.
+
+Prior: [first host charge and standalone native Mistral weight expansion](MISTRAL_FIRST_CHARGE.md).
 At the first eligible read, 294.9 MiB of the 298.1 MiB charge difference
 between two processes was file-backed. A C++/CUDA driver-only consumer
 verified all 58,720,256 values of that same Q4_K extent in two runs.
-Next: apply it to real prefill/decode activations on GPU, then a genuine
-progressive branch. No full native model, memory saving or speed claim.
+The real prefill/decode and progressive follow-up is above. No full
+native model, memory saving or speed claim.
 
 Prior: [renewed Mistral endpoints and two-period timing](MISTRAL_RENEWED_CLOCK.md).
 Qualification **complete**: connected.status 0, 16/16 rows, 24 scopes;
