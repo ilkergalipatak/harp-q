@@ -3,6 +3,14 @@ from bisect import bisect_right
 from collections import Counter
 
 
+def guarded_window(ticks,margin):
+    """Six physical stamps: outer, open, synchronized forward start/end, close, outer."""
+    a,b,c,d,e,f=ticks
+    if margin<=0 or c>=d or min(b-a,c-b,e-d,f-e)<margin:
+        raise ValueError("missing measured isolation around device window")
+    return b,e
+
+
 def compare_reads(before,after,donors,recipients):
     def tally(rows):
         c=Counter()

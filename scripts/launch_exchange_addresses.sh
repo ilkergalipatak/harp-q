@@ -3,6 +3,7 @@ set -euo pipefail
 : "${py:?}" "${AD:?}" "${EX:?}" "${FR:?}" "${SP:?}" "${RC:?}" "${CUDA_VISIBLE_DEVICES:?}"
 cd "$AD"
 set -C
+if [[ ${HARP_EXCHANGE_GUARDED:-0} == 1 ]]; then echo 10000000 > guard.ns; fi
 export THIN_HOST_MIB=1536 OMP_WAIT_POLICY=PASSIVE OMP_DYNAMIC=FALSE
 test "$CUDA_VISIBLE_DEVICES" = GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8
 "$py" "$EX/audit_ram_exchange.py" "$EX" "$FR" | cmp "$EX/report.json" -

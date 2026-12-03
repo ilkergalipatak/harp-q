@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import monotonic_ns, sleep
 from unittest.mock import patch
 from harpq.integrity import sha256_file as H
 import run_packed_thin as packed
@@ -23,13 +24,21 @@ def observe(swap):
             names=dict(zip((b.b.fd,*e.bank.fd),("common","coupled","tail"),strict=True))
             assert len(names)==3
             events=None;preadv=os.preadv
+            guarded=os.environ.get("HARP_EXCHANGE_GUARDED")=="1"
             class Recorder:
                 def begin(self,j):
                     nonlocal events
                     assert events is None;events=[]
+                    if guarded:
+                        self.outer=monotonic_ns();sleep(.010)
+                        self.open=monotonic_ns();sleep(.010)
                 def finish(self,j,start,stop):
                     nonlocal events
-                    print(json.dumps([old["row"],j,start,stop,events],separators=(",",":")),file=output)
+                    item=[old["row"],j,start,stop,events]
+                    if guarded:
+                        sleep(.010);close=monotonic_ns();sleep(.010)
+                        item.append([self.outer,self.open,start,stop,close,monotonic_ns()])
+                    print(json.dumps(item,separators=(",",":")),file=output)
                     events=None
             def read(fd,bufs,off):
                 n=preadv(fd,bufs,off)

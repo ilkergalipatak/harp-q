@@ -3,6 +3,15 @@ from harpq.exchange_addresses import compare_reads, device_totals
 
 
 class AddressesTest(unittest.TestCase):
+    def test_guard_needs_independently_measured_quiet_margins(self):
+        from harpq.exchange_addresses import guarded_window
+        self.assertEqual(guarded_window([0,10,22,42,53,65],10),(10,53))
+        for index in (0,1,3,5):
+            bad=[0,10,22,42,53,65];bad[index]=[2,13,None,45,None,60][index]
+            with self.assertRaises(ValueError):guarded_window(bad,10)
+        # An event straddling an actual guard edge still fails: never clip.
+        with self.assertRaises(ValueError):device_totals([(10,53)],["9\t11\t0\temit"])
+
     def test_equal_byte_or_equal_count_is_not_equal_identity(self):
         stay=("tail",4096,4096);give=[("common",16384,8192)]
         take=[("coupled",0,4096),("coupled",4096,4096)]
