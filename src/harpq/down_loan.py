@@ -1,6 +1,13 @@
 """Single outstanding, authenticated loan of an already-allocated common scratch."""
 
 
+def fence_upload(event):
+    """Do not treat a host framework return as a device-completion receipt."""
+    event.record()
+    event.synchronize()
+    if not event.query():raise RuntimeError('common upload event has not completed')
+
+
 class DownLoan:
     def __init__(self,submit,fetch,storage,early):
         self.submit,self.fetch,self.storage,self.early=submit,fetch,storage,early

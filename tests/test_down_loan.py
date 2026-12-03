@@ -4,6 +4,18 @@ import unittest
 
 
 class DownLoanTest(unittest.TestCase):
+    def test_event_completion_not_torch_return_controls_reuse(self):
+        from harpq.down_loan import fence_upload
+        class Event:
+            def __init__(self):self.steps=[];self.ready=False
+            def record(self):self.steps.append('record')
+            def synchronize(self):self.steps.append('wait')
+            def query(self):return self.ready
+        e=Event()
+        with self.assertRaises(RuntimeError):fence_upload(e)
+        self.assertEqual(e.steps,['record','wait'])
+        e.ready=True;fence_upload(e)
+
     def test_alias_held_until_upload_returns_and_not_reissued(self):
         from harpq.down_loan import DownLoan
         key=(1,23,'down',4096,4,'seal',55);storage=bytearray(b'abcd')

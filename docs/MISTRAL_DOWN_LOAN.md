@@ -24,3 +24,25 @@ non-worse pooled decode p95 vs **each** control. Conditional on both
 passing, repeat E in fresh processes interleaved with eight cold-checked
 native Q4_K_M controls and apply the same external gate. No new model
 downloads, held-out quality evaluation or cross-family promotion.
+
+First pair rejected before clocks: 0/144 ambiguous serial windows, but
+7/144 early H2D end timestamps lay after the framework-return marker
+despite exact source bytes. Exact logits do not certify DMA lifetime.
+This does not distinguish physical lateness from host/device timestamp
+mapping error. Preserve this pair. For a fresh S/E pair, record a CUDA
+event on the upload's current stream, synchronize and require positive
+completion **before releasing** the scratch, in both uninstrumented and
+instrumented paths. Report framework return separately. No clock
+tolerance or sleep added; require every entire CUPTI transfer in its
+join-to-confirmed-completion interval before opening clocks.
+
+Secondary, descriptive (not a selection gate): report the prefill and
+each of eight decode positions separately using the same paired
+requests. Do not pool the internal and conditional external panels.
+If the external gate fails, test whether extending the **same nine
+nonresident targets** to prefill could plausibly explain the remaining
+request gap. Use the archived physical incumbent prefill trace to
+check actual demand and transfer ownership. Compare the per-extent
+minimum of measured service and the in-layer window with the observed
+gap; this is a fixed-trace diagnostic, not a speed estimate. Do not
+promote a decode-only or phase-specific win in place of the primary.
