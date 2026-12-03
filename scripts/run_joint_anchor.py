@@ -12,7 +12,7 @@ import measure_elastic_host as g
 from harpq.integrity import sha256_file as H
 from anchor_exact_source import ExactSource,INDEX,SOURCE,register
 from anchor_feedback import Feedback
-from joint_anchor import LAYERS,WIRE,PAID,bill
+from joint_anchor import LAYERS,WIRE,PAID,bill,matched
 
 PINS=('691cdfa1ce421d91cfe516b260b9abd9b96f9b94130fdafbcc8fa7f3966575c8',
       '080b68bae60dc69c1eb32ac702287b7bf9e9fdf079c87d19c61b4f2f06bfba0a',
@@ -30,19 +30,23 @@ def materials():
 
 
 def run(row,arm):
-    assert arm in ('stock','joint') and row in range(4)
-    framed=arm=='joint';plan=materials();names={f'model.layers.{i}.mlp.down_proj':i for i in LAYERS}
+    assert arm in ('stock','joint','matched') and row in range(4)
+    framed=arm=='joint';equal=arm=='matched';plan=materials();names={f'model.layers.{i}.mlp.down_proj':i for i in LAYERS}
     p=Path(os.environ['FRAMED_REF'])/f'row.{row}/stock/steps.jsonl'
     assert H(p)==PINS[row];prior=[json.loads(l) for l in p.read_text().splitlines()]
     t=g.graph.t;original=g.packed.sources;history=g.packed.history;init=g.graph.HostProjections.__init__;binding=[];loans=[]
     def sources():
         opened,allowed=original();assert len(allowed)==3 and not binding
-        if framed:
+        if framed or equal:
             for path,_,_ in plan.values():register(allowed,path)
         binding.append((opened,allowed));return opened,allowed
-    def setup(obj,bank,e,names):
-        init(obj,bank,e,names);t.cuda.synchronize()
+    def setup(obj,bank,e,inventory):
+        init(obj,bank,e,inventory);t.cuda.synchronize()
         bank.buf=g.renew(bank.buf,48168960,os.sysconf('SC_PAGE_SIZE'))
+        if equal:
+            from matched_anchor_source import Matched
+            assert not attached
+            attached.append(Matched(outer,obj,plan,names,Path(os.environ['PAID_ROOT'])/'rans.so'))
     class Done(Exception):pass
     def collect(e,b,net,st,order,ids,first,**kw):
         assert first['row']==4 and first['warm'] and not b.cache.values and not b.ram.values
@@ -96,7 +100,13 @@ def run(row,arm):
                 ctrl=prior[j];assert step==j and ref is None and r['hashes']==ctrl['hashes']
                 assert actual['consumed']==ctrl['consumed_hash'] and actual['feedback']==ctrl['feedback']
                 assert list(local)==list(LAYERS) and not ten and local[16]==[ctrl['input'],ctrl['output']]
-                a=bill(tiers,j,framed);g._verify(r,j,ctrl['hashes'],*a['common'])
+                a=bill(tiers,j,framed)
+                if equal:
+                    a=matched(tiers,j)
+                    m=attached[0].capture(b,names,plan,tiers)
+                    assert [o['layer'] for o in m['reads']]==a['reads'] and m['copies']==[[i,WIRE] for i in a['copies']]
+                    actual['matched']=m
+                g._verify(r,j,ctrl['hashes'],*a['common'])
                 assert r['projection_h2d']==a['h2d'] and [r['packed_cache'],r['entries']]==a['gpu']
                 assert [r['ram_bytes'],r['ram_entries']]==a['ram'] and r['ram_hits']==(a['ram'] if j else [0,0])
                 assert r['pipeline']==['ahead',7471104,448,416]
@@ -113,17 +123,19 @@ def run(row,arm):
             result=history(e,b,net,st,order,fb.ids,request,**dict(kw,verify=verify))
             assert len(result['steps'])==j==9 and (not framed or all(r.call==9 for r in readers.values()))
             guests=[]
-            for s in result['steps']:
-                lower=s['common'][0]+s['gates'][0]+(4*PAID if framed else 0)
+            for pos,s in enumerate(result['steps']):
+                target=matched(tiers,pos)['target_read'] if equal else bill(tiers,pos,framed)['target_read']
+                lower=s['common'][0]+s['gates'][0]+target
                 assert s['guest']>=lower;guests.append([s['guest'],lower])
-            opened,allowed=binding[0];assert opened==allowed and len(opened)==(11 if framed else 3)
+            opened,allowed=binding[0];assert opened==allowed and len(opened)==(3 if arm=='stock' else 11)
             with open('receipt.json','x') as f:json.dump(dict(guests=guests,opened=sorted(map(str,opened)),tiers=tiers,
-                host_scratch=len(bank.buf),device_scratch=e.w[0].nbytes,aligned_staging=(512<<10) if framed else 0),f,sort_keys=True)
+                host_scratch=len(bank.buf),device_scratch=e.w[0].nbytes,aligned_staging=(512<<10) if arm!='stock' else 0),f,sort_keys=True)
         raise Done
     def dispatch(block,mode,observe):
         return g.run_cold_loan.down.run(block,mode,observe,external=LAYERS if framed else (),
                                         on_epoch=lambda epoch,items:loans.append((epoch,items)))
-    with patch.object(g.graph.HostProjections,'__init__',setup),patch.object(g.packed,'history',collect),patch.object(g.packed,'sources',sources),patch.object(g.run_cold_loan.wave,'incumbent',dispatch):
+    attached=[]
+    with ExitStack() as outer,patch.object(g.graph.HostProjections,'__init__',setup),patch.object(g.packed,'history',collect),patch.object(g.packed,'sources',sources),patch.object(g.run_cold_loan.wave,'incumbent',dispatch):
         try:g.run_cold_loan.run(0,'base',False)
         except Done:return
     raise RuntimeError('worker never reached requested model')

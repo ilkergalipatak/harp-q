@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral exact first-call result](MISTRAL_ANCHOR_PARENT_PRICE.md).
+Latest: [four real projections together](MISTRAL_ANCHOR_JOINT.md) and
+[equal original placement](MISTRAL_ANCHOR_MATCHED.md), WSL GPU 0.
+Layers 4/14/16/26: 144 local input/output pairs and 36 full score/KV
+steps match unsplit stock. Removing all target retention multiplied
+reads by 2.85 and H2D by 1.8. Restoring the GPU/GPU/RAM/transient
+placement reduced target reads by 19.36 MiB/request at identical H2D
+and cache bytes, but only **0.0874% of all weight reads**. No latency
+or BF16 quality claim. Next priority: gate/up (70.51% of reads), not
+more down-matrix-only clocks. No publication panels or downloads opened.
+
+Prior: [Mistral exact first-call result](MISTRAL_ANCHOR_PARENT_PRICE.md).
 On WSL GPU 0 the new parent+child layout fits one exact layer-16 Q4_K
 target **from cold**, 31,338,496 B/call, no retained target packets.
 Four greedy histories, 40/40 real direct-read calls, 36/36 step logits

@@ -12,6 +12,7 @@ unset MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_ MALLOC_TRIM_THRESHOLD_ GLIBC_TUNAB
 case "$#:${1:-}" in
     0:) mode=exact; arms=(full);;
     1:--joint) mode=joint; arms=(stock joint);;
+    1:--matched) mode=matched; arms=(matched);;
     *) exit 2;;
 esac
 trap 'rc=$?; echo "$rc" > "$FX/$mode.status"' EXIT
@@ -25,7 +26,7 @@ for row in 0 1 2 3; do
   mkdir -m 700 "row.$row"
   for arm in "${arms[@]}"; do (
     cd "row.$row"
-    if [[ "$mode" == joint ]]; then
+    if [[ "$mode" != exact ]]; then
         mkdir -m 700 "$arm"; cd "$arm";cmd=("$FX/run_joint_anchor.py" "$row" "$arm")
     else cmd=("$FX/run_anchor_graph.py" "$row" full --greedy --exact-cold); fi
     probe_board() { (cd /tmp && timeout 15 /mnt/c/Windows/System32/nvidia-smi.exe -i 0 --query-gpu=uuid,memory.used,utilization.gpu --format=csv,noheader,nounits) | tr -d '\r'; }

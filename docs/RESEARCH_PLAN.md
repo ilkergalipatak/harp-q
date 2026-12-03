@@ -29,8 +29,12 @@ removed the cold approximation on this layer at 30 MiB, with exact
 score/KV hashes vs full framed control. The GPU run did not pass its
 resource condition for timing. [Cross-layer price](MISTRAL_ANCHOR_LAYER_PRICE.md)
 with the coder frozen passed on **3/3** preselected other Q4_K matrices.
-Next test simultaneous graph substitution; the 16 Q6_K down projections,
-streaming decode/H2D throughput and other models remain distinct questions.
+[Simultaneous graph substitution](MISTRAL_ANCHOR_JOINT.md) was exact,
+but doing all reads per token is materially worse than respecting cache
+residency. [Equal placement](MISTRAL_ANCHOR_MATCHED.md) retained that
+exactness and saved 5.12% of target bytes, only 0.0874% of whole-model
+weight bytes. Prioritize compulsory gate/up traffic and fair static
+transport controls before expanding the study to other architectures.
 
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
