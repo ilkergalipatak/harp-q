@@ -11,16 +11,16 @@ import run_packed_thin as packed
 from run_ram_exchange import run
 
 
-def observe(swap):
+def observe(swap,*,warm_cupti=False):
     libpath=Path(os.environ["SP"])/"trace.so"
     assert H(libpath)=="701611f99c29d373b55ad1a3981bebe943dc69548718583f1506a4524db805a0"
     lib=ctypes.CDLL(str(libpath));started=False;history=packed.history
     with open("addresses.jsonl","x") as output:
         def traced(e,b,net,state,order,ids,old,**kw):
             nonlocal started
-            if old["warm"]:return history(e,b,net,state,order,ids,old,**kw)
-            if not started:
+            if not started and (warm_cupti or not old["warm"]):
                 assert lib.stream_start(b"gpu.tsv")==0;started=True
+            if old["warm"]:return history(e,b,net,state,order,ids,old,**kw)
             names=dict(zip((b.b.fd,*e.bank.fd),("common","coupled","tail"),strict=True))
             assert len(names)==3
             events=None;preadv=os.preadv
