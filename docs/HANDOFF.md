@@ -1,7 +1,25 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [same-layer rolling terminal ticket on full Mistral](MISTRAL_ROLLING_TICKET.md).
+Latest: [default-allocator full Mistral](MISTRAL_DEFAULT_PARENT.md).
+Private child of WV: `parent.kTHyEV`. No new shard, GPU or quality
+sample. The real default graph copies 1,596 MiB of parents/forward,
+but the calls cost only 2.76% / 2.65% of a request on rows 40/41;
+do not introduce another buffer. Warm-started CUPTI without adding
+a warmup: both S/E physical witnesses passed, 2,496/2,496 actual
+overlaps for E vs zero serial, identical scores/KV, extents and H2D.
+Fresh internal B/S/E 12.176 / 12.311 / 11.244 s (E won 8/8 vs
+each). Independent executions on those same eight histories: **HARP
+11.270 vs native Q4 11.819 s**, 8/8 faster and p95 −2.65%, but
+median −4.64% **missed the preregistered >5% gate**. E read more
+guest bytes and used 168 MiB more sampled board at the same caps.
+The conditional prefill screen passed 32/32 ownership windows per
+row; 664/653 ms cross-trace opportunities are not measured savings.
+Next: one **same-run** E prefill ownership/cache-admission witness
+before any new timing arms. Do not rerun this panel, open reserve
+data, or promote the result to Marian/Granite. [Verified receipts](evidence/mistral-default-parent.sha256).
+
+Prior: [same-layer rolling terminal ticket on full Mistral](MISTRAL_ROLLING_TICKET.md).
 GPU 0 returned; no new model or shard. Two initial witnesses refused
 unattributed guest IO. Real corruption/stale/short/scratch checks and
 the amended S/E physical pair passed. Fresh internal B/S/E medians

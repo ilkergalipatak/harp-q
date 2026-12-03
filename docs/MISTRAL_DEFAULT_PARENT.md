@@ -139,6 +139,89 @@ service, DMA lifetime proof, actual speedup, or permission to
 speculate beyond the current layer. If the primary native gate
 passes, prioritize independent replication, not another tuning pass.
 
+For a second-budget replication, keep weights, layer policy, measured
+positions and the native binary fixed. Register a **different enforced**
+memory envelope first; choose native offload count and both engines'
+cache sizes using resource-only probes, not by selecting the fastest
+timing on the test histories. Freeze paired inputs disjoint from this
+clock panel, process order, warm/cold rules, and the same three timing
+thresholds before opening any measured clocks. A new native offload
+count needs its own full-score reference. Report actual high/max events,
+board peaks, guest IO and CPU thread counts; equal caps are not equal
+consumption. Do not transfer the archived quality interval to a different
+numerical endpoint or treat re-timing these eight rows as new language data.
+
+## Fresh external result: faster on 8/8, below the 5% threshold
+
+Eight new cold-checked llama.cpp b6000 Q4_K_M processes (14/33 layers
+on GPU, eight CPU threads) interleaved with four new E processes, two
+histories per E process. Both used default glibc, 1,472/1,536 MiB
+host high/max, no swap and a 2,560 MiB sampled board limit. These are
+new runs on the **same development histories** (40–47), not new prompts.
+
+| Engine | Median nine-forward sum (s) | Decode median / p95 (ms) | Mean guest B/request | Peak charged host (B) | Peak sampled board (MiB) |
+|---|---:|---:|---:|---:|---:|
+| HARP-Q E | **11.270** | **1,121.44 / 1,174.95** | 23,234,347,008 | 1,499,869,184 | 2,538 |
+| llama.cpp Q4_K_M | 11.819 | 1,162.14 / 1,206.89 | 22,003,501,056 | 1,545,756,672 | 2,370 |
+
+E won **8/8** requests, median **−4.64%**, pooled decode p95
+**−2.65%**. Two of three timing conditions passed: the rule requires
+**more than** 5% reduction in median nine-forward time. **Do not promote
+this as a registered external win.** Removing one two-history process
+block at a time leaves reductions of 4.52–4.76%, none above 5%.
+The descriptive middle 95% of 256 whole-block resamples is
+[−5.34%, −4.10%]; it does not override the rule or establish a
+population interval. Internal resampling intervals remain negative
+vs B [−8.45%, −7.24%] and S [−8.81%, −7.95%].
+
+The paired mean saving was 575.15 ms/request: 153.83 ms in prefill and
+421.32 ms over eight decodes. E won 54/64 decode positions: 30/40
+with an actual HARP terminal read (mean −18.33 ms) and 24/24 without
+one (−109.90 ms). This split is descriptive, not a policy assigned to
+native. E's repeated nine-forward sum averaged 27.44 ms longer than
+its internal run. **More**, not fewer, guest bytes than native, and
+168 MiB higher sampled board peak. Host charge was lower for HARP.
+Across all scopes: no max/OOM events; E had no high events, native
+had 2,641,312 high events. This is behavior at the enforced limits,
+not an equal-pressure comparison. Neither guest byte count measures
+physical NAND. HARP clocks include cache transitions and argmax,
+native clocks stop at forward/sync. No load-to-text TTFT, free
+generation, concurrent-serving or cross-model claim.
+
+All timing cells matched their own archived full score files; HARP's
+active KV matched between HARP arms. Engines did **not** have identical
+outputs. The linked [72-target quality pilot](MISTRAL_FRESH_VERIFIER.md)
+is still PPL 22.256 HARP vs 21.795 Q4 (+2.12%, descriptive paired 95%
+[−2.18%, +6.37%]; 68/72 top-1 matches). Not fresh quality evidence or
+a +1% noninferiority result for this serving panel. The separate
+[256-window fixed-endpoint quality test](MISTRAL_LANE_TAIL_RESIDENCY.md)
+passed its +1% margin but used an untimed no-KV graph. Keep the
+publication reserve closed.
+
+## Conditional cold-prefill screen: fund an ownership probe only
+
+Both histories satisfied the registered **opportunity** screen. For
+each, 32/32 old down-projection uploads fit their checked ownership
+windows and the new E prefill read the same 32 required extents:
+16 first-use GPU fills (649,592,832 B), seven host fills (261,488,640
+B), nine transient uses (388,104,192 B). No assumption of future-layer
+demand. Fresh E decode p95 was not worse than native.
+
+| History | Checked service, prior trace | Sum of per-layer minima across traces | 5% of matching unprofiled E request |
+|---|---:|---:|---:|
+| 40 | 724.01 ms | 664.16 ms (5.94%) | 559.13 ms |
+| 41 | 720.59 ms | 652.61 ms (5.76%) | 566.16 ms |
+
+This is **not** 653–664 ms saved. Next: one new instrumented E
+cold-prefill witness, still on GPU 0 with no new weights. Timestamp
+the read, hash, actual cache admission and final consumer/copy before
+scratch reuse, for each of the 32 down projections in the **same**
+prefill; reconcile file extents, bytes, H2D, scores and active KV with
+E. Reject an ambiguous ownership or lifetime before changing the
+scheduler. Only after a qualified probe compare existing E with
+serial-at-demand and early same-layer variants at equal budgets.
+No new Marian/Granite promotion from this panel.
+
 ## Reproduction
 
 Use the existing sealed environment from [the rolling study](MISTRAL_ROLLING_TICKET.md#replay),
@@ -163,3 +246,13 @@ default-launch` and create `external-phases.json` from
 `"$py" "$WV/analyze_wave_external.py"`. Finish by recording
 `"$py" summarize_default_panel.py` in `summary.json` with
 noclobber and replaying the audits. No overwrite or redownload.
+On the observed external fail only, write `"$py" screen_cold_down.py`
+to `cold-down.json`. Run `bash replay_default_ticket.sh` and reproduce
+the summary and conditional screen into `cmp` with shell pipefail.
+All matched byte-for-byte on WSL. The [45 SHA-256 identities](evidence/mistral-default-parent.sha256)
+pin source, original traces and compact outputs; use `sha256sum -c`
+in the private `parent.kTHyEV` leaf, not the public repository.
+Mac: 1,910 Python tests discovered (38 explicit skips), 15 native
+tests executed, 20 explicit platform skips; demo passed. WSL:
+three new portable regression tests passed; physical GPU evidence
+above is separate. GPU 0 after release: 0 MiB, 0% sampled.

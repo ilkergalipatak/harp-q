@@ -82,6 +82,22 @@ the original default-allocator down-loan baseline. Next price parent
 staging and certify a default-allocator rolling path; do not subtract
 this penalty from E or infer an unmeasured native win.
 
+The [default-allocator parent-copy profile](MISTRAL_DEFAULT_PARENT.md)
+now rejects a new staging buffer: even the entire measured copy
+interval was <3% per request in both full-model traces. The original
+rolling ticket, unchanged, passed both warm-started physical
+witnesses under the default allocator without extra measured IO.
+Fresh E timing passed both HARP controls (−7.65% / −8.67%, 8/8
+against each). Against fresh native Q4 at the same enforced limits,
+E won all eight histories, 11.270 vs 11.819 s, and decode p95 fell
+2.65%. **External gate not met**: 4.64% median time reduction is
+below the required >5%; no new independent quality test. The
+conditional 32-layer cold-prefill opportunity screen passed on
+both traces (5.94% / 5.76% optimistic coverage). Measure ownership
+and first-use cache fill on the current graph before intervening.
+Do not infer saved time from coverage, use the quality reserve, or
+advance the classic Transformer/MoE external timing panels yet.
+
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
 At both host budgets all requests emitted the four reference token IDs;
