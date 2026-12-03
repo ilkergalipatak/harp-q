@@ -1,7 +1,14 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [renewed Mistral endpoints and two-period timing](MISTRAL_RENEWED_CLOCK.md).
+Latest: [first host charge and standalone native Mistral weight expansion](MISTRAL_FIRST_CHARGE.md).
+At the first eligible read, 294.9 MiB of the 298.1 MiB charge difference
+between two processes was file-backed. A C++/CUDA driver-only consumer
+verified all 58,720,256 values of that same Q4_K extent in two runs.
+Next: apply it to real prefill/decode activations on GPU, then a genuine
+progressive branch. No full native model, memory saving or speed claim.
+
+Prior: [renewed Mistral endpoints and two-period timing](MISTRAL_RENEWED_CLOCK.md).
 Qualification **complete**: connected.status 0, 16/16 rows, 24 scopes;
 aggregate `e26a2edeb30e33c7f05535d98dbd3e5a586a8fab1540837d7b19575bab5161cb`.
 Timing stopped at the **first incumbent cell**: 1,714 high events,
@@ -12,8 +19,7 @@ scopes had zero high events, but one had zero read savings vs no RAM
 cache. Two mincore witnesses: no alternate selection across 58 decisions.
 Fixed-start experiment stopped **before retaining any extent**: the first
 charge was only 36 KiB below memory.high, no private pressure fixture
-was allocated, no paired results. Do not rerun or promote. Next:
-attribute pre-admission anonymous/file/kernel charges; see linked report.
+was allocated, no paired results. Do not rerun or promote.
 
 Prior: [warm host ownership, scratch handoff, and renewed input qualification](MISTRAL_WARM_OWNERSHIP.md).
 The new startup handoff retained 56.60 MiB less physical scratch after

@@ -191,3 +191,7 @@ first extent, no extra pressure or changed threshold. A smaller native
 setup/earlier scratch release is worth implementing only after a
 specific avoidable owner is identified. Do not select low-pressure runs
 after the fact to qualify the timing panel.
+
+Follow-up: [first-charge attribution and native extent validation](MISTRAL_FIRST_CHARGE.md)
+separates file-backed charge variability from recurring anonymous memory
+and tests a runtime without PyTorch on one real weight matrix.

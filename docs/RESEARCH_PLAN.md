@@ -120,6 +120,11 @@ latency or external quality result. Physical observations changed no
 decisions (0/58). The matched-start resource pilot then refused the
 first process before any optional retention. Attribute the pre-retention
 footprint, not decode clocks or new model panels, next.
+The [first-admission study](MISTRAL_FIRST_CHARGE.md) then observed that
+file-backed charge dominated the between-process difference. A minimal
+native consumer reproduced an entire real Q4_K tensor without loading
+the model framework. The next native gate is a real GPU activation
+multiply, not a claim that a single weight expansion runs Mistral.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
