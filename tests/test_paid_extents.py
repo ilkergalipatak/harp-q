@@ -25,7 +25,7 @@ class PaidExtentTest(unittest.TestCase):
             source "$TEST_DIR/launch_paid_extents.sh" fixture-bank
             """
             run=subprocess.run(["bash","-c",shim,str(script)], env=dict(os.environ,py="fixture-python",
-                    TEST_DIR=str(folder),PYTHONPATH=""),text=True,capture_output=True)
+                    TEST_DIR=str(folder),PYTHONPATH=""),cwd=tmp,text=True,capture_output=True)
             self.assertEqual(run.returncode,0,run.stderr)
             self.assertEqual((folder/"replay.json").read_text().strip(),"fixture-ok")
     def test_range_members_cover_exactly_the_original_frames_within_commit_barriers(self):
