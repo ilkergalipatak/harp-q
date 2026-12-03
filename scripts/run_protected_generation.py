@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import perf_counter_ns
 
 from harpq.mistral_spec import PROMPT_IDS
 from protected_generation import greedy
@@ -52,9 +53,20 @@ class PaidMLP(torch.nn.Module):
         p, reader = self.current
         x2 = x.reshape(1,4096)
         high = reader.refined if isinstance(reader,PaidReader) else reader.high
+        monitor = getattr(reader,"direct",None)
+        commit = p.buyer.commit
+        if monitor is not None:
+            monitor.begin(self.i)
+            def commit(i, energy):
+                monitor.finish()
+                picks = p.buyer.commit(i,energy)
+                monitor.begin(i,picks[0])
+                return picks
         m, groups = serve_layer(self.i,14,lambda k:reader.low(k,x2),
-                                lambda v:v.double().square().sum().item(),p.buyer.commit,
+                                lambda v:v.double().square().sum().item(),commit,
                                 lambda k,ticket:high(k,ticket,x2))
+        if monitor is not None:
+            monitor.finish()
         prod = torch.cat(groups,dim=-1).reshape(1,1,14336)
         p.record(self.i,x,m,prod)
         return self.down(prod)
@@ -71,7 +83,7 @@ def history(kv,n):
     return h.hexdigest()
 
 
-def run(out,arm):
+def run(out,arm,io_mode=None):
     common_path = Path(os.environ["TWIN"])/"common.pack"
     native = arm == "native"
     paths = ([Path(os.environ["G"])] if native else list(Path(arm).glob("*.pack")))
@@ -86,11 +98,17 @@ def run(out,arm):
     b,e,net,state,order = model(None)
     current = []
     bank = None
+    monitor = None
+    if io_mode is not None and (native or io_mode not in ("single","merged")):
+        raise ValueError("live I/O requires a physical bank")
     if native:
         from native_protected_generation import NativeEngine
         state.one_matrix = NativeEngine(e,current,fit)
     else:
         bank = Bank("split") if arm=="split" else Seek("seekable")
+        if io_mode is not None:
+            from live_direct_bank import LiveDirect
+            monitor = LiveDirect(bank,io_mode)
         for i,block in enumerate(net.model.layers):
             block.mlp = PaidMLP(i,block.mlp.down_proj,current)
     expected = order if native else [k for k in order if not k.endswith((".gate_proj",".up_proj"))]
@@ -99,6 +117,7 @@ def run(out,arm):
     kv = original.DynamicCache()
     records, traces = [], []
     def step(j,token):
+        start = perf_counter_ns()
         cp = b.paid
         p = Purchase(fit)
         current[:] = [p,None]
@@ -107,11 +126,16 @@ def run(out,arm):
         if not native:
             before = bank.paid
             bank.trace.clear()
+            if monitor is not None:
+                monitor.calls.clear()
+                monitor.io_ns = 0
             bank.start(j)
             reader = PaidReader(bank) if arm=="split" else SeekPaid(bank)
+            reader.direct = monitor
             current[1] = reader
         y = net(input_ids=torch.tensor([[token]],device="cuda"),use_cache=True,past_key_values=kv)
         torch.cuda.synchronize()
+        forward_ns = perf_counter_ns()-start
         guest = read_bytes()-guest0
         if y.past_key_values is not kv or state.names != expected or len(p.masks)!=32:
             raise ValueError("incomplete full decoder traversal")
@@ -139,6 +163,11 @@ def run(out,arm):
                 raise ValueError("unaccounted request traffic")
             rec.update(gates=bill,gate_h2d=sum(reader.h2d) if arm=="split" else reader.h2d)
             traces.append(trace)
+            if monitor is not None:
+                if sum(v[2] for v in monitor.calls)!=bill["total"]:
+                    raise ValueError("physical and logical traffic differ")
+                rec.update(direct_calls=list(monitor.calls),io_ns=monitor.io_ns,forward_ns=forward_ns,
+                           verified_step_ns=perf_counter_ns()-start)
         records.append(rec)
         print("full forward",arm,j,token,rec["top"],flush=True)
         return rec["top"]
@@ -153,6 +182,8 @@ def run(out,arm):
                     quality_scored=False)
     finally:
         b.close()
+        if monitor is not None:
+            monitor.close()
         if bank is not None:
             bank.close()
 
@@ -169,7 +200,10 @@ if __name__=="__main__":
         torch.cuda.set_per_process_memory_fraction((4<<30)/torch.cuda.get_device_properties(0).total_memory)
         torch.use_deterministic_algorithms(True)
         torch.backends.cuda.matmul.allow_tf32=torch.backends.cudnn.allow_tf32=False
-        rec=run(out,arm)
+        mode=os.getenv("HARPQ_LIVE_IO")
+        rec=run(out,arm,mode)
+        if mode is not None:
+            rec["io_mode"]=mode
         rec.update(gpu=GPU,idle=idle,cuda=torch.version.cuda,torch=str(torch.__version__),scope=cg.name,
                    host_peak=int((cg/"memory.peak").read_text()),gpu_reserved=torch.cuda.max_memory_reserved())
         write_json(out/(arm+".json"),rec)
