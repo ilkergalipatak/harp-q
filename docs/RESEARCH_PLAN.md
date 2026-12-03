@@ -27,8 +27,10 @@ open cross-architecture confirmation on these short generation results.
 The [subsequent parent+child codec](MISTRAL_ANCHOR_PARENT_PRICE.md)
 removed the cold approximation on this layer at 30 MiB, with exact
 score/KV hashes vs full framed control. The GPU run did not pass its
-resource condition for timing. Check [cross-layer price](MISTRAL_ANCHOR_LAYER_PRICE.md)
-with the coder frozen before attempting any broader model claim.
+resource condition for timing. [Cross-layer price](MISTRAL_ANCHOR_LAYER_PRICE.md)
+with the coder frozen passed on **3/3** preselected other Q4_K matrices.
+Next test simultaneous graph substitution; the 16 Q6_K down projections,
+streaming decode/H2D throughput and other models remain distinct questions.
 
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at

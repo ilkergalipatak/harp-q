@@ -7,8 +7,11 @@ target **from cold**, 31,338,496 B/call, no retained target packets.
 Four greedy histories, 40/40 real direct-read calls, 36/36 step logits
 and KV digests bitwise identical to full framed reference. H2D unchanged;
 memory.high in all four workers, so timing vetoed. No new assets.
-See the [multi-layer file-price test](MISTRAL_ANCHOR_LAYER_PRICE.md) before
-extrapolating. The new layout is private, not a format-v2 change.
+The [unchanged-codec size test](MISTRAL_ANCHOR_LAYER_PRICE.md) also
+passed on layers 4, 14, 26 (3/3, each 116 KiB under cap; both packed
+and FP32 identities restored). These three have not run in the GPU model
+together. Next: multi-target in-graph verification on the same GPU.
+The new layout is private, not a format-v2 change.
 
 Prior: [Mistral real GPU graph](MISTRAL_ANCHOR_GRAPH.md) and
 [greedy generation](MISTRAL_ANCHOR_GENERATION.md). Completed both sets of

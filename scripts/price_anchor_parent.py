@@ -38,13 +38,13 @@ class Rans:
         return np.frombuffer(out.raw,'u1')&3
 
 
-def envelope(magic,k,n,body,prior):
-    return pad(HEADER.pack(magic,k,int(magic!=PM),n,len(body),bytes.fromhex(SOURCE),prior,sha256(body).digest())+body)
+def envelope(magic,k,n,body,prior,source=SOURCE):
+    return pad(HEADER.pack(magic,k,int(magic!=PM),n,len(body),bytes.fromhex(source),prior,sha256(body).digest())+body)
 
 
-def payload(frame,magic,k,n,prior):
+def payload(frame,magic,k,n,prior,source_id=SOURCE):
     m,i,s,count,length,source,parent,check=HEADER.unpack_from(frame)
-    assert (m,i,s,count,source,parent)==(magic,k,int(magic!=PM),n,bytes.fromhex(SOURCE),prior)
+    assert (m,i,s,count,source,parent)==(magic,k,int(magic!=PM),n,bytes.fromhex(source_id),prior)
     end=HEADER.size+length;assert length>0 and end<=len(frame)==(end+4095)//4096*4096 and not any(frame[end:])
     value=frame[HEADER.size:end];assert sha256(value).digest()==check
     return value
@@ -84,11 +84,11 @@ def build(codec):
     return dict(index=h(pad(cat)),coarse=coarse.hexdigest())
 
 
-def restore(codec,p,c,k):
+def restore(codec,p,c,k,source=SOURCE):
     n=3328 if k%2 else 3840
-    raw=unpack_parent(payload(p,PM,k,n,ZERO),n,codec.decode)
+    raw=unpack_parent(payload(p,PM,k,n,ZERO,source),n,codec.decode)
     if c is not None:
-        body=payload(c,CM,k,n,sha256(p).digest())
+        body=payload(c,CM,k,n,sha256(p).digest(),source)
         b=raw[:,16:].ravel();ctx=np.empty(2*len(b),'u1')
         ctx[::2]=(b>>2)&3;ctx[1::2]=b>>6
         q=codec.decode(ctx,body)
@@ -96,25 +96,25 @@ def restore(codec,p,c,k):
     return raw
 
 
-def verify(codec,full):
+def verify(codec,full,source=SOURCE,fp_expected=FP):
     data=Path('catalog.4k').read_bytes();assert h(data)==os.environ['PARENT_PIN']
     raw_cat=data.rstrip(b'\x00');assert pad(raw_cat)==data
-    cat=json.loads(raw_cat);assert cat['format']=='harpq-parent-conditional-1' and cat['source']==SOURCE and len(cat['rows'])==64
+    cat=json.loads(raw_cat);assert cat['format']=='harpq-parent-conditional-1' and cat['source']==source and len(cat['rows'])==64
     raw_hash=sha256();fp=sha256()
     with ExitStack() as st:
         base=st.enter_context(open('base.pack','rb'));low=st.enter_context(open('low.pack','rb')) if full else None
         for i in range(32):
             parts=[];ws=[]
             for k in (2*i,2*i+1):
-                a,b=cat['rows'][k];out=restore(codec,read(base,a),read(low,b) if full else None,k)
+                a,b=cat['rows'][k];out=restore(codec,read(base,a),read(low,b) if full else None,k,source)
                 parts.append(out.reshape(128,-1,144))
                 if full:ws.append(paid_values(out).reshape(128,-1))
             strip(raw_hash,parts)
             if full:strip(fp,ws)
         assert not base.read(1) and (not full or not low.read(1))
         parent=base.tell();child=low.tell() if full else 0
-    assert raw_hash.hexdigest()==(SOURCE if full else os.environ['COARSE_PIN'])
-    if full:assert fp.hexdigest()==FP
+    assert raw_hash.hexdigest()==(source if full else os.environ['COARSE_PIN'])
+    if full:assert fp.hexdigest()==fp_expected
     total=len(data)+parent+child
     return dict(mode='full' if full else 'coarse',raw=raw_hash.hexdigest(),fp32=fp.hexdigest() if full else None,
                 parent=parent,child=child,catalog=len(data),cold=total,cap=30<<20,margin=(30<<20)-total,admitted=total<=30<<20)
