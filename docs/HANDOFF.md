@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [direct-read cold partial → warm exact Q4_K](MISTRAL_PACKET_ANCHOR.md)
+Latest: [Mistral real GPU graph](MISTRAL_ANCHOR_GRAPH.md) and
+[greedy generation](MISTRAL_ANCHOR_GENERATION.md). Completed both sets of
+16 workers on GPU 0. At equal framed target RAM, four retained packets
+restored the stock local projection on 32/32 decode calls. On four
+existing prompts, cold → warm matched all nine generated IDs in 4/4;
+permanent partial matched 3/4. Warm full-logit/KV equivalence failed;
+target H2D was unchanged and there is no latency claim. [Re-encoding
+the child alone](MISTRAL_ANCHOR_COLD_PRICE.md) verified both endpoint
+hashes but still exceeded 30 MiB cold by 488 KiB. Do not launch that
+encoding at 30 MiB or open Marian/Granite confirmation. [Evidence
+ledger](evidence/mistral-anchor-graph.sha256), relative to `elastic-host.6Bw2ZE`.
+
+Prior: [direct-read cold partial → warm exact Q4_K](MISTRAL_PACKET_ANCHOR.md)
 and [the independent canonical-packet bound](MISTRAL_PACKET_QUALITY.md).
 Four Mistral GPU histories, 96 disjoint target inputs; canonical packet
 redistribution rejected. Exact-Q4 framing with 60/64 low planes improves

@@ -36,3 +36,35 @@ greedy agreement. A 0.002 non-equivalence is reported even if warm wins.
 Resource ceilings unchanged: model host high/max 1472/1536 MiB, swap off,
 board ≤2560 MiB. Any high event vetoes timing. This is one hybrid matrix
 on reused dev histories, not a language-quality or external speed result.
+
+## Result on Windows / WSL2, physical RTX 4090 GPU 0
+
+All 16 model processes and four no-swap observers completed. The stock
+archive reproduced; the full framed control passed (maximum absolute
+logit / KV differences 8.35e-6 / 7.99e-6). Warm matched stock's **local
+GPU projection bit for bit on all 32 decode steps**. That did not erase
+the KV written from the cold half of the prompt:
+
+| Fixed-input decode, four histories | Permanent partial | Cold → warm |
+|---|---:|---:|
+| Pooled full-logit RMS vs stock | 0.017133 | 0.002904 |
+| Pooled newest-slot KV RMS vs stock | 0.006896 | 0.000708 |
+| Greedy agreement | 32/32 | 32/32 |
+| Histories passing the complete KV tolerance | 0/4 | 0/4 |
+
+Both RMS measures improved in each history; the per-position logit RMS
+did not fall monotonically. Each warm history incurred 313,507,840 B
+target reads (10 × 31,350,784 B), vs 305,692,672 B permanent partial
+and 314,376,192 B always full at equal retention. Saving vs the latter:
+868,352 B per history; all three transferred the same 330,301,440 B
+of target weights to GPU. Stock uses a different, larger target RAM
+slot; its traffic is not the framed denominator. The board peaked at
+2538 MiB, but host memory.high events vetoed timing.
+
+Private evidence: the first worker in `anchor-graph.MRhYRF` rejected a
+new pack path before the first target read. Kept the failure; allowlisted
+only the two pinned input pack paths and started fresh. Replay in
+`anchor-allowed.LJ5OII`: `"$py" audit_anchor_graph.py | cmp - report.json`
+in its original environment. [Artifact digests](evidence/mistral-anchor-graph.sha256).
+The [free-generation follow-up](MISTRAL_ANCHOR_GENERATION.md) tests an
+observable consequence of this residual error.

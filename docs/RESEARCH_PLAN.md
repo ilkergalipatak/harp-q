@@ -15,8 +15,15 @@ the Q4_K distortion anchor at both tested byte budgets. [Whole-packet
 optimization on four disjoint histories](MISTRAL_PACKET_QUALITY.md) did
 not close that gap. The [exact-endpoint cold/warm replay](MISTRAL_PACKET_ANCHOR.md)
 did restore the target projection at 30 MiB per call after one cold
-partial call and 848 KiB of genuine reuse. Test that specific transition
-inside the real GPU model; the pressure gate remains closed for timing.
+partial call and 848 KiB of genuine reuse. The [GPU graph](MISTRAL_ANCHOR_GRAPH.md)
+now demonstrates that recovery on all 32 fixed-history decode calls:
+logit RMS fell 83%, yet the complete KV tolerance still failed. In
+[free generation](MISTRAL_ANCHOR_GENERATION.md), warm reproduced 4/4
+nine-ID continuations vs 3/4 permanently partial. No external quality
+or timing claim. [Changing only child coding](MISTRAL_ANCHOR_COLD_PRICE.md)
+still costs 488 KiB above the cold 30 MiB cap. Separate exact cold
+storage feasibility from approximate cold-to-warm inference; do not
+open cross-architecture confirmation on these short generation results.
 
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at

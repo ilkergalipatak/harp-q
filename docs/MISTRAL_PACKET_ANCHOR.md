@@ -103,7 +103,8 @@ endpoint and projection on fixed inputs**, not recovery of already
 perturbed hidden states, model scores or KV. It is direct file I/O
 observed in the WSL guest, not hardware NAND counters. No timing claim.
 
-**Next gate:** implement the cold-partial → warm-exact transition inside
+**Subsequent gate (completed in the [live model](MISTRAL_ANCHOR_GRAPH.md)
+and in [greedy generation](MISTRAL_ANCHOR_GENERATION.md)):** implement the cold-partial → warm-exact transition inside
 this specific live Mistral projection, using the existing GPU input
 and stream. Charge the cache against a real pre-existing RAM budget and
 verify per-call reads/H2D. Compare with all-Q4_K and permanent-partial
