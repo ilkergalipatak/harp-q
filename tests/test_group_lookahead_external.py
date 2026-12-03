@@ -1,0 +1,49 @@
+"""Test the external join and promotion gate without requiring the private WSL workers."""
+import json
+from pathlib import Path
+import runpy
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from harpq import lane_replication, reclaim_trial
+from harpq.integrity import sha256_file
+
+
+class ExternalJoinTest(unittest.TestCase):
+    def test_new_scope_pairing_resource_veto_and_no_external_without_both_internal_wins(self):
+        # Use the real compare() and executable auditor; stand in only for the
+        # private, independently validated process receipts and launch helpers.
+        collision=over=False
+        def load(p):return json.loads(p.read_bytes())
+        def cell(p,mode,b):
+            rows=lane_replication.panel_rows(b)
+            return dict(scope=p.name,board=2538,host={'peak':1024},data={r:(9,[9]*8) for r in rows},
+                        bills={r:[16,1] for r in rows},pins={})
+        def native(p,row,fr):
+            return dict(scope='a0' if row==40 and collision else p.name,board=2370,host=1024,
+                        within=not (row==47 and over),data={row:(10,[10]*8)},guest=[],pins={})
+        deps=dict(audit_ram_exchange=SimpleNamespace(load=load,GPU='test',PARENT='test'),
+                  audit_group_lookahead=SimpleNamespace(cell=cell,clock=None),
+                  budget_scope=SimpleNamespace(cold_private=None),
+                  lane_replication=lane_replication,reclaim_trial=reclaim_trial)
+        source=Path(__file__).resolve().parents[1]/'scripts/external_group_lookahead.py'
+        with patch.dict(sys.modules,deps), TemporaryDirectory() as temp:
+            a=runpy.run_path(str(source))['audit'];root=Path(temp);ext=root/'external';fr=root/'parent'
+            a.__globals__['native']=native
+            witness=root/'witness.json';witness.write_text('{}')
+            def setup(qualified):
+                v={'comparisons':{'inc':{'pass':True},'serial':{'pass':qualified}},'witness':sha256_file(witness)}
+                (root/'report.json').write_text(json.dumps(v))
+            setup(False)
+            with self.assertRaises(AssertionError):a(root,ext,fr)
+            setup(True);r=a(root,ext,fr)
+            self.assertEqual(len(r['cells']),12);self.assertEqual(r['comparison']['wins'],8)
+            self.assertTrue(r['comparison']['pass']);self.assertEqual(r['metrics']['ahead']['board'],2538)
+            self.assertEqual(r['metrics']['q4']['board'],2370)
+            over=True
+            self.assertFalse(a(root,ext,fr)['comparison']['pass'])
+            collision=True
+            with self.assertRaises(AssertionError):a(root,ext,fr)
