@@ -6,7 +6,10 @@ addressable record? A whole-group reader and a reader compiled for just
 two precision endpoints are deliberately different controls. Here “low”
 means the frozen 217-of-448 gate/up allocation, not that the whole model
 is W4. All three use the same other weights. This tests weight delivery,
-not a different quantizer or the entire original four-stage design.
+not a different quantizer or the entire original four-stage design. The
+reader really acquires weights on demand, but in **this** trace the
+budget changes are scripted and the group mask is fixed. It does not
+show that an online policy predicts an individual token's needs.
 
 Pre-result protocols: [physical arms](MISTRAL_MIDDLE_PHYSICAL.md),
 [two-endpoint control](MISTRAL_MIDDLE_SEEKABLE.md), and
@@ -55,6 +58,8 @@ bytes; they are neither raw NAND traffic nor an estimate of latency.
 | Gate/up read calls incl. indexes | 8,262 | 3,900 |
 | Paid GPU cache hits | 672 stages | 141 groups |
 | Guest process `/proc/self/io` read bytes | 21,368,070,144 | 22,216,245,248 |
+| Peak PyTorch reserved GPU bytes | 2,283,798,528 | 2,199,912,448 |
+| Peak host cgroup bytes | 2,126,241,792 | 1,768,796,160 |
 
 HARP saved **1,192,161,280 weight bytes (5.366%)** and made more than
 twice as many gate/up read calls. The broader guest process counter,
@@ -86,3 +91,36 @@ The receipts include allocated-block counts; on another filesystem,
 recheck frame and index identities and record new allocation receipts,
 not a copy of the old host's physical evidence. Launch scripts use a
 fresh output directory and refuse to overwrite a sealed run.
+
+## Stronger test: the fixed two-endpoint reader
+
+The fixed reader required **21,049,212,928** weight bytes: 14,197,817,344
+gate/up and index plus the same 6,851,395,584 common bytes. HARP saved
+**25,473,024 B (0.1210%)**, not 5%, with identical results for the same
+128 matrices, 576 projection outputs and nine score/KV comparisons. The
+stronger control removed **97.86%** of the original whole-record gap.
+It also took slightly less disk space than HARP. Its own optimized 47
+whole-group slots use 219,807,744 B; using the original flat cohort would
+instead bill 21,050,871,808 B (calculated, not a fourth GPU run).
+
+| Gate/up bytes per forward, excluding common | HARP stages | Fixed two-endpoint |
+|---|---:|---:|
+| Low (5 calls) | 1,542,426,624 | 1,540,902,912 |
+| High, fill cache (1) | 1,780,891,648 | 1,779,367,936 |
+| High, reuse cache (3) | 1,559,773,184 | 1,571,311,616 |
+
+On the three warm calls HARP saved 11,538,432 B each. On the other six
+it read 1,523,712 B more per call. This is a small benefit from **what
+is retained**, not evidence that only HARP can skip unneeded weights.
+HARP also needed **8,262** successful indexed reads versus **4,683**
+for this control. Its host and GPU peaks were higher under the same
+limits: fixed reader 1,772,711,936 host bytes / 2,233,466,880 reserved
+GPU bytes. On the broader guest process counter the sign actually reverses:
+**21,368,070,144 vs 21,049,212,928 B** (HARP **+1.515%** in this one
+pair). The extra process traffic is not causally attributed. Neither
+counter measures host disk bytes; no claim of faster decode follows.
+
+The [two-endpoint ledger](evidence/mistral-middle-seekable.sha256) is
+also relative to `middle-live.0ta7Ba`. In `physical.bkW0Fq`, check
+`seek-live-pins.sha256`, then replay `audit_middle_seekable.py` with
+those two digests, in listed order, and compare to `seek-report.json`.
