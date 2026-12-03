@@ -46,3 +46,21 @@ class PipelineTest(unittest.TestCase):
                 with self.assertRaises(ValueError):pipe.finish()
                 with self.assertRaises(ValueError):pipe.take(8)
                 pipe.drain()
+
+    def test_abort_observes_outstanding_errors_and_never_reopens_the_forward(self):
+        for failure in (False,True):
+            issued=[]
+            def fetch(row,slot):
+                issued.append((row,slot))
+                if row and failure:raise OSError("device error")
+                return 2 if row else 3
+            with ThreadPoolExecutor(1) as worker:
+                pipe=PairPipeline(worker.submit,fetch,3,groups=3,layers=1,ahead=True)
+                self.assertEqual(pipe.take(0),0)
+                with self.assertRaisesRegex(OSError,"device error" if failure else "short outstanding"):
+                    pipe.drain()
+                self.assertIsNone(pipe.pending)
+                pipe.drain()
+                with self.assertRaises(ValueError):pipe.take(8)
+                with self.assertRaises(ValueError):pipe.finish()
+            self.assertEqual(issued,[(0,0),(8,1)])

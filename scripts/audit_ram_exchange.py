@@ -18,7 +18,13 @@ def load(p):return json.loads(p.read_bytes())
 
 def cell(root,parent,swap,block):
     assert (swap,block) in ORDER and H(root/"design.json")==DESIGN and H(parent/"report.json")==PARENT
-    cell=root/f"x.{swap}.{block}";tag=f"h.2.{block}";pins=load(parent/"report.json")["pins"]
+    return checked_cell(root/f"x.{swap}.{block}",parent,block,exchange=bool(swap))
+
+
+def checked_cell(cell,parent,block,*,exchange=False):
+    """Common gate for a worker with incumbent semantics or the registered exchange."""
+    assert block in range(4) and H(parent/"report.json")==PARENT
+    tag=f"h.2.{block}";pins=load(parent/"report.json")["pins"]
     assert H(parent/tag/"worker.json")==pins[tag+"/worker.json"]
     old=load(parent/tag/"worker.json");v=load(cell/"worker.json")
     assert H(cell/"scores.f32")==pins[tag+"/scores.f32"]
@@ -40,9 +46,9 @@ def cell(root,parent,swap,block):
         for j,x,y in zip(range(9),a["steps"],b["steps"],strict=True):
             expected=x["common"][0]+x["gates"][0]
             assert x["reserved"]<=v["peak"] and (x["guest"]>=expected if row==4 else x["guest"]==expected)
-            (check_step if swap else original)(dict(x,guest=expected),j,y["hashes"])
+            (check_step if exchange else original)(dict(x,guest=expected),j,y["hashes"])
             # Upload ledger includes the groups served from authenticated host RAM.
-            cached=x["pair_hits"][0] if swap else 0
+            cached=x["pair_hits"][0] if exchange else 0
             assert x["projection_h2d"]==y["projection_h2d"] and x["gates"][0]+cached==y["gates"][0]
             ms.append(x["ns"]/1e6)
         if row!=4:
