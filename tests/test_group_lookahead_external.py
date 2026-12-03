@@ -43,6 +43,15 @@ class ExternalJoinTest(unittest.TestCase):
             self.assertEqual(len(r['cells']),12);self.assertEqual(r['comparison']['wins'],8)
             self.assertTrue(r['comparison']['pass']);self.assertEqual(r['metrics']['ahead']['board'],2538)
             self.assertEqual(r['metrics']['q4']['board'],2370)
+            def proof_cell(p,mode,b):
+                self.assertEqual(mode,'early');return cell(p,mode,b)
+            with patch.dict(sys.modules,audit_middle_proof=SimpleNamespace(clock=None,cell=proof_cell)):
+                with self.assertRaises(KeyError):a(root,ext,fr,middle=True)
+                v=load(root/'report.json');v['comparisons']['base']=v['comparisons'].pop('inc')
+                fault=root/'faults.json';fault.write_text('{}');v['faults']=sha256_file(fault)
+                (root/'report.json').write_text(json.dumps(v))
+                self.assertTrue(a(root,ext,fr,middle=True)['comparison']['pass'])
+                setup(True)
             over=True
             self.assertFalse(a(root,ext,fr)['comparison']['pass'])
             collision=True

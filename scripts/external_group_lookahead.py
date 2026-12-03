@@ -48,12 +48,24 @@ def parent(la):
     return v
 
 
-def audit(la,ext,fr):
-    parent(la);out={};rows={"ahead":{},"q4":{}};scopes=set();perf={}
+def config(middle):
+    if not middle:return parent,clock,cell,"ahead","run_group_lookahead.py"
+    from audit_middle_proof import cell as proof_cell,clock as proof_clock
+    def gate(root):
+        v=load(root/"report.json")
+        assert all(v["comparisons"][m]["pass"] for m in ("base","serial"))
+        assert H(root/"witness.json")==v["witness"] and H(root/"faults.json")==v["faults"]
+        return v
+    return gate,proof_clock,proof_cell,"early","run_middle_proof.py"
+
+
+def audit(la,ext,fr,*,middle=False):
+    gate,_,check,mode,_=config(middle)
+    gate(la);out={};rows={"ahead":{},"q4":{}};scopes=set();perf={}
     for key in ORDER:
         n=int(key[1:]);p=ext/key
         if key.startswith("a"):
-            q=cell(p,"ahead",n);arm="ahead"
+            q=check(p,mode,n);arm="ahead"
             v=dict(scope=q["scope"],board=q["board"],host=q["host"]["peak"],within=True,
                    data=q["data"],guest=list(q["bills"].values()),pins=q["pins"])
         else:v=native(p,n,fr);arm="q4"
@@ -67,9 +79,10 @@ def audit(la,ext,fr):
                 comparison=compare(rows["ahead"],rows["q4"],all(v["within"] for v in out.values())))
 
 
-def launch(la,ext,fr):
-    old=parent(la)
-    assert json.dumps(clock(),sort_keys=True,allow_nan=False)+"\n"==(la/"report.json").read_text()
+def launch(la,ext,fr,*,middle=False):
+    gate,replay,check,mode,worker=config(middle)
+    old=gate(la)
+    assert json.dumps(replay(),sort_keys=True,allow_nan=False)+"\n"==(la/"report.json").read_text()
     assert old["witness"]==H(la/"witness.json") and os.environ["CUDA_VISIBLE_DEVICES"]==GPU
     ext.mkdir(mode=0o700);gg=Path(os.environ["ROOTR"])/"mistral-external-history-v1/private/q4.gguf"
     assert H(gg)=="5eaf11887f5dfefd423d235610c68177c71a3a629c8248537e2a45ef46b3ed32"
@@ -86,16 +99,17 @@ def launch(la,ext,fr):
         else:
             with (p/"board.csv").open("x") as f:
                 mon=sp.Popen(["nvidia-smi","-i",GPU,"--query-gpu=uuid,memory.used","--format=csv,noheader,nounits","-lms","100"],stdout=f)
-                try:sp.run(cmd+[str(la/"run_group_lookahead.py"),n,"ahead"],cwd=p,env=env,check=True)
+                try:sp.run(cmd+[str(la/worker),n,mode],cwd=p,env=env,check=True)
                 finally:mon.terminate();mon.wait(timeout=10)
-            cell(p,"ahead",int(n))
+            check(p,mode,int(n))
         print("sealed",key,flush=True)
-    with (ext/"report.json").open("x") as f:print(json.dumps(audit(la,ext,fr),sort_keys=True,allow_nan=False),file=f)
+    with (ext/"report.json").open("x") as f:print(json.dumps(audit(la,ext,fr,middle=middle),sort_keys=True,allow_nan=False),file=f)
 
 
 if __name__=="__main__":
     if not __debug__:raise RuntimeError("research checks require assertions")
-    root=Path(os.environ["LA"]);fr=Path(os.environ["FR"]);ext=root/"external"
-    if sys.argv[1:]==["launch"]:launch(root,ext,fr)
-    elif sys.argv[1:]==["audit"]:print(json.dumps(audit(root,ext,fr),sort_keys=True,allow_nan=False))
-    else:raise ValueError("expected launch or audit")
+    middle=sys.argv[1:] in (["middle-launch"],["middle-audit"])
+    root=Path(os.environ["MP" if middle else "LA"]);fr=Path(os.environ["FR"]);ext=root/"external"
+    if sys.argv[1:] in (["launch"],["middle-launch"]):launch(root,ext,fr,middle=middle)
+    elif sys.argv[1:] in (["audit"],["middle-audit"]):print(json.dumps(audit(root,ext,fr,middle=middle),sort_keys=True,allow_nan=False))
+    else:raise ValueError("expected launch or audit (optionally middle-prefixed)")
