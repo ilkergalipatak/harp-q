@@ -1,7 +1,22 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [equal-byte RAM exchange on full Mistral](MISTRAL_RAM_EXCHANGE.md).
+Latest: [one-group lookahead on full Mistral](MISTRAL_GROUP_LOOKAHEAD.md).
+After confirming WSL access, both physical witnesses, the real EOF/proof
+failure checks, all 12 internal clocks and 12 external scopes passed
+their recording and resource checks. Internal: median 16.544 → 13.403 s
+vs incumbent (−18.98%, 8/8); p95 −29.68%; same direct-read addresses,
+bytes and exact full HARP scores/KV. Fresh external: HARP 13.533 vs
+native Q4_K_M 11.816 s, 0/8 HARP wins, p95 +24.78%. Keep the new HARP
+control; no external speed or new quality claim, no cross-family gate.
+Evidence and prior RAM audit replayed byte-for-byte; GPU 0 idle. Private
+leaf `exchange.vXVH5v/ahead.u0KgR7`; no additional model downloads.
+Next: qualify a current-group middle-proof worker after base verification
+before any middle upload. The fixed physical trace permits at most
+129.04 ms/decode of overlap within those existing intervals, not a
+speed projection. Retain the new read-ahead control and fail-closed gates.
+
+Prior: [equal-byte RAM exchange on full Mistral](MISTRAL_RAM_EXCHANGE.md).
 The 22-donor → 99-coupled-group exchange used exactly 352.6875 MiB.
 At identical request bytes and sampled GPU peak the candidate eliminated
 616 direct reads/request, but won 0/8; median nine-forward sum 16.537 →

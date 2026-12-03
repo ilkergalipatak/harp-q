@@ -17,11 +17,17 @@ Retain this as a replicated **internal systems** result. Do not open a
 new Marian/Granite confirmation panel on its strength. For Mistral,
 the [exact-byte physical placement test](MISTRAL_RAM_EXCHANGE.md) has
 now rejected exchanging 22 common tensors for 99 coupled groups: fewer
-calls at identical bytes but 0/8 faster requests. Keep the incumbent
-placement. Next test whether a one-group lookahead can *overlap* direct
-I/O with existing verification/compute, using the same total caps and a
-matched second buffer in both arms. Do not interpret traffic reductions
-as speedups or use held-out language data for this transport decision.
+calls at identical bytes but 0/8 faster requests. Keep that RAM
+placement. A [one-group direct-read lookahead](MISTRAL_GROUP_LOOKAHEAD.md)
+then reduced HARP's median nine-forward sum by 18.98% vs the incumbent
+and 21.04% vs a matched serial worker (8/8 wins against each); p95 also
+fell, at unchanged guest reads and exact full scores/KV. The physical
+witness shows coupled reads actually overlapping existing packet checks.
+This is scheduling at fixed precision on development histories, not
+better language quality or a justification for opening held-out data.
+The fresh external replication still favored llama.cpp Q4_K_M **8/8**
+(11.816 vs 13.533 s median; HARP p95 +24.78%). Keep the lookahead as
+the new HARP comparison arm, not as evidence of external superiority.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
