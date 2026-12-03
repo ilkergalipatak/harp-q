@@ -1,9 +1,31 @@
 import unittest
+from itertools import combinations
+from random import Random
 
 from harpq.ram_exchange import choose_exchange, VerifiedPairs
 
 
 class ExchangeTest(unittest.TestCase):
+    def test_placement_agrees_with_exhaustive_small_inventories(self):
+        rng=Random(311)
+        for _ in range(48):
+            sizes={i:rng.randint(1,12) for i in range(7)}
+            block,slots=rng.randint(2,8),rng.randint(1,6)
+            allowed=[]
+            for count in range(1,8):
+                for pick in combinations(sizes,count):
+                    size=sum(sizes[i] for i in pick)
+                    if size%block==0 and size<=slots*block:
+                        allowed.append((-size,count,pick))
+            if not allowed:
+                with self.assertRaises(ValueError):choose_exchange(sizes,block,slots)
+                continue
+            neg,_,expected=min(allowed)
+            chosen,indices=choose_exchange(sizes,block,slots)
+            self.assertEqual(chosen,expected)
+            self.assertEqual(len(set(indices))*block,-neg)
+            self.assertTrue(all(0<=i<slots for i in indices))
+
     def test_equal_total_cannot_hide_a_misplaced_read_or_lost_proof(self):
         from harpq.exchange_receipt import check_step
         p,n,d=369819648,99,22; h=["a"*64,"b"*64]
