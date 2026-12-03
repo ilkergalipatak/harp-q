@@ -1,4 +1,4 @@
-"""Compare the four unprofiled G27 requests to the former independent numerical witness."""
+"""Compare four G27/G29 requests to the same independent numerical witness."""
 import argparse
 from hashlib import sha256
 import json
@@ -25,6 +25,48 @@ def literal_trace(original):
         size=SIZES[s]+4096
         ordinal=k if s<2 else k//28*14+k%14
         trace.append([k,s,ordinal*size,size])
+    return trace
+
+
+def priced_layout():
+    # Build each stage's sequential byte positions independently of the writer.
+    ends=[0,0,0]
+    rows={}
+    for k in range(448):
+        odd=k//14%2
+        for s in range(2 if odd else 3):
+            n=1101824 if s==1 and odd else SIZES[s]+4096
+            rows[k,s]=(ends[s],n)
+            ends[s]+=n
+    return rows
+
+
+def check_priced_catalogs(literal,hybrid):
+    layout=priced_layout()
+    if not layout.keys()==literal.keys()==hybrid.keys():
+        raise ValueError("not the complete split bank")
+    shared=rebound=0
+    for key,extent in layout.items():
+        k,s=key
+        different=(s==1 and k//14%2==1)
+        if hybrid[key][:2]!=extent or (hybrid[key][2]!=literal[key][2])!=different:
+            raise ValueError("wrong priced interval or frame identity")
+        if different: rebound+=1
+        else: shared+=1
+    return shared,rebound
+
+
+def hybrid_trace(original):
+    rows=priced_layout()
+    if not original or list(original[0])!=[-1,-1,0,INDEX]:
+        raise ValueError("missing paid index")
+    trace=[list(original[0])]
+    for k,s,_,old_n in original[1:]:
+        if (k,s) not in rows: raise ValueError("invalid stage for layer")
+        off,n=rows[k,s]
+        if (s==2 or (s==1 and k//14%2)) and n!=old_n:
+            raise ValueError("optional frame price changed")
+        trace.append([k,s,off,n])
     return trace
 
 
@@ -73,15 +115,27 @@ def audit(root,prior,builder_pin,*,budget_only=False):
     ref=checked(prior/"split.json",BASE)
     ot=checked(prior/"split-trace.json",ref["trace"])
     build=checked(root/"builder.json",builder_pin)
-    literal=root/"bank"/"variant"/"literal"
-    meta=checked(literal/"banks.json",build["literal"])["split"]
-    index=(literal/"split"/"index.bin").read_bytes()
+    variant="hybrid" if "hybrid" in build else "literal"
+    hybrid=variant=="hybrid"
+    if hybrid and (build["source"]!="621039758746fc714b9b857ccae9c81446d93fbcb0aa5f20538dc858161f0640"
+            or (build["all_odd_middles"],build["all_even_tails"])!=(224,224)):
+        raise ValueError("unqualified hybrid source or census")
+    physical=root/"bank"/"variant"/variant
+    meta=checked(physical/"banks.json",build[variant])["split"]
+    index=(physical/"split"/"index.bin").read_bytes()
+    bank_bytes,gate_bytes=(1894719488,1656254464) if hybrid else geometry()
     if (build["old"]!=CODED or sha256(index).hexdigest()!=meta["index"] or
-        build["bank_bytes"]!=meta["total"] or meta["total"]!=geometry()[0] or
+        build["bank_bytes"]!=meta["total"] or meta["total"]!=bank_bytes or
         meta["allocated"]!=build["allocated"] or not meta["total"]<=meta["allocated"]<=2<<30):
         raise ValueError("wrong disk bank or allocation")
     sizes={s:meta["files"][f"{s}.pack"][0] for s in range(3)}
     ix=parse_index(index,sizes)
+    if hybrid:
+        ancestor=(root/"source-literal-index.bin").read_bytes()
+        if sha256(ancestor).hexdigest()!="18be9d2e6d82e3345496d2c306d4a10faf371e0f69d916d412f58b05a39881ee":
+            raise ValueError("not the admitted G27 literal index")
+        old_ix=parse_index(ancestor,{s:n for s,n in enumerate((1176240128,500957184,221118464))})
+        check_priced_catalogs(old_ix,ix)
     if sum(sizes.values())+len(index)!=build["bank_bytes"] or len(ix)!=1120:
         raise ValueError("incomplete or uncharged index")
     runs={}
@@ -89,7 +143,7 @@ def audit(root,prior,builder_pin,*,budget_only=False):
     times=[]
     scopes=set()
     fees={}
-    for tag in TAGS:
+    for tag in (s.replace("literal",variant) for s in TAGS):
         d=root/tag
         pins={f:h for h,f in (line.split() for line in (d/"receipt.sha256").read_text().splitlines())}
         c=checked(d/"codec.json",pins["codec.json"])
@@ -99,8 +153,8 @@ def audit(root,prior,builder_pin,*,budget_only=False):
         mode=tag.split("-")[1]
         fees[tag]=[]
         if (c["mode"]!=mode or c["lib"]!=LIB or c["builder"]!=builder_pin or
-                c["bank"]!=(CODED if mode=="lut" else build["literal"]) or
-                (c["calls"]>0)!=(mode=="lut") or c["result"]!=pins["split.json"] or
+                c["bank"]!=(CODED if mode=="lut" else build[variant]) or
+                c["calls"]!={"lut":90160,"hybrid":14896,"literal":0}[mode] or c["result"]!=pins["split.json"] or
                 r["trace"]!=pins["split-trace.json"] or r["io_mode"]!="single" or
                 r["arm"]!="split" or r["quality_scored"] or
                 any(r[k]!=ref[k] for k in ("gpu","cuda","torch","fit","prompt","startup","generated","sources")) or
@@ -108,16 +162,18 @@ def audit(root,prior,builder_pin,*,budget_only=False):
                 compare(ref["steps"],r["steps"],PROMPT_IDS,4)!=r["generated"]):
             raise ValueError("incorrect decoder, source, scope or numerical outcome")
         for step,old,trace,oldtrace in zip(r["steps"],ref["steps"],tr,ot,strict=True):
-            expected=oldtrace if mode=="lut" else literal_trace(oldtrace)
+            expected=oldtrace if mode=="lut" else (hybrid_trace if hybrid else literal_trace)(oldtrace)
             if trace!=expected or len(trace)!=890:
                 raise ValueError("unpaid or wrong physical frame")
-            if mode=="literal" and any(ix[k,s][:2]!=(off,n) for k,s,off,n in trace[1:]):
-                raise ValueError("literal addresses do not agree with the sealed index")
+            if mode!="lut" and any(ix[k,s][:2]!=(off,n) for k,s,off,n in trace[1:]):
+                raise ValueError("transport addresses do not agree with the sealed index")
             check_calls(trace,step["direct_calls"],"single")
             fees[tag].append(check_gate_bill(trace,step["gates"]))
+            if hybrid and fees[tag][-1]!=G11_MARGINAL:
+                raise ValueError("not an exact-budget comparison")
             bill=step["gates"]["total"]
             if (any(step[k]!=old[k] for k in ("common","common_cache","gate_h2d")) or
-                    bill!=(old["gates"]["total"] if mode=="lut" else geometry()[1]) or
+                    bill!=(old["gates"]["total"] if mode=="lut" else gate_bytes) or
                     sum(row[3] for row in trace)!=bill or step["guest"]<bill+step["common"]):
                 raise ValueError("incorrect paid bytes or residency")
         decode=r["steps"][4:7]
@@ -136,7 +192,7 @@ def audit(root,prior,builder_pin,*,budget_only=False):
         return dict(g11_marginal_bytes=G11_MARGINAL,quality_scored=False,
                     runs={tag:dict(marginal_bytes=ns,exact_budget=all(n==G11_MARGINAL for n in ns))
                           for tag,ns in fees.items()})
-    return dict(runs=runs,builder=builder_pin,decision=verdict(times,warms["literal"],warms["lut"],
+    return dict(runs=runs,builder=builder_pin,decision=verdict(times,warms[variant],warms["lut"],
                 build["bank_bytes"],1780891648),quality_scored=False)
 
 

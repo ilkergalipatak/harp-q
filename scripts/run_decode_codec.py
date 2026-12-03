@@ -15,7 +15,9 @@ import serve_middle_bank as bank
 
 def run(mode, study, pin, worker):
     receipt=checked(study/"builder.json",pin)
-    if mode not in ("lut","literal") or receipt["old"]!=SPLIT or receipt["bank_bytes"]!=1898389504:
+    variant="hybrid" if "hybrid" in receipt else "literal"
+    expected_size=1894719488 if variant=="hybrid" else 1898389504
+    if mode not in ("lut",variant) or receipt["old"]!=SPLIT or receipt["bank_bytes"]!=expected_size:
         raise ValueError("unrecognized bank or arm")
     original=Path.cwd()
     look=original/"online-lease.5elRAF"
@@ -36,16 +38,16 @@ def run(mode, study, pin, worker):
             calls+=1
             return super().decode(ctx,body)
     out=Path(os.environ["OUT"])
-    bankpin=receipt["literal"] if mode=="literal" else SPLIT
-    if mode=="literal":
-        os.chdir(study/"bank"/"variant"/"literal")
+    bankpin=SPLIT if mode=="lut" else receipt[variant]
+    if mode!="lut":
+        os.chdir(study/"bank"/"variant"/variant)
     try:
         with patch.object(bank,"BANK",bankpin),patch.object(bank,"Rans",Pinned):
             sys.argv=[str(worker),"split"]
             runpy.run_path(str(worker),run_name="__main__")
     finally:
         os.chdir(original)
-    if (calls>0)!=(mode=="lut"):
+    if calls!={"lut":90160,"literal":0,"hybrid":7*133*16}[mode]:
         raise ValueError("wrong decoder activity")
     with (out/"codec.json").open("x") as f:
         print(json.dumps(dict(mode=mode,calls=calls,lib=LIB,bank=bankpin,builder=pin,
