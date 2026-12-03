@@ -8,6 +8,7 @@ import observe_exchange_addresses as obs
 import run_packed_thin as packed
 import thin_packed_graph as graph
 from run_rolling_ticket import observed_run
+from prefill_ownership import first_fp32
 
 
 def observe():
@@ -74,6 +75,12 @@ def observe():
                     r['launch']=now()
                     result=expand(p,w,*args,**kw)
                     fence.record();fence.synchronize();assert fence.query()
+                    r['fenced']=now()
+                    wire=bank.spec[r['name']][0];kind=bank.rows[wire][3]
+                    expected=first_fp32(source,kind);r['post_begin']=now()
+                    actual=result.view(-1)[:2].cpu().numpy().tobytes()
+                    if actual!=expected:raise ValueError('expanded projection readback mismatch')
+                    r['out']=[kind,expected.hex(),actual.hex()]
                 else:result=expand(p,w,*args,**kw)
                 r['consumed']=now();records.append(r);r=source=device=None
                 return result

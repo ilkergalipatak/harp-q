@@ -1,7 +1,17 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [default-allocator full Mistral](MISTRAL_DEFAULT_PARENT.md).
+Latest: [full Mistral cold-prefill ownership](MISTRAL_PREFILL_OWNERSHIP.md).
+Under `parent.kTHyEV`, preserve both observations. `cold-own.YTimKp`
+rejected 64/64 chains at the cross-clock fence; `cold-out.r8dV25`
+verified all 64 with actual checked post-expand GPU output. Same-run
+potential 654.86 / 656.98 ms (5.86% / 5.80% of the matching requests);
+no measured speedup or external promotion. Both reports replay exactly.
+Next implement a **same-layer cold-only** serial/early scratch loan,
+including real host/GPU admissions and unchanged decode; no clocks
+before both physical and negative checks. No download or new text.
+
+Prior: [default-allocator full Mistral](MISTRAL_DEFAULT_PARENT.md).
 Private child of WV: `parent.kTHyEV`. No new shard, GPU or quality
 sample. The real default graph copies 1,596 MiB of parents/forward,
 but the calls cost only 2.76% / 2.65% of a request on rows 40/41;

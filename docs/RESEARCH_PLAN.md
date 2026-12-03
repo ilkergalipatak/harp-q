@@ -97,6 +97,13 @@ both traces (5.94% / 5.76% optimistic coverage). Measure ownership
 and first-use cache fill on the current graph before intervening.
 Do not infer saved time from coverage, use the quality reserve, or
 advance the classic Transformer/MoE external timing panels yet.
+The [current-graph cold-prefill witness](MISTRAL_PREFILL_OWNERSHIP.md)
+now resolves the 32-layer ownership question. A fence-only observation
+failed; a fresh independently checked expanded-output witness passed
+64/64 physical chains at unchanged guest/H2D bills. Its own two
+opportunity bounds were 5.86% / 5.80%; **not measured savings**. Proceed
+to the registered within-layer serial/early intervention. Do not remove
+SHA checks or substitute another set of histories for the actual clocks.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.

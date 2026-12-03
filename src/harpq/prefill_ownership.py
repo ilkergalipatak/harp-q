@@ -1,4 +1,30 @@
 """Join one verified common extent to physical H2D, two edge checks and its expand."""
+import struct
+
+
+def first_fp32(source, kind):
+    """Decode just lanes 0 and 1 of the first GGUF block, not a device matrix."""
+    if kind=='Q4_K' and len(source)>=144:
+        d,m=struct.unpack_from('<ee',source)
+        values=[(d*(source[4]&63))*(x&15)-m*(source[8]&63) for x in source[16:18]]
+    elif kind=='Q6_K' and len(source)>=210:
+        d,=struct.unpack_from('<e',source,208)
+        scale,=struct.unpack_from('b',source,192)
+        values=[(d*scale)*(16*(source[128+i]&3)+(source[i]&15)-32) for i in (0,1)]
+    else:raise ValueError("unsupported or short GGUF block")
+    return struct.pack('<ff',*values)
+
+
+def post_copy(events, kernel_end, request, reuse):
+    # The synchronized read is the very next device activity after the consumer,
+    # not an unrelated scalar transfer later in the forward (e.g. argmax).
+    queue=sorted(v for v in events if v[1]>kernel_end and v[0]<reuse)
+    if not queue:raise ValueError("missing post-consumer read")
+    a,b,n,k=queue[0]
+    if (not max(request,kernel_end)<=a<b<=reuse or (n,k)!=(8,'other_copy')
+            or (len(queue)>1 and (queue[1][0]<b or queue[1][2:]==(8,'other_copy')))):
+        raise ValueError("wrong or ambiguous post-consumer read")
+    return b
 
 
 def chain(events, read_end, edge_start, launch, reuse, size):

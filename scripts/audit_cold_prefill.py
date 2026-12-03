@@ -6,7 +6,7 @@ from audit_down_loan import H,load,jsonl,INDEX,SEALS,layout,extents,guarded_wind
 from default_ticket_panel import cell
 from cold_down_screen import cost
 from down_window import identify
-from prefill_ownership import chain
+from prefill_ownership import chain,post_copy
 from thin_packed import placement
 
 
@@ -48,7 +48,7 @@ def audit(root,pc):
         checks={(r,k):b for tag,r,k,a,b in tr[i+9] if tag=='verify'}
         assert len(checks)==1120 and len(gplan)==87 and len(ram)==29
         prev=s;layers=[];miss=[];spans=[]
-        for v in h:
+        for index,v in enumerate(h):
             name=v['name'];a,b,off,n=v['io'];hs,he,seal=v['sha'];wire_name=wire[name][0]
             assert (off,n)==catalog[wire_name] and seal==seals[wire_name]
             assert prev<=v['begin']<=v['read']<=a<b<=hs<he<=v['verified']<=v['host_return']<=v['gpu_return']<=v['consumed']<=e
@@ -58,7 +58,13 @@ def audit(root,pc):
                 l=len(layers);assert name==names[l]
                 x,y=checks[l*112,0],checks[l*112+104,1]
                 assert prev<=x<y<=v['begin'] and v['gpu_return']<=v['edge_start']<v['launch']<v['consumed']
-                try:chain(ev,v['verified'],v['edge_start'],v['launch'],v['consumed'],n)
+                kind,expected,actual=v['out']
+                assert kind==ix['rows'][wire_name][3] and expected==actual and len(bytes.fromhex(actual))==8
+                assert v['launch']<=v['fenced']<=v['post_begin']<v['consumed']
+                next_read=h[index+1]['read'] if index+1<len(h) else e
+                try:
+                    _,_,finish=chain(ev,v['verified'],v['edge_start'],v['launch'],v['consumed'],n)
+                    post_copy(ev,finish,v['post_begin'],next_read)
                 except ValueError:miss.append(l)
                 spans.append((l,v['verified']-v['read'],x,y,l not in miss))
                 layers.append([l,tier,n,b-a,he-hs,v['verified']-v['read'],y-x])
