@@ -51,10 +51,14 @@ def parent(la):
 
 
 def config(middle,loan=False,wave=False):
-    if wave not in (False,True,"default") or sum((middle,loan,bool(wave)))>1:
+    if wave not in (False,True,"default","cold") or sum((middle,loan,bool(wave)))>1:
         raise ValueError("unknown or non-unique candidate")
     if not (middle or loan or wave):return parent,clock,cell,"ahead","run_group_lookahead.py"
-    if wave=="default":from default_ticket_panel import cell as proof_cell,clock as proof_clock
+    if wave=="cold":
+        from cold_loan_panel import cell as proof_cell
+        def proof_clock():
+            return json.loads(sp.check_output([sys.executable,Path(os.environ["CL"])/"cold_loan_panel.py","clock"]))
+    elif wave=="default":from default_ticket_panel import cell as proof_cell,clock as proof_clock
     elif wave:from audit_rolling_ticket import cell as proof_cell,clock as proof_clock
     elif loan:from audit_down_loan import cell as proof_cell,clock as proof_clock
     else:from audit_middle_proof import cell as proof_cell,clock as proof_clock
@@ -62,8 +66,9 @@ def config(middle,loan=False,wave=False):
         v=load(root/"report.json")
         assert all(v["comparisons"][m]["pass"] for m in ("base","serial"))
         assert H(root/"witness.json")==v["witness"] and H(root/"faults.json")==v["faults"]
+        if wave=="cold":assert load(root/"witness.json").get("qualifies") is True
         return v
-    return gate,proof_clock,proof_cell,"early",("run_rolling_ticket.py" if wave else "run_down_loan.py" if loan else "run_middle_proof.py")
+    return gate,proof_clock,proof_cell,"early",("run_cold_loan.py" if wave=="cold" else "run_rolling_ticket.py" if wave else "run_down_loan.py" if loan else "run_middle_proof.py")
 
 
 def audit(la,ext,fr,*,middle=False,loan=False,wave=False):
@@ -77,7 +82,7 @@ def audit(la,ext,fr,*,middle=False,loan=False,wave=False):
                    data=q["data"],guest=list(q["bills"].values()),pins=q["pins"])
         else:v=native(p,n,fr);arm="q4"
         if wave:
-            assert load(p/"allocator.json")==(DEFAULT_ALLOCATOR if wave=="default" else WAVE_ALLOCATOR)
+            assert load(p/"allocator.json")==(DEFAULT_ALLOCATOR if wave in ("cold","default") else WAVE_ALLOCATOR)
             v["pins"]["allocator.json"]=H(p/"allocator.json")
         assert v["scope"] not in scopes;scopes.add(v["scope"]);rows[arm].update(v["data"]);out[key]=v
     for arm,table in rows.items():
@@ -98,7 +103,7 @@ def launch(la,ext,fr,*,middle=False,loan=False,wave=False):
     assert H(gg)=="5eaf11887f5dfefd423d235610c68177c71a3a629c8248537e2a45ef46b3ed32"
     py=sys.executable;rc=Path(os.environ["RC"])
     env=dict(os.environ,G=str(gg),THIN_HOST_MIB="1536",OMP_WAIT_POLICY="PASSIVE",OMP_DYNAMIC="FALSE")
-    knobs=DEFAULT_ALLOCATOR if wave=="default" else WAVE_ALLOCATOR
+    knobs=DEFAULT_ALLOCATOR if wave in ("cold","default") else WAVE_ALLOCATOR
     if wave:
         for k,val in knobs.items():
             if val is None:env.pop(k,None)
@@ -117,7 +122,7 @@ def launch(la,ext,fr,*,middle=False,loan=False,wave=False):
         else:
             with (p/"board.csv").open("x") as f:
                 mon=sp.Popen(["nvidia-smi","-i",GPU,"--query-gpu=uuid,memory.used","--format=csv,noheader,nounits","-lms","100"],stdout=f)
-                try:sp.run(cmd+[str(program),n,mode],cwd=p,env=env,check=True)
+                try:sp.run(cmd+[str(program),n,mode]+(["clock"] if wave=="cold" else []),cwd=p,env=env,check=True)
                 finally:mon.terminate();mon.wait(timeout=10)
             check(p,mode,int(n))
         print("sealed",key,flush=True)
@@ -127,9 +132,9 @@ def launch(la,ext,fr,*,middle=False,loan=False,wave=False):
 if __name__=="__main__":
     if not __debug__:raise RuntimeError("research checks require assertions")
     prefix,_,action=sys.argv[1].rpartition("-")
-    if len(sys.argv)!=2 or prefix not in ("","middle","loan","wave","default") or action not in ("launch","audit"):
+    if len(sys.argv)!=2 or prefix not in ("","middle","loan","wave","default","cold") or action not in ("launch","audit"):
         raise ValueError("expected launch or audit (optionally middle-, loan-, wave- or default-prefixed)")
-    root=Path(os.environ[{"":"LA","middle":"MP","loan":"DL","wave":"WV","default":"PC"}[prefix]]);fr=Path(os.environ["FR"]);ext=root/"external"
-    args=dict(middle=prefix=="middle",loan=prefix=="loan",wave="default" if prefix=="default" else prefix=="wave")
+    root=Path(os.environ[{"":"LA","middle":"MP","loan":"DL","wave":"WV","default":"PC","cold":"CL"}[prefix]]);fr=Path(os.environ["FR"]);ext=root/"external"
+    args=dict(middle=prefix=="middle",loan=prefix=="loan",wave=prefix if prefix in ("default","cold") else prefix=="wave")
     if action=="launch":launch(root,ext,fr,**args)
     else:print(json.dumps(audit(root,ext,fr,**args),sort_keys=True,allow_nan=False))

@@ -18,12 +18,14 @@ class DownLoan:
     def idle(self):
         if self.failed or self.key is not None:raise ValueError('common scratch unavailable')
 
-    def open(self,key):
-        self.idle()
+    def _validate(self,key):
         epoch,layer,name,offset,size,seal,gen=key
         if (epoch<0 or not epoch%9 or not 23<=layer<=31 or not name or not seal or offset<0 or size<=0
                 or gen!=32*epoch+layer or gen<=self.last):raise ValueError('invalid common generation')
-        self.last=gen;self.key=key
+
+    def open(self,key):
+        self.idle();self._validate(key)
+        self.last=key[-1];self.key=key
         if self.early:self.future=self.submit(self.fetch,key)
 
     def borrow(self,key):
@@ -52,3 +54,18 @@ class DownLoan:
         finally:
             if self.view is not None:self.view.release()
             self.future=self.view=self.key=None
+
+
+class ColdDownLoan(DownLoan):
+    """Exactly one visit per current cold layer; never borrow a decode grant."""
+    def __init__(self,submit,fetch,storage,early,epoch):
+        if epoch<0 or epoch%9:raise ValueError('not a cold epoch')
+        super().__init__(submit,fetch,storage,early)
+        self.epoch=epoch;self.last=epoch*32-1
+
+    def _validate(self,key):
+        epoch,l,name,off,n,seal,gen=key
+        if (epoch!=self.epoch or not 0<=l<32 or gen!=self.last+1 or gen!=epoch*32+l
+                or name!=f'model.layers.{l}.mlp.down_proj' or off<0 or off%4096 or n<=0 or n%4096
+                or len(seal)!=64 or any(ch not in '0123456789abcdef' for ch in seal)):
+            raise ValueError('invalid cold common generation')

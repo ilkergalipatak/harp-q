@@ -69,6 +69,12 @@ class ExternalJoinTest(unittest.TestCase):
                             (ext/key/'allocator.json').write_text(json.dumps(dict.fromkeys(
                                 ['MALLOC_MMAP_THRESHOLD_','MALLOC_TRIM_THRESHOLD_','MALLOC_ARENA_MAX','GLIBC_TUNABLES'])))
                         self.assertTrue(a(root,ext,fr,wave='default')['comparison']['pass'])
+                        with patch.dict(sys.modules,cold_loan_panel=SimpleNamespace(cell=proof_cell)):
+                            with self.assertRaises(AssertionError):a(root,ext,fr,wave='cold')
+                            witness.write_text('{"qualifies":true}')
+                            v['witness']=sha256_file(witness);(root/'report.json').write_text(json.dumps(v))
+                            self.assertTrue(a(root,ext,fr,wave='cold')['comparison']['pass'])
+                            self.assertEqual(a.__globals__['config'](False,wave='cold')[-1],'run_cold_loan.py')
                         with self.assertRaises(ValueError):a(root,ext,fr,wave='typo')
                 setup(True)
             over=True

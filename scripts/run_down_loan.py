@@ -16,7 +16,7 @@ from harpq.integrity import sha256_file as H
 SCREEN='a727238acf0085e424a19628cd50a16eb1876b384b29adaba6ba1991cc361459'
 
 
-def run(block,mode,observe=False):
+def run(block,mode,observe=False,*,cold=None):
     path=Path(os.environ['MP'])/'screen.json';assert H(path)==SCREEN
     sizes={int(k):v for k,v in json.loads(path.read_bytes())['by_layer'].items()}
     assert set(sizes)==set(range(23,32)) and sum(sizes.values())==388104192
@@ -106,6 +106,7 @@ def run(block,mode,observe=False):
                     for obj,n,f in ((raw,'read',group),(common,'read',common_read),(b,'_upload',send),(raw.pipe,'finish',boundary)):
                         hooks.enter_context(patch.object(obj,n,f))
                     hooks.callback(loan.abort)
+                    if cold is not None:hooks.enter_context(cold(b,raw,pool,epoch,old,observe))
                     return underlying(e,b,net,state,order,ids,old,**kwargs)
             ctx.enter_context(patch.object(packed,'history',history))
             parent.run(block,'ahead',observe=observe)

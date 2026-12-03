@@ -12,12 +12,14 @@ from thin_common import extents,checked_read
 from thin_common_bank import INDEX,SEALS
 
 
-def run():
+def run(cold=False):
     root=Path(os.environ['TWIN']);index=root/'common.json';sp=Path(os.environ['DTH'])/'common-seals.json'
     assert H(index)==INDEX and H(sp)==SEALS
     m=json.loads(index.read_bytes());seals=json.loads(sp.read_bytes())
-    name='model.layers.23.mlp.down_proj';wire=layout()[name][0];off,n=extents(m['rows'],m['size'])[wire]
-    assert n==33030144;key=(1,23,name,off,n,seals[wire],55);out={}
+    epoch,layer=(0,0) if cold else (1,23)
+    name=f'model.layers.{layer}.mlp.down_proj';wire=layout()[name][0];off,n=extents(m['rows'],m['size'])[wire]
+    assert n==(48168960 if cold else 33030144)
+    key=(epoch,layer,name,off,n,seals[wire],32*epoch+layer);out={}
     for early in (False,True):
         for case in ('healthy','short','digest','stale','intervene','substitute','release'):
             io=[];errors=[];uploaded=0
@@ -27,10 +29,14 @@ def run():
                 def fetch(k):
                     def direct(at,v):
                         size=os.preadv(fd,[v],os.fstat(fd).st_size if case=='short' else at)
+                        if cold and case=='digest':v[0]^=1  # corrupt scratch, never the file
                         io.append(size);return size
-                    v=checked_read(direct,scratch,(k[3],k[4]),'0'*64 if case=='digest' else k[5])
+                    v=checked_read(direct,scratch,(k[3],k[4]),'0'*64 if not cold and case=='digest' else k[5])
                     return memoryview(b'x') if case=='substitute' else v
-                q=DownLoan(pool.submit,fetch,scratch,early)
+                if cold:
+                    from down_loan import ColdDownLoan
+                    q=ColdDownLoan(pool.submit,fetch,scratch,early,epoch)
+                else:q=DownLoan(pool.submit,fetch,scratch,early)
                 try:
                     q.open(key)
                     if case=='intervene':q.idle()
@@ -51,5 +57,7 @@ def run():
 
 
 if __name__=='__main__':
+    import sys
     if not __debug__:raise RuntimeError('evidence requires assertions')
-    print(json.dumps(run(),sort_keys=True))
+    if sys.argv[1:] not in ([],['--cold']):raise ValueError('unknown fault suite')
+    print(json.dumps(run(bool(sys.argv[1:])),sort_keys=True))
