@@ -1,5 +1,9 @@
 # HARP-Q tasks
 
+Current execution queue and acceptance criteria: [single live checklist, S1–S8](../docs/PROJE_GUNLUGU.md).
+Use the journal for new outcomes; do not treat the historical checkboxes below as new admissions.
+- [x] S1: exact W8 stripe ranges, local fallback and independent expert output on GPU 0; see journal G06.
+
 ## Cross-family evidence gates
 
 - [x] Freeze two 64-window physical draws; verify against sealed IDs and

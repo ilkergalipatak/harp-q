@@ -1,5 +1,9 @@
 # HARP-Q implementation plans
 
+Current cross-family research and release plan: [Turkish project journal, S1–S8](../docs/PROJE_GUNLUGU.md).
+The dated record there distinguishes rejected selectors from upcoming mechanism tests.
+First implementation slice: [single-expert authenticated range witness](../docs/GRANITE_STRIPE_WITNESS.md).
+
 ## Physical Mistral quality cohort (2026-12-01)
 
 Continue the existing cross-family evidence plan: freeze a source-stratified

@@ -1,6 +1,8 @@
 # Prior art and claim matrix
 
-Survey snapshot: 2026-11-01. This is an engineering literature screen, not a patent freedom-to-
+Initial survey: 2026-11-01; PagedMoE and Colibri update: 2026-12-03.
+See the [living claim, evidence and experiment ledger](PROJE_GUNLUGU.md).
+This is an engineering literature screen, not a patent freedom-to-
 operate opinion. A publication claim still requires a fresh scholarly and patent search before
 submission.
 
@@ -8,6 +10,8 @@ submission.
 
 | Work | Relevant mechanism | Overlap with HARP-Q | Boundary HARP-Q must demonstrate |
 |---|---|---|---|
+| [PagedMoE](https://arxiv.org/html/2611.03173v1) | Pre-I/O expert precision selection, one expert state, fetch only missing planes, DRAM prefix cache and direct CPU execution | Direct precedent for cross-precision SSD reuse, not merely expert offload | Compare whole-expert refinement vs subexpert-region selection at common quality and paid bytes; isolate CPU vs GPU execution/H2D separately |
+| [Colibri (pinned)](https://github.com/JustVugg/colibri/tree/2a89b1db88c2dac71d365c11385522da45e2e3b3) | Expert streaming, adaptive placement, mixed CPU/GPU execution; also lists dense models | On-demand weights and cache placement; dense support alone is not a distinction | Compare like workloads and cache states; a policy adaptation is not a benchmark of the original engine |
 | [GPTQ](https://arxiv.org/abs/2210.17323) | One-shot, approximate second-order weight PTQ | Hessian-aware calibration objective | One parent with several runtime prefixes plus hierarchy/deadline execution |
 | [AWQ](https://arxiv.org/abs/2306.00978) | Activation-aware salient-channel scaling and efficient W4 serving | Activation statistics and hardware-aware packing | Successive residual prefix objective, not only one W4 representation |
 | [SqueezeLLM](https://arxiv.org/abs/2306.07629) | Sensitivity-aware non-uniform PTQ and dense/sparse outliers | Second-order sensitivity and memory-bound decode | Ordered residual packets and adaptive physical placement |
