@@ -104,6 +104,13 @@ failed; a fresh independently checked expanded-output witness passed
 opportunity bounds were 5.86% / 5.80%; **not measured savings**. Proceed
 to the registered within-layer serial/early intervention. Do not remove
 SHA checks or substitute another set of histories for the actual clocks.
+The [actual cold loan](MISTRAL_COLD_LOAN.md) then reduced median cold
+prefill 21.85% at unchanged bytes and scores. The registered **whole
+request** comparison failed despite 8/8 wins and 5.25% lower median:
+decode p95 was 3.475 ms higher than incumbent. No native or cross-family
+promotion. A single independent 16-history, two-period replication is
+frozen without scores; separately test the prefill and whole-request
+hypotheses. Do not retry the original panel or relax its p95 threshold.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
