@@ -28,6 +28,25 @@ Sıra **LUT, literal, literal, LUT**; dört ayrı süreç, tek GPU 0, batch 1, d
 
 İki paketi açmak **%86,29**: önceden koyulan %40 eşiği geçildi. Ayrı işlev profilinde 12.880 `Rans.decode` çağrısının kendi süresi 36,651 s, NumPy `reshape` çağrılarınınki 5,736 s. İlki yabancı işlev çağrılarındaki süreyi de içerir; saf C çekirdeğinin süresi değildir. Bu sayılar tabloya **eklenmez**. Sonuç, G23’te neden sadece sistem çağrılarını azaltmanın yetmediğini açıklıyor; her cihazda disk önemsizdir demiyor.
 
+## G27 sonucu: aynı model hesabı, farklı taşıma biçimi
+
+**Tek istemde iki eşleştirilmiş çift de geçti.** RTX 4090 GPU 0 ve Ryzen Threadripper PRO 9955WX üzerinde, kodlanmış kolda önceden doğrulanmış native C++ tablo çözücüsü kullanıldı. Kontrol G26'daki daha yavaş skaler yol değildir. Yeni kolda aynı düşük bitli gövdeler SSD'de hâlâ kuantize; token kendi aktivasyonlarından isteğe bağlı aşamayı seçiyor. GPU'ya tam model veya BF16 kopya konulmadı.
+
+| Ayrı süreç, çalışma sırası | Üç geri beslemenin ileri geçişi (s) | Medyan (s) | Host cgroup zirvesi (GiB) |
+|---|---|---:|---:|
+| 1 · kodlanmış, LUT | 43,899 / 43,797 / 43,761 | 43,797 | 1,663 |
+| 2 · literal | 4,090 / 4,138 / 4,065 | 4,090 | 1,647 |
+| 3 · literal | 3,993 / 4,073 / 4,002 | 4,002 | 1,671 |
+| 4 · kodlanmış, LUT | 43,955 / 43,840 / 43,902 | 43,902 | 1,664 |
+
+İki çiftte medyan süre **%90,66 / %90,88** düştü (**10,71× / 10,97×**). Sıcak dosya okuması **%5,4211**, indeks dahil banka **%6,5977** büyüdü; önceden kaydedilen ≥%20 / ≤%6 / ≤%8 eşiklerinin üçü de geçti. Literal bankanın gerçek dosya tahsisi 1.898.401.792 B; dosya uzunlukları toplamı 1.898.389.504 B. Dört prompt + üç geri besleme ve başlangıç dahil **tam istek** dosya trafiği 16.635.711.488 → 17.447.759.872 B. Süreler warm decode ileri geçişinindir; yükleme/paket üretme, kullanıcıya ilk token veya uçtan uca istek süresi değildir.
+
+Her süreçte GPU reserved zirvesi tam **2.015.363.072 B (1,877 GiB)**; bu fiziksel kart kapasitesi veya bütün sürecin sürücü belleği değildir. Dört sürecin ayrı kapsamı, aynı CUDA/Torch, sıcak ortak ücret 597.491.712 B ve gate/up H2D 1.654.718.464 B/geçiş doğrulandı. Her geçişte indeks ile 448/357/84 taban/orta/son çerçeve; her kol kendi geçerli dosya ofsetinde okudu. İki LUT koşusunun her biri 90.160 entropi çözücü çağrısı yaptı, iki literal koşusu sıfır. Her birinde yedi adımın 224.000 logit değeri, 448 K/V tensör görüntüsü, katman girdi ve ürünleri, karar maskeleri ve dört çıktı ID'si (272, 3607, 354, 272) G21'in bağımsız yoluyla bit eşit.
+
+Kanıt: `decode-codec.qLlaij` dizinindeki [SHA-256 listesi](evidence/mistral-decode-codec.sha256); G26 listesi `decode-profile.fOAoyZ` kökünden doğrulanır. Mac/WSL ve ilk/güçlendirilmiş denetçinin özeti bayt düzeyinde aynı: `1bbe3af5b43a2a6dcce41fee198f29492c170649ec35b9c1a97b99f9cde9cc2a`. İlave denetçi çalışma kimliği ve sayaçların iç içe sırasını kontrol eder; ölçüm ve eşikler değişmedi. Sonradan tüm üç pack ve indeksin içerik SHA'ları, boyut ve disk tahsisleri WSL'de yeniden doğrulandı. Makbuzların yalnız bellekteki kopyasında ofseti 4.096 B kaydırma, tokenları koruyarak KV'yi değiştirme, H2D'ye 1 B ekleme ve önceki süreç kimliğini yeniden kullanma ayrı ayrı reddedildi.
+
+**Ne kanıtlamıyor?** Bu, tek kısa isteğin pilotudur; p95, interaktif ürün hızı, dış motora veya Colibri'ye üstünlük, genel dil kalitesi ya da başka mimaride aynı hızlanma değildir. Yaklaşık 4 s/token hâlâ yavaştır. Şimdilik literal yol **bu bütçedeki geliştirme deneyleri için** adaydır; genel ürün varsayılanı değişmedi. [G11 kör kalite kapısı](MISTRAL_PROTECTED_RATE_PROTOCOL.md) ayrı: önce belge çakışması doğrulanmalı. Sonra, ancak kalite eşiği geçilirse yeni girdilerle iki bütçede güçlü dış kontrol ve ayrı donanım tekrarı; Marian/Granite'e aktarım kendi kanıtını gerektirir.
+
 ## Tekrar ve bağımsız denetim
 
 [G21 ortamı](MISTRAL_PROTECTED_GENERATION.md): WSL2/ext4, tek RTX 4090 GPU 0, sürücü 610.88, CUDA 12.6, PyTorch 2.7.1+cu126, deterministik FP32/TF32 kapalı. G23'ün fiziksel split bankasında ve aynı yerel model ortamında çalışılır. Aşağıdaki ilk iki komut GPU'da; değişkenler mühürlü deney dizinleridir. Her başlatıcı ve yardımcıları kendi **yeni, özel, boş** çıktı dizininde bulunmalıdır. G26 için `profile_decode_step.py`; G27 için `build_literal_transport.py`, `literal_transport.py`, `run_decode_codec.py` ve `replay_online_lookup.py` başlatıcının yanındadır. G27 ayrıca önceki deneyin hash'i doğrulanan `online-lease.5elRAF/rans-pair.so` ve `rans-report.json` dosyalarını kullanır. Yerel önkoşullar yoksa deney durur; indirme yoktur.
@@ -46,3 +65,18 @@ PYTHONPATH=src python scripts/audit_decode_codec.py "$G27" "$G21" "$BUILDER_SHA2
 ```
 
 G26 için dört dosya yeterli: `receipt.sha256`, `profile.json`, `split.json`, `split-trace.json`. G27 için `builder.json`, kendi `banks.json` ve `index.bin` dosyaları, dört koşunun üç JSON'u ve makbuzu gerekir. Her ikisi de G21'in bağımsız `split.json` ve `split-trace.json` tanıklarına bağlanır. Ortak uyumluluk metadatasındaki eski disk planı literal yerleşimin ölçülen boyutu değildir; yeni indeks ve dosya tahsisi ayrı sayılır.
+
+### Ek baytlar nereden geliyor?
+
+G21'deki her talebi her iki indekse eşleyince çıkan ücret aşağıda. Ortak projeksiyonlar, satın alma kotaları ve GPU'ya giden gate/up gövdeleri değişmez. Aşama 1 satırı hem zorunlu hem isteğe bağlı alımları içerir; bütün orta çerçeveler her geçişte yüklenmez.
+
+| Sıcak ileri geçiş | Okuma adedi | Kodlanmış dosya B | Literal dosya B | Fark B |
+|---|---:|---:|---:|---:|
+| İndeks | 1 | 73.728 | 73.728 | 0 |
+| Taban | 448 | 1.066.082.304 | 1.176.240.128 | +110.157.824 |
+| Orta | 357 | 393.351.168 | 399.200.256 | +5.849.088 |
+| Son | 84 | 82.919.424 | 82.919.424 | 0 |
+| Ortak ağırlıklar | ayrı okuyucu | 597.491.712 | 597.491.712 | 0 |
+| **Toplam** | | **2.139.918.336** | **2.255.925.248** | **+116.006.912** |
+
+Ek baytların %94,96'sı tabanda. **Henüz denenmeyen seçenek:** yalnız orta gövdeleri literal tutmak bu izlerde tam sıcak dosya ücretine %0,2733 eklerdi. Bu bir indeks hesabıdır, hız ölçümü değildir. Karma bankada ebeveyn değiştiğinde alt çerçevelerin bağı tekrar kurulup doğrulanmalı; dosyalar gelişigüzel birleştirilemez.
