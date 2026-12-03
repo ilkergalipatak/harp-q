@@ -37,6 +37,41 @@ def protected_buy(fit, observed, quotas):
     return mask
 
 
+class LayerBuyer:
+    """Independent per-token budgets; accept exactly one current paid layer at a time."""
+    def __init__(self, gain, energy, quotas, positions):
+        self.gain, self.energy = (np.array(v, dtype="f8", copy=True) for v in (gain, energy))
+        if (self.gain.ndim != 2 or self.gain.shape != self.energy.shape
+                or self.gain.shape[0] < 2 or not self.gain.shape[1]
+                or any(not np.isfinite(v).all() or (v < 0).any() for v in (self.gain, self.energy))
+                or type(positions) is not int or positions < 1 or len(quotas) != 2
+                or any(type(q) is not int or not 0 <= q <= self.gain[p::2].size
+                       for p, q in enumerate(quotas))):
+            raise ValueError("invalid fit grid or budget")
+        self.left = np.tile(np.array(quotas, dtype="i8"), (positions, 1))
+        self.layer = 0
+
+    def commit(self, layer, paid_energy):
+        paid = np.asarray(paid_energy, dtype="f8")
+        if (type(layer) is not int or layer != self.layer or layer >= len(self.gain)
+                or paid.shape != (len(self.left), self.gain.shape[1])
+                or not np.isfinite(paid).all() or (paid < 0).any()):
+            raise ValueError("expected the next complete paid layer")
+        mean = self.energy[layer]
+        now = self.gain[layer] * np.divide(paid, mean, out=np.ones_like(paid), where=mean != 0)
+        family = layer % 2
+        future = self.gain[layer+2::2]
+        mask = np.stack([protected_step(row, future, int(left))
+                         for row, left in zip(now, self.left[:, family], strict=True)])
+        self.left[:, family] -= mask.sum(axis=1)
+        self.layer += 1
+        return mask
+
+    def finish(self):
+        if self.layer != len(self.gain) or self.left.any():
+            raise ValueError("incomplete layer stream or unspent budget")
+
+
 def evaluate(errors, fixed, picks, quotas):
     """Score frozen masks, never use this evaluator to construct a prediction."""
     x, f, m = np.asarray(errors, dtype="f8"), np.asarray(fixed), np.asarray(picks)

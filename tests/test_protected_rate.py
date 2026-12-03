@@ -3,9 +3,37 @@ import unittest
 import numpy as np
 
 from harpq.protected_rate import protected_buy, protected_step, evaluate
+from harpq.protected_rate import LayerBuyer
+from harpq.paid_quota import gain_estimate
 
 
 class ProtectedRateTest(unittest.TestCase):
+    def test_stream_matches_independent_per_token_replay(self):
+        rng = np.random.default_rng(3)
+        prior, mean = rng.random((2, 7, 4))
+        mean[1, 1] = 0
+        obs = rng.random((7, 8, 4))
+        scores = gain_estimate(prior, mean, obs)
+        want = np.stack([protected_buy(prior, scores[:, t], (7, 5)) for t in range(8)])
+        run = LayerBuyer(prior, mean, (7, 5), 8)
+        for layer, paid in enumerate(obs):
+            np.testing.assert_equal(run.commit(layer, paid), want[:, layer])
+        run.finish()
+
+    def test_stream_rejects_out_of_order_bad_signal_and_partial_panel(self):
+        f = np.ones((4, 2))
+        run = LayerBuyer(f, f, (2, 2), 3)
+        paid = np.ones((3, 2))
+        for layer, x in ((1, paid), (0, paid.T), (0, paid*np.nan)):
+            with self.assertRaises(ValueError):
+                run.commit(layer, x)
+        with self.assertRaises(ValueError):
+            run.finish()
+        for layer in range(4):
+            run.commit(layer, paid)
+        with self.assertRaises(ValueError):
+            run.commit(4, paid)
+        run.finish()
     def test_pooled_improvement_cannot_hide_regression_and_quota_is_mandatory(self):
         # The buyer always purchases column 1 instead of 0. Even layers lose
         # 1 unit, odd layers gain 7. Neither chronological half may rescue parity.
