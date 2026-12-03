@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import numpy as np
-from joint_anchor import LAYERS,PAID,WIRE,bill
+from joint_anchor import LAYERS,PAID,WIRE,bill,check_scratch
 
 GPU='GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8'
 def read(p):return json.loads(p.read_bytes())
@@ -33,7 +33,7 @@ def audit(root):
             tiers=r['tiers']
             if tier_order is None:tier_order=tiers
             assert tiers==tier_order and len(r['guests'])==9
-            assert r['host_scratch']==48168960 and r['device_scratch']>=4096*14336*4 and r['aligned_staging']==((512<<10) if framed else 0)
+            check_scratch(r,arm)
             opened=set(map(Path,r['opened']))
             if not framed:
                 stock_files=opened

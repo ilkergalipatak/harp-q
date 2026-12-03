@@ -4,6 +4,13 @@ WIRE=33030144
 PAID=31338496
 
 
+def check_scratch(receipt,mode):
+    """Virtual capacity, not page residency: renew keeps the 107,520,000 B mapping."""
+    if (mode not in ('stock','joint','matched') or receipt['host_scratch']!=107520000
+        or receipt['device_scratch']!=234881024 or receipt['aligned_staging']!=(0 if mode=='stock' else 512<<10)):
+        raise ValueError('unexpected host/device scratch geometry')
+
+
 def bill(tiers,j,framed):
     if len(tiers)!=4 or any(t not in ('gpu','host','transient') for t in tiers) or type(j)!=int or not 0<=j<9:
         raise ValueError('invalid four-target accounting input')

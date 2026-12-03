@@ -24,3 +24,10 @@ class JointAnchor(unittest.TestCase):
         self.assertEqual(b['reads'],[26]);self.assertEqual(b['copies'],[16,26])
         self.assertEqual(b['common'],[597491712-33030144,43])
         self.assertEqual(b['h2d'],[997982208,73])
+
+    def test_renewed_mapping_preserves_capacity_not_largest_live_extent(self):
+        from harpq.joint_anchor import check_scratch
+        for mode,staging in [('stock',0),('joint',524288),('matched',524288)]:
+            r=dict(host_scratch=107520000,device_scratch=234881024,aligned_staging=staging)
+            check_scratch(r,mode)
+            with self.assertRaises(ValueError):check_scratch(dict(r,host_scratch=48168960),mode)
