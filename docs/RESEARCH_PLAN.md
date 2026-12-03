@@ -36,6 +36,18 @@ exactness and saved 5.12% of target bytes, only 0.0874% of whole-model
 weight bytes. Prioritize compulsory gate/up traffic and fair static
 transport controls before expanding the study to other architectures.
 
+The [448-group gate/up census](MISTRAL_GATE_TRANSPORT.md) now answers
+that comparison: exact coding cut the nine-forward whole-model bill
+4.38% internally but only 0.031% against the same-quality compressed
+static twin. The [cache/precision bound](MISTRAL_GATE_FRONTIER.md)
+misses 5% even with every low-window terminal omitted and a proven best
+native stage placement. Close this byte-only path; do not chase rounding
+or infer a speedup. The next dense-model question is whether skipping a
+previously mandatory middle can be supported by a paid-prefix decision
+at acceptable external quality. Count the whole-model cost, expose the
+same precision options to static baselines, and keep any development
+quality screen separate from an independent publication panel.
+
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
 unchanged weights, storage traffic and memory limits. Native llama.cpp
