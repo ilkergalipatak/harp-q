@@ -115,3 +115,13 @@ bash launch_rolling_ticket.sh clock
 Never reuse a cell. A failed assertion stops progression. For read-only
 replay compare stdout from each audit to its original file with
 `cmp`; do not re-run inference into existing directories.
+
+After a completed panel, stage `analyze_rolling_phases.py` and
+`wave_phases.py` and write `phases.json` once from the former's
+stdout. The phase split is descriptive; positions are not independent
+requests. Only if *both* registered internal comparisons pass, run
+`"$py" -u external_group_lookahead.py wave-launch`. It interleaves
+eight fresh native Q4 histories with four fresh HARP processes,
+checks each native cold-file state and pins the same process
+allocator settings on both sides. Conditional code is not evidence
+that the external experiment was run.

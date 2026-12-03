@@ -60,6 +60,14 @@ alternative: one verified terminal in flight while preparing the next
 independent group's parents within the same layer. The fixed traces
 justify a physical witness only, not a latency or quality claim.
 
+The [one-ticket GPU witness](MISTRAL_ROLLING_TICKET.md) now confirms
+actual next-group overlap on all 2,496 eligible transitions in the
+early arm (zero in serial). Score/KV identity, read extents and H2D
+bytes were preserved. Two rejected prefill admissions are archived
+separately. Verification overlap is not user-visible speed: compare
+only the three fresh, uninstrumented arms under matched allocator and
+memory settings, not their profile traces.
+
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
 At both host budgets all requests emitted the four reference token IDs;
