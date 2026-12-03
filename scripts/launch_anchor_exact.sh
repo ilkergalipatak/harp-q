@@ -9,19 +9,30 @@ test "$CUDA_VISIBLE_DEVICES" = GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8
 export PYTHONPATH="$FX:$EH:$QO:$CL:$OX:$PC:$PYTHONPATH"
 export THIN_HOST_MIB=1536 OMP_DYNAMIC=FALSE OMP_WAIT_POLICY=PASSIVE
 unset MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_ MALLOC_TRIM_THRESHOLD_ GLIBC_TUNABLES
-trap 'rc=$?; echo "$rc" > "$FX/exact.status"' EXIT
+case "$#:${1:-}" in
+    0:) mode=exact; arms=(full);;
+    1:--joint) mode=joint; arms=(stock joint);;
+    *) exit 2;;
+esac
+trap 'rc=$?; echo "$rc" > "$FX/$mode.status"' EXIT
 sha256sum -c --quiet source.sha256
-sha256sum -c --quiet deploy.sha256
+if [[ "$mode" == exact ]]; then sha256sum -c --quiet deploy.sha256; fi
 (cd "$EH" && sha256sum -c --quiet source.sha256)
 (cd "$CL" && sha256sum -c --quiet execution.sha256)
 (cd "$QO" && sha256sum -c --quiet scratch-source.sha256)
 . "$FX/packet_idle.sh"
-for row in 0 1 2 3; do (
-    mkdir -m 700 "row.$row";cd "row.$row"
+for row in 0 1 2 3; do
+  mkdir -m 700 "row.$row"
+  for arm in "${arms[@]}"; do (
+    cd "row.$row"
+    if [[ "$mode" == joint ]]; then
+        mkdir -m 700 "$arm"; cd "$arm";cmd=("$FX/run_joint_anchor.py" "$row" "$arm")
+    else cmd=("$FX/run_anchor_graph.py" "$row" full --greedy --exact-cold); fi
     probe_board() { (cd /tmp && timeout 15 /mnt/c/Windows/System32/nvidia-smi.exe -i 0 --query-gpu=uuid,memory.used,utilization.gpu --format=csv,noheader,nounits) | tr -d '\r'; }
     wait_packet_idle "$CUDA_VISIBLE_DEVICES" 30 1 probe_board
     nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-gpu=uuid,memory.used --format=csv,noheader,nounits -lms 100 > board.csv &
     mon=$!;trap 'kill "$mon" 2>/dev/null || true; wait "$mon" 2>/dev/null || true' EXIT
     systemd-run --user --scope --quiet -p MemoryHigh=1472M -p MemoryMax=1536M -p MemorySwapMax=0 \
-        -- "$py" "$RC/reclaim_scope.py" "$py" -u "$FX/run_anchor_graph.py" "$row" full --greedy --exact-cold > model.log 2>&1
-); done
+        -- "$py" "$RC/reclaim_scope.py" "$py" -u "${cmd[@]}" > model.log 2>&1
+  ); done
+done
