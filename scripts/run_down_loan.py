@@ -10,16 +10,17 @@ from time import monotonic_ns
 from unittest.mock import patch
 import run_packed_thin as packed
 import run_group_lookahead as parent
-from down_loan import DownLoan,fence_upload
+from down_loan import DownLoan,fence_upload,native_layers
 from harpq.integrity import sha256_file as H
 
 SCREEN='a727238acf0085e424a19628cd50a16eb1876b384b29adaba6ba1991cc361459'
 
 
-def run(block,mode,observe=False,*,cold=None):
+def run(block,mode,observe=False,*,cold=None,external=(),on_epoch=None):
     path=Path(os.environ['MP'])/'screen.json';assert H(path)==SCREEN
     sizes={int(k):v for k,v in json.loads(path.read_bytes())['by_layer'].items()}
     assert set(sizes)==set(range(23,32)) and sum(sizes.values())==388104192
+    scheduled=native_layers(sizes,external)
     epoch=total=0
     if mode=='base':parent.run(block,'ahead',observe=observe)
     elif mode in ('serial','early'):
@@ -32,7 +33,7 @@ def run(block,mode,observe=False,*,cold=None):
                 nonlocal epoch,total
                 common=b.b;raw=e.bank;read=common.read;upload=b._upload;pair=raw.read;finish=raw.pipe.finish
                 fence=parent.torch.cuda.Event(enable_timing=False,blocking=True)
-                records=[];completed=0;uploading=None;record=None;tls=local()
+                records=[];completed=0;uploading=None;record=None;tls=local();released=[]
                 names={l:f'model.layers.{l}.mlp.down_proj' for l in sizes}
                 def keyof(layer):
                     name=names[layer];wire=common.spec[name][0];off,n=common.extents[wire]
@@ -47,7 +48,7 @@ def run(block,mode,observe=False,*,cold=None):
                 def group(k,row):
                     nonlocal record
                     value=pair(k,row)
-                    if k==0 and epoch%9 and row%112==0 and row//112 in sizes:
+                    if k==0 and epoch%9 and row%112==0 and row//112 in scheduled:
                         l=row//112;key=keyof(l)
                         if key[2] in b.cache.values or key[2] in b.ram.values:raise ValueError('already resident')
                         if observe:record=dict(key=key,trigger=monotonic_ns());records.append(record)
@@ -74,7 +75,7 @@ def run(block,mode,observe=False,*,cold=None):
                         if observe:record['framework_return']=monotonic_ns()
                         fence_upload(fence)
                         if observe:record['uploaded']=monotonic_ns()
-                        loan.release(key);completed+=1
+                        loan.release(key);completed+=1;released.append(key[1])
                         if observe:record['released']=monotonic_ns()
                         return device
                     except BaseException:
@@ -83,7 +84,10 @@ def run(block,mode,observe=False,*,cold=None):
                 def boundary():
                     nonlocal epoch,total,completed
                     loan.idle()
-                    if completed!=(9 if epoch%9 else 0):raise ValueError('wrong loan count')
+                    wanted=scheduled if epoch%9 else ()
+                    if completed!=len(wanted) or tuple(released)!=wanted:raise ValueError('wrong native loan releases')
+                    if on_epoch is not None:on_epoch(epoch,tuple(released))
+                    released.clear()
                     ans=finish()
                     if observe:
                         print(json.dumps([epoch,records],separators=(',',':')),file=sink);records.clear()
@@ -110,7 +114,7 @@ def run(block,mode,observe=False,*,cold=None):
                     return underlying(e,b,net,state,order,ids,old,**kwargs)
             ctx.enter_context(patch.object(packed,'history',history))
             parent.run(block,'ahead',observe=observe)
-            assert (epoch,total)==(27,216)
+            assert (epoch,total)==(27,24*len(scheduled))
     else:raise ValueError('unknown loan mode')
     with open('loan-mode.json','x') as f:
         json.dump(dict(mode=mode,epochs=epoch,count=total,scope=json.loads(Path('worker.json').read_bytes())['scope']),f,sort_keys=True)

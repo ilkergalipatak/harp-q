@@ -1,5 +1,11 @@
 """Single outstanding, authenticated loan of an already-allocated common scratch."""
 
+def native_layers(candidates,external):
+    """A projection must have exactly one read owner; select before the async submit."""
+    if any(type(i)!=int or not 0<=i<32 for i in external) or len(set(external))!=len(external):
+        raise ValueError('invalid external projection ownership')
+    return tuple(sorted(set(candidates)-set(external)))
+
 
 def fence_upload(event):
     """Do not treat a host framework return as a device-completion receipt."""

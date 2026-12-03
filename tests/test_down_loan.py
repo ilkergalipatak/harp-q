@@ -54,3 +54,12 @@ class DownLoanTest(unittest.TestCase):
             q=DownLoan(pool.submit,fail,bytearray(4),True)
             q.open((1,23,'down',4096,4,'seal',55))
             with self.assertRaisesRegex(OSError,'short'):q.abort()
+
+
+class RoutedLoanTest(unittest.TestCase):
+    def test_external_target_does_not_arm_a_native_scratch_loan(self):
+        from harpq.down_loan import native_layers
+        candidates={i:4096 for i in range(23,32)}
+        self.assertEqual(native_layers(candidates,()),tuple(range(23,32)))
+        self.assertEqual(native_layers(candidates,(4,14,16,26)),(23,24,25,27,28,29,30,31))
+        with self.assertRaises(ValueError):native_layers(candidates,(26,26))
