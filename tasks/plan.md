@@ -9,6 +9,9 @@ Next slice: [preregistered protected buyer and document draw](../docs/MISTRAL_PR
 The [source and teacher preflight](../docs/MISTRAL_PROTECTED_RATE_PREFLIGHT.md) leaves 94 train articles. Complete
 the old-validation collision check, freeze document IDs, then run the local gate; only after it passes open paired
 full-model language scoring and then two-budget timing. No reserved cross-family text yet.
+For that live comparison, keep physical optional bytes separate from group counts:
+[G28](../docs/MISTRAL_DECODE_CODEC.md) shows that G27's faster literal transport exceeds
+the frozen optional byte price by 2,179,072 B/step. It is not an equal-price control.
 
 ## Physical Mistral quality cohort (2026-12-01)
 

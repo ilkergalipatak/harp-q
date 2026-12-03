@@ -80,3 +80,19 @@ G21'deki her talebi her iki indekse eşleyince çıkan ücret aşağıda. Ortak 
 | **Toplam** | | **2.139.918.336** | **2.255.925.248** | **+116.006.912** |
 
 Ek baytların %94,96'sı tabanda. **Henüz denenmeyen seçenek:** yalnız orta gövdeleri literal tutmak bu izlerde tam sıcak dosya ücretine %0,2733 eklerdi. Bu bir indeks hesabıdır, hız ölçümü değildir. Karma bankada ebeveyn değiştiğinde alt çerçevelerin bağı tekrar kurulup doğrulanmalı; dosyalar gelişigüzel birleştirilemez.
+
+### G28 — G11'in ek paket bütçesi gerçekten aynı mı?
+
+**Hayır.** G27’nin kapısı aynı seçimi ve sayısal sonucu koruyarak daha kısa sürede çalışmayı, toplam sıcak dosya ücretinin en fazla %6 büyümesi şartıyla sınadı. [G11’in kalite protokolü](MISTRAL_PROTECTED_RATE_PROTOCOL.md) ise her tokenda tam **229.462.016 B isteğe bağlı paket** öngörür. Aynı 84 + 133 paketi satın almak, bu bedelin aynı kaldığı anlamına gelmez.
+
+| Gate/up dosya ücreti, B/geçiş | Kodlanmış LUT | Literal | Fark |
+|---|---:|---:|---:|
+| İndeks | 73.728 | 73.728 | 0 |
+| Seçimden bağımsız, zorunlu | 1.312.890.880 | 1.426.718.720 | +113.827.840 |
+| Seçimle satın alınan | 229.462.016 | 231.641.088 | **+2.179.072 (%0,95)** |
+
+Dört koşunun **28/28 geçişinde** fiziksel izden ve gerçek okuma uzunluklarından kontrol edildi. Çift katmanlarda taban ve orta zorunlu, seçilen son çerçeve ek; tek katmanlarda taban zorunlu, seçilen orta çerçeve ek. Literal yolda 84 son paketin ücreti değişmedi; 133 orta paketin her biri kodlanmış kontrolden 16.384 B daha pahalı. Ortak ağırlıkların bedeli bu tabloda yok; G27 toplam sıcak faturasına yukarıda ayrıca dahil. İndeks veya zorunlu baytları ek bütçeye aktararak fark gizlenemez.
+
+**Karar:** G27’nin hız bulgusu değişmedi. Literal yerleşimi G11'in kodlanmış tarifesiyle eşit gerçek baytlı bir servis kolu gibi kullanma. Kalite ekranında dondurulmuş tarife ve 84/133 aynen kalsın; canlı takipte ek, zorunlu, ortak ve toplam baytları ayrı göster. Yalnız zorunlu gövdelerin literal olduğu karma bir banka ayrı bir aday olabilir; henüz kurulmadı veya zamanlanmadı. Bu denetim yeni model sonucu, dil kalitesi ya da GPU çalışması değildir.
+
+Tekrar: önceki `audit_decode_codec.py` komutunun sonuna `--budget` ekle. Aynı tam sayısal ve adres doğrulamalarından sonra her geçişin isteğe bağlı ücreti raporlanır; özgün G27 özetinin varsayılan çıktısı değişmedi. Mac ve WSL rapor SHA-256'sı: `5feb02a8c7cc8bc713b0088c793007625c7ff9fea756f48cba854f9fc22ef08c` ([kanıt listesi](evidence/mistral-decode-budget.sha256)).

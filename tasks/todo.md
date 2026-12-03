@@ -7,6 +7,7 @@ Use the journal for new outcomes; do not treat the historical checkboxes below a
 - [x] S4 diagnostic: exact Mistral budget ceiling, layer-causal buyer, and frozen-count audit (G08–G10). Buyer failed the preregistered parity gate.
 - [x] S4 next policy: preregister the single 84/133 family-protected rule, source exclusions and stop conditions (G11).
 - [x] Build and replay the causal parity rule and the old calibration capsule. Recover same-source article exclusions and verify the old BF16 teacher on WSL GPU 0 (32/32, G12–G14).
+- [x] Reprice mandatory and optional reads separately on all 28 real G27 passes (G28). Do not pass off the literal transport timing as an equal-marginal-byte result.
 - [ ] Check for duplicates against the SHA-pinned historical validation copy. No new panel IDs before this last check. Then freeze 16 IDs and run the new local screen: both halves ≥5% lower error, neither parity worse, exact budgets. No tuning on G09.
 - [ ] Only on a pass: verify the live dense graph's language loss against native Q4_K_M and benchmark on two budgets before admitting new cross-family publication panels.
 
