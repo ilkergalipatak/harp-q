@@ -2,14 +2,20 @@
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
 Latest: [cold-prefill scheduling in full Mistral](MISTRAL_COLD_LOAN.md).
+New: [confirmation resource gate and warm-only diagnosis](MISTRAL_COLD_CONFIRMATION.md).
+The incumbent failed qualification on row 48. No serial/early cell or timing
+was opened. A warm-only incumbent using the independent row-4 reference
+localized memory.high to the first prefill. Preserve the veto; next account
+for anonymous host allocations during that forward, without panel timing.
+
 Leaf `cold-out.r8dV25/first-loan.s12imq`. Real S/E chains 64/64 each.
 12 fresh processes: early cut median prefill 21.85% vs incumbent and
 won 8/8 requests (−5.25%), but decode p95 **+3.475 ms** failed the
 non-worse gate. Vs serial all three passed. Do not open native,
 switch default, or run Marian/Granite confirmation. Both receipts and
-post-decision analysis replay. Next: qualify the fixed rows 48–63
+post-decision analysis replay. Registration: the fixed rows 48–63
 from `inputs.json` (SHA-256 `6ead918c9b4a27aad639c333399c0f1c2997129c80e8a8031e6a7d7a637d7a14`)
-before the one-shot, two-period replication. No score yet on this panel.
+require admission before any one-shot, two-period replication. No timing yet.
 
 Prior: [full Mistral cold-prefill ownership](MISTRAL_PREFILL_OWNERSHIP.md).
 Under `parent.kTHyEV`, preserve both observations. `cold-own.YTimKp`

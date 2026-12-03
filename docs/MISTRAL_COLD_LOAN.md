@@ -155,6 +155,9 @@ failure; no replacement histories, threshold change or tuning on
 these 16. Report the first panel's failure alongside any confirmation.
 Even a prefill-specific pass alone does not open a native comparison.
 
+Follow-up: the [new panel's first qualification failed](MISTRAL_COLD_CONFIRMATION.md)
+before any registered clock. Its partial incumbent vectors are not new precision scores.
+
 ## Reproduce
 
 Create a new private child beneath the accepted `cold-out.r8dV25`
