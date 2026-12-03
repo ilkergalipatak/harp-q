@@ -43,13 +43,20 @@ class Device:
         if rc:raise RuntimeError(f'CUDA submission failed ({rc})')
 
 
-def run(row,arm,*,greedy=False):
+def run(row,arm,*,greedy=False,exact_cold=False):
     assert row in range(4) and arm in ('stock','full','partial','warm')
     root=Path(os.environ['FX']);panel=Path(os.environ['PANEL'])
     assert H(panel/'report.json')=='0f7f8bf0828323988ab4cf22a3bbf7ded35783c04004aecae7429474fffdee78'
     record=json.loads((panel/'report.json').read_bytes())['records'][row]
     d=panel/f'row.{row}';assert record['row']==row and H(d/'panel.json')==record['panel']
     ctrl=json.loads((d/'panel.json').read_bytes())['steps']
+    framed=None
+    if exact_cold:
+        from anchor_exact_source import ExactSource,GREEDY_PINS,register
+        assert greedy and arm=='full'
+        p=Path(os.environ['FRAMED_REF'])/f'row.{row}/full/steps.jsonl'
+        assert H(p)==GREEDY_PINS[row]
+        framed=[json.loads(s) for s in p.read_text().splitlines()];assert len(framed)==9
     f=Path(os.environ['F'])/'constant';audit=f/'audit.json';assert H(audit)==g.packed.CONST
     arc=f/f'{row//2}.paired.json';assert H(arc)==json.loads(audit.read_bytes())['receipts'][arc.name]
     old,=[r for r in json.loads(arc.read_bytes())['rows'] if r['row']==row and not r['warm']]
@@ -58,7 +65,8 @@ def run(row,arm,*,greedy=False):
     def sources():
         opened,allowed=original_sources()  # keep the installed exact-path audit hook active
         assert not binding and len(allowed)==3
-        if arm!='stock':register_anchor_paths(allowed,Path(os.environ['ANCHOR']))
+        if exact_cold:register(allowed,Path(os.environ['PAID_ROOT']))
+        elif arm!='stock':register_anchor_paths(allowed,Path(os.environ['ANCHOR']))
         binding.append((opened,allowed));return opened,allowed
     def setup(b,bank,e,names):
         init(b,bank,e,names);t.cuda.synchronize()
@@ -68,7 +76,8 @@ def run(row,arm,*,greedy=False):
         assert first['warm'] and first['row']==4 and not b.ram.values and not b.cache.values
         assert NAME in b.all and NAME not in b.plan and b.ram.plan[NAME]==33030144
         with ExitStack() as stack:
-            observer=stack.enter_context(connection(arm));logs=stack.enter_context(open('steps.jsonl','x'))
+            observer=None if exact_cold else stack.enter_context(connection(arm))
+            logs=stack.enter_context(open('steps.jsonl','x'))
             layer=net.model.layers[16];pending={};j=0
             feedback=None
             if greedy:
@@ -85,7 +94,9 @@ def run(row,arm,*,greedy=False):
                 b.all.remove(NAME);old_slot=b.ram.plan.pop(NAME)
                 assert sum(b.ram.plan.values())==367460352 and sum(b.ram.plan.values())+RAM<=400490496
                 stack.callback(b.all.add,NAME);stack.callback(b.ram.plan.__setitem__,NAME,old_slot)
-                src=Source(Path(os.environ['ANCHOR']),arm,stack);device=Device(root,stack)
+                src=(ExactSource(Path(os.environ['PAID_ROOT']),arm,stack) if exact_cold
+                     else Source(Path(os.environ['ANCHOR']),arm,stack))
+                device=Device(root,stack)
                 forward=e.linear
                 def linear(name,x,which):
                     if name!=NAME:return forward(name,x,which)
@@ -124,8 +135,8 @@ def run(row,arm,*,greedy=False):
                 tensors=tuple(cache.key_cache)+tuple(cache.value_cache);assert len(tensors)==64
                 for val in tensors:
                     assert val.is_cuda and val.dtype==t.float32 and val.shape==(1,8,16+j,128)
-                    observer.sendall(memoryview(val.detach().contiguous().cpu().numpy()).cast('B'))
-                assert receive(observer,1)==b'K'
+                    if observer is not None:observer.sendall(memoryview(val.detach().contiguous().cpu().numpy()).cast('B'))
+                if observer is not None:assert receive(observer,1)==b'K'
             def verify(r,step,ref):
                 nonlocal j
                 assert j==step and pending['next_same']
@@ -142,6 +153,10 @@ def run(row,arm,*,greedy=False):
                     assert r['ram_hits']==([367460352,28] if j else [0,0])
                     assert len(pending['ops'])==(1 if j else 2)
                 assert r['pipeline']==['ahead',7471104,448,416]
+                if exact_cold:
+                    oldstep=framed[j];assert r['hashes']==oldstep['hashes']
+                    assert list(pending['feedback'])==oldstep['feedback']
+                    assert all(pending[key]==oldstep[key] for key in ('input','output','consumed_hash','next_same'))
                 print(json.dumps(dict(j=j,**pending,hashes=r['hashes'],common=r['common'],common_h2d=r['projection_h2d'],
                                       ram=r['ram_bytes']),sort_keys=True),file=logs,flush=True)
                 pending.clear();j+=1
@@ -164,5 +179,5 @@ def run(row,arm,*,greedy=False):
 
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('require assertions')
-    if sys.argv[3:] not in ([],['--greedy']):raise ValueError('unknown mode')
-    run(int(sys.argv[1]),sys.argv[2],greedy=bool(sys.argv[3:]))
+    if sys.argv[3:] not in ([],['--greedy'],['--greedy','--exact-cold']):raise ValueError('unknown mode')
+    run(int(sys.argv[1]),sys.argv[2],greedy=bool(sys.argv[3:]),exact_cold='--exact-cold' in sys.argv[3:])

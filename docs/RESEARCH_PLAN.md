@@ -24,6 +24,11 @@ or timing claim. [Changing only child coding](MISTRAL_ANCHOR_COLD_PRICE.md)
 still costs 488 KiB above the cold 30 MiB cap. Separate exact cold
 storage feasibility from approximate cold-to-warm inference; do not
 open cross-architecture confirmation on these short generation results.
+The [subsequent parent+child codec](MISTRAL_ANCHOR_PARENT_PRICE.md)
+removed the cold approximation on this layer at 30 MiB, with exact
+score/KV hashes vs full framed control. The GPU run did not pass its
+resource condition for timing. Check [cross-layer price](MISTRAL_ANCHOR_LAYER_PRICE.md)
+with the coder frozen before attempting any broader model claim.
 
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at

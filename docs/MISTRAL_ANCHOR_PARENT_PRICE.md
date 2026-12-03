@@ -38,3 +38,28 @@ digests vs the pinned earlier framed-full greedy graph. Only the hashes
 of the previous scores/KV are available to the worker. Run four fresh
 model processes. Report resource vetoes and fixed 33,030,144 B weight
 H2D/call explicitly. No time comparison; no new prompts or weights.
+
+## Live result: exact from the first call
+
+WSL2 physical RTX 4090 GPU 0, four new processes, four existing
+16-token prompts, nine greedy predictions per prompt. **40/40 target
+projection calls** read exactly 31,338,496 B each (129 actual guest
+O_DIRECT reads/call). Zero target cache hits, zero retained target
+weight bytes. Each call still rebuilt and transferred 33,030,144 B
+of packed weights to GPU. Scope: one layer-16 FFN down matrix, not
+the total model. All 36 step score vectors and complete KV digests,
+as well as the local inputs and outputs, matched the earlier full
+8+8 split graph bit for bit. All four token continuations also matched
+stock. This removes the *cold approximation*, not the split-GEMM
+rounding difference vs an unsplit stock prefill.
+
+Per history the target read 313,384,960 B (120 KiB less than the
+previous 848 KiB-retention warm arm). Target H2D was unchanged at
+330,301,440 B. Sampled board peak 2538 MiB; memory.high events by
+history: 1725, 1192, 825, 446. **No timing claim or external-baseline
+promotion.** The stock target can instead occupy a larger 31.5 MiB
+RAM slot and be fetched only once. Neither mode is a free speedup.
+WSL leaves `anchor-parent.ICuSHQ` and `anchor-exact.Bd0jXt`;
+[evidence](evidence/mistral-anchor-parent.sha256). In the original
+exact-run environment, `"$py" audit_anchor_exact.py | cmp - report.json`.
+Next: [unchanged encoder across other down projections](MISTRAL_ANCHOR_LAYER_PRICE.md).

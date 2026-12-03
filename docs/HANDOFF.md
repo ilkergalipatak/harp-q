@@ -1,7 +1,16 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral real GPU graph](MISTRAL_ANCHOR_GRAPH.md) and
+Latest: [Mistral exact first-call result](MISTRAL_ANCHOR_PARENT_PRICE.md).
+On WSL GPU 0 the new parent+child layout fits one exact layer-16 Q4_K
+target **from cold**, 31,338,496 B/call, no retained target packets.
+Four greedy histories, 40/40 real direct-read calls, 36/36 step logits
+and KV digests bitwise identical to full framed reference. H2D unchanged;
+memory.high in all four workers, so timing vetoed. No new assets.
+See the [multi-layer file-price test](MISTRAL_ANCHOR_LAYER_PRICE.md) before
+extrapolating. The new layout is private, not a format-v2 change.
+
+Prior: [Mistral real GPU graph](MISTRAL_ANCHOR_GRAPH.md) and
 [greedy generation](MISTRAL_ANCHOR_GENERATION.md). Completed both sets of
 16 workers on GPU 0. At equal framed target RAM, four retained packets
 restored the stock local projection on 32/32 decode calls. On four
