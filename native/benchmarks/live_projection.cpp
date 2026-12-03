@@ -46,7 +46,7 @@ extern "C" int hq_open_projection(ProjectionSession** out,const void* verified_c
 
 extern "C" int hq_submit_projection(ProjectionSession* s,cublasHandle_t handle,CUstream stream,
     CUdeviceptr packed,CUdeviceptr work,CUdeviceptr x,CUdeviceptr y,int n){
-    if(!s||!handle||(n!=1&&n!=16)||!packed||!work||!x||!y)return 1;
+    if(!s||!handle||(n!=1&&n!=8&&n!=16)||!packed||!work||!x||!y)return 1;
     CUcontext current{};cudaStream_t actual{};cublasPointerMode_t pointer_mode;cublasMath_t math;
     if(cuCtxGetCurrent(&current)!=CUDA_SUCCESS||s->context!=current||
        cublasGetStream(handle,&actual)!=CUBLAS_STATUS_SUCCESS||actual!=stream||
