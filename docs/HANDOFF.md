@@ -1,14 +1,26 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [warm host ownership, scratch handoff, and renewed input qualification](MISTRAL_WARM_OWNERSHIP.md).
+Latest: [renewed Mistral endpoints and two-period timing](MISTRAL_RENEWED_CLOCK.md).
+Qualification **complete**: connected.status 0, 16/16 rows, 24 scopes;
+aggregate `e26a2edeb30e33c7f05535d98dbd3e5a586a8fab1540837d7b19575bab5161cb`.
+Timing stopped at the **first incumbent cell**: 1,714 high events,
+model exit 0 / panel exit 1, zero admitted clocks. No timing rerun.
+The separate row-4 elasticity experiment in `elastic-host.6Bw2ZE`
+matched all scores/KV and H2D but kept 0/29 then 29/29; both adaptive
+scopes had zero high events, but one had zero read savings vs no RAM
+cache. Two mincore witnesses: no alternate selection across 58 decisions.
+Fixed-start experiment stopped **before retaining any extent**: the first
+charge was only 36 KiB below memory.high, no private pressure fixture
+was allocated, no paired results. Do not rerun or promote. Next:
+attribute pre-admission anonymous/file/kernel charges; see linked report.
+
+Prior: [warm host ownership, scratch handoff, and renewed input qualification](MISTRAL_WARM_OWNERSHIP.md).
 The new startup handoff retained 56.60 MiB less physical scratch after
 inference and passed both warm resource pairs. Rows 48–49 now pass on
 all three paths. Qualification leaf `renewed-qualification.tLDfNJ` stopped
 before row 50 in a detached Windows GPU-idle probe; original status 1, no
-scores. Check the attached `renewed-ssh.g5bp52` supervisor
-(`connected.pid`, cwd, log and optional terminal status) for 50–63
-**before any launch**. No new timing result, promotion or model.
+scores. The attached `renewed-ssh.g5bp52` supervisor completed 50–63.
 
 Prior: [confirmation resource gate and warm-only diagnosis](MISTRAL_COLD_CONFIRMATION.md).
 The incumbent failed qualification on row 48. No serial/early cell or timing

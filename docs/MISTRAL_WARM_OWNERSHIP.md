@@ -154,3 +154,7 @@ attached to the calling transport, in `renewed-ssh.g5bp52`. No host
 reset, new shard, relaxed admission, or use of the board monitor as a
 substitute for the independent GPU check. Monitor `connected.pid`,
 `connected.log`, `connected.status` in that leaf and replay there.
+
+Follow-up: the attached sweep [completed all 16 new inputs](MISTRAL_RENEWED_CLOCK.md)
+with 24 independently verified process scopes. See that report for the
+separate timing experiment; no qualification clock is reused.

@@ -111,6 +111,15 @@ decode p95 was 3.475 ms higher than incumbent. No native or cross-family
 promotion. A single independent 16-history, two-period replication is
 frozen without scores; separately test the prefill and whole-request
 hypotheses. Do not retry the original panel or relax its p95 threshold.
+The [renewed-scratch qualification and resource screen](MISTRAL_RENEWED_CLOCK.md)
+subsequently qualified all 16 histories, but the first fresh timing
+control failed host memory admission. An adaptive RAM policy preserved
+the full numerical graph while selecting zero/full retention in separate
+development scopes; this reveals a concrete I/O trade-off, not a new
+latency or external quality result. Physical observations changed no
+decisions (0/58). The matched-start resource pilot then refused the
+first process before any optional retention. Attribute the pre-retention
+footprint, not decode clocks or new model panels, next.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
