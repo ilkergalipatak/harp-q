@@ -16,12 +16,20 @@ except ModuleNotFoundError as exc:
     from thin_step import verify_packed
 
 
-def run(block,archived,host_cache=False):
+def run(block,archived,host_cache=False,*,panel=None):
     cg,idle=admit()
     prior=Path(os.environ["F"])/"constant";op=prior/f"{block}.paired.json"
     assert H(prior/"audit.json")==CONST and H(op)==json.loads((prior/"audit.json").read_bytes())["receipts"][op.name]
     rows=json.loads(op.read_bytes())["rows"];inputs=Path(os.environ["I"]);assert H(inputs)==g.CAL_INPUT
     ids=np.fromfile(inputs,"<i8").reshape(64,64)
+    if panel is not None:
+        try:from harpq.lane_replication import check_inputs,panel_rows
+        except ModuleNotFoundError as exc:
+            if exc.name!="harpq.lane_replication":raise
+            from lane_replication import check_inputs,panel_rows
+        check_inputs(ids)
+        assert host_cache and block==panel%2 and rows[0]["warm"] and rows[0]["row"]==4
+        rows=[rows[0],*(dict(row=r,warm=False) for r in panel_rows(panel))]
     if archived:
         from one_gpu import Live
         factory=lambda:Live("paired")
@@ -55,6 +63,11 @@ def run(block,archived,host_cache=False):
     startup=dict(paid=b.paid,calls=b.calls,allocated=t.cuda.memory_allocated())
     records=[]
     def verify(r,j,ref):
+        if ref is None:
+            if panel is None:raise ValueError("an archived step must have independent reference hashes")
+            # Accounting only. Independent cross-arm score/KV comparison is mandatory at panel audit.
+            verify_receipt(r,j,r["hashes"])
+            return
         if r["hashes"]!=ref:
             raise ValueError(f"step {j} failed score/KV identity: {[a==z for a,z in zip(r['hashes'],ref)]}")
         verify_receipt(r,j,ref)
@@ -65,7 +78,7 @@ def run(block,archived,host_cache=False):
                                   capture=raw.write if raw else None))
             e.common.clear()
             if host_cache:assert e.common.ram.bytes==0 and not e.common.ram.values
-            print("verified packed history",row["row"],flush=True)
+            print("recorded packed history" if panel is not None else "verified packed history",row["row"],flush=True)
     assert opened==allowed and t.cuda.max_memory_reserved()<=LIMIT
     b.close()
     return dict(block=block,scope=cg.name,gpu=GPU,idle=idle,limit=LIMIT,inputs=g.CAL_INPUT,old=H(op),

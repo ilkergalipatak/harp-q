@@ -95,7 +95,7 @@ def history(e,b,net,state,order,ids,old,*,verify=verify_step,extras=lambda:{},ca
         r=dict(step=j,ns=ns,guest=guest,common=[b.paid-p0,b.calls-n0],gates=[end-a0,c-c0],
                held=e.held(),reserved=t.cuda.memory_reserved(),kv_bytes=sum(v.nbytes for v in kv),
                hashes=[sha256(scores).hexdigest(),digest.hexdigest()],**extras())
-        ref=old["steps"][j][11:13]
+        ref=old["steps"][j][11:13] if "steps" in old else None
         if warm:
             # Unmeasured warming may fault additional executable pages. Preserve the real counter.
             minimum=r["common"][0]+r["gates"][0]

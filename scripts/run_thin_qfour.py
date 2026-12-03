@@ -15,8 +15,8 @@ from harpq.mixtral_wsl import gpu_lock,check_idle,verify_cuda_mask
 GPU="GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8"
 
 
-def run(period,row,step_io=False):
-    assert period in (0,1) and row in range(4)
+def run(period,row,step_io=False,*,replication=False):
+    assert period in (0,1) and row in (range(40,48) if replication else range(4))
     root=Path(os.environ["ROOTR"])
     suite=root/"mistral-external-history-v1"
     lib=Path(os.environ["EXLIB"])
@@ -58,6 +58,7 @@ def run(period,row,step_io=False):
                 log=H(Path("native.log")),board=H(Path("board.csv")),peak=max(int(m) for _,m in samples),
                 host=int((cg/"memory.peak").read_text()),envelope=bounds(cg),ms=[ns/1e6 for _,_,ns in ticks[1:9]])
     if step_io:result["instrument"]=H(tool)
+    if replication:result["replication"]=True
     with open("receipt.json","x") as f:json.dump(result,f,sort_keys=True)
     print(period,row,result["peak"],flush=True)
 
@@ -68,5 +69,6 @@ if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("period",type=int);ap.add_argument("row",type=int)
     ap.add_argument("--step-io",action="store_true")
+    ap.add_argument("--replication",action="store_true")
     args=ap.parse_args()
-    with gpu_lock(GPU):run(args.period,args.row,args.step_io)
+    with gpu_lock(GPU):run(args.period,args.row,args.step_io,replication=args.replication)

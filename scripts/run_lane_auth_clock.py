@@ -16,7 +16,7 @@ except ModuleNotFoundError as exc:
     from lane_group_auth import GroupAuth
 
 
-def clock(block,workers):
+def clock(block,workers,*,panel=None):
     ctx=nullcontext()
     if workers:
         auth=GroupAuth(Path(os.environ["GQ"])/"lane.so",workers,
@@ -27,8 +27,9 @@ def clock(block,workers):
             return bytearray(bank.buf[k])  # same ownership contract as the original
         ctx=patch.object(Raw,"checked",checked)
     with ctx:
-        v=run(block,True,True)
+        v=run(block,True,True) if panel is None else run(block,True,True,panel=panel)
     v["workers"]=workers
+    if panel is not None:v["panel"]=panel
     with open("worker.json","x") as f:json.dump(v,f,sort_keys=True)
 
 
@@ -36,6 +37,7 @@ if __name__=="__main__":
     if not __debug__:raise RuntimeError("evidence requires assertions")
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("block",type=int,choices=(0,1));ap.add_argument("workers",type=int,choices=(0,1,2))
+    ap.add_argument("--panel",type=int,choices=range(4))
     args=ap.parse_args()
     with gpu_lock(GPU),torch.inference_mode(),torch.jit.optimized_execution(False):
-        clock(args.block,args.workers)
+        clock(args.block,args.workers,panel=args.panel)
