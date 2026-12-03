@@ -2,6 +2,25 @@
 from itertools import accumulate, product
 
 
+def price_mask(mask, fees, groups, quotas, base):
+    if len(mask)!=len(fees) or groups<=0 or len(mask)%(2*groups) or type(base)!=int or base<=0:
+        raise ValueError("wrong mask geometry or mandatory bytes")
+    counts=[0,0]
+    misses=0
+    total=base
+    for k,(pick,fee) in enumerate(zip(mask,fees)):
+        if type(pick)!=bool or (fee is not None and (type(fee)!=int or fee<=0)):
+            raise ValueError("wrong mask type or marginal bytes")
+        if pick:
+            counts[k//groups%2]+=1
+            if fee is not None:
+                misses+=1
+                total+=fee
+    if tuple(counts)!=tuple(quotas):
+        raise ValueError("cross-family quota drift")
+    return misses,total
+
+
 def envelope(split, seek_base, fees, quotas):
     """None marks an upgrade already bundled in a mandatory seekable extent."""
     if (len(fees)!=2 or len(quotas)!=2 or any(type(x)!=int or x<=0 for x in (split,seek_base))):

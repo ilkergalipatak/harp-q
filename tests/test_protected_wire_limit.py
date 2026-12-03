@@ -1,10 +1,15 @@
 from itertools import combinations, product
 import unittest
 
-from harpq.protected_wire_limit import envelope
+from harpq.protected_wire_limit import envelope, price_mask
 
 
 class ProtectedWireLimitTest(unittest.TestCase):
+    def test_observed_bill_is_exact_and_rejects_cross_family_subsidy(self):
+        prices=[None,15,22,None]
+        self.assertEqual(price_mask([True,False,True,False],prices,2,(1,1),100),(1,122))
+        with self.assertRaises(ValueError):
+            price_mask([True,True,False,False],prices,2,(1,1),100)
     def test_all_distances_and_thresholds_against_exhaustive_masks(self):
         fees=[[None,None,15,5],[None,None,23,4]]
         quotas=(2,2)
