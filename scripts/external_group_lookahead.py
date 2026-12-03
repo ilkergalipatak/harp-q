@@ -16,6 +16,7 @@ from reclaim_trial import scope_result,native_steps
 
 ORDER=("q40","q41","a0","a1","q42","q43","q44","q45","a2","a3","q46","q47")
 WAVE_ALLOCATOR={"MALLOC_MMAP_THRESHOLD_":"131072","MALLOC_TRIM_THRESHOLD_":"131072"}
+DEFAULT_ALLOCATOR=dict.fromkeys((*WAVE_ALLOCATOR,"MALLOC_ARENA_MAX","GLIBC_TUNABLES"))
 
 
 def native(p,row,fr):
@@ -50,9 +51,11 @@ def parent(la):
 
 
 def config(middle,loan=False,wave=False):
-    if sum((middle,loan,wave))>1:raise ValueError("candidate must be unique")
+    if wave not in (False,True,"default") or sum((middle,loan,bool(wave)))>1:
+        raise ValueError("unknown or non-unique candidate")
     if not (middle or loan or wave):return parent,clock,cell,"ahead","run_group_lookahead.py"
-    if wave:from audit_rolling_ticket import cell as proof_cell,clock as proof_clock
+    if wave=="default":from default_ticket_panel import cell as proof_cell,clock as proof_clock
+    elif wave:from audit_rolling_ticket import cell as proof_cell,clock as proof_clock
     elif loan:from audit_down_loan import cell as proof_cell,clock as proof_clock
     else:from audit_middle_proof import cell as proof_cell,clock as proof_clock
     def gate(root):
@@ -74,7 +77,7 @@ def audit(la,ext,fr,*,middle=False,loan=False,wave=False):
                    data=q["data"],guest=list(q["bills"].values()),pins=q["pins"])
         else:v=native(p,n,fr);arm="q4"
         if wave:
-            assert load(p/"allocator.json")==WAVE_ALLOCATOR
+            assert load(p/"allocator.json")==(DEFAULT_ALLOCATOR if wave=="default" else WAVE_ALLOCATOR)
             v["pins"]["allocator.json"]=H(p/"allocator.json")
         assert v["scope"] not in scopes;scopes.add(v["scope"]);rows[arm].update(v["data"]);out[key]=v
     for arm,table in rows.items():
@@ -95,13 +98,18 @@ def launch(la,ext,fr,*,middle=False,loan=False,wave=False):
     assert H(gg)=="5eaf11887f5dfefd423d235610c68177c71a3a629c8248537e2a45ef46b3ed32"
     py=sys.executable;rc=Path(os.environ["RC"])
     env=dict(os.environ,G=str(gg),THIN_HOST_MIB="1536",OMP_WAIT_POLICY="PASSIVE",OMP_DYNAMIC="FALSE")
-    if wave:env.update(WAVE_ALLOCATOR)
+    knobs=DEFAULT_ALLOCATOR if wave=="default" else WAVE_ALLOCATOR
+    if wave:
+        for k,val in knobs.items():
+            if val is None:env.pop(k,None)
+            else:env[k]=val
+    program=(Path(os.environ["WV"]) if wave=="default" else la)/worker
     cmd=["systemd-run","--user","--scope","--quiet","-p","MemoryHigh=1472M","-p","MemoryMax=1536M",
          "-p","MemorySwapMax=0","--",py,str(rc/"reclaim_scope.py"),py,"-u"]
     for key in ORDER:
         p=ext/key;p.mkdir(mode=0o700);n=key[1:]
         if wave:
-            with (p/"allocator.json").open("x") as f:json.dump({k:env[k] for k in WAVE_ALLOCATOR},f,sort_keys=True)
+            with (p/"allocator.json").open("x") as f:json.dump({k:env.get(k) for k in knobs},f,sort_keys=True)
         if key[0]=="q":
             with (p/"cold-pages").open("x") as f:print(cold_private(gg.parent,[gg]),file=f)
             sp.run(cmd+[str(fr/"run_thin_qfour.py"),"0",n,"--step-io","--replication"],cwd=p,env=env,check=True)
@@ -109,7 +117,7 @@ def launch(la,ext,fr,*,middle=False,loan=False,wave=False):
         else:
             with (p/"board.csv").open("x") as f:
                 mon=sp.Popen(["nvidia-smi","-i",GPU,"--query-gpu=uuid,memory.used","--format=csv,noheader,nounits","-lms","100"],stdout=f)
-                try:sp.run(cmd+[str(la/worker),n,mode],cwd=p,env=env,check=True)
+                try:sp.run(cmd+[str(program),n,mode],cwd=p,env=env,check=True)
                 finally:mon.terminate();mon.wait(timeout=10)
             check(p,mode,int(n))
         print("sealed",key,flush=True)
@@ -119,9 +127,9 @@ def launch(la,ext,fr,*,middle=False,loan=False,wave=False):
 if __name__=="__main__":
     if not __debug__:raise RuntimeError("research checks require assertions")
     prefix,_,action=sys.argv[1].rpartition("-")
-    if len(sys.argv)!=2 or prefix not in ("","middle","loan","wave") or action not in ("launch","audit"):
-        raise ValueError("expected launch or audit (optionally middle-, loan- or wave-prefixed)")
-    root=Path(os.environ[{"":"LA","middle":"MP","loan":"DL","wave":"WV"}[prefix]]);fr=Path(os.environ["FR"]);ext=root/"external"
-    args=dict(middle=prefix=="middle",loan=prefix=="loan",wave=prefix=="wave")
+    if len(sys.argv)!=2 or prefix not in ("","middle","loan","wave","default") or action not in ("launch","audit"):
+        raise ValueError("expected launch or audit (optionally middle-, loan-, wave- or default-prefixed)")
+    root=Path(os.environ[{"":"LA","middle":"MP","loan":"DL","wave":"WV","default":"PC"}[prefix]]);fr=Path(os.environ["FR"]);ext=root/"external"
+    args=dict(middle=prefix=="middle",loan=prefix=="loan",wave="default" if prefix=="default" else prefix=="wave")
     if action=="launch":launch(root,ext,fr,**args)
     else:print(json.dumps(audit(root,ext,fr,**args),sort_keys=True,allow_nan=False))

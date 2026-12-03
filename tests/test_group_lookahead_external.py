@@ -63,6 +63,13 @@ class ExternalJoinTest(unittest.TestCase):
                     self.assertTrue(a(root,ext,fr,wave=True)['comparison']['pass'])
                     (ext/'q47/allocator.json').write_text('{}')
                     with self.assertRaises(AssertionError):a(root,ext,fr,wave=True)
+                    with patch.dict(sys.modules,default_ticket_panel=SimpleNamespace(clock=None,cell=proof_cell)):
+                        with self.assertRaises(AssertionError):a(root,ext,fr,wave='default')
+                        for key in a.__globals__['ORDER']:
+                            (ext/key/'allocator.json').write_text(json.dumps(dict.fromkeys(
+                                ['MALLOC_MMAP_THRESHOLD_','MALLOC_TRIM_THRESHOLD_','MALLOC_ARENA_MAX','GLIBC_TUNABLES'])))
+                        self.assertTrue(a(root,ext,fr,wave='default')['comparison']['pass'])
+                        with self.assertRaises(ValueError):a(root,ext,fr,wave='typo')
                 setup(True)
             over=True
             self.assertFalse(a(root,ext,fr)['comparison']['pass'])
