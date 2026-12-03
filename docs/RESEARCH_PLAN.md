@@ -29,6 +29,16 @@ The fresh external replication still favored llama.cpp Q4_K_M **8/8**
 (11.816 vs 13.533 s median; HARP p95 +24.78%). Keep the lookahead as
 the new HARP comparison arm, not as evidence of external superiority.
 
+The [current-group middle proof](MISTRAL_MIDDLE_PROOF.md) preserved
+exact states and won 8/8 against each control, but only reduced median
+request time 1.91% vs the read-ahead incumbent and 4.62% vs matched
+serial, below the registered 5% gate. Keep the incumbent. A separate
+physical trace identified nine actual same-layer down-projection misses
+(370.125 MiB/decode), with 144/144 exact H2D ownership windows. Test
+borrowing the existing common-file scratch for these misses only, with
+no additional reads or cache entries; the overlap potential is not a
+measured speedup. Marian/Granite confirmation remains conditional.
+
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
 At both host budgets all requests emitted the four reference token IDs;

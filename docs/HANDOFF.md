@@ -1,7 +1,19 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [one-group lookahead on full Mistral](MISTRAL_GROUP_LOOKAHEAD.md).
+Latest: [middle-proof clocks and common down-projection ownership](MISTRAL_MIDDLE_PROOF.md).
+Real fault/physical checks passed. Early proof won 8/8 against both
+controls but cut median nine-forward sum only 1.91% vs the read-ahead
+incumbent (13.451 → 13.193 s) and 4.62% vs matched serial. Neither
+passed >5%; keep the incumbent and do not open another native control.
+Nine actual down-projection misses in layers 23–31 account for 370.125
+MiB/decode. A separate incumbent witness certified 144/144 shared-buffer
+upload windows. Next: qualify one same-layer common-buffer loan for
+those decode misses, then compare to both controls. No new weights,
+all five reports replayed, GPU 0 idle. WSL leaf
+`ahead.u0KgR7/midproof.3av18f`.
+
+Prior: [one-group lookahead on full Mistral](MISTRAL_GROUP_LOOKAHEAD.md).
 After confirming WSL access, both physical witnesses, the real EOF/proof
 failure checks, all 12 internal clocks and 12 external scopes passed
 their recording and resource checks. Internal: median 16.544 → 13.403 s
