@@ -51,6 +51,9 @@ class ExternalJoinTest(unittest.TestCase):
                 fault=root/'faults.json';fault.write_text('{}');v['faults']=sha256_file(fault)
                 (root/'report.json').write_text(json.dumps(v))
                 self.assertTrue(a(root,ext,fr,middle=True)['comparison']['pass'])
+                with patch.dict(sys.modules,audit_down_loan=SimpleNamespace(clock=None,cell=proof_cell)):
+                    self.assertTrue(a(root,ext,fr,loan=True)['comparison']['pass'])
+                    with self.assertRaises(ValueError):a(root,ext,fr,middle=True,loan=True)
                 setup(True)
             over=True
             self.assertFalse(a(root,ext,fr)['comparison']['pass'])

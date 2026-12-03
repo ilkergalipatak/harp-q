@@ -48,19 +48,21 @@ def parent(la):
     return v
 
 
-def config(middle):
-    if not middle:return parent,clock,cell,"ahead","run_group_lookahead.py"
-    from audit_middle_proof import cell as proof_cell,clock as proof_clock
+def config(middle,loan=False):
+    if middle and loan:raise ValueError("candidate must be unique")
+    if not middle and not loan:return parent,clock,cell,"ahead","run_group_lookahead.py"
+    if loan:from audit_down_loan import cell as proof_cell,clock as proof_clock
+    else:from audit_middle_proof import cell as proof_cell,clock as proof_clock
     def gate(root):
         v=load(root/"report.json")
         assert all(v["comparisons"][m]["pass"] for m in ("base","serial"))
         assert H(root/"witness.json")==v["witness"] and H(root/"faults.json")==v["faults"]
         return v
-    return gate,proof_clock,proof_cell,"early","run_middle_proof.py"
+    return gate,proof_clock,proof_cell,"early","run_down_loan.py" if loan else "run_middle_proof.py"
 
 
-def audit(la,ext,fr,*,middle=False):
-    gate,_,check,mode,_=config(middle)
+def audit(la,ext,fr,*,middle=False,loan=False):
+    gate,_,check,mode,_=config(middle,loan)
     gate(la);out={};rows={"ahead":{},"q4":{}};scopes=set();perf={}
     for key in ORDER:
         n=int(key[1:]);p=ext/key
@@ -79,8 +81,8 @@ def audit(la,ext,fr,*,middle=False):
                 comparison=compare(rows["ahead"],rows["q4"],all(v["within"] for v in out.values())))
 
 
-def launch(la,ext,fr,*,middle=False):
-    gate,replay,check,mode,worker=config(middle)
+def launch(la,ext,fr,*,middle=False,loan=False):
+    gate,replay,check,mode,worker=config(middle,loan)
     old=gate(la)
     assert json.dumps(replay(),sort_keys=True,allow_nan=False)+"\n"==(la/"report.json").read_text()
     assert old["witness"]==H(la/"witness.json") and os.environ["CUDA_VISIBLE_DEVICES"]==GPU
@@ -103,13 +105,15 @@ def launch(la,ext,fr,*,middle=False):
                 finally:mon.terminate();mon.wait(timeout=10)
             check(p,mode,int(n))
         print("sealed",key,flush=True)
-    with (ext/"report.json").open("x") as f:print(json.dumps(audit(la,ext,fr,middle=middle),sort_keys=True,allow_nan=False),file=f)
+    with (ext/"report.json").open("x") as f:print(json.dumps(audit(la,ext,fr,middle=middle,loan=loan),sort_keys=True,allow_nan=False),file=f)
 
 
 if __name__=="__main__":
     if not __debug__:raise RuntimeError("research checks require assertions")
-    middle=sys.argv[1:] in (["middle-launch"],["middle-audit"])
-    root=Path(os.environ["MP" if middle else "LA"]);fr=Path(os.environ["FR"]);ext=root/"external"
-    if sys.argv[1:] in (["launch"],["middle-launch"]):launch(root,ext,fr,middle=middle)
-    elif sys.argv[1:] in (["audit"],["middle-audit"]):print(json.dumps(audit(root,ext,fr,middle=middle),sort_keys=True,allow_nan=False))
-    else:raise ValueError("expected launch or audit (optionally middle-prefixed)")
+    prefix,_,action=sys.argv[1].rpartition("-")
+    if len(sys.argv)!=2 or prefix not in ("","middle","loan") or action not in ("launch","audit"):
+        raise ValueError("expected launch or audit (optionally middle- or loan-prefixed)")
+    root=Path(os.environ[{"":"LA","middle":"MP","loan":"DL"}[prefix]]);fr=Path(os.environ["FR"]);ext=root/"external"
+    args=dict(middle=prefix=="middle",loan=prefix=="loan")
+    if action=="launch":launch(root,ext,fr,**args)
+    else:print(json.dumps(audit(root,ext,fr,**args),sort_keys=True,allow_nan=False))
