@@ -1,7 +1,16 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [Mistral activity profile and parallel packet authentication](MISTRAL_STREAM_PROFILE.md).
+Latest: [eight timing-new Mistral requests vs contemporary native Q4](MISTRAL_FRESH_VERIFIER.md).
+All 18 processes passed; 72 measured full-score and KV pairs matched between
+HARP arms, and both native sentinel repeats matched byte-for-byte. The C++
+verifier cut HARP median nine-forward time 21.703 → 16.719 s (8/8) at the
+same bytes, but native Q4 was faster (11.532 s; 8/8). HARP 22.256 vs native
+21.795 pilot PPL, paired 95% interval for the relative gap −2.18% to +6.37%.
+No held-out quality or cross-model promotion. Private leaf
+`groups.THS3uN/panel.KiZSkA`; no new downloads.
+
+Prior: [Mistral activity profile and parallel packet authentication](MISTRAL_STREAM_PROFILE.md).
 WSL RTX 4090 GPU 0, same two-tier cache and 1,536 MiB host cap.
 32 decode positions: gate/up checks averaged 961 ms vs 490 ms in direct
 read; CPU/GPU overlap accounted for 169 ms. All 36 observed H2D totals

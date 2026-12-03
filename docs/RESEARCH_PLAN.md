@@ -1,12 +1,22 @@
 # HARP-Q research plan
 
-Last updated: 2026-12-01
+Last updated: 2026-12-03
 
 [Linux acceptance ledger](LINUX_ACCEPTANCE.md): compare only matched
 denominators; distinguish packet padding from launch-inclusive disk reads.
 
 **Current cross-architecture decision.** Keep the SSD → RAM → GPU,
 on-demand packet mechanism. Do not infer a universal quality or latency win.
+
+On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
+C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
+unchanged weights, storage traffic and memory limits. Native llama.cpp
+Q4_K_M nevertheless won 8/8 comparisons. Its PPL was also descriptively
+lower; the paired quality interval is too wide to establish equivalence.
+Retain this as a replicated **internal systems** result. Do not open a
+new Marian/Granite confirmation panel on its strength. For Mistral,
+use the verified packet-level profile to choose one controlled resource
+allocation test before spending any held-out language data.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
