@@ -1,0 +1,104 @@
+"""Compare the four unprofiled G27 requests to the former independent numerical witness."""
+from hashlib import sha256
+import json
+from pathlib import Path
+from statistics import median
+import sys
+
+from audit_live_extents import BASE,check_calls,checked,compare,PROMPT_IDS
+from harpq.literal_transport import geometry,INDEX,SIZES
+from harpq.physical_gate_index import parse_index
+
+TAGS=("1-lut","2-literal","3-literal","4-lut")
+CODED="d7dfddcf424315deab74b6c5c93864b8e502cbb5066a2548ea21ff9653b3762d"
+LIB="f3f931fbde368e40f748a5c541414f4f003e74e2aa03086d4159fa07d8f56a29"
+
+
+def literal_trace(original):
+    if not original or list(original[0])!=[-1,-1,0,INDEX]:
+        raise ValueError("missing paid index")
+    trace=[[-1,-1,0,INDEX]]
+    for k,s,_,_ in original[1:]:
+        if not 0<=k<448 or s not in (0,1,2) or (s==2 and k//14%2):
+            raise ValueError("invalid stage for layer")
+        size=SIZES[s]+4096
+        ordinal=k if s<2 else k//28*14+k%14
+        trace.append([k,s,ordinal*size,size])
+    return trace
+
+
+def verdict(times,raw_warm,lut_warm,raw_disk,lut_disk):
+    if len(times)!=4 or min(*times,raw_warm,lut_warm,raw_disk,lut_disk)<=0:
+        raise ValueError("missing paired measurements")
+    pairs=((times[0],times[1]),(times[3],times[2]))
+    return {"pass": all(100*b<=80*a for a,b in pairs) and
+            100*raw_warm<=106*lut_warm and 100*raw_disk<=108*lut_disk,
+            "gain_percent":[100*(a-b)/a for a,b in pairs],
+            "warm_extra_percent":100*(raw_warm-lut_warm)/lut_warm,
+            "bank_extra_percent":100*(raw_disk-lut_disk)/lut_disk}
+
+
+def audit(root,prior,builder_pin):
+    ref=checked(prior/"split.json",BASE)
+    ot=checked(prior/"split-trace.json",ref["trace"])
+    build=checked(root/"builder.json",builder_pin)
+    literal=root/"bank"/"variant"/"literal"
+    meta=checked(literal/"banks.json",build["literal"])["split"]
+    index=(literal/"split"/"index.bin").read_bytes()
+    if (build["old"]!=CODED or sha256(index).hexdigest()!=meta["index"] or
+        build["bank_bytes"]!=meta["total"] or meta["total"]!=geometry()[0] or
+        meta["allocated"]!=build["allocated"] or not meta["total"]<=meta["allocated"]<=2<<30):
+        raise ValueError("wrong disk bank or allocation")
+    sizes={s:meta["files"][f"{s}.pack"][0] for s in range(3)}
+    ix=parse_index(index,sizes)
+    if sum(sizes.values())+len(index)!=build["bank_bytes"] or len(ix)!=1120:
+        raise ValueError("incomplete or uncharged index")
+    runs={}
+    warms={}
+    times=[]
+    for tag in TAGS:
+        d=root/tag
+        pins={f:h for h,f in (line.split() for line in (d/"receipt.sha256").read_text().splitlines())}
+        c=checked(d/"codec.json",pins["codec.json"])
+        r=checked(d/"split.json",pins["split.json"])
+        tr=checked(d/"split-trace.json",pins["split-trace.json"])
+        mode=tag.split("-")[1]
+        if (c["mode"]!=mode or c["lib"]!=LIB or c["builder"]!=builder_pin or
+                c["bank"]!=(CODED if mode=="lut" else build["literal"]) or
+                (c["calls"]>0)!=(mode=="lut") or c["result"]!=pins["split.json"] or
+                r["trace"]!=pins["split-trace.json"] or r["io_mode"]!="single" or
+                r["arm"]!="split" or r["quality_scored"] or
+                any(r[k]!=ref[k] for k in ("gpu","fit","prompt","startup","generated","sources")) or
+                not 0<r["gpu_reserved"]<=4<<30 or not 0<r["host_peak"]<=4<<30 or
+                compare(ref["steps"],r["steps"],PROMPT_IDS,4)!=r["generated"]):
+            raise ValueError("incorrect decoder, source, scope or numerical outcome")
+        for step,old,trace,oldtrace in zip(r["steps"],ref["steps"],tr,ot,strict=True):
+            expected=oldtrace if mode=="lut" else literal_trace(oldtrace)
+            if trace!=expected or len(trace)!=890:
+                raise ValueError("unpaid or wrong physical frame")
+            if mode=="literal" and any(ix[k,s][:2]!=(off,n) for k,s,off,n in trace[1:]):
+                raise ValueError("literal addresses do not agree with the sealed index")
+            check_calls(trace,step["direct_calls"],"single")
+            bill=step["gates"]["total"]
+            if (any(step[k]!=old[k] for k in ("common","common_cache","gate_h2d")) or
+                    bill!=(old["gates"]["total"] if mode=="lut" else geometry()[1]) or
+                    sum(row[3] for row in trace)!=bill or step["guest"]<bill+step["common"]):
+                raise ValueError("incorrect paid bytes or residency")
+        decode=r["steps"][4:7]
+        if len(decode)!=3 or len(r["steps"])!=7:
+            raise ValueError("wrong decode interval")
+        warm={s["gates"]["total"]+s["common"] for s in decode}
+        if len(warm)!=1 or (mode in warms and warms[mode] not in warm):
+            raise ValueError("inconsistent warm fee")
+        warms[mode]=warm.pop()
+        ns=[s["forward_ns"] for s in decode]
+        times.append(median(ns))
+        runs[tag]=dict(pin=pins["split.json"],codec=pins["codec.json"],calls=c["calls"],
+                       decode_s=[v/1e9 for v in ns],median_s=times[-1]/1e9,warm=warms[mode],
+                       gpu=r["gpu_reserved"],host=r["host_peak"])
+    return dict(runs=runs,builder=builder_pin,decision=verdict(times,warms["literal"],warms["lut"],
+                build["bank_bytes"],1780891648),quality_scored=False)
+
+
+if __name__=="__main__":
+    print(json.dumps(audit(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3]),sort_keys=True))
