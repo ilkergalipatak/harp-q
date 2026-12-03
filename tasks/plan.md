@@ -2,7 +2,12 @@
 
 Current cross-family research and release plan: [Turkish project journal, S1–S8](../docs/PROJE_GUNLUGU.md).
 The dated record there distinguishes rejected selectors from upcoming mechanism tests.
-First implementation slice: [single-expert authenticated range witness](../docs/GRANITE_STRIPE_WITNESS.md).
+First three decisions after the Colibri review: [single-expert range witness](../docs/GRANITE_STRIPE_WITNESS.md) passed,
+[Granite equal-byte comparison](../docs/GRANITE_STRIPE_ROUTE_RESULTS.md) rejected this stripe selector, and
+[the dense cross-layer buyer](../docs/MISTRAL_CAUSAL_RATE_RESULTS.md) improved pooled error but failed the parity gate.
+Next slice: [preregistered protected buyer and document draw](../docs/MISTRAL_PROTECTED_RATE_PROTOCOL.md).
+Establish source exclusions, freeze document IDs, then run the local gate; only after it passes open paired
+full-model language scoring and then two-budget timing. No reserved cross-family text yet.
 
 ## Physical Mistral quality cohort (2026-12-01)
 

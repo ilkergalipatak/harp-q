@@ -3,6 +3,11 @@
 Current execution queue and acceptance criteria: [single live checklist, S1–S8](../docs/PROJE_GUNLUGU.md).
 Use the journal for new outcomes; do not treat the historical checkboxes below as new admissions.
 - [x] S1: exact W8 stripe ranges, local fallback and independent expert output on GPU 0; see journal G06.
+- [x] S2: equal useful/file/H2D suffix bytes on Granite layer 0; whole-expert control won both panels. S3 closed for this selector (G07).
+- [x] S4 diagnostic: exact Mistral budget ceiling, layer-causal buyer, and frozen-count audit (G08–G10). Buyer failed the preregistered parity gate.
+- [x] S4 next policy: preregister the single 84/133 family-protected rule, source exclusions and stop conditions (G11).
+- [ ] Establish independent text provenance, freeze the 16 document/ID digests and run the new local screen. Require both halves ≥5% lower error, neither parity worse, and each token exactly within the registered budgets. No tuning on G09.
+- [ ] Only on a pass: verify the live dense graph's language loss against native Q4_K_M and benchmark on two budgets before admitting new cross-family publication panels.
 
 ## Cross-family evidence gates
 
