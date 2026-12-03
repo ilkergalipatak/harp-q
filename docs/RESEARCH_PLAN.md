@@ -34,10 +34,21 @@ exact states and won 8/8 against each control, but only reduced median
 request time 1.91% vs the read-ahead incumbent and 4.62% vs matched
 serial, below the registered 5% gate. Keep the incumbent. A separate
 physical trace identified nine actual same-layer down-projection misses
-(370.125 MiB/decode), with 144/144 exact H2D ownership windows. Test
-borrowing the existing common-file scratch for these misses only, with
-no additional reads or cache entries; the overlap potential is not a
-measured speedup. Marian/Granite confirmation remains conditional.
+(370.125 MiB/decode), with 144/144 exact H2D ownership windows.
+[Borrowing the existing common-file scratch](MISTRAL_DOWN_LOAN.md)
+then produced a measured internal win. On GPU 0, staging these nine known
+misses earlier in the same layer reduced the median nine-forward sum
+13.418 → 12.171 s (−9.30%, 8/8; p95 −11.32%) at identical guest reads
+and unchanged sampled board peak. It passed the matched serial control
+as well. This event-fenced candidate, not the rejected middle-proof
+worker, was measured in the independent native comparison. Marian/Granite
+confirmation remains conditional on the dense result. The fresh external
+panel **failed**: HARP 12.240 s vs native 11.792 s, 0/8 requests, p95
++9.72%. On the matched decode positions HARP was faster 24/24 when
+terminal residuals were already on GPU and slower 40/40 when it read
+them. This split is not causal. Profile the ordinary terminal reads,
+first-use fill, release and hits separately before changing placement
+or prefetch. Keep the original quality reserve closed.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.

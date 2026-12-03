@@ -1,7 +1,23 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [middle-proof clocks and common down-projection ownership](MISTRAL_MIDDLE_PROOF.md).
+Latest: [same-layer early down reads on full Mistral](MISTRAL_DOWN_LOAN.md).
+WSL connectivity verified; 12 internal and 12 fresh external scopes
+completed. E passed both HARP controls (vs incumbent: 13.418 → 12.171 s,
+8/8 wins; p95 −11.32%) with the same direct-read bill, scores, KV and
+sampled board peak. After the CUDA-event fence, 144/144 actual target
+transfers per worker arm had exact ownership. Fresh external: HARP
+12.240 vs llama.cpp Q4_K_M 11.792 s; 0/8, p95 +9.72%. Keep E internally;
+no external speed/quality win or cross-family confirmation. HARP won
+24/24 matched decode positions with terminal already on GPU, but 0/40
+when reading terminal. Next: instrument terminal read/check, host copy
+and H2D separately for ordinary demand vs cache fill/release. Private
+WSL leaf `midproof.3av18f/downloan.QlAduh/fenced.JHtHnD`; no downloads.
+The six current reports and preceding external audit replayed exactly;
+final GPU 0 sample 0 MiB / 0%. Compact source/artifact digests are in
+[the evidence ledger](evidence/mistral-down-loan.sha256).
+
+Prior: [middle-proof clocks and common down-projection ownership](MISTRAL_MIDDLE_PROOF.md).
 Real fault/physical checks passed. Early proof won 8/8 against both
 controls but cut median nine-forward sum only 1.91% vs the read-ahead
 incumbent (13.451 → 13.193 s) and 4.62% vs matched serial. Neither
