@@ -96,3 +96,5 @@ Dört koşunun **28/28 geçişinde** fiziksel izden ve gerçek okuma uzunluklar�
 **Karar:** G27’nin hız bulgusu değişmedi. Literal yerleşimi G11'in kodlanmış tarifesiyle eşit gerçek baytlı bir servis kolu gibi kullanma. Kalite ekranında dondurulmuş tarife ve 84/133 aynen kalsın; canlı takipte ek, zorunlu, ortak ve toplam baytları ayrı göster. Yalnız zorunlu gövdelerin literal olduğu karma bir banka ayrı bir aday olabilir; henüz kurulmadı veya zamanlanmadı. Bu denetim yeni model sonucu, dil kalitesi ya da GPU çalışması değildir.
 
 Tekrar: önceki `audit_decode_codec.py` komutunun sonuna `--budget` ekle. Aynı tam sayısal ve adres doğrulamalarından sonra her geçişin isteğe bağlı ücreti raporlanır; özgün G27 özetinin varsayılan çıktısı değişmedi. Mac ve WSL rapor SHA-256'sı: `5feb02a8c7cc8bc713b0088c793007625c7ff9fea756f48cba854f9fc22ef08c` ([kanıt listesi](evidence/mistral-decode-budget.sha256)).
+
+Sonraki adımda bu ayrı aday [G29'da gerçekten kuruldu ve ölçüldü](MISTRAL_PRICED_WIRE.md). G27/G28'in aşağı-yukarı aynı görünen paket sayılarıyla ilgili sonuçları değişmedi.

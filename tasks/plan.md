@@ -12,6 +12,7 @@ full-model language scoring and then two-budget timing. No reserved cross-family
 For that live comparison, keep physical optional bytes separate from group counts:
 [G28](../docs/MISTRAL_DECODE_CODEC.md) shows that G27's faster literal transport exceeds
 the frozen optional byte price by 2,179,072 B/step. It is not an equal-price control.
+[G29](../docs/MISTRAL_PRICED_WIRE.md) qualifies a mixed bank at the original marginal price; it does not change the mandatory duplicate check or authorize opening reserved panels.
 
 ## Physical Mistral quality cohort (2026-12-01)
 
