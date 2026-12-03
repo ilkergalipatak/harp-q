@@ -2,6 +2,15 @@ import unittest
 
 
 class TerminalChainTest(unittest.TestCase):
+    def test_readback_checks_both_ends_of_same_sized_lease(self):
+        from harpq.terminal_chain import check_edges
+        data=memoryview(bytes(range(128)))
+        check_edges(data,128,bytes(range(32)),bytes(range(96,128)))
+        for size,left,right in [(127,bytes(range(32)),bytes(range(96,128))),
+                                (128,bytes(32),bytes(range(96,128))),
+                                (128,bytes(range(32)),bytes(32))]:
+            with self.assertRaises(ValueError):check_edges(data,size,left,right)
+
     def test_match_by_device_order_including_fill_and_hits(self):
         from harpq.terminal_chain import align
         def ev(x,n,k='h2d'):return (x,x+1,n,k)

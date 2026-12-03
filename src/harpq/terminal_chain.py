@@ -2,6 +2,12 @@
 BASE, MID, TAIL = 2621440, 1114112, 983040
 
 
+def check_edges(view, nbytes, first, last):
+    if (not isinstance(view,memoryview) or view.itemsize!=1 or view.nbytes!=nbytes or nbytes<64
+            or bytes(view[:32])!=first or bytes(view[-32:])!=last):
+        raise ValueError('device read-back differs from borrowed source or size')
+
+
 def align(events, states):
     packets = sorted((s,e,n if k == 'h2d' else 'expand') for s,e,n,k in events
                      if k == 'expand' or (k == 'h2d' and n in (BASE,MID,TAIL)))
