@@ -1,7 +1,20 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [eight timing-new Mistral requests vs contemporary native Q4](MISTRAL_FRESH_VERIFIER.md).
+Latest: [equal-byte RAM exchange on full Mistral](MISTRAL_RAM_EXCHANGE.md).
+The 22-donor → 99-coupled-group exchange used exactly 352.6875 MiB.
+At identical request bytes and sampled GPU peak the candidate eliminated
+616 direct reads/request, but won 0/8; median nine-forward sum 16.537 →
+16.696 s, p95 −1.69%. All full score/KV checks passed. Keep the previous
+common RAM placement. Private WSL leaf `panel.KiZSkA/exchange.vXVH5v`.
+The initial CUPTI witness failed a strict boundary check. Separate guarded
+retry (18 forwards/arm) confirmed identical prefill reads, exact 22/99
+address changes at each decode, and the same 52,876,541,952 H2D B/arm.
+Four in-memory packet/proof corruptions failed closed. Evidence replayed;
+GPU 0 idle, no new weights. Next: serial vs one-group read lookahead,
+fund the same staging slot in both arms, qualify before timing.
+
+Prior: [eight timing-new Mistral requests vs contemporary native Q4](MISTRAL_FRESH_VERIFIER.md).
 All 18 processes passed; 72 measured full-score and KV pairs matched between
 HARP arms, and both native sentinel repeats matched byte-for-byte. The C++
 verifier cut HARP median nine-forward time 21.703 → 16.719 s (8/8) at the

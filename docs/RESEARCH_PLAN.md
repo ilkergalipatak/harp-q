@@ -15,8 +15,13 @@ Q4_K_M nevertheless won 8/8 comparisons. Its PPL was also descriptively
 lower; the paired quality interval is too wide to establish equivalence.
 Retain this as a replicated **internal systems** result. Do not open a
 new Marian/Granite confirmation panel on its strength. For Mistral,
-use the verified packet-level profile to choose one controlled resource
-allocation test before spending any held-out language data.
+the [exact-byte physical placement test](MISTRAL_RAM_EXCHANGE.md) has
+now rejected exchanging 22 common tensors for 99 coupled groups: fewer
+calls at identical bytes but 0/8 faster requests. Keep the incumbent
+placement. Next test whether a one-group lookahead can *overlap* direct
+I/O with existing verification/compute, using the same total caps and a
+matched second buffer in both arms. Do not interpret traffic reductions
+as speedups or use held-out language data for this transport decision.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
