@@ -97,6 +97,51 @@ this combines observer and candidate effects and cannot price either.
 Use only the separate fresh, identically configured, uninstrumented B/S/E panel
 for latency conclusions.
 
+## Internal decision: both comparisons pass at matched settings
+
+12 fresh processes, 8 paired development histories per arm (72 measured
+forwards and 64 decode positions per arm). Every cell retained the
+sealed scores, active KV, 23,234,347,008 guest B and 5,888 reads per
+request. Each arm peaked at 2,538 MiB sampled board / 2,153,775,104 B
+allocator reservation. No hard-limit events or OOM; memory.high events
+were 526 in B0, 370 in S0, 201 in E0, 44 in E1 and zero in the other
+eight timed processes. “Request” below excludes setup and tokenization.
+
+| Arm | Median 9-forward sum (s) | Median decode (ms) | Pooled decode p95 (ms) | Peak host (B) |
+|---|---:|---:|---:|---:|
+| B: previous early down-loan | 14.753 | 1,495.84 | 1,922.67 | 1,544,019,968 |
+| S: same terminal ticket at demand | 14.657 | 1,476.28 | 1,884.16 | 1,543,815,168 |
+| E: same terminal ticket admitted early | **13.617** | **1,335.21** | **1,722.03** | 1,543,958,528 |
+
+E vs B: **−7.70%** median, **8/8** requests, **−10.44%** p95.
+E vs S: **−7.09%**, **8/8**, **−8.60%**. The evidence for scheduling is
+within this panel. Do **not** compare E's percentage to the previous
+12.171 s historical B and claim a new absolute best: the unchanged
+B graph was ~21% slower in this session under the amended allocator.
+Different sessions and the allocator are confounded; the shift also
+exists in later blocks without high events. No proof of its cause.
+
+Against B, the mean paired change per request was −321.00 ms in
+prefill and −875.76 ms across the eight decode positions. At positions
+that really read terminals, E won **40/40**, −177.90 ms/step on
+average. At GPU-resident positions it won only **13/24**, **+4.59
+ms/step** on average. Against S the corresponding numbers were
+40/40 (−164.36 ms) and 9/24 (+11.66 ms). This is not less traffic
+or better quantization quality: the candidate overlaps existing
+required work and shows no consistent advantage on cache hits.
+
+Before the external panel completed, register a small diagnostic for
+the historical shift. Only after GPU workers exit, replay *anonymous
+RAM copies only* at the observed sizes: 448 base/middle pairs, with or
+without 224 terminal copies, glibc default versus the two fixed knobs,
+in eight fresh interpreter processes (balanced reversed order, same
+single CPU, one warm + four measured repeats). Capture wall clocks and
+minor/major faults, require zero guest disk bytes and major faults in
+each measured interval. No hashes, model, SSD, GPU, CUDA pinned staging
+or memory-pressure simulation. It can demonstrate sensitivity of this
+copy pattern; it cannot decompose full-model latency or exonerate the
+allocator without a matched real-model intervention.
+
 ## Replay
 
 Start from the [previous sealed environment](MISTRAL_TERMINAL_CHAIN.md#replay).
