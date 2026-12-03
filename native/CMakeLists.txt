@@ -21,6 +21,10 @@ target_compile_definitions(harpq_cache_diagnostics INTERFACE
   HARPQ_ENABLE_CACHE_DIAGNOSTICS=$<BOOL:${HARPQ_ENABLE_CACHE_DIAGNOSTICS}>)
 if(BUILD_TESTING)
   find_package(Threads REQUIRED)
+  add_executable(harpq_anchor_rans_lookup_test tests/anchor_rans_lookup_test.cpp
+    benchmarks/anchor_rans.cpp benchmarks/anchor_rans_lut.cpp)
+  target_compile_features(harpq_anchor_rans_lookup_test PRIVATE cxx_std_17)
+  add_test(NAME native.anchor_rans_lookup COMMAND harpq_anchor_rans_lookup_test)
   add_executable(harpq_one_read_test tests/one_read_test.cpp)
   target_compile_features(harpq_one_read_test PRIVATE cxx_std_17)
   target_link_libraries(harpq_one_read_test PRIVATE Threads::Threads)
