@@ -1,7 +1,18 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [same-layer early down reads on full Mistral](MISTRAL_DOWN_LOAN.md).
+Latest: [terminal residual physical path on full Mistral](MISTRAL_TERMINAL_CHAIN.md).
+Rejected the first trace on one late down-copy end stamp. Independent
+readback witness passed all 8,064 group chains, exact scores/KV, reads
+and H2D. Terminal preadv/proof cost ~110/67 ms on ordinary misses;
+step-1 clocks showed high observer sensitivity despite a passing pooled
+median. Static 210 MiB RAM exchange adds 630 MiB/request: no timing trial.
+Next: one legally admitted terminal ticket overlapping the next group's
+parent preparation within the same layer; screen passed, no realized speed
+claim yet. Keep E; no new weights, no Marian/Granite promotion. WSL leaf
+`fenced.JHtHnD/terminal.VOjE91/proof.3QOxYK`.
+
+Prior: [same-layer early down reads on full Mistral](MISTRAL_DOWN_LOAN.md).
 WSL connectivity verified; 12 internal and 12 fresh external scopes
 completed. E passed both HARP controls (vs incumbent: 13.418 → 12.171 s,
 8/8 wins; p95 −11.32%) with the same direct-read bill, scores, KV and

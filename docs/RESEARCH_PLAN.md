@@ -50,6 +50,16 @@ them. This split is not causal. Profile the ordinary terminal reads,
 first-use fill, release and hits separately before changing placement
 or prefetch. Keep the original quality reserve closed.
 
+The [qualified terminal-path profile](MISTRAL_TERMINAL_CHAIN.md)
+separates that association: on ordinary misses, terminal direct read
+and verification averaged 109.56 and 67.28 ms; H2D averaged 14.05 ms
+(8.51 excluding observer-sensitive first decodes). Moving 210 MiB of
+existing host capacity to terminals would add 630 MiB/request in
+guest reads and failed the proxy screen. Keep placement. Screened
+alternative: one verified terminal in flight while preparing the next
+independent group's parents within the same layer. The fixed traces
+justify a physical witness only, not a latency or quality claim.
+
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
 At both host budgets all requests emitted the four reference token IDs;
