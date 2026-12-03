@@ -23,6 +23,8 @@ Split her satırda **2.139.918.336 B**; iki kolda aynı **597.491.712 B** ortak 
 
 Tekrar: G23 WSL çalışma alanı `protected-rate.ssFVOD/live-extent.t29urB`; [hesap](../scripts/quote_protected_wire_limit.py), [tam sayı zarfı](../src/harpq/protected_wire_limit.py), [başlatıcı](../scripts/launch_protected_wire_limit.sh). Aynı fiziksel banka çalışma dizininde boş bir çıktı alanından başlatıcıya G21 dizinini ver. `wire-limit.json` SHA-256: `1e53d5e2065e6f16040dfca66b47812e1c47027130041be9914ba26e08ed0629`. Yedi kararın iki gerçek faturası da yeniden elde edildi; küçük yapay örnekte bütün maskeler tek tek sayılarak zarfın alt/üst uçları bağımsız sınandı.
 
+İlk uzaktan çağrı Windows komut uzunluğu sınırını aştı; WSL hesap işçisi başlamadı. Kısa başlatıcı aynı girdilerle, var olan çıktının üzerine yazmayı reddederek tamamlandı.
+
 ## G25 — 1.024 eski kalibrasyon konumunda durum
 
 Sadece [G16 provasının](MISTRAL_PROTECTED_REHEARSAL.md) mühürlü ödeme maskeleri açıldı. Bunlar BF16 öğretmen girdilerinden türetilen **fit** konumlarıdır; bağımsız metin, HARP-Q serbest üretimi veya 1.024 gerçek SSD isteği değildir. Yeni hata/skor hesaplanmadı ve seçiciye dokunulmadı. Dört konumun hesabı (0, 511, 512, 1023) G19'da gerçekten okunan baytlara birebir eşit.
