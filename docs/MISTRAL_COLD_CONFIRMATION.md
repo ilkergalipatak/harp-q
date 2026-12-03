@@ -63,3 +63,8 @@ row 4** until headroom is demonstrable under the unchanged caps. Do not
 prewarm libraries in an uncharged process or waive the guest-byte check.
 If the fix changes the cache or algorithm, register a new candidate;
 it cannot be counted as unchanged independent replication.
+
+Follow-up: the [ownership study and separate startup mapping candidate](MISTRAL_WARM_OWNERSHIP.md)
+measured the cache backing directly, rejected a rotary substitution,
+and recovered startup scratch pages without changing model results.
+The original qualification above remains rejected.
