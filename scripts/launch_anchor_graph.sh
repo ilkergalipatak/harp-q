@@ -10,6 +10,8 @@ export PYTHONPATH="$FX:$EH:$QO:$CL:$OX:$PC:$PYTHONPATH"
 export THIN_HOST_MIB=1536 OMP_DYNAMIC=FALSE OMP_WAIT_POLICY=PASSIVE
 unset MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_ MALLOC_TRIM_THRESHOLD_ GLIBC_TUNABLES
 obs=
+args=()
+if [[ "$#" == 1 && "$1" == --greedy ]]; then args=(--greedy); elif [[ "$#" != 0 ]]; then exit 2; fi
 trap 'rc=$?; if [[ -n "$obs" ]]; then kill "$obs" 2>/dev/null || true; fi; echo "$rc" > "$FX/graph.status"' EXIT
 sha256sum -c --quiet deploy.sha256
 sha256sum -c --quiet graph-source.sha256
@@ -33,7 +35,7 @@ for row in 0 1 2 3; do
         nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-gpu=uuid,memory.used --format=csv,noheader,nounits -lms 100 > board.csv &
         mon=$!; trap 'kill "$mon" 2>/dev/null || true; wait "$mon" 2>/dev/null || true' EXIT
         systemd-run --user --scope --quiet -p MemoryHigh=1472M -p MemoryMax=1536M -p MemorySwapMax=0 \
-            -- "$py" "$RC/reclaim_scope.py" "$py" -u "$FX/run_anchor_graph.py" "$row" "$arm" > model.log 2>&1
+            -- "$py" "$RC/reclaim_scope.py" "$py" -u "$FX/run_anchor_graph.py" "$row" "$arm" "${args[@]}" > model.log 2>&1
     ); done
     wait "$obs";obs=
     test -s kv.json;cd "$FX"

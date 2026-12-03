@@ -43,7 +43,7 @@ class Device:
         if rc:raise RuntimeError(f'CUDA submission failed ({rc})')
 
 
-def run(row,arm):
+def run(row,arm,*,greedy=False):
     assert row in range(4) and arm in ('stock','full','partial','warm')
     root=Path(os.environ['FX']);panel=Path(os.environ['PANEL'])
     assert H(panel/'report.json')=='0f7f8bf0828323988ab4cf22a3bbf7ded35783c04004aecae7429474fffdee78'
@@ -70,6 +70,17 @@ def run(row,arm):
         with ExitStack() as stack:
             observer=stack.enter_context(connection(arm));logs=stack.enter_context(open('steps.jsonl','x'))
             layer=net.model.layers[16];pending={};j=0
+            feedback=None
+            if greedy:
+                from anchor_feedback import Feedback
+                feedback=Feedback(ids,row)
+                def actual_ids(_,args,kwarg):
+                    current=kwarg['input_ids'];assert current.is_cuda
+                    observed=current.detach().cpu().numpy().reshape(-1)
+                    expected=ids[row,:16] if not j else [feedback.predictions[-1]]
+                    assert observed.tolist()==list(expected)
+                    pending['consumed_hash']=sha256(observed.tobytes()).hexdigest()
+                stack.enter_context(net.register_forward_pre_hook(actual_ids,with_kwargs=True))
             if arm!='stock':
                 b.all.remove(NAME);old_slot=b.ram.plan.pop(NAME)
                 assert sum(b.ram.plan.values())==367460352 and sum(b.ram.plan.values())+RAM<=400490496
@@ -95,7 +106,8 @@ def run(row,arm):
                 x,=args; n=1 if j else 16
                 assert x.is_cuda and x.is_contiguous() and x.shape==(1,n,14336)
                 assert y.is_cuda and y.is_contiguous() and y.shape==(1,n,4096)
-                sig=sha256(x.detach().cpu().numpy().tobytes()).hexdigest();assert sig==ctrl[j]['input']
+                sig=sha256(x.detach().cpu().numpy().tobytes()).hexdigest()
+                if not greedy or j==0:assert sig==ctrl[j]['input']
                 raw=y.detach().cpu().numpy().tobytes()
                 with open(f'{j}.y.f32','xb') as ff:ff.write(raw)
                 pending.update(input=sig,output=sha256(raw).hexdigest(),y=y)
@@ -105,6 +117,9 @@ def run(row,arm):
                 assert (args[0] if args else kwarg['hidden_states']) is pending.pop('block')
                 pending['next_same']=True
             def kv(_,args,value):
+                if feedback is not None:
+                    pred=int(value.logits[0,-1].argmax().item())
+                    pending['feedback']=feedback.step(j,pred)
                 cache=value.past_key_values
                 tensors=tuple(cache.key_cache)+tuple(cache.value_cache);assert len(tensors)==64
                 for val in tensors:
@@ -113,9 +128,13 @@ def run(row,arm):
                 assert receive(observer,1)==b'K'
             def verify(r,step,ref):
                 nonlocal j
-                assert j==step and pending['next_same'] and ref==ctrl[j]['hashes']
+                assert j==step and pending['next_same']
+                if greedy:assert ref is None and len(feedback.predictions)==j+1
+                else:assert ref==ctrl[j]['hashes']
                 if arm=='stock':
-                    g.host.validate_host_step(r,j,ref);assert pending['output']==ctrl[j]['output']
+                    oracle=ctrl[j]['hashes'] if not greedy or j==0 else r['hashes']
+                    g.host.validate_host_step(r,j,oracle)
+                    if not greedy or j==0:assert pending['output']==ctrl[j]['output']
                 else:
                     g._verify(r,j,r['hashes'],597491712 if j else 2038431744,44 if j else 159)
                     assert r['projection_h2d']==([964952064,72] if j else [2038431744,159])
@@ -130,7 +149,9 @@ def run(row,arm):
             stack.enter_context(layer.mlp.register_forward_hook(mlp));stack.enter_context(layer.register_forward_hook(block))
             stack.enter_context(net.model.layers[17].register_forward_pre_hook(onward,with_kwargs=True))
             stack.enter_context(net.register_forward_hook(kv))
-            result=history(e,b,net,st,order,ids,dict(old,warm=True),**dict(kw,verify=verify))
+            request=dict(old,warm=True)
+            if greedy:request.pop('steps')
+            result=history(e,b,net,st,order,feedback.ids if greedy else ids,request,**dict(kw,verify=verify))
             assert j==len(result['steps'])==9 and (arm=='stock' or src.call==10)
             opened,allowed=binding[0];assert opened==allowed and len(opened)==(3 if arm=='stock' else 5)
             with open('sources.json','x') as f:json.dump(sorted(str(p) for p in opened),f)
@@ -143,4 +164,5 @@ def run(row,arm):
 
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('require assertions')
-    run(int(sys.argv[1]),sys.argv[2])
+    if sys.argv[3:] not in ([],['--greedy']):raise ValueError('unknown mode')
+    run(int(sys.argv[1]),sys.argv[2],greedy=bool(sys.argv[3:]))
