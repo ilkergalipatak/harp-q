@@ -8,7 +8,12 @@ verifier cut HARP median nine-forward time 21.703 → 16.719 s (8/8) at the
 same bytes, but native Q4 was faster (11.532 s; 8/8). HARP 22.256 vs native
 21.795 pilot PPL, paired 95% interval for the relative gap −2.18% to +6.37%.
 No held-out quality or cross-model promotion. Private leaf
-`groups.THS3uN/panel.KiZSkA`; no new downloads.
+`groups.THS3uN/panel.KiZSkA`; no new downloads. Its `optimized.1wa45h/verified`
+child passed the 72-forward physical CUPTI audit (+0.84% observer overhead).
+Mean no-device read+check ms/decode: coupled 729.21, common 317.33, tail
+99.98. Tail highest per MiB but read only on steps 1–3 and 7–8. Next:
+screen an equal-byte verified RAM swap with actual donors, reuse and peak
+ownership before an unprofiled A/B. All three audits replayed; GPU 0 idle.
 
 Prior: [Mistral activity profile and parallel packet authentication](MISTRAL_STREAM_PROFILE.md).
 WSL RTX 4090 GPU 0, same two-tier cache and 1,536 MiB host cap.

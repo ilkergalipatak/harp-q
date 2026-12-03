@@ -93,6 +93,49 @@ panel supports neither quality superiority nor a +1% noninferiority claim.
 No reserve, weights, datasets or extra GPUs were used.
 [Primary evidence identities](evidence/mistral-fresh-verifier.sha256).
 
+## Conditional result: where the optimized path waits
+
+Four fresh C++/CUPTI scopes, same eight requests. All passed; peak sampled
+board 2,552 MiB, allocator reservation 2,153,775,104 B, maximum host
+peak 1,520,185,344 B, zero cgroup high/max events. All 72 forwards
+matched the uninstrumented scores/KV, returned syscall bytes and H2D
+accounting (211,506,167,808 actual H2D bytes; 613 expansion kernels per
+forward). Decode median 1,698.91 ms: **+0.84%** observer perturbation,
+inside the preregistered 10% limit.
+
+| Read and verification source | Mean ms/decode | Of these, ms with no observed GPU work | ms per actual MiB | ms per MiB with no observed GPU work |
+|---|---:|---:|---:|---:|
+| Common projections (read + common SHA) | 336.17 | 317.33 | 0.590 | 0.557 |
+| Coupled base/middle (read + both stage checks) | **826.13** | **729.21** | 0.518 | 0.457 |
+| Terminal residual (read + terminal check) | 100.08 | 99.98 | **0.763** | **0.762** |
+
+Mean wall 1,706.49 ms/decode: 1,262.38 ms in observed host calls,
+378.10 ms in observed device activities, **115.87 ms in both** and
+181.88 ms unassigned. This is wall-time coverage, not CPU utilization.
+Host calls include storage wait. The three no-device durations sum to the
+host union minus overlap (before rounding); timings inside the native
+CRC/SHA check are not individually observable. CUPTI captured 150.73 ms
+H2D, 137.72 ms expansion and 89.64 ms other compute per decode.
+
+**Implication for placement:** the largest absolute uncovered interval
+was the coupled group, but terminal was costliest **per byte read**.
+Every request read terminals on decode steps 1, 2, 3, 7 and 8; the GPU
+cache served steps 4–6. Coupled and common misses were present on all
+eight steps. Per-byte rank is therefore not per-byte-of-RAM benefit.
+Next screen one equal-byte transfer of **verified, first-use extents**:
+identify the actual common donors and residual recipients, count avoided
+and introduced reads separately for prefill, each decode and release,
+and account for simultaneous host allocations. Keep current placement
+as control. Reject a layout that cannot realize the declared bytes,
+dependency proofs, or exact score/KV state. Only a real interleaved,
+unprofiled A/B within the same caps can establish a latency improvement.
+No serving placement was changed in this run.
+
+Replaying the primary report, this profiler report **and** the older
+Python-verifier profiler report produced byte-identical JSON. WSL leaf
+`groups.THS3uN/panel.KiZSkA/optimized.1wa45h/verified`; raw traces
+and scores remain private. [Profile evidence identities](evidence/mistral-optimized-spans.sha256).
+
 ## Replay and provenance
 
 Use the private WSL environment and sealed packs from the [two-thread
