@@ -6,7 +6,8 @@ First three decisions after the Colibri review: [single-expert range witness](..
 [Granite equal-byte comparison](../docs/GRANITE_STRIPE_ROUTE_RESULTS.md) rejected this stripe selector, and
 [the dense cross-layer buyer](../docs/MISTRAL_CAUSAL_RATE_RESULTS.md) improved pooled error but failed the parity gate.
 Next slice: [preregistered protected buyer and document draw](../docs/MISTRAL_PROTECTED_RATE_PROTOCOL.md).
-Establish source exclusions, freeze document IDs, then run the local gate; only after it passes open paired
+The [source and teacher preflight](../docs/MISTRAL_PROTECTED_RATE_PREFLIGHT.md) leaves 94 train articles. Complete
+the old-validation collision check, freeze document IDs, then run the local gate; only after it passes open paired
 full-model language scoring and then two-budget timing. No reserved cross-family text yet.
 
 ## Physical Mistral quality cohort (2026-12-01)
