@@ -91,14 +91,14 @@ subrecords, different device representations and storage/VRAM budgets
 are outside this enumeration. On the 221-group table the corresponding
 equal-disk and unconstrained-disk read savings are 5.267% and 0.0831%.
 
-**Next:** freeze the 217-group table. Materialize and independently read
-both compressed layouts at the equal disk cap; compare per-stage requests,
-decoded matrix identities and causal outputs on the same actual trace
-before any timing claim. On quality, separate the fixed hybrid endpoint's
-own gap vs Q4 from error inherited across low→high transitions; do not
-tune the 576 scored targets or open Marian/Granite confirmation on this
-panel. The asymmetry between SSD footprint and read traffic is a systems
-finding, not evidence of new quantizer quality. [Same-table evidence](evidence/mistral-middle-same-table.sha256):
+**Follow-up:** the table was frozen. See the [physical reader comparison
+and quality crossover](MISTRAL_MIDDLE_RESULTS.md) for the measured weight
+reads and matched outputs. The 5.366% here is specifically against
+whole-group records; it is not a comparison against a reader that can
+skip parts of a group. The asymmetry between SSD footprint and read
+traffic is a systems finding, not evidence of new quantizer quality.
+Do not tune the 576 scored targets or open Marian/Granite confirmation
+on this panel. [Same-table evidence](evidence/mistral-middle-same-table.sha256):
 `"$py" price_middle_same_table.py | cmp - same-table.json` and
 `"$py" audit_middle_disk_frontier.py | cmp - disk.json`.
 

@@ -60,9 +60,21 @@ upper +1% external margin. The better 217-group table is also executable
 with the HARP source: at the same precision and gate/up bank disk cap its
 whole-model byte bill is 5.37% smaller than the enumerated flat whole-record
 alternatives; with room for duplicate versions the read gap is only 0.083%.
-Next physically verify the compressed equal-disk trace on that table and
-diagnose the hybrid endpoint's remaining quality gap. No new speed claim,
-publication panel, architecture confirmation or model download yet.
+The [physical same-weight comparison](MISTRAL_MIDDLE_RESULTS.md) now
+confirms that whole-record result on actual GPU 0 inference. Keep three
+denominators distinct: successful model-file reads, guest process I/O,
+and host SSD traffic (not measured). A reader that can skip part of a
+fixed group is a stronger control than flat whole records. Do not use
+the 5.37% number against that control: it actually read 21,049,212,928 B
+vs HARP's 21,023,739,904 B, only **0.121%** apart, with exactly matched
+scores and KV. The high/low crossover reproduced all 576 scheduled
+losses; even the high hybrid throughout missed Q4_K_M's +1% upper
+margin (+1.963%). No directional error carry-over was established.
+Close this fixed-table mechanism test. Next distinguish genuinely unknown
+budget changes from a two-endpoint table that can be compiled in advance;
+give the baseline identical information and measure the selector's cost.
+Revisit the high endpoint on independent inputs. No new speed claim,
+publication panel, architecture confirmation or model download on these data.
 
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at

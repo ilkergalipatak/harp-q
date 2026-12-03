@@ -124,3 +124,64 @@ The [two-endpoint ledger](evidence/mistral-middle-seekable.sha256) is
 also relative to `middle-live.0ta7Ba`. In `physical.bkW0Fq`, check
 `seek-live-pins.sha256`, then replay `audit_middle_seekable.py` with
 those two digests, in listed order, and compare to `seek-report.json`.
+
+## Does earlier low precision cause a later language-quality penalty?
+
+Four separate GPU 0 processes ran the complete 32-layer model on the
+same 64 development histories (576 next-token targets per policy). L is
+the 217-group table; H is the high **hybrid**, not native Q4_K_M. The
+three letters apply to positions 0–17, 18–21 and 22–23, respectively.
+Language was scored layer-major, not timed. The last column is the
+**calculated** incremental-request cost on the registered cache schedule;
+only LHL was physically served in the three-reader study above.
+
+| Precision schedule | PPL ↓ | Relative to native Q4_K_M | One-sided 95% upper | Weight bytes for the schedule |
+|---|---:|---:|---:|---:|
+| Native Q4_K_M (reference) | 19.28420 | — | — | — |
+| HHH | 19.45175 | +0.869% | +1.963% | 22,216,065,024 |
+| HHL | 19.42064 | +0.708% | +1.956% | 21,739,134,976 |
+| LHH | 19.32852 | +0.230% | +1.827% | 21,500,669,952 |
+| LHL | 19.30601 | +0.113% | +1.780% | 21,023,739,904 |
+
+No policy meets the registered external +1% upper bound. LHL reproduced
+all 576 saved target losses bitwise; HHH matched independently evaluated
+high weights within 4.77e−5 maximum target NLL. A change to future
+precision left all seven earlier target losses unchanged in both pairs.
+
+The mean LHL−external log loss is the sum of the following paired terms.
+Intervals are descriptive two-sided 95% bootstrap intervals over the
+64 whole histories, not over 576 independent tokens (10,000 resamples,
+seed 620741, no multiplicity correction).
+
+| Additive mean NLL contribution | Estimate | 95% interval |
+|---|---:|---:|
+| High hybrid minus external Q4_K_M | +0.008651 | [−0.003876, +0.021502] |
+| Low early positions instead of high | −0.006355 | [−0.019439, +0.006179] |
+| Low late positions instead of high | −0.001601 | [−0.006128, +0.002756] |
+| Early × late interaction | +0.000435 | [−0.001415, +0.002291] |
+
+When all current weights had already returned to high (positions 18–21),
+the inherited early difference was −0.007847 NLL [−0.029275, +0.014797].
+At position 22 the immediate effect of switching low was −0.005379 after
+a high prefix and −0.000619 after a low prefix; their difference was
++0.004760 [−0.006408, +0.016199]. No directional carry-over or damage
+from the late switch is established. On point estimates the low schedule
+**offset**, rather than amplified, part of the high endpoint's difference.
+This does not imply that lower precision is generally better, nor does
+a near-zero mean establish equivalence. Full position-23 estimates and
+half-panel quality gates are in the audited report.
+
+The [history ledger](evidence/mistral-middle-history.sha256) is relative
+to `gate-transport.wJ5azr`. In `middle-history.LZnvQJ`, verify
+`language-pins.sha256`, then run `audit_middle_history.py` with those
+four digests in order and compare to `report.json`. No model weights,
+token IDs, score arrays or raw traces are in this repository.
+
+**Decision:** keep the JIT implementation and the two-endpoint reader as
+its minimum fair baseline. Stop optimizing this one fixed table on the
+same nine-call pattern. Before a latency or cross-family claim, freeze
+a different test of **unannounced** memory changes on unseen traces,
+offer the control the same information, precision choices and budgets,
+and charge its cache fills and the selector's own work. Screen a better
+high endpoint against native Q4_K_M on independent inputs before opening
+a publication-quality panel. No new download or architecture promotion.
