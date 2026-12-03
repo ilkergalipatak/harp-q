@@ -12,3 +12,12 @@ class CopyFixtureTest(unittest.TestCase):
             self.assertEqual(sum(seq),1673527296+220200960*copy_tail)
             self.assertEqual(seq[:3],(b,m,t if copy_tail else b))
         with self.assertRaises(ValueError):materializations('true')
+
+    def test_both_rows_in_both_orders_not_pooled_independent_prompts(self):
+        from harpq.wave_copy_probe import control_delta
+        rows=[[10,12],[12,14],[11,15],[10,13]]
+        r=control_delta(rows);self.assertEqual(r['paired_s'],[[2,2],[1,2]])
+        self.assertTrue(r['all_slower'])
+        rows[2][0]=9
+        self.assertFalse(control_delta(rows)['all_slower'])
+        with self.assertRaises(ValueError):control_delta(rows[:3])

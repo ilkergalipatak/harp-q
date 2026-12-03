@@ -142,6 +142,44 @@ or memory-pressure simulation. It can demonstrate sensitivity of this
 copy pattern; it cannot decompose full-model latency or exonerate the
 allocator without a matched real-model intervention.
 
+## Fresh native result and allocator diagnostic
+
+Eight cold-checked llama.cpp b6000 Q4_K_M workers at 14/33 GPU layers
+and eight CPU threads, interleaved with four new HARP workers. All
+12 scopes stayed within their identical limits. Only the aligned
+nine forward clocks count. This is repeated development data, not a
+new fidelity sample or a server-throughput comparison.
+
+| Fresh engine | Median 9-forward sum (s) | Median / p95 decode (ms) | Guest B/request (mean) | Peak host (B) | Board (MiB) |
+|---|---:|---:|---:|---:|---:|
+| HARP early terminal | 13.510 | 1,328.28 / 1,735.21 | 23,234,347,008 | 1,486,090,240 | 2,538 |
+| Native Q4_K_M | **11.777** | **1,159.04 / 1,270.88** | 22,011,879,936 | 1,545,601,024 | 2,370 |
+
+**External fail**: HARP +14.71% in median elapsed time, 0/8 wins,
+p95 +36.54%. Both engines matched their *own* archived scores; this
+does not imply equal outputs across engines. Mean paired disadvantage
+was +152.75 ms prefill and +1,427.04 ms summed decode. HARP beat
+native at only 1/40 matched terminal-reading and 2/24 resident
+decode positions. No external superiority, new quality claim,
+Marian/Granite promotion or runtime-default change.
+
+The later single-core anonymous-RAM fixture on this WSL host showed
+strong allocator sensitivity. Parent pairs only: **24.84 ms default →
+226.47 ms fixed** (0 → 409,472 median minor faults); parents and
+terminals: **27.93 → 251.32 ms** (0 → 463,456). No measured guest
+reads or major faults. These are medians of the two process medians
+per condition, not model times or estimates to subtract from timings.
+
+**Registered follow-up, before running it:** isolate the allocator on
+the *unchanged* B full graph only. Same GPU, model, caps, block 0,
+warm row 4 and measured rows 40,41; four fresh processes in order
+default / fixed / fixed / default. Compare two paired repetitions,
+not four independent prompts. Keep exact original score/KV/I/O and
+resource gates per cell; accept directional sensitivity only if the
+fixed setting is slower on both inputs in *both* orderings. This
+is not a new B/E speed or native test. Do not promote E under the
+default allocator from this experiment.
+
 ## Replay
 
 Start from the [previous sealed environment](MISTRAL_TERMINAL_CHAIN.md#replay).

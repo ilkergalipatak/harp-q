@@ -66,7 +66,15 @@ early arm (zero in serial). Score/KV identity, read extents and H2D
 bytes were preserved. Two rejected prefill admissions are archived
 separately. Verification overlap is not user-visible speed: compare
 only the three fresh, uninstrumented arms under matched allocator and
-memory settings, not their profile traces.
+memory settings, not their profile traces. That comparison passed:
+14.753 → 13.617 s versus B (−7.70%, 8/8, p95 −10.44%) and −7.09%
+versus matched serial. E won all 40 terminal-reading positions against
+both HARP controls. Fresh native replication **failed**: HARP 13.510
+vs Q4_K_M 11.777 s, 0/8, p95 +36.54%. A synthetic host-copy loop
+was ~9× slower at the fixed allocator thresholds. Do not promote this
+configuration over the historical incumbent or open a cross-family
+panel. Isolate allocator cost on the unchanged graph, then require
+strict real default-allocator eligibility before a speed claim there.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
