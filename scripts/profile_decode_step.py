@@ -37,8 +37,14 @@ class Ledger:
         return wrapped
 
 
+def bind_fetch(stack, monitor, ledger):
+    # PhaseReader retained the bound method at construction; index reads use the instance.
+    wrapped=ledger.wrap("gate file read and copy",monitor.fetch)
+    stack.enter_context(patch.object(monitor,"fetch",wrapped))
+    stack.enter_context(patch.object(monitor.reader,"fetch",wrapped))
+
+
 def measure(step,pos,token,out):
-    import live_direct_bank as direct
     import run_protected_jit as gates
     import run_online_lease as graph
     g=step.__globals__
@@ -48,7 +54,6 @@ def measure(step,pos,token,out):
     phases=[
         (g["PaidMLP"],"forward","gate orchestration and energy"),
         (g["Purchase"],"record","layer witnesses"),
-        (direct.LiveDirect,"fetch","gate file read and copy"),
         (gates.Bank,"body","gate frame and wire checks"),
         (gates,"decode_parent","parent unpack"),
         (gates,"decode_mid","middle unpack"),
@@ -63,6 +68,7 @@ def measure(step,pos,token,out):
         (bank,"read","common file acquisition"),
         (graph.original.Vocab,"forward","embedding and output head")]
     with ExitStack() as stack:
+        bind_fetch(stack,captures["monitor"].cell_contents,t)
         for obj,name,label in phases:
             stack.enter_context(patch.object(obj,name,t.wrap(label,getattr(obj,name))))
         stack.enter_context(patch.dict(g,{"history":t.wrap("KV witness",g["history"])}))
@@ -70,7 +76,9 @@ def measure(step,pos,token,out):
         cpu=process_time_ns()
         top=prof.runcall(t.call,"other",step,pos,token)
         cpu=process_time_ns()-cpu
-    if t.children or min(t.exclusive.values())<0:
+    if (t.children or min(t.exclusive.values())<0 or t.count["gate file read and copy"]!=890
+            or t.count["parent unpack"]!=448 or t.count["middle unpack"]!=357
+            or t.count["gate upload"]!=889 or t.count["gate product dispatch or wait"]!=665):
         raise ValueError("broken exclusive timer stack")
     stats=pstats.Stats(prof).stats
     hottest=sorted(((v[2],v[3],v[1],Path(f).name,line,name) for (f,line,name),v in stats.items()),reverse=True)
