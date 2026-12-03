@@ -1,4 +1,4 @@
-"""Qualify the BF16 source trajectory on old inputs only. No G11 IDs or model scores."""
+"""BF16 MLP input capture; default CLI only replays the historical 32×64 witness."""
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -20,18 +20,31 @@ GPU = "GPU-ed8618eb-07d2-c13f-78c3-19648faf90b8"
 ACT = "f235e3419fcbac1da8f0a4113c232875a8ab4ca9a9d5f5e304c5e7c1e3fa7ca5"
 
 
-@torch.inference_mode()
-def replay(root):
-    source = root/"anchor-allocate.LRK8uR/assets"
+def historical(root):
     reg = root/"mistral-refinement-regret-v1"
     ref = reg/"pair-stripe.QIsoyn/act/result.json"
-    if sha256_file(ref) != ACT or os.environ.get("CUDA_VISIBLE_DEVICES") != GPU:
-        raise ValueError("incorrect source teacher or visible GPU")
+    if sha256_file(ref) != ACT:
+        raise ValueError("incorrect source teacher")
     receipt = json.loads(ref.read_bytes())
     data = (reg/"block-fit-inputs.i64").read_bytes()
-    if sha256(data).hexdigest() != receipt["inputs"] or sha256_file(source/"config.json") != receipt["config"]:
-        raise ValueError("different historical inputs or config")
-    ids = np.frombuffer(data, "<i8").reshape(32, 64).copy()
+    if sha256(data).hexdigest() != receipt["inputs"]:
+        raise ValueError("different historical inputs")
+    return receipt, np.frombuffer(data, "<i8").reshape(32, 64).copy()
+
+
+@torch.inference_mode()
+def capture(root, ids, out=None):
+    source = root/"anchor-allocate.LRK8uR/assets"
+    config_pin = "cf25cdf4719f181d1d1d371973285d9afe9afde0d0c6a6fd48de857555ce1e0d"
+    if (ids.dtype != np.dtype("<i8") or ids.shape not in ((16, 64), (32, 64))
+            or ids.min() < 0 or ids.max() >= 32000 or sha256_file(source/"config.json") != config_pin
+            or os.environ.get("CUDA_VISIBLE_DEVICES") != GPU):
+        raise ValueError("invalid capture inputs, config or visible GPU")
+    documents = len(ids)
+    # Documents do not attend to other batch elements. Preserve the old GPU math
+    # geometry using independent dummy contexts; neither save nor score those rows.
+    padded = np.zeros((32, 64), dtype="<i8")
+    padded[:documents] = ids
     cg = cgroup(4)
     verify_cuda_mask(GPU)
     idle = check_idle(GPU)
@@ -45,9 +58,9 @@ def replay(root):
             net = MistralModel(cfg)
         need = set(dict(net.named_parameters()))
         copied = set()
-        for name, (n, pin) in SHARDS.items():
+        for name, (shard_bytes, pin) in SHARDS.items():
             path = source/name
-            if path.stat().st_size != n or sha256_file(path) != pin:
+            if path.stat().st_size != shard_bytes or sha256_file(path) != pin:
                 raise ValueError("wrong BF16 shard")
             shard = stack.enter_context(safe_open(path, framework="pt", device="cpu"))
             for key in shard.keys():
@@ -73,19 +86,31 @@ def replay(root):
                 x, = inputs
                 if len(pins) != layer or x.shape != (32, 64, 4096) or x.dtype != torch.bfloat16:
                     raise ValueError("unexpected source-layer invocation")
-                pins.append(sha256(x.contiguous().view(torch.uint8).cpu().numpy().tobytes()).hexdigest())
+                data = x[:documents].contiguous().view(torch.uint8).cpu().numpy().tobytes()
+                if len(data) != documents*64*4096*2:
+                    raise ValueError("unexpected BF16 prefix length")
+                if out is not None:
+                    with (out / f"{layer:02}.bf16").open("xb") as f:
+                        f.write(data)
+                pins.append(sha256(data).hexdigest())
             return record
         for i, block in enumerate(net.layers):
             stack.callback(block.mlp.register_forward_pre_hook(hook(i)).remove)
-        net(input_ids=torch.from_numpy(ids).cuda(), use_cache=False)
-    if len(pins) != 32 or len(receipt["acts"]) != 32:
+        net(input_ids=torch.from_numpy(padded).cuda(), use_cache=False)
+    if len(pins) != 32:
         raise ValueError("incomplete capture evidence")
-    matches = [a == b for a, b in zip(pins, receipt["acts"], strict=True)]
-    return dict(old=ACT, inputs=receipt["inputs"], shards=SHARDS, captures=pins, matches=matches,
-                passed=all(matches), host_peak=int((cg/"memory.peak").read_text()),
+    return dict(shards=SHARDS, captures=pins, host_peak=int((cg/"memory.peak").read_text()),
                 gpu_peak=torch.cuda.max_memory_reserved(), gpu=GPU, idle=idle,
-                torch=str(torch.__version__), cuda=torch.version.cuda, config=receipt["config"],
-                scope=cg.name, shape=[32, 64, 4096], scored=False, fresh_documents_accessed=0)
+                torch=str(torch.__version__), cuda=torch.version.cuda, config=config_pin,
+                scope=cg.name, shape=[documents, 64, 4096], scored=False)
+
+
+def replay(root):
+    receipt, ids = historical(root)
+    result = capture(root, ids)
+    matches = [a == b for a, b in zip(result["captures"], receipt["acts"], strict=True)]
+    return dict(result, old=ACT, inputs=receipt["inputs"], matches=matches,
+                passed=all(matches), fresh_documents_accessed=0)
 
 
 if __name__ == "__main__":
