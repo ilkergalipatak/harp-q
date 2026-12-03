@@ -13,10 +13,10 @@ class Stamp:
 
 
 class Ticket:
-    def __init__(self,submit,read,early):
+    def __init__(self,submit,read,early,*,storage=None):
         self.submit,self.read,self.early=submit,read,early
         self.key=self.future=self.body=None
-        self.last=-1;self.failed=False
+        self.last=-1;self.failed=False;self.storage=storage
 
     def idle(self):
         if self.failed or self.key is not None:raise ValueError('terminal slot unavailable')
@@ -37,7 +37,10 @@ class Ticket:
             if self.future is None:self.future=self.submit(self.read,k)
             try:echo,body=self.future.result()
             finally:self.future=None
-            if echo!=k or type(body)!=bytearray or len(body)!=k.size:
+            valid=(type(body)==bytearray if self.storage is None else
+                   isinstance(body,memoryview) and body.obj is self.storage and body.readonly
+                   and body.c_contiguous and body.itemsize==1 and len(self.storage)==k.size)
+            if echo!=k or not valid or len(body)!=k.size:
                 raise ValueError('unverified terminal payload or identity')
             self.body=body;return body
         except BaseException:
@@ -46,13 +49,22 @@ class Ticket:
     def release(self,k):
         if self.failed or self.key!=k or self.body is None:
             self.failed=True;raise ValueError('wrong terminal release')
+        if isinstance(self.body,memoryview):self.body.release()
         self.key=self.body=None
 
     def abort(self):
         self.failed=True
         try:
             if self.future is not None:self.future.result()
-        finally:self.key=self.body=self.future=None
+        finally:
+            if isinstance(self.body,memoryview):self.body.release()
+            self.key=self.body=self.future=None
+
+
+def read_lease(key,fd,buf,read,verify):
+    if len(buf)!=key.size or read(fd,[buf],key.off)!=key.size:raise OSError('short terminal extent')
+    verify(buf,key.row)
+    return key,memoryview(buf).toreadonly()
 
 
 def group_seals(mid,tail,row):

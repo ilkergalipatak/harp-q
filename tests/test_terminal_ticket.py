@@ -4,6 +4,31 @@ import unittest
 
 
 class TerminalTicketTest(unittest.TestCase):
+    def test_every_lane_must_name_the_admitted_middle_digest(self):
+        from harpq.terminal_ticket import group_seals
+        base=b'a'*32;middle=b'b'*32;tail=b'c'*32
+        mi=(bytes(8)+base+middle+base)*3584;ti=(bytes(4)+tail+middle)*3584
+        self.assertEqual(group_seals(mi,ti,8),(base+middle+tail)*8)
+        bad=bytearray(ti);bad[15*68+36]^=1
+        with self.assertRaises(ValueError):group_seals(mi,bytes(bad),8)
+
+    def test_authenticate_original_terminal_scratch_and_hold_it_until_fence(self):
+        from harpq.terminal_ticket import Stamp,Ticket,read_lease
+        k=Stamp(1,0,0,0,983040,b's'*768);buf=bytearray(k.size);calls=[]
+        def proof(v,row):self.assertIs(v,buf);calls.append(row)
+        def exact(fd,bufs,off):self.assertIs(bufs[0],buf);return len(buf)
+        with ThreadPoolExecutor(1) as pool:
+            q=Ticket(pool.submit,lambda key:read_lease(key,2,buf,exact,proof),True,storage=buf)
+            q.open(k);body=q.join(k)
+            self.assertIs(body.obj,buf);self.assertTrue(body.readonly);self.assertEqual(calls,[0])
+            q.release(k)
+            with self.assertRaises(ValueError):body.tobytes()
+            for fn in (lambda key:(key,memoryview(bytearray(key.size))),
+                       lambda key:read_lease(key,2,buf,lambda *args:0,proof)):
+                bad=Ticket(pool.submit,fn,False,storage=buf);bad.open(k)
+                with self.assertRaises((ValueError,OSError)):bad.join(k)
+                bad.abort()
+
     def test_only_one_verified_terminal_may_cross_parent_preparation(self):
         from harpq.terminal_ticket import Ticket, Stamp
         for early in (False,True):

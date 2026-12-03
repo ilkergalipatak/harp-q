@@ -54,6 +54,15 @@ class ExternalJoinTest(unittest.TestCase):
                 with patch.dict(sys.modules,audit_down_loan=SimpleNamespace(clock=None,cell=proof_cell)):
                     self.assertTrue(a(root,ext,fr,loan=True)['comparison']['pass'])
                     with self.assertRaises(ValueError):a(root,ext,fr,middle=True,loan=True)
+                with patch.dict(sys.modules,audit_rolling_ticket=SimpleNamespace(clock=None,cell=proof_cell)):
+                    with self.assertRaises(ValueError):a(root,ext,fr,wave=True,loan=True)
+                    with self.assertRaises(FileNotFoundError):a(root,ext,fr,wave=True)
+                    for name in a.__globals__['ORDER']:
+                        p=ext/name;p.mkdir(parents=True)
+                        (p/'allocator.json').write_text(json.dumps({'MALLOC_MMAP_THRESHOLD_':'131072','MALLOC_TRIM_THRESHOLD_':'131072'}))
+                    self.assertTrue(a(root,ext,fr,wave=True)['comparison']['pass'])
+                    (ext/'q47/allocator.json').write_text('{}')
+                    with self.assertRaises(AssertionError):a(root,ext,fr,wave=True)
                 setup(True)
             over=True
             self.assertFalse(a(root,ext,fr)['comparison']['pass'])
