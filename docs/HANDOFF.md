@@ -1,7 +1,28 @@
 # HARP-Q handoff
 
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [terminal residual physical path on full Mistral](MISTRAL_TERMINAL_CHAIN.md).
+Latest: [same-layer rolling terminal ticket on full Mistral](MISTRAL_ROLLING_TICKET.md).
+GPU 0 returned; no new model or shard. Two initial witnesses refused
+unattributed guest IO. Real corruption/stale/short/scratch checks and
+the amended S/E physical pair passed. Fresh internal B/S/E medians
+14.753 / 14.657 / 13.617 s, 8/8 vs each; p95 −10.44% / −8.60%,
+identical scores, KV and 23,234,347,008 guest B/request. E won 40/40
+terminal-reading decode positions vs each control, not cache hits in
+general. B is slower here than in the previous study: both allocator
+knobs were fixed for every new process, so no absolute-best claim.
+Private leaf under the preceding TP: `wave.osRfZh/lease.wmBcwb/trim.BEnGZJ/edge.gvTKf6`.
+Fresh external Q4_K_M **won 8/8**: 11.777 vs HARP 13.510 s;
+HARP p95 +36.54%. Keep this as a scheduling result, not a new
+deployment default. The post-run CPU-only copy fixture found ~9×
+wall time at the fixed glibc thresholds. The internal, external and
+CPU reports replay exactly. Follow-up `allocator-graph/` isolates
+the thresholds on the original B graph only: 12.113 s default vs
+14.697 s fixed, +21.33%; slower for both histories in both orders.
+Final GPU 0 sample 0 MiB / 0%. Keep default B; next physically
+qualify parent staging and ticket E at the default allocator before
+more timing or cross-family claims. Never reopen a completed cell.
+
+Prior: [terminal residual physical path on full Mistral](MISTRAL_TERMINAL_CHAIN.md).
 Rejected the first trace on one late down-copy end stamp. Independent
 readback witness passed all 8,064 group chains, exact scores/KV, reads
 and H2D. Terminal preadv/proof cost ~110/67 ms on ordinary misses;

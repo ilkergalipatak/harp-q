@@ -180,6 +180,35 @@ fixed setting is slower on both inputs in *both* orderings. This
 is not a new B/E speed or native test. Do not promote E under the
 default allocator from this experiment.
 
+**Control outcome:** all four fresh full-model B workers passed.
+
+| Ordered process | History 40 (s) | History 41 (s) |
+|---|---:|---:|
+| 1. Default | 12.163 | 12.075 |
+| 2. Fixed | 14.696 | 14.699 |
+| 3. Fixed | 14.615 | 14.737 |
+| 4. Default | 12.053 | 12.152 |
+
+Fixed minus default was +2.533 / +2.624 s in the first ordering
+and +2.562 / +2.585 s in the reversed ordering. Descriptive median
+over the four observations at each setting: **12.113 vs 14.697 s,
++21.33%**. These are *two* distinct histories. All four workers
+had identical full scores/KV, exact guest bills and 2,538 MiB board
+peak, with zero host high/max events. Under these tested conditions
+the allocator settings themselves slowed the unchanged full graph.
+This is not proof that parent copies explain the *entire* delta or
+that early tickets would be competitive with Q4 under the default.
+
+**Deployment decision:** retain the original default-allocator
+down-loan path as the baseline. Retain the early-ticket mechanism
+as a qualified experimental arm, not the recommended configuration.
+Next establish a default-allocator E path without weakening measured
+guest-I/O equality or DMA lifetime evidence: instrument parent-copy
+cost and slot reuse, and, if material, remove temporary allocations
+using bounded owned staging with a transfer-completion fence before
+reuse. Require a new physical witness and matched default B/S/E;
+only then reopen Q4. No promotion to new Marian/Granite panels yet.
+
 ## Replay
 
 Start from the [previous sealed environment](MISTRAL_TERMINAL_CHAIN.md#replay).
@@ -208,3 +237,17 @@ eight fresh native Q4 histories with four fresh HARP processes,
 checks each native cold-file state and pins the same process
 allocator settings on both sides. Conditional code is not evidence
 that the external experiment was run.
+
+Results in this study were replayed byte-for-byte, including the
+external panel, its phase split, the rejected admissions, the
+allocator graph and the anonymous-copy report. [Main study hashes](evidence/mistral-rolling-ticket.sha256)
+are relative to `wave.osRfZh`; [control hashes](evidence/mistral-rolling-allocator.sha256)
+are relative to `lease.wmBcwb/trim.BEnGZJ/edge.gvTKf6/allocator-graph`
+below it. Use `bash replay_rolling_ticket.sh` from the accepted
+environment, then from the diagnostic child run
+`"$py" probe_wave_graph_allocator.py audit | cmp result.json -`.
+No weights, raw scores or large traces were added to the repository.
+Final sample: GPU 0 idle, 0 MiB. Mac `make check demo` with CUDA OFF:
+1,906 Python tests discovered, 38 explicit skips; 15 native cases ran,
+20 platform cases skipped. Eight targeted tests passed on WSL. No
+Mac timings enter these measurements.

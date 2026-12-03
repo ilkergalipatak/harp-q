@@ -75,6 +75,12 @@ was ~9× slower at the fixed allocator thresholds. Do not promote this
 configuration over the historical incumbent or open a cross-family
 panel. Isolate allocator cost on the unchanged graph, then require
 strict real default-allocator eligibility before a speed claim there.
+The reversed-order full-graph check now demonstrates the sensitivity:
+two histories run twice, unchanged B at 12.113 s default vs 14.697 s
+fixed (+21.33%, +2.53–2.62 s on all four paired observations). Keep
+the original default-allocator down-loan baseline. Next price parent
+staging and certify a default-allocator rolling path; do not subtract
+this penalty from E or infer an unmeasured native win.
 
 The [eight-prompt Mistral admission](MISTRAL_MC1_STATIC_CONTROL.md#completed-eight-prompt-qualification)
 separates generated output agreement from faithful online packet selection.
