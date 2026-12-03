@@ -48,6 +48,22 @@ at acceptable external quality. Count the whole-model cost, expose the
 same precision options to static baselines, and keep any development
 quality screen separate from an independent publication panel.
 
+[Physical middle-packet demand](MISTRAL_MIDDLE_DEMAND.md) verified that
+exactly 224 of 448 optional ranges were read on demand in one real
+width-one GPU projection replay. A seven-per-layer paid-energy selector
+won a restricted local comparison, but [equal-budget placement across
+layers](MISTRAL_MIDDLE_RATE_CONTROL.md) gave **17.7× less local error**
+with a fixed table. [Full 32-layer language evaluation](MISTRAL_MIDDLE_LANGUAGE.md)
+then improved the old 19.58173 PPL to 19.34754 / 19.30601 on 576 targets;
+external Q4_K_M was 19.28420. Neither candidate passes the prespecified
+upper +1% external margin. The better 217-group table is also executable
+with the HARP source: at the same precision and gate/up bank disk cap its
+whole-model byte bill is 5.37% smaller than the enumerated flat whole-record
+alternatives; with room for duplicate versions the read gap is only 0.083%.
+Next physically verify the compressed equal-disk trace on that table and
+diagnose the hybrid endpoint's remaining quality gap. No new speed claim,
+publication panel, architecture confirmation or model download yet.
+
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
 unchanged weights, storage traffic and memory limits. Native llama.cpp
