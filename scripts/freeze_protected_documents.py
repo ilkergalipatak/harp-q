@@ -24,12 +24,14 @@ SCREEN_DIR = ("qlayer.cxf0UF/down-cell-dev-v1/static-mc1-v1/external-v1/physical
               "quarters-v1/deployment32-v1/gate-scale-v1/document-reserve-v1")
 
 
-def run(w, validation, out, previous_panel=None, rule_pin=None):
+def run(w, validation, out, previous_panel=None, rule_pin=None, second_panel=None):
     w = w.resolve(strict=True)
     if (validation is None) != (out is None):
         raise ValueError("final mode requires the old validation file and a fresh output directory")
     if (previous_panel is None) != (rule_pin is None) or (previous_panel is not None and out is None):
         raise ValueError("follow-up requires previous seal, frozen rule and a fresh destination")
+    if second_panel is not None and previous_panel is None:
+        raise ValueError("third cohort requires both earlier seals")
     if out is not None:
         if out.exists():
             raise FileExistsError(out)
@@ -73,6 +75,13 @@ def run(w, validation, out, previous_panel=None, rule_pin=None):
         previous_pin = "c18190a05f9817fb5f8f0214183fca9a314f212ed141fcb648befc785addcc4b"
         old = json.loads(checked(previous_panel/"seal.json", previous_pin))
         chosen = following_articles(TRAIN, candidates, old["rows"], old["prefix_sha256"])
+        if second_panel is not None:
+            from hybrid_language import next_panel
+            second_pin = "08f28c52e136c35b1d2d37de0644694de2e606792e36485dedc85a34d742c0c6"
+            second = json.loads(checked(second_panel/"seal.json", second_pin))
+            if second["previous_panel"] != previous_pin or second["rows"] != chosen:
+                raise ValueError("second cohort is not the registered follow-up")
+            chosen = next_panel(TRAIN, candidates, [(v["rows"], v["prefix_sha256"]) for v in (old, second)])
     streams = {"wiki_test": enc("\n\n".join(wiki(root/"input-recovery.Jcxe4w/test.parquet", TEST))),
                "play": enc(checked(root/"anchor-allocate.LRK8uR/shakespeare.txt", PLAY).decode("utf-8"))}
     if validation is not None:
@@ -112,6 +121,9 @@ def run(w, validation, out, previous_panel=None, rule_pin=None):
     if previous_panel is not None:
         result.update(previous_panel=previous_pin, rule_sha256=rule_pin,
                       available_after_previous=len(candidates)-len(old["rows"]))
+        if second_panel is not None:
+            result["second_panel"] = second_pin
+            result["available_after_previous"] -= len(second["rows"])
     result.update(admitted=True, rows=chosen, doc_ends=[heads[i+1] if i+1<len(heads) else len(rows)
                   for i in map(ordinals.get, chosen)], prefix_sha256=[pins[r] for r in chosen],
                   ids_sha256=sha256((out/"ids.npy").read_bytes()).hexdigest())
@@ -126,7 +138,8 @@ if __name__ == "__main__":
     parser.add_argument("--validation", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--previous-panel", type=Path)
+    parser.add_argument("--second-panel", type=Path)
     parser.add_argument("--rule-pin")
     args = parser.parse_args()
-    print(json.dumps(run(args.work, args.validation, args.out, args.previous_panel, args.rule_pin),
+    print(json.dumps(run(args.work, args.validation, args.out, args.previous_panel, args.rule_pin, args.second_panel),
                      sort_keys=True, allow_nan=False))
