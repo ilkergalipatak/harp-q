@@ -47,6 +47,16 @@ def ranked_articles(source_sha, first64_by_row, count=16):
     return picked
 
 
+def following_articles(source, pins, previous, prior_hashes):
+    n = len(previous)
+    if ranked_articles(source, pins, n) != previous or [pins[r] for r in previous] != prior_hashes:
+        raise ValueError("prior cohort is not the authenticated earlier draw")
+    selected = ranked_articles(source, {r: h for r, h in pins.items() if r not in previous}, n)
+    if set(prior_hashes).intersection(pins[r] for r in selected):
+        raise ValueError("same content as prior cohort; no redraw")
+    return selected
+
+
 def sealed_ids(seal, seal_pin, body, expected):
     """Only consume a complete panel, authenticated by the independent draw receipt."""
     if sha256(seal).hexdigest() != seal_pin:

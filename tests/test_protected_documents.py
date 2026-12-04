@@ -8,6 +8,19 @@ from harpq.protected_documents import excluded_articles, ranked_articles, window
 
 
 class ProtectedDocumentsTest(unittest.TestCase):
+    def test_next_cohort_replays_prior_draw_and_never_substitutes_a_duplicate(self):
+        from harpq.protected_documents import following_articles
+        source = "a"*64
+        pins = {r: sha256(str(r).encode()).hexdigest() for r in range(8)}
+        ordered = ranked_articles(source, pins, 8)
+        prior, following = ordered[:2], ordered[2:4]
+        self.assertEqual(following_articles(source, pins, prior, [pins[r] for r in prior]), following)
+        with self.assertRaises(ValueError):
+            following_articles(source, pins, prior[::-1], [pins[r] for r in prior])
+        pins[following[0]] = pins[prior[0]]
+        with self.assertRaises(ValueError):
+            following_articles(source, pins, prior, [pins[r] for r in prior])
+
     def test_capture_rejects_partial_or_mixed_panel_before_using_model(self):
         ids = np.arange(1024, dtype="<i8").reshape(16, 64)
         raw = BytesIO()

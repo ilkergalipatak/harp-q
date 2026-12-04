@@ -25,8 +25,8 @@ def run(args):
         ids = sealed_ids((args.panel/"seal.json").read_bytes(), args.seal_pin,
                          (args.panel/"ids.npy").read_bytes(), expected)
     args.out.mkdir(mode=0o700)
-    with gpu_lock(GPU):
-        rec = capture(args.root, ids, args.out)
+    with gpu_lock(args.gpu):
+        rec = capture(args.root, ids, args.out, gpu=args.gpu)
     rec.update(acts=rec.pop("captures"), panel_seal=args.seal_pin, admitted=not rehearsal,
                rehearsal=rehearsal, input_sha=sha256(ids.tobytes()).hexdigest(),
                batch_rows=32, real_documents=16)
@@ -54,4 +54,5 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--panel", type=Path)
     parser.add_argument("--seal-pin")
+    parser.add_argument("--gpu", default=GPU)
     run(parser.parse_args())

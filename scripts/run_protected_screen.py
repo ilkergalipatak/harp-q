@@ -30,7 +30,7 @@ def array(folder, name, pin, shape):
 
 def run(args):
     archive, out = args.archive.resolve(strict=True), args.out.resolve(strict=True)
-    if archive == out or os.environ.get("CUDA_VISIBLE_DEVICES") != GPU:
+    if archive == out or os.environ.get("CUDA_VISIBLE_DEVICES") != args.gpu:
         raise ValueError("wrong work area or GPU")
     fit = json.loads(pinned(args.fit / "fit.json", FIT))
     gain, mean, fixed, price = [array(args.fit, k, fit["arrays"][k], (32, 14))
@@ -38,7 +38,7 @@ def run(args):
     rehearsal = args.capture_pin == ACT
     cap = json.loads(pinned(args.capture / ("result.json" if rehearsal else "capture.json"), args.capture_pin))
     if not rehearsal and (cap["panel_seal"] != args.seal or not cap["admitted"]
-                          or cap["shape"] != [16, 64, 4096] or cap["gpu"] != GPU
+                          or cap["shape"] != [16, 64, 4096] or cap["gpu"] != args.gpu
                           or args.seal is None or len(cap["acts"]) != 32):
         raise ValueError("no independently sealed fresh capture")
     if rehearsal and args.seal is not None:
@@ -78,8 +78,8 @@ def run(args):
         write_json(out / "audit.json", audit)
         return
     cg = cgroup(4)
-    idle = check_idle(GPU)
-    verify_cuda_mask(GPU)
+    idle = check_idle(args.gpu)
+    verify_cuda_mask(args.gpu)
     torch.cuda.set_per_process_memory_fraction((8 << 30) / torch.cuda.get_device_properties(0).total_memory)
     torch.use_deterministic_algorithms(True)
     torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
@@ -134,7 +134,7 @@ def run(args):
               range((2 if k//14 % 2 else 3) if oracle else (1 if k//14 % 2 else 2))]
     if store.log != wanted or not np.isfinite(values).all() or (values < 0).any():
         raise ValueError("incomplete measurement or unexpected packet access")
-    rec = dict(bind, gpu=GPU, idle=idle, cuda=torch.version.cuda, torch=str(torch.__version__),
+    rec = dict(bind, gpu=args.gpu, idle=idle, cuda=torch.version.cuda, torch=str(torch.__version__),
                scope=cg.name, gemm_rows=2048, real_rows=1024, padding="zero",
                stage_reads=[sum(s == i for _, s, _ in wanted) for i in range(3)],
                bank_bytes=sum(n for _, _, n in wanted), catalog=CAT, census=CENSUS,
@@ -157,10 +157,11 @@ if __name__ == "__main__":
     for arg in ("archive", "fit", "out", "capture"):
         ap.add_argument("--" + arg, type=Path, required=True)
     ap.add_argument("--capture-pin", required=True)
+    ap.add_argument("--gpu", default=GPU)
     for arg in ("seal", "policy-pin", "error-pin"):
         ap.add_argument("--" + arg)
     args = ap.parse_args()
     if not __debug__:
         raise RuntimeError("packet decoder checks are required")
-    with gpu_lock(GPU), torch.inference_mode():
+    with gpu_lock(args.gpu), torch.inference_mode():
         run(args)

@@ -24,10 +24,12 @@ SCREEN_DIR = ("qlayer.cxf0UF/down-cell-dev-v1/static-mc1-v1/external-v1/physical
               "quarters-v1/deployment32-v1/gate-scale-v1/document-reserve-v1")
 
 
-def run(w, validation, out):
+def run(w, validation, out, previous_panel=None, rule_pin=None):
     w = w.resolve(strict=True)
     if (validation is None) != (out is None):
         raise ValueError("final mode requires the old validation file and a fresh output directory")
+    if (previous_panel is None) != (rule_pin is None) or (previous_panel is not None and out is None):
+        raise ValueError("follow-up requires previous seal, frozen rule and a fresh destination")
     if out is not None:
         if out.exists():
             raise FileExistsError(out)
@@ -60,7 +62,17 @@ def run(w, validation, out):
         if len(prefix) == 64:
             by_row[start] = prefix
     pins = {r: sha256(ids.tobytes()).hexdigest() for r, ids in by_row.items()}
-    chosen = ranked_articles(TRAIN, {r: pins[r] for r in eligible if r in pins})
+    candidates = {r: pins[r] for r in eligible if r in pins}
+    if previous_panel is None:
+        chosen = ranked_articles(TRAIN, candidates)
+    else:
+        from protected_documents import following_articles
+        import re
+        if not re.fullmatch("[0-9a-f]{64}", rule_pin):
+            raise ValueError("invalid frozen rule identity")
+        previous_pin = "c18190a05f9817fb5f8f0214183fca9a314f212ed141fcb648befc785addcc4b"
+        old = json.loads(checked(previous_panel/"seal.json", previous_pin))
+        chosen = following_articles(TRAIN, candidates, old["rows"], old["prefix_sha256"])
     streams = {"wiki_test": enc("\n\n".join(wiki(root/"input-recovery.Jcxe4w/test.parquet", TEST))),
                "play": enc(checked(root/"anchor-allocate.LRK8uR/shakespeare.txt", PLAY).decode("utf-8"))}
     if validation is not None:
@@ -97,6 +109,9 @@ def run(w, validation, out):
     with (out/"ids.npy").open("xb") as f:
         np.save(f, ids, allow_pickle=False)
     result["comparison_inputs"]["wiki_validation"] = VALID
+    if previous_panel is not None:
+        result.update(previous_panel=previous_pin, rule_sha256=rule_pin,
+                      available_after_previous=len(candidates)-len(old["rows"]))
     result.update(admitted=True, rows=chosen, doc_ends=[heads[i+1] if i+1<len(heads) else len(rows)
                   for i in map(ordinals.get, chosen)], prefix_sha256=[pins[r] for r in chosen],
                   ids_sha256=sha256((out/"ids.npy").read_bytes()).hexdigest())
@@ -110,5 +125,8 @@ if __name__ == "__main__":
     parser.add_argument("work", type=Path)
     parser.add_argument("--validation", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--previous-panel", type=Path)
+    parser.add_argument("--rule-pin")
     args = parser.parse_args()
-    print(json.dumps(run(args.work, args.validation, args.out), sort_keys=True, allow_nan=False))
+    print(json.dumps(run(args.work, args.validation, args.out, args.previous_panel, args.rule_pin),
+                     sort_keys=True, allow_nan=False))

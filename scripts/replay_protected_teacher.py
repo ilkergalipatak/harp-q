@@ -33,12 +33,12 @@ def historical(root):
 
 
 @torch.inference_mode()
-def capture(root, ids, out=None):
+def capture(root, ids, out=None, gpu=GPU):
     source = root/"anchor-allocate.LRK8uR/assets"
     config_pin = "cf25cdf4719f181d1d1d371973285d9afe9afde0d0c6a6fd48de857555ce1e0d"
     if (ids.dtype != np.dtype("<i8") or ids.shape not in ((16, 64), (32, 64))
             or ids.min() < 0 or ids.max() >= 32000 or sha256_file(source/"config.json") != config_pin
-            or os.environ.get("CUDA_VISIBLE_DEVICES") != GPU):
+            or os.environ.get("CUDA_VISIBLE_DEVICES") != gpu):
         raise ValueError("invalid capture inputs, config or visible GPU")
     documents = len(ids)
     # Documents do not attend to other batch elements. Preserve the old GPU math
@@ -46,8 +46,8 @@ def capture(root, ids, out=None):
     padded = np.zeros((32, 64), dtype="<i8")
     padded[:documents] = ids
     cg = cgroup(4)
-    verify_cuda_mask(GPU)
-    idle = check_idle(GPU)
+    verify_cuda_mask(gpu)
+    idle = check_idle(gpu)
     torch.cuda.set_per_process_memory_fraction((18<<30)/torch.cuda.get_device_properties(0).total_memory)
     torch.use_deterministic_algorithms(True)
     torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
@@ -100,7 +100,7 @@ def capture(root, ids, out=None):
     if len(pins) != 32:
         raise ValueError("incomplete capture evidence")
     return dict(shards=SHARDS, captures=pins, host_peak=int((cg/"memory.peak").read_text()),
-                gpu_peak=torch.cuda.max_memory_reserved(), gpu=GPU, idle=idle,
+                gpu_peak=torch.cuda.max_memory_reserved(), gpu=gpu, idle=idle,
                 torch=str(torch.__version__), cuda=torch.version.cuda, config=config_pin,
                 scope=cg.name, shape=[documents, 64, 4096], scored=False)
 
