@@ -1,7 +1,131 @@
 # HARP-Q handoff
 
+**2026-12-08 / G57–G58 — complete (Second Live RTX 4090 Architecture: Full 24-Layer Granite-3.1 MoE `1,536` Experts `HQSP0001` `O_DIRECT` + `sm_89` CUDA + Mistral `q4_equal_down_vk` Ablation):** [Granite MoE Live CUDA & G57 Result](GRANITE_MOE_LIVE_CUDA_RESULT.md).
+- **G57:** Evaluated uniform `q4_equal_down_vk` (`32 down + 32 v + 32 k = 96 p3`, `4.138 GB` = `-1.13%` vs `Q4_K_M`) across all 3 sealed Mistral-7B panels (`G42 9.0063 / -0.25%`, `WikiTest 7.1084 / +0.91%`, `WikiVal 5.6780 / +1.51%`), confirming `q4_equal_attn` (`4.172 GB`, `-0.32%`: `8.9964 / 7.1041 / 5.6516`) as the strictly-smaller equal-byte winner.
+- **G58:** Proved a **second live architecture** end-to-end on real RTX 4090 `sm_89` silicon from ONE aligned `HQSP0001` pack (`granite-moe.hqsp/`, built in `2.37s`; `p2 = 635.4 MB / -73.6%`, `p3 = 943.7 MB / -60.8%` vs BF16; `peak VRAM = 1.57 GB` for all 3 stages together):
+  - All `4,608/4,608` real Linux `O_DIRECT` reads verified across `1,536` individual experts (`p1 → p2 → half-p3 → full-p3`, zero re-read): `pos>=1 PPL` dropped `163.37 → 11.8435` (`95.57%` top-8 router, G41 Δ `6.94e-4`) `→ 11.2026` (`69.0%` of `p2→p3` gain for only `+154 MB` half upgrade, `98.02%` router) `→ 10.9151` (**`+0.001%` vs BF16 `10.9150`!**, `98.61%` top-8 router, G41 Δ `1.69e-3`).
+  - Single-expert (`1/1,536`) 1-bit tamper caught by `O_DIRECT` SSE4.2 CRC32C with graceful fallback (`pos>=1 PPL = 10.9099`, zero crash). Live 64-token autoregressive MoE generation verified exact `25.0%` (`8/32`) sparse expert execution and KV-preserving `p2 → p3` switching.
+- **Only remaining milestone:** Official exclusive-GPU ABBA timing vs `llama.cpp Q4_K_M` once an RTX 4090 is exclusively idle (`<= 768 MiB`, `0%` util).
+
+**2026-12-08 / G54–G56 — complete (FP16 Fused `QKV`/`Gate+Up+SiLU` `sm_89` Kernels, Sub-6 GB CUDA Graph Decode & Untouched WikiText-2 TEST `16,352` Targets):** [FP16 Fused & WikiTest Result](MISTRAL_FP16_FUSED_WIKITEST_RESULT.md).
+- **G54:** Added native FP16 I/O + FP32-accumulate `LaunchRht128InputBatchF16`, `LaunchSymmetricProgressiveGemvPreRotatedF16`, `LaunchSymmetricProgressiveFusedGateUpSiluF16`, and `LaunchSymmetricProgressiveFusedQkvF16` (supporting mixed `(2,2,3)` prefixes and eliminating 128 launches/token + intermediate `d_gate/d_up` VRAM). Compiled cleanly (`-Wall -Wextra`) and passed `33/33` RTX 4090 CUDA parity tests.
+- **G55:** Captured 5 FP16 Fused Static-KV CUDA Graphs (`p1, p2, q4tier, q4_equal_attn, p3`) in `0.32s` sharing ONE `HQSP0001` pack and ONE static FP16 KV cache: **peak VRAM dropped to `5.981 GB` (`-930 MB` vs G53; fits inside 8 GB GPUs)**, G42 32-doc parity `2.15e-3–2.29e-3` nat (`64/64` tokens matched FP32 on `p1/q4tier/p3`), and shared-GPU diagnostic decode (`exclusive_gpu_verified=false`) reached **`187.0` (`p1`), `156.5` (`p2`), `148.1` (`q4tier`), `141.3` (`q4_equal_attn`), `120.0` (`p3`, `672.8 GB/s` full-model), and `135.0` (`dynamic`) `tok/s`** (`2.57×–2.98×` faster than G50 eager).
+- **G56:** On **untouched official WikiText-2 TEST (`test.parquet`, `32 × 512 = 16,352` long-context targets, Mac `<1e-12` reconciled)** from ONE `HQSP0001` file: **`p3` (`5.347 GB`) strictly beat `GGUF Q4_K_M` (`7.0024` vs `7.0445`, `-0.60%`, 95% CI `[-0.0092, -0.0028]`, `23/32` wins, `+0.57%` from `BF16 6.9628`)**; **`q4_equal_attn` (`4.172 GB`, `-0.32%` smaller than `Q4_K_M`) held `< +1%` parity (`7.1041`, `+0.85%`)** and beat weight-only `q4_df_mse` (`7.1956`, `+2.14%`; auto-selected `128/128` attention matrices but split 16 MLP slots across `5 gate + 6 up + 5 down`) by `-1.27%` PPL.
+- **Only remaining milestone:** Official exclusive-GPU ABBA timing vs `llama.cpp Q4_K_M` once an RTX 4090 is exclusively idle (`<= 768 MiB`, `0%` util).
+
+**2026-12-08 / G51–G53 — complete (Vectorized `sm_89` CUDA + Full 7B `HQSP0001` `O_DIRECT` Streaming + Static-KV CUDA Graph + 512-Token Long-Context Proof):** [HQSP `O_DIRECT`, CUDA Graph & Long-Context Result](MISTRAL_HQSP_CUDAGRAPH_LONGCTX_RESULT.md).
+- **G51:** Upgraded `symmetric_progressive_gemv.cu` with 4-block coalesced `uint32_t` loads, exact fused integer nested mid-riser decode, and 8-lane `__shfl_sync` FP16 scale broadcast (`25/25` CUDA parity PASS; `14,336×4,096` shared-GPU latency cut `-24.1%` at `p2` to `30.48 us / 993.5 GB/s`, `-40.3%` at `p3` to `31.12 us`, `-53.1%` at `p4` to `33.85 us`; `8.69×–14.29×` vs legacy). Exported SSE4.2 `harpq_crc32c` (`7.88–8.21 GB/s`) + streaming `SymmetricPackWriter` + incremental `SymmetricPackReader.load_stage()` (`5/5` tests).
+- **G52:** Serialized ALL 224 Mistral-7B linear matrices (`6.98B` weights, `p1+p2+p3`) into ONE aligned `HQSP0001` pack on ext4 (`21.01s`; `q4tier = 3.852 GB` = `-7.95%` vs `Q4_K_M`, full `p1+p2+p3 = 5.346 GB` = `-46.05%` vs dual `Q4_K_M + Q6_K`). Verified `672/672` real Linux `O_DIRECT` zero-re-read incremental boots into RTX 4090 VRAM (`p1 1.855 GB → p2 +1.746 GB → q4tier +0.252 GB in 0.31s → p3 +1.494 GB`; exact `952.46 → 9.2976 → 9.0386 → 8.9737` PPL), full-7B 1-bit tamper catch + resilient fallback (`8.9723`), and 64-token KV-preserving mid-generation tier switching.
+- **G53:** Captured 4 static-KV CUDA Graphs (`p1/p2/q4tier/p3`) sharing ONE resident `HQSP0001` pack and ONE static KV cache (`0.75s` capture): **64/64 exact token match vs Eager on all 5 schedules** including live mid-sentence graph switching; shared-GPU diagnostic decode (`exclusive_gpu_verified=false`) reached **`177.5` (`p1`), `147.0` (`p2`), `140.1` (`q4tier`), `111.7` (`p3`), and `125.5` (`dynamic p2→q4t→p3`) `tok/s` (`1.81×–3.12×` vs eager)**. On **512-token long-context WikiText-2 (`16×512 = 8,176` targets, Mac `<1e-12` reconciled)** from the exact same single file: `p2 = 5.8172 (+4.00%)`, `q4tier = 5.7142 (+2.16%)`, equal-byte `q4_equal_attn` (`4.172 GB`, `-0.32%` vs `Q4_K_M`) `= 5.6516 (+1.04%; and beats Q4_K_M on 64-tok G42: 8.9964, -0.36%)`, and **`p3 = 5.5816` (beats `Q4_K_M 5.5935` by `-0.21%`, `11/16` wins, `+0.64%` from `BF16 5.5462`)**.
+- **Only remaining milestone:** Official exclusive-GPU ABBA timing vs `llama.cpp Q4_K_M` once an RTX 4090 is exclusively idle (`<= 768 MiB`, `0%` util).
+
+**2026-12-08 / G48–G50 — complete (CLI + `libharpq_sym_gemv.so` C ABI + Live Full-32-Layer Mistral-7B RTX 4090 Execution):** [Live CUDA Mistral Result](MISTRAL_LIVE_CUDA_RESULT.md).
+- **G48:** Added `harpq sym-pack`, `sym-inspect`, `sym-verify` CLI commands (`src/harpq/cli.py`, `tests/test_symmetric_cli.py` `5/5 OK`).
+- **G49–G50:** Built batch + pre-rotated `libharpq_sym_gemv.so` (`sm_89`, `nvcc 12.9.86 --cudart static`) sharing 1 RHT-128 launch across `q/k/v` and 1 across `gate/up` (`4,096 / 7,168` = `-42.9%` FWHT launches). Ran **ALL 32 layers (`224` matrices = `6.98B` weights) of Mistral-7B LIVE on RTX 4090 GPU 0** from one single `6.394 GB` resident VRAM pack (`6.45 GB` peak, `p1+p2+p3` together, zero FP32 weight materialization!):
+  - 32-doc WikiText-2 live RTX 4090 PPL matched G42 CPU FP32 to `0.000207 / 0.000362` nat (`p2=9.2976`, `q4tier=9.0386`); `p3` (`6.125 bpw`) reached `8.9737` (`-0.61%` vs `Q4_K_M`, `+0.56%` vs `BF16`, `pos>=1` `8.0198`); `p1` (`2.125 bpw`) executed cleanly without crash/NaN (`952.46` PPL, uniform 2-bit floor).
+  - Live 32-token KV-cache generation from the same resident pack produced **32/32 identical tokens** on `q4tier` (`57.6 tok/s`) and `p3` (`41.6 tok/s`, eager PyTorch shared-GPU diagnostic, `exclusive_gpu_verified=false`).
+  - Only remaining milestone: official exclusive-GPU ABBA timing vs `llama.cpp Q4_K_M` once an RTX 4090 is exclusively idle (`<= 768 MiB`, `0%` util).
+
+**2026-12-08 / G44–G47 — complete (HQSP0001 `O_DIRECT` pack, MarianMT Encoder-Decoder triad, CUDA `sm_89` benchmark):** [HQSP0001, Marian & CUDA Result](HQSP_MARIAN_CUDA_RESULT.md).
+- **G44–G45 (`HQSP0001` aligned pack + real Linux ext4 `O_DIRECT` + faults, ADR `D-062`):** `src/harpq/symmetric_pack.py` (`4/4` unit tests) verified on all 7 real Mistral-7B Layer-0 BF16 matrices (`218.1M` weights): `28/28` real `O_DIRECT` `preadv` reads bit-exact, `O_DIRECT -> C++17` parity `5.29e-7..1.22e-6`, aligned ext4 disk footprint **-7.655% smaller than `GGUF Q4_K_M`** even with 4096B padding + headers + index (`128.27 MB` vs `138.90 MB`), and `5/5` fault-injection tests passed (missing/corrupt optional refinement falls back cleanly to verified prefix; corrupt base always raises).
+- **G46 (Third architecture — MarianMT `opus-mt-en-de` Encoder-Decoder, ALL 96 linear layers, 128 WMT24++ en→de segments, Mac `< 1e-12` reconciled):** Completes the 3-family triad (Mistral-7B Dense + Granite-3.1 MoE + MarianMT Encoder-Decoder). At `4.125 bpw`, `sym_nest_rht_p2` reached highest 4-bit `chrF2` (`49.93`, `+0.25` vs `RTN4`, `+2.61` vs `legacy_p2`, `-2.01%` PPL vs `RTN4`); `sym_clip_rht_p2` achieved lowest 4-bit PPL (`5.7711`, `-3.46%` vs `RTN4`); progressive `p3` (`6.125 bpw`) hit `50.28` `chrF2` (`-0.16` vs FP32 `50.44`), `+0.50%` PPL, and `36.7%` exact FP32 translations.
+- **G47 (`native/benchmarks/symmetric_gemv_benchmark.cu`, `nvcc 12.9.86 -arch=sm_89`):** Built and verified on real RTX 4090. Shared-GPU diagnostic (`exclusive_gpu_verified=false`, NOT an exclusive throughput claim) on `14,336 x 4,096` including online `Rht128InputKernel`: `p1=21.23 us (734.7 GB/s)`, `p2=40.17 us (753.6 GB/s)`, `p3=52.09 us (863.2 GB/s)`, `p4=72.23 us (825.7 GB/s)` (`4.5x–15.0x` faster than legacy `LaunchProgressiveGemv`). Next step when an RTX 4090 is exclusively idle (`<= 768 MiB`, `0%` util): official ABBA GPU timing vs `llama.cpp Q4_K_M`.
+
+**2026-12-08 / G42–G43 — complete (ALL-224-linear Mistral-7B + Native C++17 & CUDA `sm_89` parity):** [All-224 Mistral & Native CUDA Result](MISTRAL_ALL224_SYMMETRIC_RESULT.md).
+- **G42 (Mistral-7B ALL 224 linear matrices = `6.98B` params, 96.4% of model; 32 untouched WikiText-2 validation docs, 2,016 targets, Mac `< 1e-12` reconciled):**
+  - Single unified data-free progressive `sym_nest_rht` format (`sym_nest_rht_q4tier`: `p2` `4.125 bpw` on 192 `Q4_K` matrices + `p3` `6.125 bpw` on 32 `Q6_K` `v_proj`/`down_proj` matrices = **`4.413 bpw`, `3,850.4 MB` = `-8.00%` / `-335 MB` smaller than `llama.cpp Q4_K_M`** `4.798 bpw`, `4,185.4 MB`) achieved statistical `Q4_K_M` parity (`all63 PPL 9.0386` vs `9.0286`, `+0.11%`, CI95 `[-0.0167, +0.0189]`, **`18/32` wins**; `pos>=1` `8.1175` vs `8.0334`, `+1.05%`, CI95 `[-0.0061, +0.0274]`, `16/32`).
+  - Uniform `p2` (`4.125 bpw`, `-14.02%` bytes) was `+2.98%` vs `Q4_K_M`, proving progressive `p3` refinement on the 32 sensitive matrices recovers `-2.79%` PPL for only `+251.7 MB`. Clipping (`sym_clip_rht_p2`, `+4.88%`) hurt `down_proj`/`v_proj` outliers, confirming unclipped `sym_nest_rht` as the all-linear winner.
+- **G43 (Native C++17 + CUDA `sm_89` online RHT-128 + fused `2+2+2+2` GEMV):**
+  - `native/src/symmetric_progressive.cpp` + `native/src/symmetric_progressive_gemv.cu` wired into `native/CMakeLists.txt` & `native/cuda/CMakeLists.txt`.
+  - Verified on Mac Clang (`native.symmetric_progressive` + `20/20` Python↔C++ parity), Linux `g++ 13.3` (`20/20` parity), and real RTX 4090 `sm_89` via `nvcc 12.9.86` (`harpq_symmetric_progressive_cuda_test`: `25/25` cases across `p0..p4`, `130x150` edge padding, `1024x4096` width, `< 1e-3` FP32 parity).
+  - **No dedicated-GPU throughput claim:** Shared RTX 4090 GPUs were held by Windows Ollama (`~15 GiB`); G43 GPU test was `< 10 MiB` correctness-only. Next step when an RTX 4090 is idle (`<= 768 MiB`, `0%` util): ABBA GPU GEMV + end-to-end decode timing vs `llama.cpp Q4_K_M`.
+
+**2026-12-08 / G41 — complete (Cross-architecture MoE: full 24-layer Granite-3.1-1B-A400M-Base, 1,536 experts):** [Granite MoE Result](GRANITE_SYMMETRIC_MOE_RESULT.md).
+32 WikiText-2 validation docs (2,016 targets, Mac `< 1e-12` reconciled). At `p2` (`4.125 bpw`, identical bytes to `RTN4`, `-18.9 MB` vs legacy HARP-Q): `sym_clip_rht_p2` beat every 4-bit baseline (`all63 PPL 13.3048`: `-18.31%` vs `legacy_p2`, `-4.93%` vs `RTN4` CI `< 0`, `-7.24%` vs `RTN4+RHT` CI `< 0`; `pos>=1 PPL 11.6099`; highest top-8 router overlap `95.90%`). Progressive `p2 -> p3` (`sym_nest_rht_p3`, `6.125 bpw`) reached `pos>=1 PPL 10.9183` vs BF16 `10.9150` (`+0.03%`, `98.62%` router overlap).
+
+**2026-12-08 / G40 — complete (CPU FP32 quality, full 32-layer Mistral-7B):** [Symmetric mid-riser 2+2+2+2 + RHT-128 full PPL](MISTRAL_SYMMETRIC_FULL_PPL_RESULT.md).
+Final 14 untouched blind WikiText articles (`seal 9b6db5af...`, 0 collisions across G30/G32/G33/G37) + 16 calibration docs (bit-exact `0.0` parity with G36), all 64 real BF16 `gate_proj + up_proj` matrices through full bit-packing/unpacking.
+- At `p2` (`4.125 bpw`, `1,937.8 MB` = **-8.33% / -176.2 MB smaller than native GGUF `Q4_K`** `4.500 bpw`, `2,113.9 MB`, while staying 100% progressive `2+2+2+2` and data-free): `sym_nest_rht_p2` and `sym_clip_rht_p2` beat `full_q4km` on blind14 (`PPL 10.1233 / 10.0942` vs `10.3464`, `-2.16% / -2.44%`, CI95 strictly `< 0`), sat within `+0.95% / +1.60%` on cal16 (`13.9612 / 14.0515` vs `13.8296`), and reached full `Q4_K` parity pooled across all 30 docs (`12.0165 / 12.0416` vs `Q4_K 12.0781`, `BF16 11.9751`; `-4.42% / -4.22%` vs `g03_fixed`).
+- Negative boundary: `sym_clip_rht_mix` (`3.125 bpw`, dropping 16 full layers directly to 2.125 bpw `p1`) degraded PPL `+10.49%` pooled vs `Q4_K`.
+- **No GPU latency claim:** All 4 RTX 4090 GPUs were held by an unrelated Windows `llama-server.exe` process; G35–G40 ran deterministic FP32 CPU on WSL2 (`16` threads, verified `< 4.1e-4` parity vs G34 GPU 0).
+- **Next Linux/NVIDIA step (when GPU 0 is free):** Implement fused CUDA RHT-128 + symmetric mid-riser `2+2+2+2` GEMV kernel (`sm_89`), format v3/opt-in pack wiring, and ABBA GPU throughput + end-to-end timing vs `llama.cpp Q4_K_M`.
+
+**2026-12-08 / G38–G39 — complete:** [12-matrix real Mistral-7B BF16 RHT-128 & symmetric mid-riser benchmark](MISTRAL_RHT128_SYMMETRIC_RESULT.md).
+12 full uncropped `14,336 x 4,096` BF16 matrices (`704.6M` weights) on held-out teacher activations (`x_eval=[1024:]`). RHT-128 won `12/12` on `harpq_plain` (`-10.7%` `p1`, `-9.8%` `p2`) and `RTN4` (`-6.6%`), exposing HARP-Q's legacy asymmetric `{-2,-1,0,+1}` alphabet (`1.434x` worse than `RTN4+RHT` at `p2`). Opt-in symmetric mid-riser `{-3,-1,+1,+3}` + RHT-128 (`src/harpq/symmetric_progressive.py`, data-free, `4.125 bpw` at `p2`) won `12/12` across every prefix: `-35.2%` at `p1`, `-48.1%` at `p2` vs legacy cal (`-30.1%` vs `RTN4`, `-25.2%` vs `RTN4+RHT`), and `-97.0%` (`33.6x` lower MSE) at `p4` (`8.125 bpw`, 1 FP16 scale).
+
+**2026-12-07–08 / G35–G37 — complete:** [G35 down_proj & gradient diagnostic](MISTRAL_DOWN_SWAP_RESULT.md) and [G36–G37 sensitivity allocation](MISTRAL_FISHER_ALLOCATION_RESULT.md).
+- G35 closed local forward-pass token-level swapping (`down_proj` & residual features AUROC `0.49–0.50` vs unknown future-target `grad_dot` AUROC `0.7826`, `r=+0.6819`) and discovered `1,000x–6,800x` early-layer gradient dominance over late layers.
+- G36 calibration screen (`opt_fisher` `-1.74%`, `opt_gnorm_down` `-1.55%` at `-98/-512 KiB`) promoted frozen masks (`rule SHA 7d4ce729...`) to G37's 32 blind documents (`seal 62f043d5...`, 2,016 targets). Primary preregistered all-target gate **NOT PASSED** (`-0.79% / -0.95%` PPL, CI95 `[-0.02261, +0.00632]` / `[-0.02485, +0.00526]` crossing 0, both halves negative); post-hoc `pos>=1` (1,984 contextual targets) showed strictly negative 95% CIs (`-1.47% / -1.56%`) because `pos==0` un-BOS'd cold start degraded even `full_q4km` by `+0.234` nats vs 2-bit. Remaining `+2.72%` gap to `Q4_K_M` motivated G38–G40.
+
+**2026-12-04 / G34 — complete:** [Old-calibration isolated odd swaps](MISTRAL_ODD_SWAP_RESULT.md).
+GPU 0, no G33 inputs. Across 73 legal within-layer pairs, 11,443 of 25,699
+locally improving swap/target observations worsened NLL; no pair reduced
+mean SSE. Keep the fixed baseline; no GPU job remains.
+
+**2026-12-04 / G33 — complete:** [Full Mistral hybrid language result](MISTRAL_HYBRID_LANGUAGE_RESULT.md).
+New, non-overlapping 16-document panel on GPU 0. Same per-position marginal bytes;
+PPL 9.724 fixed vs 9.849 hybrid. Keep fixed: paired ΔNLL +0.01281 nat/target,
+95% document bootstrap [+0.00499, +0.02080]. No rerun or tuning on this panel.
+No GPU job remains. Diagnose SSE vs final NLL only on old calibration material.
+
+**2026-12-04 / G32:** [Completed GPU 0 run and independently verified decision](MISTRAL_RESERVED_EXCHANGE_RUN.md). Do not restart or redraw. The reserved exchange selector failed both half-panel thresholds and worsened even layers. The hybrid control did better on local SSE; no language or runtime promotion is implied.
+
+**2026-12-03 decision / start here:** [G30 fresh Mistral result](MISTRAL_PROTECTED_FRESH.md), [journal](PROJE_GUNLUGU.md). The missing validation file below was recovered and SHA-verified. No collisions; 1,024 new positions scored on GPU 0. Both half-panel SSE gates passed, but even layers worsened 1.42%. Close this selector; do not promote it to a language run or Marian/Granite. The following entries describe earlier checkpoints.
+[G29 exact marginal budget](MISTRAL_PRICED_WIRE.md): 43.76 → 8.47 and 43.97 → 8.57 s/step, +5.32% total warm bytes, identical optional bytes and results. No active GPU job. Resume with G11 duplicate exclusion, not a new timing pilot: the pinned 657,209-byte validation file or permission for its exact recovery is needed.
+[Same-bit transport on full Mistral](MISTRAL_DECODE_CODEC.md): G26 attributed 86.29% of a verified scalar-reader decode step to unpacking. G27 passed both ABBA latency pairs against the native C++ LUT reader (43.80 → 4.09 and 43.90 → 4.00 s/step) at +5.42% warm file bytes and +6.60% logical gate/up bank size. The same G21 outputs and 2,015,363,072 B GPU reservation were independently verified. No blind quality, external speed, or cross-architecture claim. The G11 exclusion file below remains the next quality prerequisite.
+[Live read coalescing](MISTRAL_LIVE_EXTENTS.md) preserved all results, but the four-run ABBA on GPU 0 reduced decode forward time by only 0.41% / 0.46% (required: 5% in both). Keep it experimental. [Equal-output wire ceiling](MISTRAL_PROTECTED_WIRE_LIMIT.md): a 1% warm traffic advantage requires at least 22 of 217 upgrades outside the bundled cohort; all 1,024 old fit masks miss that threshold. Do not turn this fit-set census into a generalization or quality claim.
+[Full Mistral generation](MISTRAL_PROTECTED_GENERATION.md) passed split/seek/native numerical agreement on a four-token continuation. [Bounded extent replay](MISTRAL_PAID_EXTENTS.md) verified contiguous reads, not online latency. The fresh quality gate still requires the original 657,209-byte WikiText validation artifact for duplicate checks only.
+[Four width-one Mistral gate/up requests](MISTRAL_PROTECTED_JIT.md): independent GGUF numerical parity;
+split saved 0.328% file bytes vs the same-output seekable bank but issued 890 vs 452–458 reads. No timing or new quality.
+[WSL GPU 0 rehearsal](MISTRAL_PROTECTED_REHEARSAL.md): 1,024 fit masks, all local energies/errors and
+32 BF16 fit-half captures reproduced. This was not an admitted G11 panel or a language-quality result.
+[Protected-rate preflight](MISTRAL_PROTECTED_RATE_PREFLIGHT.md): 94 eligible train articles; prior teacher
+matched 32/32 original BF16 MLP tensors on GPU 0. The new panel remains unadmitted pending the historical
+WikiText-validation duplicate check. No new quality result; do not use old activations as a substitute.
+[Granite S2](GRANITE_STRIPE_ROUTE_RESULTS.md): fixed routes on 1,024 positions and a separate physical GPU 0 audit;
+at equal suffix bytes, whole experts beat this stripe rule in both panels. Do not promote it.
+[Dense Mistral](MISTRAL_CAUSAL_RATE_RESULTS.md): a layer-causal buyer reduced pooled local SSE 6.62% but
+worsened even layers 5.21%. Given the same per-token counts, even perfect group ranking there still loses 1.18%.
+Next: authenticate independent development inputs for the [preregistered protected Mistral budget](MISTRAL_PROTECTED_RATE_PROTOCOL.md); not a rerun on these inputs,
+fresh GPU timing, or a new model download. The reports below are earlier checkpoints.
+
 **Current host: Windows / WSL2, RTX 4090 GPU 0 only. Native Ubuntu offline.**
-Latest: [four real projections together](MISTRAL_ANCHOR_JOINT.md) and
+Earlier: [three physical Mistral readers and quality crossover](MISTRAL_MIDDLE_RESULTS.md).
+All three produced identical vocabulary scores and persistent KV on
+one nine-forward teacher-forced request. HARP 21,023,739,904 file bytes,
+whole groups 22,215,901,184, fixed seekable groups 21,049,212,928:
+**5.366% vs whole, only 0.121% vs seekable**. The broader guest process
+counter was 1.515% higher for HARP than seekable on this pair; no clock
+or host SSD counter. None of four causal precision histories on 576
+targets passes the native Q4_K_M +1% upper bound. Close the fixed-table
+test; do not expand to Marian/Granite on this result. Next: unknown
+budgets / equally informed seekable competitor and high-endpoint quality
+on independent inputs. WSL leaves `physical.bkW0Fq` and `middle-history.LZnvQJ`;
+ledgers, reproduction instructions and caveats in the report.
+
+Prior: [Mistral middle-packet full-model quality and equal-disk control](MISTRAL_MIDDLE_LANGUAGE.md).
+One width-one GPU demand witness bought exactly 224/448 optional extents.
+Three independent full-model GPU processes, 576 targets each: previous
+PPL 19.58173, split-tariff table 19.34754, dual-tariff table 19.30601,
+external Q4_K_M 19.28420. Both tables ran on the progressive stage source;
+neither passes the external +1% upper margin. Freeze the 217-group table.
+At equal bank disk cap it bills 5.37% fewer whole-request bytes vs the
+best affordable independent group versions (only 0.083% if SSD can hold
+all duplicate versions). Physically validate the compressed layouts next;
+no throughput or cross-architecture claim. WSL `middle-live.0ta7Ba`.
+
+Prior: [Mistral gate/up transport census](MISTRAL_GATE_TRANSPORT.md) and
+[precision/cache frontier](MISTRAL_GATE_FRONTIER.md). WSL reachable;
+all 448 real groups round-trip. Per nine-forward request: 23,234,347,008 B
+original, 22,216,065,024 B split, 22,222,958,592 B equivalently compressed
+static (frozen placement). This is **4.38%** vs original but **0.031%**
+vs static; no clock. Even omitting every low-window terminal misses the
+5% gate against optimized static by 132,916 B; HARP's native stage cache
+already attains its byte upper bound. Next: price a genuinely skippable
+middle at fixed endpoints/budgets and test quality on development inputs
+if viable. No new weights, publication panel or cross-family confirmation.
+
+Prior: [four real projections together](MISTRAL_ANCHOR_JOINT.md) and
 [equal original placement](MISTRAL_ANCHOR_MATCHED.md), WSL GPU 0.
 Layers 4/14/16/26: 144 local input/output pairs and 36 full score/KV
 steps match unsplit stock. Removing all target retention multiplied
@@ -2550,15 +2674,29 @@ the donor and quotas frozen: decode reads fell 53.94% / 62.53%, mean latency
 16.79% / 22.85%, and p95 39.33% / 41.54%. Medians again rose. Eight GPU 0
 passes, no new shard; WSL and Mac audits match. No runtime defaults changed.
 
-**Real WSL long-decode launch, 2026-11-29.** The retry on GPU 0 uses
-`harpq-wsl-horizon.bLmkkY`, runner `d2dc24c`, user unit
-`harpq-horizon-ktswjz-settle.service`. In WSL set
-`r="$HOME/harpq-wsl-preflight.LPsJWC"`. Check
-`$r/harpq-wsl-horizon.bLmkkY/workers.log` and
-`$r/first-shard-rebuild.KTswJZ/retry.log` before launching anything else.
-Launch verified: 597 portable tests passed on WSL; BF16 and dense W4 finished;
-trace W4 logged actual `harpq_extent` records and the end of its first forward.
-This is a WSL replication of the first block, not a full-model quality or speed test.
+**Completed: [five blocks on fresh text](MIXTRAL_DEPTH5.md).** Only shard 3 downloaded
+and SHA-256 verified. WSL `depth-04.mfd6TV/evidence.sZbn4M`, GPU 0. The V/O switch
+gap fell from 0.35977 at block 2 to 0.17478 at block 4 (paired change −0.18499,
+95% interval −0.53864 to −0.00657; 8/8 negative). One text drives 96% of the
+mean decrease; its token 29 has a persistent block-1 activation outlier in both quantized arms.
+No additional SSD bytes saved in this retention setting. All dense, chain and packet
+checks passed, audit/replay identical. Next: isolate the outlier using existing assets.
+
+**Completed: [three-block Mixtral depth pilot](MIXTRAL_DEPTH_PILOT.md).** Only shard 2 was
+downloaded (4,983,004,016 bytes; SHA-256 verified); physical GPU 0. Across eight paired
+requests the mixed-minus-sustained W6 gap fell from 0.03445 to 0.01389: block 2 minus
+block 0 −0.02056 (95% paired interval −0.02360 to −0.01749). Both policies' errors
+relative to BF16 increased. All dense, activation-chain and packet checks passed;
+audit/replay identical; no extrapolation beyond block 2. WSL: `depth-012.umUm6K/evidence.OoV4m5`.
+
+**Completed on WSL GPU 0, 2026-11-29: [56-step fidelity result](MIXTRAL_LONG_DECODE_WSL_RESULT.md).**
+All seven workers finished; the audit and offline replay are byte-identical.
+Late minus early excess error for prefill W6 → decode W4 versus sustained V/O-W6
+was +0.00216 (paired 95% interval −0.00523 to +0.00929). All three predeclared
+pilot gates passed. The switch has a real late fidelity cost versus sustained W6;
+there is no clear evidence of growing excess error within 56 steps. No change to
+runtime defaults. Results, provenance and artifact locations are in the linked report.
+For the older launch notes below, in WSL set `r="$HOME/harpq-wsl-preflight.LPsJWC"`.
 
 The Windows/WSL2 host rebuilt
 the eight-expert block from the official first shard only (4,892,809,584 B).
