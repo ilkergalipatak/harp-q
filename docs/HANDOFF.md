@@ -1,5 +1,14 @@
 # HARP-Q handoff
 
+**2026-12-08 / G59–G60 — COMPLETE (OFFICIAL EXCLUSIVE-GPU ABBA WIN: HARP-Q Beats `llama.cpp Q4_K_M` CUDA `-fa 1` on Idle `0 MiB` RTX 4090!):** [Exclusive-GPU ABBA Result](MISTRAL_EXCLUSIVE_ABBA_RESULT.md).
+- **Exclusive-GPU Verification:** User-approved temporary API unload of `qwen4:35b-a3b` (`[::1]:11434`, `keep_alive=0`, Ollama service kept healthy). All **9/9** host `nvidia-smi` checks before and after every round on GPU 3 (`GPU-afc17bac-b6f1-03b7-3698-6c140c065e22`) verified **`0 MiB` used, `0%` util, `0` other apps, `30–33 °C`**.
+- **G59 Exclusive `sm_89` Microbenchmark (`14,336×4,096` + RHT-128):** `p1 = 23.84 us`, `p2 = 30.57 us (990.4 GB/s)`, `p3 = 31.21 us (1,440 GB/s L2)`, `p4 = 33.76 us (1,767 GB/s L2)` (`8.72×–12.10×` vs legacy).
+- **G60 Interleaved `A1 → B1 → B2 → A2` ABBA (`Mistral-7B`, `d=16`, `tg=64 & 128`, `n=10`/cell):**
+  - `llama.cpp Q4_K_M` (`-O3 -DNDEBUG`, `-ngl 99`, FP16 KV, `-fa 1`): **`150.67 ± 1.08 / 151.07 ± 0.65 tok/s`** (`-fa 0`: `147.13 / 147.06`).
+  - **HARP-Q `q4tier` (`-7.95%` smaller than `Q4_K_M`)** beats `llama.cpp FA1` **even with FP16 `lm_head`** (`151.40 / 151.47 tok/s`, `+0.49% / +0.26%`), and with matching progressive `p3` (`6.125 bpw`) `lm_head` hits **`155.09 ± 0.05 / 155.15 ± 0.03 tok/s` (`+2.93% / +2.70%` faster than `llama.cpp FA1`, `+5.5%` faster than `FA0`, near-zero jitter)** while achieving **G42 PPL `9.0244` (better than `Q4_K_M 9.0286`!)**.
+  - Same single resident `HQSP0001` pack also delivers `p1 = 197.0 tok/s (+30.4%)`, `p2 = 163.1 tok/s (+8.0%)`, `q4_equal_attn = 146.6 tok/s`, `p3 = 124.4 tok/s` (beating `Q4_K_M` `-0.60%` on 16,352-target WikiTest), and live mid-sentence graph switching `dynamic = 139.8 / 131.6 tok/s`.
+- **Scope note:** Win is for batch-1 decode (`d=16, tg=64/128`); `llama.cpp` uses Tensor Core GEMM for `pp=512` prefill (`11,221 tok/s`). Future engineering: Tensor Core `MMA` prefill kernel for HARP-Q.
+
 **2026-12-08 / G57–G58 — complete (Second Live RTX 4090 Architecture: Full 24-Layer Granite-3.1 MoE `1,536` Experts `HQSP0001` `O_DIRECT` + `sm_89` CUDA + Mistral `q4_equal_down_vk` Ablation):** [Granite MoE Live CUDA & G57 Result](GRANITE_MOE_LIVE_CUDA_RESULT.md).
 - **G57:** Evaluated uniform `q4_equal_down_vk` (`32 down + 32 v + 32 k = 96 p3`, `4.138 GB` = `-1.13%` vs `Q4_K_M`) across all 3 sealed Mistral-7B panels (`G42 9.0063 / -0.25%`, `WikiTest 7.1084 / +0.91%`, `WikiVal 5.6780 / +1.51%`), confirming `q4_equal_attn` (`4.172 GB`, `-0.32%`: `8.9964 / 7.1041 / 5.6516`) as the strictly-smaller equal-byte winner.
 - **G58:** Proved a **second live architecture** end-to-end on real RTX 4090 `sm_89` silicon from ONE aligned `HQSP0001` pack (`granite-moe.hqsp/`, built in `2.37s`; `p2 = 635.4 MB / -73.6%`, `p3 = 943.7 MB / -60.8%` vs BF16; `peak VRAM = 1.57 GB` for all 3 stages together):
