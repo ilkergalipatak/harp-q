@@ -1,0 +1,25 @@
+# G42 (Mistral-7B ALL-224 linear matrices) & G43 (Native C++17 + CUDA sm_89 parity)
+# WSL2 remote archives:
+#   G42: /home/ps-a/harpq-wsl-preflight.LPsJWC/protected-rate.ssFVOD/mistral-all224.G42/
+#   G43: /home/ps-a/harpq-wsl-preflight.LPsJWC/protected-rate.ssFVOD/cuda-sym-rht.G43/
+# Pinned WikiText-2 validation parquet: 204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c
+
+# G42 outputs
+5a1e595c8162301663b6af13c29b45fa7a470817d7af0668acbe21bbd1c1494f  mistral-all224.G42/out/loss_full_bf16.npy
+73ed9343e460cd63269964c949a60b83d4689ee97b88593d949cbbab5a425522  mistral-all224.G42/out/loss_full_q4km.npy
+e89044d9156f59ecc8bb90589c5877512a20e08eafc3ade5d8f2ba253b70e15b  mistral-all224.G42/out/loss_sym_clip_rht_p2.npy
+d08ca68d5530c7976ac0af4f8de1275d0daf75c9a747ea756a99da78d8623970  mistral-all224.G42/out/loss_sym_nest_rht_p2.npy
+3d3142bb1347b95cd4655dc536bddf90522ec954eb7cc265dfc54086cbc3f9aa  mistral-all224.G42/out/loss_sym_nest_rht_q4tier.npy
+2ae2fa02d8cc7d6d77ea156a0de9ab391ba75c5199f5219e83e64a65add2ed1e  mistral-all224.G42/out/panel_ids.npy
+d299425d444bc24c030d6f33838b61dfc506b400c215de1787dc5b92072557a2  mistral-all224.G42/out/receipt.json
+
+# G43 native sources & WSL2 CUDA 12.9 sm_89 binaries
+dcba1b3254562dc3964b2feae32054213ffe20cbf92b595442ad2a29e6691006  native/include/harpq/native/symmetric_progressive.hpp
+fe01b63f1f1f6892b583e5529795988f4e12e5d754ff446f42571a8f4ec6fe20  native/include/harpq/symmetric_progressive_gemv.hpp
+54eed8293189e9d851e136d7ce1f398e543e5a27adb1281e7278e3b3f30cff85  native/src/symmetric_progressive.cpp
+8bc6c9a3e24f56acedae676a140b7992c24471883ac935f2de67b71d828dd59e  native/src/symmetric_progressive_gemv.cu
+60e78c2b52a409b5997e84038a2ad3a3290acd26d684f8d4d422262263ee41c3  native/tests/symmetric_progressive_test.cpp
+23ed25ff1ab58b1d75266a1fdd8e5bc0aa4c6e72d331c84d193d8dd3bb3bba4f  native/tests/symmetric_progressive_cuda_test.cu
+0fcbe4c59b66225f26b7b7612381cd51b44c320b0e103b96e161e446ffb527ac  scripts/check_native_symmetric.py
+811fde7acd2eff32c3e768fc56bd6229a2ee4f0d6a2c8ce9e9dc6e7a060608a1  cuda-sym-rht.G43/build/harpq_symmetric_progressive_test
+dff16df3c65c9fa38b005d63665f913cd0f24a6c4515731a379012a866665935  cuda-sym-rht.G43/build/harpq_symmetric_progressive_cuda_test

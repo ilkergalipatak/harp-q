@@ -1,0 +1,13 @@
+# G41: Full 24-layer Granite-3.1-1B-A400M-Base MoE (1,536 experts)
+# WSL2 remote archive: /home/ps-a/harpq-wsl-preflight.LPsJWC/protected-rate.ssFVOD/granite-sym-rht.G41/
+# Pinned WikiText-2 validation parquet: 204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c
+
+5ac482d7ec09a4a1a41da561705dde7a429fb4162c6bb82e11f779babf595d02  granite-sym-rht.G41/out/loss_bf16_ref.npy
+7db6f3fd29dbbd04e0bab4e1c6eefd5f77f8c62021fb77c14961d1e0c747b26e  granite-sym-rht.G41/out/loss_legacy_p2.npy
+a637721bc520ff383691a4efa644ff2cf6d30b52e5d838e47be1e8d956bb1177  granite-sym-rht.G41/out/loss_rtn4_plain.npy
+3e9af640ead30c3b8d44f2e8389a587b385dc79066150736a4c05f3cc8e689bc  granite-sym-rht.G41/out/loss_rtn4_rht128.npy
+1d1c868f4d2c579ca7d74bd44da9d61ea89cb83210302633ef1b69696a2d7147  granite-sym-rht.G41/out/loss_sym_clip_rht_p2.npy
+94bcafd710d46978e4e02bd98eac522badff6cf3234351ce29eabc5ebcfc5b15  granite-sym-rht.G41/out/loss_sym_nest_rht_p2.npy
+da12f909c886e2e80da15f535372e0d58a565683411bd3671c37fcfee17f691c  granite-sym-rht.G41/out/loss_sym_nest_rht_p3.npy
+7a1f62da8569eacaa85a0a0bdcb4b27ac5b4bb5f069bf3f62e90e5265e9d90d3  granite-sym-rht.G41/out/panel_ids.npy
+8db50d506df28aa67c4d1f0fb7c4d53a6c50fba8f2692368e30d8783c09d8235  granite-sym-rht.G41/out/receipt.json
