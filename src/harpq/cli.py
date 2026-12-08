@@ -19,9 +19,13 @@ from .hardware import (
     collect_hardware_report,
     write_hardware_report,
 )
+from .hadamard_rotation import DEFAULT_RHT_SEED
+from .integrity import ChecksumMismatchError, IntegrityError
 from .pipeline import calibrate_matrix, write_calibrated_container
 from .scheduler import SchedulerConfig, replay_trace
 from .simulation import load_scheduler_trace, simulate_container, write_scheduler_trace
+from .symmetric_pack import SymmetricPackReader, write_symmetric_pack
+from .symmetric_progressive import quantize_symmetric_progressive
 from .synthetic import SyntheticConfig, SyntheticTransformer, prefix_error_curve
 
 
@@ -206,6 +210,114 @@ def _replay(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _sym_pack(arguments: argparse.Namespace) -> int:
+    weights_path = Path(arguments.weights)
+    if not weights_path.is_file():
+        print(json.dumps({"error": f"weights file not found: {weights_path}"}), file=sys.stderr)
+        return 2
+    weights = np.load(weights_path, allow_pickle=False)
+    if weights.ndim != 2 or not weights.size or not np.isfinite(weights).all():
+        print(json.dumps({"error": "weights must be a finite non-empty 2-D array"}), file=sys.stderr)
+        return 2
+    quantized = quantize_symmetric_progressive(
+        weights,
+        mode=arguments.mode,
+        rotated=not arguments.no_rotate,
+        seed=arguments.seed,
+        stage_count=arguments.stages,
+    )
+    manifest = write_symmetric_pack(
+        arguments.output,
+        {arguments.matrix_id: quantized},
+        metadata={"source": "harpq sym-pack"},
+    )
+    n_weights = int(weights.size)
+    bpw_by_prefix = {
+        f"p{p}": round(quantized.prefix_payload_bytes(p) * 8.0 / n_weights, 4)
+        for p in range(1, quantized.stage_count + 1)
+    }
+    result = {
+        "format": manifest["format"],
+        "pack_dir": str(Path(arguments.output)),
+        "matrix_id": arguments.matrix_id,
+        "shape": list(quantized.original_shape),
+        "mode": quantized.mode,
+        "rotated": quantized.rotated,
+        "stages": quantized.stage_count,
+        "bpw_by_prefix": bpw_by_prefix,
+        "stage_file_bytes": manifest["stage_file_bytes"],
+        "index_sha256": manifest["index_sha256"],
+    }
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
+def _sym_inspect(arguments: argparse.Namespace) -> int:
+    pack_dir = Path(arguments.pack_dir)
+    reader = SymmetricPackReader(pack_dir, use_odirect=False)
+    present_files = {
+        name: (pack_dir / name).stat().st_size
+        for name in reader.manifest["stage_files"]
+        if (pack_dir / name).is_file()
+    }
+    missing_files = [
+        name for name in reader.manifest["stage_files"] if not (pack_dir / name).is_file()
+    ]
+    total_weights = sum(
+        int(m["original_shape"][0]) * int(m["original_shape"][1])
+        for m in reader.manifest["matrices"].values()
+    )
+    result = {
+        "format": reader.manifest["format"],
+        "version": reader.manifest["version"],
+        "alignment": reader.manifest["alignment"],
+        "matrix_count": reader.manifest["matrix_count"],
+        "total_weights": total_weights,
+        "bf16_reference_bytes": total_weights * 2,
+        "present_stage_files": present_files,
+        "missing_stage_files": missing_files,
+        "index_sha256": reader.manifest["index_sha256"],
+        "matrices": reader.manifest["matrices"],
+    }
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
+def _sym_verify(arguments: argparse.Namespace) -> int:
+    pack_dir = Path(arguments.pack_dir)
+    try:
+        reader = SymmetricPackReader(pack_dir, use_odirect=arguments.odirect)
+    except (FileNotFoundError, IntegrityError, ChecksumMismatchError, KeyError, json.JSONDecodeError) as exc:
+        print(json.dumps({"verified": False, "error": str(exc)}), file=sys.stderr)
+        return 1
+
+    reports = []
+    for name in reader.matrix_names:
+        try:
+            _, rep = reader.load_matrix(
+                name,
+                requested_prefix=arguments.prefix,
+                strict=not arguments.resilient,
+            )
+        except (FileNotFoundError, IntegrityError, ChecksumMismatchError) as exc:
+            print(json.dumps({"verified": False, "matrix": name, "error": str(exc)}), file=sys.stderr)
+            return 1
+        reports.append(
+            {
+                "matrix": rep.matrix_name,
+                "requested_prefix": rep.requested_prefix,
+                "achieved_prefix": rep.achieved_prefix,
+                "disk_bytes_read": rep.disk_bytes_read,
+                "payload_bytes_read": rep.payload_bytes_read,
+                "read_calls": rep.read_calls,
+                "used_odirect": rep.used_odirect,
+                "rejected_stages": [[s, msg] for s, msg in rep.rejected_stages],
+            }
+        )
+    print(json.dumps({"verified": True, "matrices": reports}, indent=2, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="harpq",
@@ -278,6 +390,40 @@ def build_parser() -> argparse.ArgumentParser:
     replay = subparsers.add_parser("replay", help="verify a deterministic scheduler trace")
     replay.add_argument("trace")
     replay.set_defaults(handler=_replay)
+
+    sym_pack = subparsers.add_parser(
+        "sym-pack",
+        help="quantize one or more .npy weight matrices into an HQSP0001 aligned progressive pack",
+    )
+    sym_pack.add_argument("--weights", required=True, help="2-D .npy weight matrix file")
+    sym_pack.add_argument("--matrix-id", default="linear.weight", help="logical tensor name")
+    sym_pack.add_argument("--output", required=True, help="output HQSP0001 pack directory")
+    sym_pack.add_argument("--mode", choices=("nested", "clipped_nested", "adaptive"), default="nested")
+    sym_pack.add_argument("--no-rotate", action="store_true", help="disable RHT-128 input rotation")
+    sym_pack.add_argument("--seed", type=int, default=DEFAULT_RHT_SEED)
+    sym_pack.add_argument("--stages", type=int, default=4, choices=(1, 2, 3, 4))
+    sym_pack.set_defaults(handler=_sym_pack)
+
+    sym_inspect = subparsers.add_parser(
+        "sym-inspect",
+        help="inspect an HQSP0001 symmetric progressive pack and report stage footprints",
+    )
+    sym_inspect.add_argument("pack_dir")
+    sym_inspect.set_defaults(handler=_sym_inspect)
+
+    sym_verify = subparsers.add_parser(
+        "sym-verify",
+        help="verify index SHA-256, 4096B alignment, CRC32C, and parent bindings in an HQSP0001 pack",
+    )
+    sym_verify.add_argument("pack_dir")
+    sym_verify.add_argument("--prefix", type=int, default=4, choices=(1, 2, 3, 4))
+    sym_verify.add_argument("--odirect", action="store_true", help="use Linux O_DIRECT aligned preadv")
+    sym_verify.add_argument(
+        "--resilient",
+        action="store_true",
+        help="fall back cleanly when optional residual stages are absent or corrupt",
+    )
+    sym_verify.set_defaults(handler=_sym_verify)
     return parser
 
 

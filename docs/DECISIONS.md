@@ -4,6 +4,22 @@ This log records decisions that affect the research contract or on-disk compatib
 means the Mac reference follows the decision; it does not imply the Linux implementation or paper
 claim has been validated.
 
+## D-062 — Opt-in HQSP0001 symmetric mid-riser 2+2+2+2 + RHT-128 pack container
+
+Status: accepted as opt-in research container (does not alter v1/v2 formats).
+
+Addresses the risk noted in D-003 (asymmetry of `[-2, -1, 0, 1]`): `HQSP0001` stores opt-in
+symmetric mid-riser `{-3, -1, +1, +3}` progressive `2+2+2+2` stages on `128 x 128` tiles with
+optional orthonormal 128-point Randomized Walsh-Hadamard rotation (`RHT-128`, 64-bit seed bound
+into every packet header). In `nested` mode, stage 0 (`base.pack`) holds the sole FP16 per-group
+scale (`2.125 bpw`) and stages `1..3` (`refine-1..3.pack`) carry zero scale bytes (`s_k = s_0 / 4^k`,
+giving exact `4.125 / 6.125 / 8.125 bpw`). Every packet is 4096-byte aligned for `O_DIRECT`,
+protected by Castagnoli CRC32C (header + payload) and SHA-256 (payload + `index.bin`), and binds
+its predecessor's SHA-256 (`parent_sha256`). Stage 0 executes standalone; missing or corrupted
+optional residual stages cleanly fall back to the longest verified contiguous prefix in resilient
+mode or raise explicitly in strict mode. Existing v1/v2 packs and `harpq.quantization` remain
+byte-compatible and untouched.
+
 ## D-061 — Bind the W2 trellis to the descriptor, not to the file extension
 
 HQTCBANK1 keeps the V4 envelope and prices, but its 4 KiB dictionary
