@@ -101,6 +101,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_
   endif()
 endif()
 
+add_library(harpq_sym_gemv SHARED
+  ../src/symmetric_progressive.cpp
+  ../src/symmetric_progressive_gemv.cu
+  ../src/symmetric_gemv_c_api.cu
+)
+target_include_directories(harpq_sym_gemv
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
+    $<INSTALL_INTERFACE:include>
+)
+target_compile_features(harpq_sym_gemv PRIVATE cxx_std_17 cuda_std_17)
+target_link_libraries(harpq_sym_gemv PRIVATE CUDA::cudart)
+set_target_properties(harpq_sym_gemv PROPERTIES
+  CXX_EXTENSIONS OFF
+  CUDA_EXTENSIONS OFF
+  POSITION_INDEPENDENT_CODE ON
+  CUDA_RUNTIME_LIBRARY Shared
+)
+
 add_library(harpq_anchor_fused SHARED ../src/anchor_fused.cu)
 target_compile_features(harpq_anchor_fused PRIVATE cuda_std_17)
 target_link_libraries(harpq_anchor_fused PRIVATE CUDA::cudart)
@@ -165,6 +184,7 @@ set_target_properties(harpq_cuda_oracle PROPERTIES
 
 add_library(harpq_progressive_gemv STATIC
   ../src/progressive_gemv.cu
+  ../src/symmetric_progressive_gemv.cu
 )
 add_library(HARPQ::progressive_gemv ALIAS harpq_progressive_gemv)
 if(HARPQ_CANONICAL_PACKET)
@@ -420,6 +440,20 @@ if(BUILD_TESTING)
   )
   add_test(NAME native.progressive_gemv COMMAND harpq_progressive_gemv_test)
 
+  add_executable(harpq_symmetric_progressive_cuda_test
+    ../tests/symmetric_progressive_cuda_test.cu
+  )
+  target_compile_features(
+    harpq_symmetric_progressive_cuda_test PRIVATE cxx_std_17 cuda_std_17)
+  target_link_libraries(harpq_symmetric_progressive_cuda_test
+    PRIVATE HARPQ::progressive_gemv
+  )
+  set_target_properties(harpq_symmetric_progressive_cuda_test PROPERTIES
+    CXX_EXTENSIONS OFF
+    CUDA_EXTENSIONS OFF
+  )
+  add_test(NAME native.symmetric_progressive_cuda COMMAND harpq_symmetric_progressive_cuda_test)
+
   add_executable(harpq_cuda_packet_ring_test
     ../tests/cuda_packet_ring_test.cpp
   )
@@ -442,6 +476,27 @@ if(BUILD_TESTING)
   )
   set_tests_properties(native.h2d_smoke PROPERTIES TIMEOUT 30)
 
+  add_executable(harpq_symmetric_gemv_benchmark
+    ../benchmarks/symmetric_gemv_benchmark.cu
+  )
+  target_compile_features(
+    harpq_symmetric_gemv_benchmark PRIVATE cxx_std_17 cuda_std_17)
+  target_link_libraries(harpq_symmetric_gemv_benchmark
+    PRIVATE
+      HARPQ::progressive_gemv
+      CUDA::cublas
+  )
+  set_target_properties(harpq_symmetric_gemv_benchmark PROPERTIES
+    CXX_EXTENSIONS OFF
+    CUDA_EXTENSIONS OFF
+  )
+
+  add_test(
+    NAME native.symmetric_gemv_benchmark_smoke
+    COMMAND harpq_symmetric_gemv_benchmark --smoke
+  )
+  set_tests_properties(native.symmetric_gemv_benchmark_smoke PROPERTIES TIMEOUT 30)
+
   add_test(
     NAME native.gemv_benchmark_smoke
     COMMAND harpq_gemv_benchmark
@@ -461,9 +516,11 @@ if(BUILD_TESTING)
     set_tests_properties(
       native.cuda_oracle
       native.progressive_gemv
+      native.symmetric_progressive_cuda
       native.cuda_packet_ring
       native.h2d_smoke
       native.destination_benchmark_smoke
+      native.symmetric_gemv_benchmark_smoke
       native.gemv_benchmark_smoke
       PROPERTIES SKIP_RETURN_CODE 77)
   endif()

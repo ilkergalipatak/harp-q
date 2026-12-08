@@ -1,6 +1,7 @@
 add_library(harpq_native STATIC
   src/packet_digest.cpp
   src/stage_codec.cpp
+  src/symmetric_progressive.cpp
   src/weight_cache_policy.cpp
 )
 add_library(HARPQ::native ALIAS harpq_native)
@@ -229,6 +230,17 @@ if(BUILD_TESTING)
   target_compile_features(harpq_native_tests PRIVATE cxx_std_17)
   add_test(NAME native.stage_codec COMMAND harpq_native_tests)
 
+  add_executable(harpq_symmetric_progressive_test tests/symmetric_progressive_test.cpp)
+  target_link_libraries(harpq_symmetric_progressive_test PRIVATE HARPQ::native)
+  target_compile_features(harpq_symmetric_progressive_test PRIVATE cxx_std_17)
+  add_test(NAME native.symmetric_progressive COMMAND harpq_symmetric_progressive_test)
+  if(UNIX)
+    add_test(NAME native.symmetric_progressive_py_parity COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/check_native_symmetric.py
+      --probe $<TARGET_FILE:harpq_symmetric_progressive_test>)
+    set_tests_properties(native.symmetric_progressive_py_parity PROPERTIES TIMEOUT 30)
+  endif()
+
   if(UNIX)
     add_executable(harpq_packet_ring_test tests/packet_ring_test.cpp)
     target_link_libraries(harpq_packet_ring_test PRIVATE HARPQ::packet_io)
@@ -272,9 +284,11 @@ elseif(BUILD_TESTING)
       native.device_finite
       native.cuda_oracle
       native.progressive_gemv
+      native.symmetric_progressive_cuda
       native.cuda_packet_ring
       native.h2d_smoke
       native.destination_benchmark_smoke
+      native.symmetric_gemv_benchmark_smoke
       native.gemv_benchmark_smoke)
     add_test(NAME ${cuda_test} COMMAND harpq_cuda_unavailable)
     set_tests_properties(${cuda_test} PROPERTIES SKIP_RETURN_CODE 77)
