@@ -1,6 +1,8 @@
 # Mixtral ilk blok: 56 adımlık decode boyunca çıkış hatası
 
-**Ön kayıt; RTX sonucu yok.** [Sekiz adımlık deneyde](MIXTRAL_PHASE_VO.md)
+**Ön kayıt (ölçüm öncesi).** Tamamlanan koşu için bkz. [RTX 4090 sonucu ve denetim özeti](MIXTRAL_LONG_DECODE_WSL_RESULT.md).
+
+[Sekiz adımlık deneyde](MIXTRAL_PHASE_VO.md)
 prefill W6 → decode W4 packet okumasını azalttı, ancak blok çıktısının BF16'ya
 uzaklığı sürekli W6'dan büyüktü. Yeni soru: aynı tokenlarda bu **ek hata** geç
 adımlarda ilk adımlara göre artıyor mu? Tek katmana öğretmen zorlamalı girdi

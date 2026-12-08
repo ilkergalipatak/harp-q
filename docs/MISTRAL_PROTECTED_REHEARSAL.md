@@ -1,5 +1,7 @@
 # Korunan Mistral paket bütçesi: işçi doğrulaması
 
+**Prova sonrası (G30):** [Yeni 16 belge üzerinde gerçek koşu ve karar](MISTRAL_PROTECTED_FRESH.md). Aşağıdaki sonuçlar eski kalibrasyon paneline aittir.
+
 Bu çalışma [yeni belge deneyinden](MISTRAL_PROTECTED_RATE_PROTOCOL.md) ayrıdır. Eski 32×64 panelin yalnız **ilk 16×64 kalibrasyon konumunda** seçicinin ve hata ölçümünün doğru çalışıp çalışmadığını denetler. Son 16 belgeye yeniden puan verilmez. Kalibrasyon girdilerinde aday/sabit kalite farkı yayımlanmaz, eşikler ayarlanmaz.
 
 1. Eski BF16 katman dosyalarının tamamını SHA-256 ile doğrula; işçiye yalnız ilk 1.024 satırı ver. G03'te mühürlenmiş ortalama enerji, kazanç, sabit maske ve tarifeyi değiştirme.

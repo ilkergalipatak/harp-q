@@ -76,6 +76,21 @@ give the baseline identical information and measure the selector's cost.
 Revisit the high endpoint on independent inputs. No new speed claim,
 publication panel, architecture confirmation or model download on these data.
 
+The [online cache-lease study](MISTRAL_ONLINE_LEASE_RESULTS.md) now
+closes that **two-endpoint byte** hypothesis for the tested architecture.
+Three unannounced grants (0/105/210 MiB), one physical pair and all
+59,049 ten-call orders: actual file saving 0.251%, best possible order
+0.953% vs the whole-group-retaining seekable control. When a simple
+two-endpoint format may retain the same native refinements, it serves
+arbitrary low/high masks with the same payload and 224 fewer reads per
+pass. Do not market unpredictability or the scripted transition as the
+research contribution. Native entropy decoding, not file I/O, dominated
+sampled group delivery here; the optional C++ lookup cut complete group
+delivery time 21.6–22.9% for identical outputs. This optimization is
+equally available to a strong comparator. Evaluate dynamic *choice*
+against a fitted equal-price table, not against another reader that
+is denied the same information or ability to cache the upgrade.
+
 On [eight timing-new Mistral histories](MISTRAL_FRESH_VERIFIER.md), two
 C++ verifier threads cut HARP's median nine-forward sum by 22.97% at
 unchanged weights, storage traffic and memory limits. Native llama.cpp

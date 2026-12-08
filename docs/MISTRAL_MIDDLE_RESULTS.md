@@ -185,3 +185,8 @@ offer the control the same information, precision choices and budgets,
 and charge its cache fills and the selector's own work. Screen a better
 high endpoint against native Q4_K_M on independent inputs before opening
 a publication-quality panel. No new download or architecture promotion.
+
+Follow-up: [unannounced cache leases](MISTRAL_ONLINE_LEASE_RESULTS.md)
+prices every ten-call order at 0/105/210 MiB against the strong reader.
+The ceiling applies to this specific pair of cache policies and the two
+reachable group endpoints, not to all progressive quantization.

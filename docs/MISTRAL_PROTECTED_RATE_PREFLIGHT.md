@@ -1,5 +1,7 @@
 # Korumalı Mistral bütçesi: kaynak ayrımı ve RTX 4090 referans kontrolü
 
+**Sonraki kayıt (G30):** Aşağıdaki ön kontrolde eksik olan doğrulama dosyası geri alındı. [Çakışma denetimi ve yeni belgelerdeki nihai karar](MISTRAL_PROTECTED_FRESH.md).
+
 **3 Aralık 2026.** Yeni 16 belgeyle ölçüm henüz yapılmadı. [Ön kaydın](MISTRAL_PROTECTED_RATE_PROTOCOL.md) istediği seçici, 84 çift-katman ve 133 tek-katman paketiyle çalışıyor. Eski BF16 referans girdilerini WSL2, RTX 4090 GPU 0 üzerinde 32/32 katmanda bit düzeyinde yeniden ürettik. Bu, ölçme düzeneğinin doğrulanmasıdır; korumalı seçicinin iyileşme gösterdiği anlamına gelmez.
 
 ## Aynı metni ikinci kez “yeni” diye ölçmemek
