@@ -330,13 +330,16 @@ __global__ void InterleavedRopeWriteKvBatchF16Kernel(__half* __restrict__ q_buf,
   }
 }
 
-// Exact Split-K GQA FlashDecoding for B=1
+// Exact Split-K GQA FlashDecoding for B=1 (supports head_dim=64 and head_dim=128)
+template <int kHeadDim>
 __global__ void FlashGqaSplitKDecodeF16Kernel(const __half* __restrict__ q_buf,
                                               const __half* __restrict__ k_cache,
                                               const __half* __restrict__ v_cache,
                                               float* __restrict__ part_out,
                                               float* __restrict__ part_lse,
                                               int gqa_ratio, int max_seq, int seq_len, float scale) {
+  constexpr int kE = kHeadDim / 32;      // 2 for head_dim=64, 4 for head_dim=128
+  constexpr int kVecs = kHeadDim / 8;    // 8 for head_dim=64, 16 for head_dim=128
   int kv_h = blockIdx.x;
   int split = blockIdx.y;
   int tid = threadIdx.x;
@@ -353,56 +356,55 @@ __global__ void FlashGqaSplitKDecodeF16Kernel(const __half* __restrict__ q_buf,
     return;
   }
 
-  const __half* q_ptr = q_buf + q_h * 128 + lane * 4;
-  float q0 = __half2float(q_ptr[0]) * scale;
-  float q1 = __half2float(q_ptr[1]) * scale;
-  float q2 = __half2float(q_ptr[2]) * scale;
-  float q3 = __half2float(q_ptr[3]) * scale;
+  const __half* q_ptr = q_buf + q_h * kHeadDim + lane * kE;
+  float qv[kE];
+#pragma unroll
+  for (int i = 0; i < kE; ++i) qv[i] = __half2float(q_ptr[i]) * scale;
 
-  __shared__ __half s_k[128];
-  __shared__ __half s_v[128];
+  __shared__ __half s_k[kHeadDim];
+  __shared__ __half s_v[kHeadDim];
 
   float m_i = -1e30f;
   float l_i = 0.0f;
-  float o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, o3 = 0.0f;
+  float ov[kE];
+#pragma unroll
+  for (int i = 0; i < kE; ++i) ov[i] = 0.0f;
 
-  const __half* k_base = k_cache + static_cast<size_t>(kv_h) * max_seq * 128;
-  const __half* v_base = v_cache + static_cast<size_t>(kv_h) * max_seq * 128;
+  const __half* k_base = k_cache + static_cast<size_t>(kv_h) * max_seq * kHeadDim;
+  const __half* v_base = v_cache + static_cast<size_t>(kv_h) * max_seq * kHeadDim;
 
   for (int t = t_start; t < t_end; ++t) {
-    if (tid < 16) {
-      reinterpret_cast<uint4*>(s_k)[tid] = reinterpret_cast<const uint4*>(k_base + t * 128)[tid];
-      reinterpret_cast<uint4*>(s_v)[tid] = reinterpret_cast<const uint4*>(v_base + t * 128)[tid];
+    if (tid < kVecs) {
+      reinterpret_cast<uint4*>(s_k)[tid] = reinterpret_cast<const uint4*>(k_base + t * kHeadDim)[tid];
+      reinterpret_cast<uint4*>(s_v)[tid] = reinterpret_cast<const uint4*>(v_base + t * kHeadDim)[tid];
     }
     __syncthreads();
 
-    float dot = q0 * __half2float(s_k[lane * 4 + 0]) + q1 * __half2float(s_k[lane * 4 + 1]) +
-                q2 * __half2float(s_k[lane * 4 + 2]) + q3 * __half2float(s_k[lane * 4 + 3]);
+    float dot = 0.0f;
+#pragma unroll
+    for (int i = 0; i < kE; ++i) dot += qv[i] * __half2float(s_k[lane * kE + i]);
     for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, off);
 
     float m_new = fmaxf(m_i, dot);
     float alpha = expf(m_i - m_new);
     float p = expf(dot - m_new);
     l_i = l_i * alpha + p;
-    o0 = o0 * alpha + p * __half2float(s_v[lane * 4 + 0]);
-    o1 = o1 * alpha + p * __half2float(s_v[lane * 4 + 1]);
-    o2 = o2 * alpha + p * __half2float(s_v[lane * 4 + 2]);
-    o3 = o3 * alpha + p * __half2float(s_v[lane * 4 + 3]);
+#pragma unroll
+    for (int i = 0; i < kE; ++i) ov[i] = ov[i] * alpha + p * __half2float(s_v[lane * kE + i]);
     m_i = m_new;
     __syncthreads();
   }
 
   float inv_l = (l_i > 0.0f) ? (1.0f / l_i) : 0.0f;
-  float* po = part_out + (q_h * kSplits + split) * 128 + lane * 4;
-  po[0] = o0 * inv_l;
-  po[1] = o1 * inv_l;
-  po[2] = o2 * inv_l;
-  po[3] = o3 * inv_l;
+  float* po = part_out + (q_h * kSplits + split) * kHeadDim + lane * kE;
+#pragma unroll
+  for (int i = 0; i < kE; ++i) po[i] = ov[i] * inv_l;
   if (lane == 0) {
     part_lse[q_h * kSplits + split] = (l_i > 0.0f) ? (m_i + logf(l_i)) : -1e30f;
   }
 }
 
+template <int kHeadDim>
 __global__ void FlashGqaSplitKReduceF16Kernel(const float* __restrict__ part_out,
                                               const float* __restrict__ part_lse,
                                               __half* __restrict__ attn_out) {
@@ -430,18 +432,20 @@ __global__ void FlashGqaSplitKReduceF16Kernel(const float* __restrict__ part_out
 
   float acc = 0.0f;
   for (int s = 0; s < kSplits; ++s) {
-    if (s_w[s] > 0.0f) acc += s_w[s] * part_out[(q_h * kSplits + s) * 128 + d];
+    if (s_w[s] > 0.0f) acc += s_w[s] * part_out[(q_h * kSplits + s) * kHeadDim + d];
   }
-  attn_out[q_h * 128 + d] = __float2half(acc);
+  attn_out[q_h * kHeadDim + d] = __float2half(acc);
 }
 
 // Exact Causal Multi-Token GQA FlashAttention for B > 1 (single-sequence OR parallel multi-stream!)
+template <int kHeadDim>
 __global__ void CausalFlashGqaBatchF16Kernel(const __half* __restrict__ q_buf,
                                              const __half* __restrict__ k_cache,
                                              const __half* __restrict__ v_cache,
                                              __half* __restrict__ attn_out,
                                              int n_heads, int n_kv_heads, int gqa_ratio,
                                              int max_seq, int pos0, int parallel_streams, float scale) {
+  constexpr int kE = kHeadDim / 32;
   int q_h = blockIdx.x;
   int b = blockIdx.y;
   int lane = threadIdx.x;
@@ -449,43 +453,41 @@ __global__ void CausalFlashGqaBatchF16Kernel(const __half* __restrict__ q_buf,
   int stream_id = (parallel_streams > 1) ? b : 0;
   int seq_len = (parallel_streams > 1) ? (pos0 + 1) : (pos0 + b + 1);
 
-  const __half* q_ptr = q_buf + (static_cast<size_t>(b) * n_heads + q_h) * 128 + lane * 4;
-  float q0 = __half2float(q_ptr[0]) * scale;
-  float q1 = __half2float(q_ptr[1]) * scale;
-  float q2 = __half2float(q_ptr[2]) * scale;
-  float q3 = __half2float(q_ptr[3]) * scale;
+  const __half* q_ptr = q_buf + (static_cast<size_t>(b) * n_heads + q_h) * kHeadDim + lane * kE;
+  float qv[kE];
+#pragma unroll
+  for (int i = 0; i < kE; ++i) qv[i] = __half2float(q_ptr[i]) * scale;
 
-  const __half* k_base = k_cache + (static_cast<size_t>(stream_id) * n_kv_heads + kv_h) * max_seq * 128;
-  const __half* v_base = v_cache + (static_cast<size_t>(stream_id) * n_kv_heads + kv_h) * max_seq * 128;
+  const __half* k_base = k_cache + (static_cast<size_t>(stream_id) * n_kv_heads + kv_h) * max_seq * kHeadDim;
+  const __half* v_base = v_cache + (static_cast<size_t>(stream_id) * n_kv_heads + kv_h) * max_seq * kHeadDim;
 
   float m_i = -1e30f;
   float l_i = 0.0f;
-  float o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, o3 = 0.0f;
+  float ov[kE];
+#pragma unroll
+  for (int i = 0; i < kE; ++i) ov[i] = 0.0f;
 
   for (int t = 0; t < seq_len; ++t) {
-    const __half* kp = k_base + static_cast<size_t>(t) * 128 + lane * 4;
-    const __half* vp = v_base + static_cast<size_t>(t) * 128 + lane * 4;
-    float dot = q0 * __half2float(kp[0]) + q1 * __half2float(kp[1]) +
-                q2 * __half2float(kp[2]) + q3 * __half2float(kp[3]);
+    const __half* kp = k_base + static_cast<size_t>(t) * kHeadDim + lane * kE;
+    const __half* vp = v_base + static_cast<size_t>(t) * kHeadDim + lane * kE;
+    float dot = 0.0f;
+#pragma unroll
+    for (int i = 0; i < kE; ++i) dot += qv[i] * __half2float(kp[i]);
     for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, off);
 
     float m_new = fmaxf(m_i, dot);
     float alpha = expf(m_i - m_new);
     float p = expf(dot - m_new);
     l_i = l_i * alpha + p;
-    o0 = o0 * alpha + p * __half2float(vp[0]);
-    o1 = o1 * alpha + p * __half2float(vp[1]);
-    o2 = o2 * alpha + p * __half2float(vp[2]);
-    o3 = o3 * alpha + p * __half2float(vp[3]);
+#pragma unroll
+    for (int i = 0; i < kE; ++i) ov[i] = ov[i] * alpha + p * __half2float(vp[i]);
     m_i = m_new;
   }
 
   float inv_l = (l_i > 0.0f) ? (1.0f / l_i) : 0.0f;
-  __half* op = attn_out + (static_cast<size_t>(b) * n_heads + q_h) * 128 + lane * 4;
-  op[0] = __float2half(o0 * inv_l);
-  op[1] = __float2half(o1 * inv_l);
-  op[2] = __float2half(o2 * inv_l);
-  op[3] = __float2half(o3 * inv_l);
+  __half* op = attn_out + (static_cast<size_t>(b) * n_heads + q_h) * kHeadDim + lane * kE;
+#pragma unroll
+  for (int i = 0; i < kE; ++i) op[i] = __float2half(ov[i] * inv_l);
 }
 
 __global__ void ArgmaxBatchF16Kernel(const __half* __restrict__ logits, int vocab, int* __restrict__ out_toks) {
@@ -1045,13 +1047,25 @@ int main(int argc, char** argv) {
         d_q, d_k, d_v, rope_freqs, kc_l, vc_l, th.n_heads, th.n_kv_heads, th.head_dim, max_seq, pos0, p_streams, th.rope_theta);
 
     if (B == 1) {
-      FlashGqaSplitKDecodeF16Kernel<<<dim3(th.n_kv_heads, kSplits), gqa_ratio * 32, 0, compute_stream>>>(
-          d_q, kc_l, vc_l, d_part_out, d_part_lse, gqa_ratio, max_seq, pos0 + 1, attn_scale);
-      FlashGqaSplitKReduceF16Kernel<<<th.n_heads, th.head_dim, 0, compute_stream>>>(
-          d_part_out, d_part_lse, d_attn_out);
+      if (th.head_dim == 64) {
+        FlashGqaSplitKDecodeF16Kernel<64><<<dim3(th.n_kv_heads, kSplits), gqa_ratio * 32, 0, compute_stream>>>(
+            d_q, kc_l, vc_l, d_part_out, d_part_lse, gqa_ratio, max_seq, pos0 + 1, attn_scale);
+        FlashGqaSplitKReduceF16Kernel<64><<<th.n_heads, 64, 0, compute_stream>>>(
+            d_part_out, d_part_lse, d_attn_out);
+      } else {
+        FlashGqaSplitKDecodeF16Kernel<128><<<dim3(th.n_kv_heads, kSplits), gqa_ratio * 32, 0, compute_stream>>>(
+            d_q, kc_l, vc_l, d_part_out, d_part_lse, gqa_ratio, max_seq, pos0 + 1, attn_scale);
+        FlashGqaSplitKReduceF16Kernel<128><<<th.n_heads, 128, 0, compute_stream>>>(
+            d_part_out, d_part_lse, d_attn_out);
+      }
     } else {
-      CausalFlashGqaBatchF16Kernel<<<dim3(th.n_heads, B), 32, 0, compute_stream>>>(
-          d_q, kc_l, vc_l, d_attn_out, th.n_heads, th.n_kv_heads, gqa_ratio, max_seq, pos0, p_streams, attn_scale);
+      if (th.head_dim == 64) {
+        CausalFlashGqaBatchF16Kernel<64><<<dim3(th.n_heads, B), 32, 0, compute_stream>>>(
+            d_q, kc_l, vc_l, d_attn_out, th.n_heads, th.n_kv_heads, gqa_ratio, max_seq, pos0, p_streams, attn_scale);
+      } else {
+        CausalFlashGqaBatchF16Kernel<128><<<dim3(th.n_heads, B), 32, 0, compute_stream>>>(
+            d_q, kc_l, vc_l, d_attn_out, th.n_heads, th.n_kv_heads, gqa_ratio, max_seq, pos0, p_streams, attn_scale);
+      }
     }
 
     CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_attn_out), d_signs, u16(d_attn_rot), B, Q, Q, true, compute_stream));
@@ -1236,9 +1250,97 @@ int main(int argc, char** argv) {
       if (line.empty()) continue;
       if (line == "QUIT") break;
       std::istringstream iss(line);
-      std::string cmd, req_id, req_spec_mode, stop_csv, req_prompt_csv;
+      std::string cmd;
+      iss >> cmd;
+      if (cmd == "VERIFY") {
+        // VERIFY <req_id> <pos0> <dense_flag> <tok_csv>
+        std::string req_id, tok_csv;
+        int pos0 = 0, dense_flag = 0;
+        iss >> req_id >> pos0 >> dense_flag >> tok_csv;
+        (void)dense_flag;
+        std::vector<int> toks = ParseCsvIds(tok_csv);
+        if (toks.empty() || pos0 < 0 || pos0 + static_cast<int>(toks.size()) > max_seq) {
+          std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"VERIFY range %d+%zu exceeds max_seq %d\"}\n",
+                      req_id.c_str(), pos0, toks.size(), max_seq);
+          std::fflush(stdout);
+          continue;
+        }
+        odirect_reads.store(0); odirect_bytes.store(0); crc_verified.store(0);
+        auto vt0 = std::chrono::steady_clock::now();
+        std::vector<int> preds;
+        if (static_cast<int>(toks.size()) <= max_batch) {
+          preds = step_batch(toks, pos0, 1, /*need_logits_all=*/true, false, false);
+        } else {
+          int cur_p = pos0;
+          for (size_t off = 0; off < toks.size(); off += static_cast<size_t>(max_batch)) {
+            size_t len = std::min<size_t>(static_cast<size_t>(max_batch), toks.size() - off);
+            bool is_last = (off + len == toks.size());
+            std::vector<int> chunk(toks.begin() + off, toks.begin() + off + len);
+            auto co = step_batch(chunk, cur_p, 1, false, is_last, false);
+            cur_p += static_cast<int>(len);
+            if (is_last) preds = co;
+          }
+        }
+        double el_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - vt0).count();
+        double od_gb = static_cast<double>(odirect_bytes.load()) / 1e9;
+        size_t fv = 0, tv = 0;
+        CUDA_CHECK(cudaMemGetInfo(&fv, &tv));
+        double cur_vram_gb = static_cast<double>(tv - fv) / (1024.0 * 1024.0 * 1024.0);
+        std::printf("{\"event\":\"verify\",\"id\":\"%s\",\"pos0\":%d,\"pred_ids\":[", req_id.c_str(), pos0);
+        for (size_t i = 0; i < preds.size(); ++i) { if (i) std::printf(","); std::printf("%d", preds[i]); }
+        std::printf("],\"elapsed_ms\":%.3f,\"odirect_gb\":%.5f,\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f}\n",
+                    el_ms, od_gb, cur_vram_gb, ReadPeakRssGb());
+        std::fflush(stdout);
+        continue;
+      }
+      if (cmd == "DRAFT") {
+        // DRAFT <req_id> <pos0> <k> <stop_csv> <input_tok_csv>
+        std::string req_id, stop_csv, in_csv;
+        int pos0 = 0, k = 8;
+        iss >> req_id >> pos0 >> k >> stop_csv >> in_csv;
+        std::vector<int> in_toks = ParseCsvIds(in_csv);
+        std::unordered_set<int> stop_set;
+        if (stop_csv != "none" && !stop_csv.empty()) {
+          for (int sid : ParseCsvIds(stop_csv)) stop_set.insert(sid);
+        }
+        if (in_toks.empty() || pos0 < 0 || pos0 + static_cast<int>(in_toks.size()) >= max_seq) {
+          std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"DRAFT range exceeds max_seq\"}\n", req_id.c_str());
+          std::fflush(stdout);
+          continue;
+        }
+        auto dt0 = std::chrono::steady_clock::now();
+        int cur_p = pos0;
+        int nxt = 0;
+        for (size_t off = 0; off < in_toks.size(); off += static_cast<size_t>(max_batch)) {
+          size_t len = std::min<size_t>(static_cast<size_t>(max_batch), in_toks.size() - off);
+          bool is_last = (off + len == in_toks.size());
+          std::vector<int> chunk(in_toks.begin() + off, in_toks.begin() + off + len);
+          auto co = step_batch(chunk, cur_p, 1, false, is_last, false);
+          cur_p += static_cast<int>(len);
+          if (is_last) nxt = co[0];
+        }
+        std::vector<int> drafted;
+        if (k > 0) {
+          drafted.push_back(nxt);
+          while (static_cast<int>(drafted.size()) < k && cur_p < max_seq - 1 && !stop_set.count(nxt)) {
+            nxt = step_batch({nxt}, cur_p++, 1, false, true, false)[0];
+            drafted.push_back(nxt);
+          }
+        }
+        double el_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - dt0).count();
+        size_t fv = 0, tv = 0;
+        CUDA_CHECK(cudaMemGetInfo(&fv, &tv));
+        double cur_vram_gb = static_cast<double>(tv - fv) / (1024.0 * 1024.0 * 1024.0);
+        std::printf("{\"event\":\"draft\",\"id\":\"%s\",\"draft_ids\":[", req_id.c_str());
+        for (size_t i = 0; i < drafted.size(); ++i) { if (i) std::printf(","); std::printf("%d", drafted[i]); }
+        std::printf("],\"next_pos\":%d,\"elapsed_ms\":%.3f,\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f}\n",
+                    cur_p, el_ms, cur_vram_gb, ReadPeakRssGb());
+        std::fflush(stdout);
+        continue;
+      }
+      std::string req_id, req_spec_mode, stop_csv, req_prompt_csv;
       int req_max_tokens = 128, req_spec_k = 12;
-      iss >> cmd >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
+      iss >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
       if (cmd != "REQ" || req_id.empty() || req_prompt_csv.empty()) {
         std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"invalid REQ line\"}\n", req_id.c_str());
         std::fflush(stdout);

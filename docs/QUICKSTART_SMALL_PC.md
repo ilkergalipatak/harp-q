@@ -84,6 +84,10 @@ python3 -m harpq.cli run ./qwen3-coder-30b.hqsp --vram 12G --chat \
 python3 -m harpq.cli run ./deepseek-r1-70b.hqdn --vram 4G \
   --prompt "The capital of France is" --max-tokens 16
 
+# 100% lossless open-ended speculative 70.6B (G72: Llama-3.2-1B or DeepSeek-R1-8B draft -> 70B):
+python3 -m harpq.cli serve ./deepseek-r1-70b.hqdn --vram 13G \
+  --draft-pack ./deepseek-r1-8b.hqdn --draft-vram 8G --draft-k 12 --port 8080
+
 # Interactive warm chat (boots GPU once; /stats, /clear, /exit):
 python3 -m harpq.cli chat ./qwen3-coder-30b.hqsp --vram 12G
 ```

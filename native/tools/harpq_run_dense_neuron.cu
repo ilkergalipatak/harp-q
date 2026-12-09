@@ -1249,9 +1249,55 @@ int main(int argc, char** argv) {
       if (line.empty()) continue;
       if (line == "QUIT") break;
       std::istringstream iss(line);
-      std::string cmd, req_id, req_spec_mode, stop_csv, req_prompt_csv;
+      std::string cmd;
+      iss >> cmd;
+      if (cmd == "VERIFY") {
+        // VERIFY <req_id> <pos0> <dense_flag> <tok_csv>
+        std::string req_id, tok_csv;
+        int pos0 = 0, dense_flag = 0;
+        iss >> req_id >> pos0 >> dense_flag >> tok_csv;
+        std::vector<int> toks = ParseCsvIds(tok_csv);
+        if (toks.empty() || pos0 < 0 || pos0 + static_cast<int>(toks.size()) > max_seq) {
+          std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"VERIFY range %d+%zu exceeds max_seq %d\"}\n",
+                      req_id.c_str(), pos0, toks.size(), max_seq);
+          std::fflush(stdout);
+          continue;
+        }
+        bool f_dense = (dense_flag != 0);
+        odirect_bytes.store(0); crc_verified.store(0); neuron_ops.store(0);
+        neuron_skipped.store(0); neuron_total.store(0);
+        auto vt0 = std::chrono::steady_clock::now();
+        std::vector<int> preds;
+        if (static_cast<int>(toks.size()) <= max_batch) {
+          preds = step_batch(toks, pos0, /*need_logits_all=*/true, false, f_dense, false);
+        } else {
+          int cur_p = pos0;
+          for (size_t off = 0; off < toks.size(); off += static_cast<size_t>(max_batch)) {
+            size_t len = std::min<size_t>(static_cast<size_t>(max_batch), toks.size() - off);
+            bool is_last = (off + len == toks.size());
+            std::vector<int> chunk(toks.begin() + off, toks.begin() + off + len);
+            auto co = step_batch(chunk, cur_p, false, is_last, f_dense, false);
+            cur_p += static_cast<int>(len);
+            if (is_last) preds = co;
+          }
+        }
+        double el_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - vt0).count();
+        double od_gb = static_cast<double>(odirect_bytes.load()) / 1e9;
+        double skip_pct = (neuron_total.load() > 0) ? (100.0 * neuron_skipped.load() / neuron_total.load()) : 0.0;
+        size_t fv = 0, tv = 0;
+        CUDA_CHECK(cudaMemGetInfo(&fv, &tv));
+        double cur_vram_gb = static_cast<double>(tv - fv) / (1024.0 * 1024.0 * 1024.0);
+        std::printf("{\"event\":\"verify\",\"id\":\"%s\",\"pos0\":%d,\"pred_ids\":[", req_id.c_str(), pos0);
+        for (size_t i = 0; i < preds.size(); ++i) { if (i) std::printf(","); std::printf("%d", preds[i]); }
+        std::printf("],\"elapsed_ms\":%.3f,\"odirect_gb\":%.5f,\"neurons_skipped_pct\":%.2f,"
+                    "\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f}\n",
+                    el_ms, od_gb, skip_pct, cur_vram_gb, ReadPeakRssGb());
+        std::fflush(stdout);
+        continue;
+      }
+      std::string req_id, req_spec_mode, stop_csv, req_prompt_csv;
       int req_max_tokens = 128, req_spec_k = 12;
-      iss >> cmd >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
+      iss >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
       if (cmd != "REQ" || req_id.empty() || req_prompt_csv.empty()) {
         std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"invalid REQ line\"}\n", req_id.c_str());
         std::fflush(stdout);

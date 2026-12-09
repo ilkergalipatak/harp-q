@@ -160,7 +160,8 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         max_tokens = int(body.get("max_tokens", 128))
         stream = bool(body.get("stream", False))
         spec_mode = str(body.get("spec_mode", "default"))
-        spec_k = int(body.get("spec_k", 12))
+        raw_spec_k = body.get("spec_k")
+        spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
         stop_strs = _normalize_stop_strings(body.get("stop"))
         comp_id = f"cmpl-{uuid.uuid4().hex[:16]}"
         created = int(time.time())
@@ -256,7 +257,8 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         max_tokens = int(body.get("max_tokens", 256))
         stream = bool(body.get("stream", False))
         spec_mode = str(body.get("spec_mode", "default"))
-        spec_k = int(body.get("spec_k", 12))
+        raw_spec_k = body.get("spec_k")
+        spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
         stop_strs = _normalize_stop_strings(body.get("stop"))
         prompt_text = self.server.session.tokenizer.format_chat_prompt(messages)
         chat_id = f"chatcmpl-{uuid.uuid4().hex[:16]}"

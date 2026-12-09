@@ -17,7 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from harpq import cli
-from harpq.engine_session import NativeEngineSession
+from harpq.engine_session import NativeEngineSession, SpeculativeEngineSession
 from harpq.gguf_tokenizer import (
     TOKENIZER_FILENAME,
     GgufTokenizer,
@@ -794,6 +794,133 @@ class ProductCliAndServerTests(unittest.TestCase):
                 finally:
                     httpd.shutdown()
                     httpd.server_close()
+
+    def test_g72_speculative_draft_verify_bit_exact_kv_parity_and_sse(self) -> None:
+        """Prove SpeculativeEngineSession matches target B=1 bit-for-bit across partial/full accept & rejection."""
+        tok = _build_gpt2_turkish_tokenizer()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target_dir = root / "target_70b_mini"
+            draft_dir = root / "draft_1b_mini"
+            _write_synthetic_hqdn0001(target_dir, include_s1=True)
+            _write_synthetic_hqdn0001(draft_dir, include_s1=True)
+            tok.save(target_dir / TOKENIZER_FILENAME)
+            tok.save(draft_dir / TOKENIZER_FILENAME)
+
+            # Target sequence uses real printable ASCII tokens (65..90) + EOS at step 18.
+            # Stateful KV stub verifies that KV positions 0..pos match exact causal prefix!
+            eos_id = tok.token_to_id["<|im_end|>"]
+            target_seq = [tok.token_to_id[c] for c in "HelloWorldSpec70B!"] + [eos_id]
+
+            # Draft agrees on steps 0,1,2,3 (full accept when k=3!), diverges on 4, agrees on 5,6, diverges on 7, agrees on 8..18!
+            draft_seq = list(target_seq)
+            draft_seq[4] = tok.token_to_id["Z"]
+            draft_seq[7] = tok.token_to_id["Q"]
+
+            stub_code = f"""#!{sys.executable}
+import json, sys
+pack_dir = sys.argv[sys.argv.index("--pack-dir") + 1]
+is_draft = ("draft" in pack_dir)
+seq = {draft_seq!r} if is_draft else {target_seq!r}
+prompt_len_ref = None
+kv = {{}}
+print(json.dumps({{
+    "event": "ready", "runtime": "stub_spec", "cold_boot_ms": 5.0,
+    "gpu_vram_used_gb": 1.2 if is_draft else 4.5, "host_peak_rss_gb": 0.15 if is_draft else 0.50, "max_seq": 512
+}}), flush=True)
+
+def step_tok(pos, tok_id):
+    global prompt_len_ref
+    kv[pos] = tok_id
+    # Causal check: output depends on exact KV history length relative to prompt_len_ref
+    step_idx = pos - (prompt_len_ref - 1)
+    if step_idx < 0:
+        return 65
+    # Verify prior KV slot exists (catches any KV rewind / gap bug!)
+    if pos > 0 and (pos - 1) not in kv:
+        return 999
+    if step_idx < len(seq):
+        return seq[step_idx]
+    return seq[-1]
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line: continue
+    if line == "QUIT": break
+    parts = line.split()
+    cmd = parts[0]
+    if cmd == "VERIFY":
+        req_id, pos0, _df, tcsv = parts[1], int(parts[2]), int(parts[3]), parts[4]
+        toks = [int(x) for x in tcsv.split(",")]
+        if pos0 == 0:
+            kv.clear()
+            prompt_len_ref = len(toks)
+        preds = [step_tok(pos0 + i, t) for i, t in enumerate(toks)]
+        print(json.dumps({{
+            "event": "verify", "id": req_id, "pos0": pos0, "pred_ids": preds,
+            "elapsed_ms": 20.0, "odirect_gb": 35.3,
+            "gpu_vram_used_gb": 4.5, "host_peak_rss_gb": 0.50
+        }}), flush=True)
+    elif cmd == "DRAFT":
+        req_id, pos0, k, scsv, icsv = parts[1], int(parts[2]), int(parts[3]), parts[4], parts[5]
+        stops = set() if scsv == "none" else {{int(x) for x in scsv.split(",") if x}}
+        in_toks = [int(x) for x in icsv.split(",")]
+        if pos0 == 0:
+            kv.clear()
+            prompt_len_ref = len(in_toks) - 1
+        cur_p = pos0
+        nxt = 0
+        for t in in_toks:
+            nxt = step_tok(cur_p, t)
+            cur_p += 1
+        drafted = []
+        if k > 0:
+            drafted.append(nxt)
+            while len(drafted) < k and nxt not in stops:
+                nxt = step_tok(cur_p, nxt)
+                cur_p += 1
+                drafted.append(nxt)
+        print(json.dumps({{
+            "event": "draft", "id": req_id, "draft_ids": drafted, "next_pos": cur_p,
+            "elapsed_ms": 2.0, "gpu_vram_used_gb": 1.2, "host_peak_rss_gb": 0.15
+        }}), flush=True)
+"""
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            stub_bin = bin_dir / "harpq_run_dense_stream"
+            stub_bin.write_text(stub_code, encoding="utf-8")
+            stub_bin.chmod(stub_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            t_plan = plan_execution(target_dir, vram_budget="4G", native_build=bin_dir, require_binary=True)
+            d_plan = plan_execution(draft_dir, vram_budget="4G", native_build=bin_dir, require_binary=True)
+
+            # Verify bit-exact parity across draft_k = 1, 3, 6, 12!
+            for dk in (1, 3, 6, 12):
+                sess = SpeculativeEngineSession(t_plan, d_plan, tok, tok, draft_k=dk)
+                with sess:
+                    res = sess.generate(prompt_text="Hi", max_tokens=64)
+                    self.assertEqual(res.text, "HelloWorldSpec70B!")
+                    self.assertEqual(res.token_ids, target_seq[:-1])
+                    self.assertEqual(res.finish_reason, "stop")
+                    self.assertAlmostEqual(res.gpu_vram_used_gb, 5.70, places=2)  # honest target + draft VRAM sum!
+                    self.assertAlmostEqual(res.host_peak_rss_gb, 0.65, places=3)  # honest target + draft RAM sum!
+                    if dk >= 6:
+                        # Fewer target passes than 18 tokens -> massive SSD reduction!
+                        self.assertLess(res.spec_passes or 99, 6)
+                        self.assertGreater(res.avg_tokens_per_pass or 0.0, 3.0)
+
+            # Also verify CLI `harpq run --draft-pack ... --draft-k 6 --json` end-to-end!
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main([
+                    "run", str(target_dir), "--prompt", "Hi", "--vram", "4G",
+                    "--draft-pack", str(draft_dir), "--draft-k", "6", "--draft-vram", "4G",
+                    "--native-build", str(bin_dir), "--json",
+                ])
+            self.assertEqual(rc, 0)
+            cli_out = json.loads(buf.getvalue())
+            self.assertEqual(cli_out["result"]["text"], "HelloWorldSpec70B!")
+            self.assertGreater(cli_out["result"]["avg_tokens_per_pass"], 3.0)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,11 @@ class GenerationResult:
     host_peak_rss_gb: float
     vram_hit_pct: float = 100.0
     neurons_skipped_pct: float | None = None
+    spec_passes: int | None = None
+    spec_drafted_total: int | None = None
+    spec_accepted_total: int | None = None
+    avg_tokens_per_pass: float | None = None
+    draft_elapsed_ms: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -53,6 +58,12 @@ class GenerationResult:
         }
         if self.neurons_skipped_pct is not None:
             out["neurons_skipped_pct"] = round(self.neurons_skipped_pct, 2)
+        if self.spec_passes is not None:
+            out["spec_passes"] = self.spec_passes
+            out["spec_drafted_total"] = self.spec_drafted_total
+            out["spec_accepted_total"] = self.spec_accepted_total
+            out["avg_tokens_per_pass"] = round(self.avg_tokens_per_pass or 0.0, 3)
+            out["draft_elapsed_ms"] = round(self.draft_elapsed_ms or 0.0, 3)
         return out
 
 
@@ -294,6 +305,77 @@ class NativeEngineSession:
         assert final is not None
         return final
 
+    def verify_tokens(
+        self,
+        req_id: str,
+        pos0: int,
+        token_ids: Sequence[int],
+        *,
+        dense_flag: int = 0,
+    ) -> dict[str, Any]:
+        """Run a low-level VERIFY batch pass at KV offset ``pos0`` and return predictions + metrics."""
+        if not token_ids:
+            raise ValueError("verify_tokens requires at least 1 token")
+        if not self.is_running:
+            self.start()
+        tok_csv = ",".join(str(int(x)) for x in token_ids)
+        with self._lock:
+            if not self.is_running or self._proc is None or self._proc.stdin is None or self._proc.stdout is None:
+                raise RuntimeError("Native engine process is not running")
+            self._proc.stdin.write(f"VERIFY {req_id} {pos0} {dense_flag} {tok_csv}\n")
+            self._proc.stdin.flush()
+            while True:
+                raw_line = self._proc.stdout.readline()
+                if not raw_line:
+                    err = self._proc.stderr.read().strip() if self._proc.stderr else ""
+                    rc = self._proc.wait()
+                    self._proc = None
+                    raise RuntimeError(f"Native engine exited during VERIFY (rc={rc}): {err}")
+                raw_line = raw_line.strip()
+                if not raw_line:
+                    continue
+                ev = json.loads(raw_line)
+                if ev.get("event") == "error":
+                    raise RuntimeError(str(ev.get("error", "VERIFY error")))
+                if ev.get("event") == "verify":
+                    return ev
+
+    def draft_tokens(
+        self,
+        req_id: str,
+        pos0: int,
+        k: int,
+        stop_ids: Sequence[int],
+        input_token_ids: Sequence[int],
+    ) -> dict[str, Any]:
+        """Run a low-level DRAFT pass on a resident draft engine and return up to ``k`` token IDs."""
+        if not input_token_ids:
+            raise ValueError("draft_tokens requires at least 1 input token")
+        if not self.is_running:
+            self.start()
+        stop_csv = ",".join(str(int(x)) for x in stop_ids) if stop_ids else "none"
+        in_csv = ",".join(str(int(x)) for x in input_token_ids)
+        with self._lock:
+            if not self.is_running or self._proc is None or self._proc.stdin is None or self._proc.stdout is None:
+                raise RuntimeError("Draft engine process is not running")
+            self._proc.stdin.write(f"DRAFT {req_id} {pos0} {k} {stop_csv} {in_csv}\n")
+            self._proc.stdin.flush()
+            while True:
+                raw_line = self._proc.stdout.readline()
+                if not raw_line:
+                    err = self._proc.stderr.read().strip() if self._proc.stderr else ""
+                    rc = self._proc.wait()
+                    self._proc = None
+                    raise RuntimeError(f"Draft engine exited during DRAFT (rc={rc}): {err}")
+                raw_line = raw_line.strip()
+                if not raw_line:
+                    continue
+                ev = json.loads(raw_line)
+                if ev.get("event") == "error":
+                    raise RuntimeError(str(ev.get("error", "DRAFT error")))
+                if ev.get("event") == "draft":
+                    return ev
+
     def telemetry(self) -> dict[str, Any]:
         ready = dict(self._ready_event)
         vram = (
@@ -315,6 +397,328 @@ class NativeEngineSession:
             "vram_budget_gb": round(self.plan.vram_budget_gb, 2),
             "max_seq": self.plan.max_seq,
             "cold_boot_ms": round(float(ready.get("cold_boot_ms", 0.0)), 2),
+            "gpu_vram_used_gb": round(vram, 4),
+            "host_peak_rss_gb": round(rss, 4),
+            "combined_vram_plus_ram_gb": round(vram + rss, 4),
+            "uptime_s": round(time.time() - self._started_at, 2) if self._started_at else 0.0,
+            "total_requests": self._total_requests,
+            "total_prompt_tokens": self._total_prompt_tokens,
+            "total_completion_tokens": self._total_completion_tokens,
+            "last_request": self._last_metrics,
+        }
+
+
+class SpeculativeEngineSession:
+    """100% lossless open-ended speculative decoding pairing a small resident HARP-Q draft pack
+    with a large streamed target pack (HQDN0001 or HQDN0002) sharing the same tokenizer.
+
+    Implements the exact same interface as ``NativeEngineSession`` so ``harpq run``,
+    ``harpq chat``, and ``harpq serve`` (including OpenAI SSE streaming) work seamlessly.
+    """
+
+    def __init__(
+        self,
+        target_plan: ExecutionPlan,
+        draft_plan: ExecutionPlan,
+        tokenizer: GgufTokenizer,
+        draft_tokenizer: GgufTokenizer | None = None,
+        *,
+        draft_k: int = 8,
+    ) -> None:
+        if target_plan.pack_info.format not in ("HQDN0001", "HQDN0002"):
+            raise PreflightError(
+                f"Draft-model speculative verification requires an HQDN0001 or HQDN0002 target pack "
+                f"(got {target_plan.pack_info.format})."
+            )
+        if draft_plan.pack_info.format != "HQDN0001":
+            raise PreflightError(
+                f"Draft model pack must be HQDN0001 (got {draft_plan.pack_info.format})."
+            )
+        if draft_tokenizer is not None and draft_tokenizer.vocab_size != tokenizer.vocab_size:
+            raise PreflightError(
+                f"Target vocab ({tokenizer.vocab_size}) and draft vocab ({draft_tokenizer.vocab_size}) "
+                "must match for lossless speculative decoding."
+            )
+        if target_plan.pack_info.vocab != draft_plan.pack_info.vocab:
+            raise PreflightError(
+                f"Target manifest vocab ({target_plan.pack_info.vocab}) != draft manifest vocab "
+                f"({draft_plan.pack_info.vocab})."
+            )
+        self.plan = target_plan
+        self.draft_plan = draft_plan
+        self.tokenizer = tokenizer
+        self.draft_k = max(1, int(draft_k))
+
+        self.target = NativeEngineSession(target_plan, tokenizer)
+        self.draft = NativeEngineSession(draft_plan, draft_tokenizer or tokenizer)
+        self._lock = threading.Lock()
+        self._started_at: float | None = None
+        self._total_requests = 0
+        self._total_prompt_tokens = 0
+        self._total_completion_tokens = 0
+        self._last_metrics: dict[str, Any] | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self.target.is_running and self.draft.is_running
+
+    def start(self) -> dict[str, Any]:
+        with self._lock:
+            d_ready = self.draft.start()
+            t_ready = self.target.start()
+            if self._started_at is None:
+                self._started_at = time.time()
+            return {"target": t_ready, "draft": d_ready}
+
+    def close(self) -> None:
+        with self._lock:
+            self.draft.close()
+            self.target.close()
+
+    def __enter__(self) -> "SpeculativeEngineSession":
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def generate_stream(
+        self,
+        *,
+        prompt_text: str | None = None,
+        prompt_ids: Sequence[int] | None = None,
+        max_tokens: int = 128,
+        stop_ids: Sequence[int] | None = None,
+        stop_strings: Sequence[str] | None = None,
+        spec_mode: str = "draft",
+        spec_k: int | None = None,
+        add_bos: bool | None = None,
+    ) -> Iterator[tuple[str, GenerationResult | None]]:
+        """Stream 100% lossless target-verified tokens drafted by the small resident draft engine."""
+        if prompt_ids is None:
+            if prompt_text is None:
+                raise ValueError("Either prompt_text or prompt_ids must be provided")
+            ids = self.tokenizer.encode(prompt_text, add_bos=add_bos)
+        else:
+            ids = [int(x) for x in prompt_ids]
+        if not ids:
+            raise ValueError("Prompt tokenized to 0 tokens")
+        if max_tokens < 0:
+            raise ValueError(f"max_tokens must be >= 0, got {max_tokens}")
+
+        max_seq = min(self.plan.max_seq, self.draft_plan.max_seq)
+        if len(ids) >= max_seq:
+            raise ValueError(f"Prompt length ({len(ids)}) exceeds max_seq ({max_seq})")
+
+        stops = list(self.tokenizer.stop_token_ids) if stop_ids is None else [int(x) for x in stop_ids]
+        stop_set = set(stops)
+        stop_strs = [s for s in (stop_strings or ()) if s]
+        k_cfg = self.draft_k if (spec_k is None or spec_k <= 0) else int(spec_k)
+        req_id = f"hqspec-{uuid.uuid4().hex[:8]}"
+
+        if not self.is_running:
+            self.start()
+
+        with self._lock:
+            decoder = self.tokenizer.create_streaming_decoder(skip_special_tokens=True)
+            generated_ids: list[int] = []
+            emitted_parts: list[str] = []
+            stopped_by_str = False
+            finish_reason = "length"
+
+            def _emit_token(tid: int) -> str | None:
+                nonlocal emitted_parts, stopped_by_str
+                generated_ids.append(tid)
+                if stopped_by_str:
+                    return None
+                delta = decoder.push(tid)
+                if not delta:
+                    return None
+                emitted_parts.append(delta)
+                if stop_strs:
+                    joined = "".join(emitted_parts)
+                    cut_idx = -1
+                    for ss in stop_strs:
+                        idx = joined.find(ss)
+                        if idx >= 0 and (cut_idx < 0 or idx < cut_idx):
+                            cut_idx = idx
+                    if cut_idx >= 0:
+                        already = len(joined) - len(delta)
+                        keep = max(0, cut_idx - already)
+                        emitted_parts = [joined[:cut_idx]]
+                        stopped_by_str = True
+                        return delta[:keep] if keep > 0 else None
+                return delta
+
+            # 1. Exact target prompt prefill (dense_flag=1 for HQDN0002 exact prompt KV!)
+            t_pref0 = time.perf_counter()
+            v0 = self.target.verify_tokens(req_id, 0, ids, dense_flag=1)
+            ttft_ms = (time.perf_counter() - t_pref0) * 1000.0
+            cur_tok = int(v0["pred_ids"][-1])
+            pos = len(ids)
+
+            t_dec0 = time.perf_counter()
+            steady_od_gb = 0.0
+            draft_ms_total = 0.0
+            spec_passes = 0
+            drafted_total = 0
+            accepted_total = 0
+            last_t_vram = float(v0.get("gpu_vram_used_gb", 0.0))
+            last_d_vram = float(self.draft._ready_event.get("gpu_vram_used_gb", 0.0))
+            last_t_rss = float(v0.get("host_peak_rss_gb", 0.0))
+            last_d_rss = float(self.draft._ready_event.get("host_peak_rss_gb", 0.0))
+            skip_vals: list[float] = []
+
+            if max_tokens > 0:
+                if cur_tok in stop_set:
+                    finish_reason = "stop"
+                else:
+                    delta = _emit_token(cur_tok)
+                    if delta:
+                        yield delta, None
+                    if stopped_by_str:
+                        finish_reason = "stop"
+                    elif len(generated_ids) < max_tokens and pos < max_seq - 1:
+                        # Initial draft prefill + first k draft tokens
+                        rem = min(max_tokens - len(generated_ids), (max_seq - 1) - pos)
+                        k_lim = min(k_cfg, max(0, rem - 1))
+                        d0 = self.draft.draft_tokens(req_id, 0, k_lim, stops, [*ids, cur_tok])
+                        draft_ms_total += float(d0.get("elapsed_ms", 0.0))
+                        last_d_vram = float(d0.get("gpu_vram_used_gb", last_d_vram))
+                        last_d_rss = float(d0.get("host_peak_rss_gb", last_d_rss))
+                        draft_ids = [int(x) for x in d0["draft_ids"]][:k_lim]
+
+                        while len(generated_ids) < max_tokens and pos < max_seq - 1:
+                            old_pos = pos
+                            m = len(draft_ids)
+                            batch_in = [cur_tok, *draft_ids]
+                            vr = self.target.verify_tokens(req_id, old_pos, batch_in, dense_flag=0)
+                            preds = [int(x) for x in vr["pred_ids"]]
+                            steady_od_gb += float(vr.get("odirect_gb", 0.0))
+                            last_t_vram = float(vr.get("gpu_vram_used_gb", last_t_vram))
+                            last_t_rss = float(vr.get("host_peak_rss_gb", last_t_rss))
+                            if "neurons_skipped_pct" in vr:
+                                skip_vals.append(float(vr["neurons_skipped_pct"]))
+                            spec_passes += 1
+                            drafted_total += m
+
+                            accepted = 0
+                            while accepted < m and preds[accepted] == draft_ids[accepted]:
+                                accepted += 1
+                            accepted_total += accepted
+
+                            hit_stop = False
+                            for j in range(accepted + 1):
+                                if len(generated_ids) >= max_tokens:
+                                    break
+                                tok = preds[j]
+                                if tok in stop_set:
+                                    finish_reason = "stop"
+                                    hit_stop = True
+                                    break
+                                delta = _emit_token(tok)
+                                if delta:
+                                    yield delta, None
+                                if stopped_by_str:
+                                    finish_reason = "stop"
+                                    hit_stop = True
+                                    break
+
+                            bonus_tok = preds[accepted]
+                            pos = old_pos + accepted + 1
+                            cur_tok = bonus_tok
+                            if hit_stop or len(generated_ids) >= max_tokens or pos >= max_seq - 1:
+                                break
+
+                            # Exact KV-synchronized draft continuation!
+                            rem = min(max_tokens - len(generated_ids), (max_seq - 1) - pos)
+                            k_lim = min(k_cfg, max(0, rem - 1))
+                            if m > 0 and accepted == m:
+                                d_pos = old_pos + m
+                                d_in = [draft_ids[m - 1], bonus_tok]
+                            else:
+                                d_pos = pos
+                                d_in = [bonus_tok]
+                            if k_lim > 0:
+                                dr = self.draft.draft_tokens(req_id, d_pos, k_lim, stops, d_in)
+                                draft_ms_total += float(dr.get("elapsed_ms", 0.0))
+                                last_d_vram = float(dr.get("gpu_vram_used_gb", last_d_vram))
+                                last_d_rss = float(dr.get("host_peak_rss_gb", last_d_rss))
+                                draft_ids = [int(x) for x in dr["draft_ids"]][:k_lim]
+                            else:
+                                draft_ids = []
+
+            dec_ms = (time.perf_counter() - t_dec0) * 1000.0
+            tail = "" if stopped_by_str else decoder.flush()
+            if tail:
+                emitted_parts.append(tail)
+            full_text = "".join(emitted_parts)
+            emitted = len(generated_ids)
+            decode_steps = max(0, emitted - 1)
+            tok_s = (
+                (decode_steps * 1000.0 / dec_ms)
+                if (decode_steps > 0 and dec_ms > 0.0)
+                else ((1000.0 / ttft_ms) if (emitted > 0 and ttft_ms > 0.0) else 0.0)
+            )
+            od_gb_tok = (steady_od_gb / decode_steps) if decode_steps > 0 else 0.0
+            avg_tok_pass = (decode_steps / spec_passes) if spec_passes > 0 else 0.0
+            res = GenerationResult(
+                request_id=req_id,
+                text=full_text,
+                token_ids=generated_ids,
+                prompt_tokens=len(ids),
+                completion_tokens=emitted,
+                finish_reason=finish_reason,
+                ttft_ms=ttft_ms,
+                steady_tok_s=tok_s,
+                steady_odirect_gb_per_tok=od_gb_tok,
+                gpu_vram_used_gb=last_t_vram + last_d_vram,
+                host_peak_rss_gb=last_t_rss + last_d_rss,
+                vram_hit_pct=100.0,
+                neurons_skipped_pct=(sum(skip_vals) / len(skip_vals)) if skip_vals else None,
+                spec_passes=spec_passes,
+                spec_drafted_total=drafted_total,
+                spec_accepted_total=accepted_total,
+                avg_tokens_per_pass=avg_tok_pass,
+                draft_elapsed_ms=draft_ms_total,
+            )
+            self._total_requests += 1
+            self._total_prompt_tokens += res.prompt_tokens
+            self._total_completion_tokens += res.completion_tokens
+            self._last_metrics = res.to_dict()
+            yield tail, res
+
+    def generate(self, **kwargs: Any) -> GenerationResult:
+        final: GenerationResult | None = None
+        for _delta, res in self.generate_stream(**kwargs):
+            if res is not None:
+                final = res
+        assert final is not None
+        return final
+
+    def telemetry(self) -> dict[str, Any]:
+        t_tel = self.target.telemetry()
+        d_tel = self.draft.telemetry()
+        vram = (
+            self._last_metrics["gpu_vram_used_gb"]
+            if self._last_metrics is not None
+            else (t_tel["gpu_vram_used_gb"] + d_tel["gpu_vram_used_gb"])
+        )
+        rss = (
+            self._last_metrics["host_peak_rss_gb"]
+            if self._last_metrics is not None
+            else (t_tel["host_peak_rss_gb"] + d_tel["host_peak_rss_gb"])
+        )
+        return {
+            "ready": self.is_running,
+            "model_name": self.plan.pack_info.model_name,
+            "draft_model_name": self.draft_plan.pack_info.model_name,
+            "format": f"{self.plan.pack_info.format}+spec_draft({self.draft_plan.pack_info.format})",
+            "engine_mode": f"{self.plan.engine_mode}+draft_{self.draft_plan.engine_mode}_k{self.draft_k}",
+            "binary_name": self.plan.binary_name,
+            "vram_budget_gb": round(self.plan.vram_budget_gb + self.draft_plan.vram_budget_gb, 2),
+            "max_seq": min(self.plan.max_seq, self.draft_plan.max_seq),
+            "cold_boot_ms": round(t_tel["cold_boot_ms"] + d_tel["cold_boot_ms"], 2),
             "gpu_vram_used_gb": round(vram, 4),
             "host_peak_rss_gb": round(rss, 4),
             "combined_vram_plus_ram_gb": round(vram + rss, 4),

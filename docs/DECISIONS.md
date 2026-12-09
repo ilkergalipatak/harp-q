@@ -1112,6 +1112,31 @@ tool (`S7`) without adding heavy Python dependencies (`torch`, `transformers`, `
   `0.53 GB` RAM `HQDN0001` and `1.27 tok/s` / `2.68 GB/tok` `HQDN0002+lookup`). See
   [Quickstart](QUICKSTART_SMALL_PC.md) and [S7 SHA-256 Ledger](evidence/s7_product_cli_and_server.sha256).
 
+## D-062 — Model-Agnostic `VERIFY`/`DRAFT` Speculative Protocol and `head_dim=64|128` Dense Support (`G72`)
+
+Status: accepted (additive `--serve-stdio` primitives + `SpeculativeEngineSession` + `--draft-pack` CLI/server flags; backward-compatible with all existing packs and runtimes).
+
+To accelerate single-user **open-ended** dense `70.6B` streaming (where prompt lookup cannot match novel completions) without losing a single token of `DeepSeek-R1-70B` quality:
+
+- **`head_dim ∈ {64, 128}` templated FlashGQA & tied-embedding packing:** `FlashGqaSplitKDecodeF16Kernel`,
+  `FlashGqaSplitKReduceF16Kernel`, and `CausalFlashGqaBatchF16Kernel` in
+  `native/tools/harpq_run_dense_stream.cu` are templated on `kHeadDim ∈ {64, 128}` and
+  `scripts/pack_dense_llama_gguf_to_hqsp.py` falls back from `output.weight` to `token_embd.weight`
+  for tied-embedding models, enabling `Llama-3.2-1B-Instruct` (`16L`, `head_dim=64`, `0.50 GB` `p2`,
+  `464.9 tok/s`) alongside `DeepSeek-R1-Distill-Llama-8B` (`32L`, `head_dim=128`, `154.4 tok/s`).
+- **Modular `VERIFY` / `DRAFT` `--serve-stdio` primitives & exact KV synchronization:** Any
+  resident `HQDN0001` draft pack pairs with any streamed `HQDN0001` or `HQDN0002` target pack
+  sharing a vocabulary via `SpeculativeEngineSession` (`--draft-pack DIR --draft-k K`). After
+  verifying `[cur_tok, d_0..d_{m-1}]` at `old_pos` with `accepted` matches and `bonus_tok = pred[accepted]`,
+  the draft KV cache stays exact by feeding `[d_{m-1}, bonus_tok]` at `old_pos + m` when
+  `accepted == m` and `[bonus_tok]` at `old_pos + accepted + 1` otherwise (verified `288/288`
+  bit-exact on live `DeepSeek-R1-70B` `HQDN0001` and in `tests/test_product_cli_and_server.py`).
+- **Honest combined memory reporting:** Because WSL2 WDDM `cudaMemGetInfo` reports per-process
+  VRAM, `SpeculativeEngineSession` sums `target_vram + draft_vram` and `target_rss + draft_rss`
+  so total GPU VRAM (`6.14–19.59 GB`) and Host RAM (`0.70–0.77 GB`) are never under-reported.
+  See [G72 Result](G72_DEEPSEEK70B_OPEN_SPECULATIVE_RESULT.md) and
+  [G72 SHA-256 Ledger](evidence/g72_deepseek70b_open_speculative.sha256).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

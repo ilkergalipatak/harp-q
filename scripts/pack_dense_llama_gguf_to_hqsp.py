@@ -208,8 +208,8 @@ def main() -> None:
         if fold_attn_layers or fold_ffn_layers:
             print(f"  Auto zero-byte RMSNorm folding: attn={sorted(fold_attn_layers)}, ffn={sorted(fold_ffn_layers)}", flush=True)
 
-        # Pack lm_head in 16384-row chunks (tiled scales!)
-        dims, tt, off = tensors["output.weight"]
+        # Pack lm_head in 16384-row chunks (tiled scales!; supports tied token_embd such as Llama-3.2-1B)
+        dims, tt, off = tensors.get("output.weight", tensors["token_embd.weight"])
         assert dims == (hidden, vocab)
         row_raw_bytes = ggml_nbytes_ext(hidden, tt)
         lm_sc_p, lm_s0_p, lm_s1_p, lm_s2_p = [], [], [], []

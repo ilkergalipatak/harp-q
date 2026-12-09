@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import __version__
-from .engine_session import NativeEngineSession
+from .engine_session import NativeEngineSession, SpeculativeEngineSession
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer, inspect_gguf_header
 from .hardware import (
     basic_profile,
@@ -621,7 +621,7 @@ def _model_verify(arguments: argparse.Namespace) -> int:
     return 0 if report.verified else 1
 
 
-def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSession:
+def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSession | SpeculativeEngineSession:
     plan = plan_execution(
         arguments.pack_dir,
         vram_budget=arguments.vram,
@@ -637,6 +637,24 @@ def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSessi
         require_binary=True,
     )
     tok = _load_pack_tokenizer(plan.pack_info.pack_dir, gguf_fallback=getattr(arguments, "gguf", None))
+    draft_pack = getattr(arguments, "draft_pack", None)
+    if draft_pack is not None:
+        draft_plan = plan_execution(
+            draft_pack,
+            vram_budget=getattr(arguments, "draft_vram", "auto"),
+            max_seq=arguments.max_seq,
+            prefix=getattr(arguments, "draft_prefix", None),
+            native_build=arguments.native_build,
+            require_binary=True,
+        )
+        draft_tok = _load_pack_tokenizer(draft_plan.pack_info.pack_dir)
+        return SpeculativeEngineSession(
+            plan,
+            draft_plan,
+            tok,
+            draft_tok,
+            draft_k=getattr(arguments, "draft_k", 8),
+        )
     return NativeEngineSession(plan, tok)
 
 
@@ -657,13 +675,14 @@ def _run_model(arguments: argparse.Namespace) -> int:
     else:
         prompt_text = prompt
 
+    use_spec_k = arguments.draft_k if getattr(arguments, "draft_pack", None) else arguments.spec_k
     with session:
         if arguments.json:
             res = session.generate(
                 prompt_text=prompt_text,
                 max_tokens=arguments.max_tokens,
                 spec_mode=arguments.spec_mode,
-                spec_k=arguments.spec_k,
+                spec_k=use_spec_k,
             )
             payload = {
                 "model": session.plan.pack_info.model_name,
@@ -680,7 +699,7 @@ def _run_model(arguments: argparse.Namespace) -> int:
             prompt_text=prompt_text,
             max_tokens=arguments.max_tokens,
             spec_mode=arguments.spec_mode,
-            spec_k=arguments.spec_k,
+            spec_k=use_spec_k,
         ):
             if delta:
                 sys.stdout.write(delta)
@@ -744,11 +763,12 @@ def _chat_model(arguments: argparse.Namespace) -> int:
             sys.stdout.write("Assistant> ")
             sys.stdout.flush()
             final_res = None
+            use_spec_k = arguments.draft_k if getattr(arguments, "draft_pack", None) else arguments.spec_k
             for delta, res in session.generate_stream(
                 prompt_text=prompt_text,
                 max_tokens=arguments.max_tokens,
                 spec_mode=arguments.spec_mode,
-                spec_k=arguments.spec_k,
+                spec_k=use_spec_k,
             ):
                 if delta:
                     sys.stdout.write(delta)
@@ -963,6 +983,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--max-gap", type=int, default=1, help="HQDN0002 io_uring coalescing gap")
         p.add_argument("--gguf", type=Path, help="optional GGUF path to extract tokenizer if missing from pack")
         p.add_argument("--native-build", type=Path, help="directory containing compiled HARP-Q CUDA binaries")
+        p.add_argument("--draft-pack", type=Path, default=None, help="optional small resident HQDN0001 draft pack for 100%% lossless open-ended speculative decoding")
+        p.add_argument("--draft-k", type=int, default=8, help="tokens drafted per target verification pass (with --draft-pack)")
+        p.add_argument("--draft-vram", default="auto", help="VRAM budget for draft pack (e.g. 2G, 5G, auto)")
+        p.add_argument("--draft-prefix", type=int, choices=(1, 2), default=None, help="draft precision prefix override (1=2-bit, 2=4-bit)")
 
     run_cmd = subparsers.add_parser("run", help="run a single prompt against a HARP-Q small-PC model pack")
     _add_runtime_args(run_cmd)
