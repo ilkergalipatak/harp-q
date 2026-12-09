@@ -1013,6 +1013,35 @@ Randomized Hadamard Transform (`RHT-g`, block size equal to `group_size`):
   must match the NumPy reference at every supported prefix `p1..p4` and `group_size ∈ {32, 64, 128}`.
   See [G64–G67 Result](G64_G67_SURPASSING_COLIBRI_RESULT.md).
 
+## D-059 — Zero-Host-RAM-Mirror Streaming Containers (`HQMOE001` / `HQDN0001`) and Zero-Byte RMSNorm Outlier Folding
+
+Status: accepted (opt-in pure C++17/CUDA small-PC streaming formats; existing `HQSP0001`/`HQSP0002` untouched).
+
+To fulfill HARP-Q's core small-PC thesis (running `30B–70B+` models when both GPU VRAM and Host
+System RAM are tightly constrained, eliminating the `17+ GB` pinned Host-RAM mirror observed in
+upstream `Colibri`), G68 and G69 introduce two 4096-byte-aligned, SSE4.2 CRC32C-authenticated
+standalone streaming pack layouts consumed by zero-Python/zero-PyTorch/zero-cuBLAS C++17/CUDA
+runtimes (`native/tools/harpq_run_moe.cu`, `native/tools/harpq_run_dense_stream.cu`):
+
+- **On-disk demand-read embeddings (`token_embd_f16.bin`):** Embedding rows are stored at exact
+  4096-byte multiples (`hidden * 2 ∈ {4096, 8192, 16384}` B) and read 1 sector per token via
+  aligned `pread`, consuming `0 MB` VRAM and `0 MB` Host RAM (saving `622 MB` on `Qwen3-30B` and
+  `2.00 GB` on `DeepSeek-R1-70B`).
+- **Separated progressive stage files (`HQMOE001` `experts_s0/s1/s2.bin` & `HQDN0001` `layers_s0/s1.bin`):**
+  Every per-expert or per-layer packet carries a 64-byte header with its stage ordinal and hardware
+  SSE4.2 CRC32C checksum, padded to 4096 bytes for direct `O_DIRECT` transfers through a small
+  fixed staging buffer (`Host Peak RSS = 0.172–0.346 GB`). Stage `0` (`p1`) is always sufficient to
+  execute; a corrupted optional refinement packet (`s1`/`s2`) fails its CRC32C check and falls back
+  cleanly to the verified lower prefix without crashing (`tamper_resilience_ok = true`).
+- **Offline zero-byte RMSNorm outlier folding (`pack_dense_llama_gguf_to_hqsp.py`):** On deep
+  Llama-3 models (`n_layers >= 40`) where a layer's `RMSNorm` vector contains extreme
+  anti-correlated near-zero channels (`min(|norm_w|) < 1e-3`, e.g. `DeepSeek-R1-70B` `L0` & `L33`
+  with `W = +91.516, norm_w = -1.1e-5`), the packer folds `W_eff = W * norm_w` and stores
+  `norm_w_eff = 1.0`. This exact identity adds zero disk or VRAM bytes, collapses block scales by
+  `310×–4,844×`, and restores fluent 4-bit `p2` generation on `70.6B` models down to `2.95 GB`
+  VRAM + `0.346 GB` Host RAM (`3.30 GB` combined). Verified by
+  `tests/test_small_pc_streaming_helpers.py` and [G68–G69 Result](G68_G69_SMALL_PC_GIANT_MODELS_RESULT.md).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).
