@@ -1137,6 +1137,39 @@ To accelerate single-user **open-ended** dense `70.6B` streaming (where prompt l
   See [G72 Result](G72_DEEPSEEK70B_OPEN_SPECULATIVE_RESULT.md) and
   [G72 SHA-256 Ledger](evidence/g72_deepseek70b_open_speculative.sha256).
 
+## D-063 — `HQGOE001` Zero-Padding `g=32` Progressive MoE Container & Split-Pool `paged_prog_p1_p2` Runtime for `116.8B` `gpt-oss` (`G73 / S8`)
+
+Status: accepted (opt-in pure C++17/CUDA standalone format `HQGOE001` and `harpq_run_gptoss` runtime; fully integrated into `harpq pack / model-inspect / model-verify / run / chat / serve`; all existing formats backward-compatible).
+
+To scale HARP-Q's zero-Host-RAM-mirror streaming architecture into the `100B+` frontier class (`OpenAI gpt-oss:120b`, `116.8B` params, `36L × 128E = 4,608` experts, `~234 GB` BF16 / `65.4 GB` GGUF) on consumer `4–20 GB` GPUs:
+
+- **Matched-block `HQSP0002` (`g=32`, `RHT-32`) with zero expert padding:** Because `gpt-oss` uses
+  `hidden = inter = 2880 = 90 × 32` (divisible by `32`, not `128`), experts are packed natively
+  into exact unpadded `2880 × 2880` `g=32` progressive `s0` (`2.5 bpw`, `7.795 MB` incl. FP16
+  expert biases) and `s1` (`+2.0 bpw → 4.5 bpw`, `6.222 MB`) packets with hardware SSE4.2 CRC32C,
+  and executed via zero-SMEM `__shfl_xor_sync` `RHT-32` + fused Top-4 `g=32` clamped-SwiGLU
+  (`alpha=1.702, limit=7.0`) CUDA kernels. Source `MXFP4` (`GGML_TYPE_MXFP4`, `type=39`) GPU
+  dequantization matches `llama.cpp` bit-for-bit (`0.000e+00` error), and full `20B` `HQGOE001`
+  `p2` matches official PyTorch FP32 GGUF NLL within `0.00263 nat` (`3.7931` vs `3.7957`).
+- **FP32 residual stream & exact `gpt-oss` attention semantics:** Because deep `gpt-oss` residual
+  norms exceed `33,000` (approaching FP16 max `65,504`), `d_hidden`, `attn_o`, and weighted MoE
+  accumulation stay in FP32 while normalized/clamped activations use FP16. Exact YaRN RoPE
+  (`attention_factor=1.34657359`, NEOX half-split), even-layer Sliding Window (`128`), and learned
+  per-head `attn_sinks` (folded into Split-K FlashGQA-8 `head_dim=64` LSE reduction) preserve exact
+  model semantics. `token_embd_f16.bin` (`8,192 B`/row) is demand-read via `O_DIRECT` (`0 MB` VRAM/RAM).
+- **Split-pool progressive paging (`paged_prog_p1_p2`):** Splits the VRAM expert budget into a `62%`
+  base `s0` LFRU pool and `38%` refinement `s1` LFRU pool, guaranteeing `p2` for the Top-2 active
+  experts while allowing cold rank-3/4 tail experts to execute at `p1` (zero extra `s1` I/O, or
+  free `p2` on `s1` hit). On `gpt-oss:120b` across `4.15–19.64 GB` VRAM (`0.242 GB` Host Peak RSS
+  in all 15/15 runs), `paged_prog_p1_p2` delivers `+24%..+44%` speedup (`3.59–10.81 tok/s`) and
+  `-25%..-30%` SSD traffic with zero PPL loss (`51.48` vs `52.60` `p2`; `58.40` pure `p1`), while
+  preserving `100%` bit-exact parity across all `4–20 GB` budgets and 1-bit CRC32C tamper resilience.
+- **Tokenizer pre-tokenization fix (`gguf_tokenizer.py`):** Fixed `_GPT2_PRETOK_RE` to include `_`
+  in punctuation runs (`(?:[^\s\w]|_)+`) so identifiers like `binary_search` round-trip losslessly,
+  and added native OpenAI Harmony chat formatting + stop tokens (`<|return|>`, `<|call|>`).
+  See [G73 Result](G73_GPTOSS120B_SMALL_PC_MOE_RESULT.md) and
+  [G73 SHA-256 Ledger](evidence/g73_gptoss120b_small_pc_moe.sha256).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

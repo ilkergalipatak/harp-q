@@ -1,6 +1,6 @@
 # HARP-Q Small-PC Quickstart (`S7`): Single-Command CLI & OpenAI-Compatible Server
 
-Run `7B`, `30.5B` MoE, and `70.6B` dense LLMs on a single Linux/WSL2 NVIDIA GPU with **zero Host-RAM weight mirror** (`0.20–0.54 GB` Host Peak RSS) and **zero runtime Python dependencies** (bare Python 3.11+ stdlib drives compiled pure C++17/CUDA engines — no PyTorch, no HuggingFace `transformers`, no FastAPI required at runtime!).
+Run `7B`, `20B`/`30.5B` MoE, `70.6B` dense, and **`116.8B` frontier MoE (`gpt-oss:120b`)** LLMs on a single Linux/WSL2 NVIDIA GPU with **zero Host-RAM weight mirror** (`0.20–0.54 GB` Host Peak RSS) and **zero runtime Python dependencies** (bare Python 3.11+ stdlib drives compiled pure C++17/CUDA engines — no PyTorch, no HuggingFace `transformers`, no FastAPI required at runtime!).
 
 - **Sealed Clean-Host Verification:** [`docs/evidence/s7_product_cli_and_server.sha256`](evidence/s7_product_cli_and_server.sha256) (`50846662f52ade187459541df5631abb9aee61ede9f4f9c433479e57fede0361`, bare `/usr/bin/python3` `3.14.4` with `numpy=False` on exclusive `0 MiB / 0%` RTX 4090 GPU 0).
 - **Architecture Decision Record:** `D-061` in [`docs/DECISIONS.md`](DECISIONS.md).
@@ -22,7 +22,7 @@ cmake --build build/native-cuda -j
 Or compile the standalone streaming tools directly:
 
 ```sh
-for tool in harpq_run_moe harpq_run_dense_stream harpq_run_dense_neuron; do
+for tool in harpq_run_moe harpq_run_gptoss harpq_run_dense_stream harpq_run_dense_neuron; do
   nvcc -O3 -std=c++17 -arch=sm_89 --cudart static \
     -Xcompiler "-msse4.2 -pthread -Wall -Wextra" \
     -Inative/include \
@@ -50,7 +50,7 @@ export PYTHONPATH="$PWD/src"
 # Dry-run preflight (architecture check, recommended format, disk-space check):
 python3 -m harpq.cli pack /path/to/model.gguf --output ./my-model.hq --dry-run
 
-# Full pack (auto-selects HQMOE001 for MoE or HQDN0001 for Dense, writes tokenizer.hqtok.json):
+# Full pack (auto-selects HQMOE001, HQGOE001 for gpt-oss, or HQDN0001 for Dense, writes tokenizer.hqtok.json):
 python3 -m harpq.cli pack /path/to/model.gguf --output ./my-model.hq
 
 # Per-neuron Linux io_uring sparse format (for Dense models with hidden % 4096 == 0, e.g. 7B / 70B):
@@ -87,6 +87,9 @@ python3 -m harpq.cli run ./deepseek-r1-70b.hqdn --vram 4G \
 # 100% lossless open-ended speculative 70.6B (G72: Llama-3.2-1B or DeepSeek-R1-8B draft -> 70B):
 python3 -m harpq.cli serve ./deepseek-r1-70b.hqdn --vram 13G \
   --draft-pack ./deepseek-r1-8b.hqdn --draft-vram 8G --draft-k 12 --port 8080
+
+# OpenAI gpt-oss:120b (116.8B MoE, 234 GB BF16!) inside 4-12 GB VRAM + 0.24 GB Host RAM:
+python3 -m harpq.cli serve ./gpt-oss-120b.hqgoe --vram 8G --mode paged_prog_p1_p2 --port 8080
 
 # Interactive warm chat (boots GPU once; /stats, /clear, /exit):
 python3 -m harpq.cli chat ./qwen3-coder-30b.hqsp --vram 12G
@@ -139,3 +142,4 @@ Measured on bare WSL2 `/usr/bin/python3` (`3.14.4`, `numpy=False`, zero pip depe
 | `run` `Mistral-7B` (`7.24B`, `io_uring`, `45%` skipped) | `HQDN0002` | `4G` | **`3.39 + 0.23` (`3.62 GB`)** | `0.47 s` (`7` sec, `9` pkt, `153` neur) | **`2.02 tok/s`** | `" Paris, and it is also the most..."` |
 | `run` `DeepSeek-R1-70B` (`70.6B` Dense, `141 GB` BF16) | `HQDN0001` | `4G` | **`3.84 + 0.53` (`4.37 GB`!)** | `1.84 s` (`8` sec, `18` pkt) | `0.162 tok/s` (`34.4 GB/tok`) | `" Paris. The capital of Germany"` |
 | `run` `DeepSeek-R1-70B` (`io_uring` + `--spec-mode lookup`) | `HQDN0002` | `20G` | **`17.99 + 0.54` (`18.53 GB`)** | `1.18 s` (`7` sec, `9` pkt, `153` neur) | **`1.27 tok/s` (`2.68 GB/tok`)** | Verbatim RAG (`4096-byte NVMe...`) |
+| `serve` `gpt-oss:120b` (`116.8B` MoE, `234 GB` BF16 — `G73`) | `HQGOE001` | `4G` / `12G` | **`4.15–12.40 + 0.24 GB`** | `native_sse42` (`30` sec, `130` pkt) | **`3.59–10.81 tok/s`** (`prog_p1_p2`) / **`33.36`** (`p1` `20G`) | Coherent EN/Python/TR + live SSE (`58` chunks) |

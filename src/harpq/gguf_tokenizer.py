@@ -31,9 +31,9 @@ _GGUF_SCALAR_FMT: dict[int, tuple[str, int]] = {
     12: ("<d", 8),  # FLOAT64
 }
 
-_MOE_ARCHS = frozenset({"qwen3moe", "qwen2moe", "mixtral", "deepseek2", "glm4moe"})
+_MOE_ARCHS = frozenset({"qwen3moe", "qwen2moe", "mixtral", "deepseek2", "glm4moe", "gptoss"})
 _SUPPORTED_DENSE_ARCHS = frozenset({"llama", "mistral", "qwen2", "qwen3"})
-_SUPPORTED_MOE_ARCHS = frozenset({"qwen3moe"})
+_SUPPORTED_MOE_ARCHS = frozenset({"qwen3moe", "gptoss"})
 
 _BYTE_TOKEN_RE = re.compile(r"^<0x([0-9A-Fa-f]{2})>$")
 # Pre-tokenizer closely matching Llama-3 / Qwen2 / Qwen3 Tiktoken regex using stdlib `re`
@@ -42,7 +42,7 @@ _GPT2_PRETOK_RE = re.compile(
     r"(?i:'s|'t|'re|'ve|'m|'ll|'d)"
     r"|[ ]?[^\W\d_]+"
     r"|[0-9]{1,3}"
-    r"|[ ]?[^\s\w]+[\r\n]*"
+    r"|[ ]?(?:[^\s\w]|_)+[\r\n]*"
     r"|\s*[\r\n]+"
     r"|\s+(?!\S)"
     r"|\s+",
@@ -227,7 +227,11 @@ def inspect_gguf_header(gguf_path: Path | str) -> GgufHeaderInfo:
     is_moe = n_experts > 0 or arch in _MOE_ARCHS
 
     if is_moe:
-        if arch in _SUPPORTED_MOE_ARCHS:
+        if arch == "gptoss":
+            rec_fmt = "HQGOE001"
+            supported = True
+            note = "Supported gpt-oss MoE architecture -> HQGOE001 zero-Host-RAM-mirror g=32 progressive pack"
+        elif arch in _SUPPORTED_MOE_ARCHS:
             rec_fmt = "HQMOE001"
             supported = True
             note = "Supported MoE architecture -> HQMOE001 zero-Host-RAM-mirror streaming pack"
@@ -324,6 +328,15 @@ class GgufTokenizer:
             "<｜Assistant｜>",
             "<think>",
             "</think>",
+            "<|startoftext|>",
+            "<|return|>",
+            "<|constrain|>",
+            "<|channel|>",
+            "<|start|>",
+            "<|end|>",
+            "<|message|>",
+            "<|call|>",
+            "<|endofprompt|>",
             "<s>",
             "</s>",
         ):
@@ -355,7 +368,16 @@ class GgufTokenizer:
         stops: list[int] = []
         if self.eos_token_id is not None and 0 <= self.eos_token_id < len(self.tokens):
             stops.append(self.eos_token_id)
-        for tok in ("<|im_end|>", "<|eot_id|>", "<|end_of_text|>", "<|endoftext|>", "<｜end▁of▁sentence｜>", "</s>"):
+        for tok in (
+            "<|im_end|>",
+            "<|eot_id|>",
+            "<|end_of_text|>",
+            "<|endoftext|>",
+            "<|return|>",
+            "<|call|>",
+            "<｜end▁of▁sentence｜>",
+            "</s>",
+        ):
             tid = self.token_to_id.get(tok)
             if tid is not None and tid not in stops:
                 stops.append(tid)
@@ -634,6 +656,8 @@ class GgufTokenizer:
     def detect_chat_style(self) -> str:
         t2i = self.token_to_id
         name = self.model_name.lower()
+        if "<|start|>" in t2i and "<|message|>" in t2i and "<|end|>" in t2i:
+            return "harmony"
         if "<｜User｜>" in t2i and "<｜Assistant｜>" in t2i:
             return "deepseek_r1"
         if "<|im_start|>" in t2i and "<|im_end|>" in t2i:
@@ -647,6 +671,21 @@ class GgufTokenizer:
     def format_chat_prompt(self, messages: Sequence[dict[str, str]]) -> str:
         """Render OpenAI-style chat messages into the model's native chat prompt format."""
         style = self.detect_chat_style()
+        if style == "harmony":
+            parts: list[str] = []
+            has_sys = any(str(m.get("role", "")).strip() == "system" for m in messages)
+            if not has_sys:
+                parts.append("<|start|>system<|message|>Reasoning: low<|end|>")
+            for msg in messages:
+                role = str(msg.get("role", "user")).strip()
+                content = str(msg.get("content", ""))
+                if role == "assistant":
+                    parts.append(f"<|start|>assistant<|channel|>final<|message|>{content}<|end|>")
+                else:
+                    parts.append(f"<|start|>{role}<|message|>{content}<|end|>")
+            parts.append("<|start|>assistant")
+            return "".join(parts)
+
         if style == "chatml":
             parts: list[str] = []
             for msg in messages:

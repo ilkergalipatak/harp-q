@@ -417,7 +417,9 @@ def _pack(arguments: argparse.Namespace) -> int:
     if fmt_req == "auto":
         target_fmt = hdr.recommended_format
     elif fmt_req == "moe":
-        target_fmt = "HQMOE001"
+        target_fmt = "HQGOE001" if hdr.architecture == "gptoss" else "HQMOE001"
+    elif fmt_req == "gptoss":
+        target_fmt = "HQGOE001"
     elif fmt_req == "dense":
         target_fmt = "HQDN0001"
     elif fmt_req == "dense-neuron":
@@ -434,7 +436,7 @@ def _pack(arguments: argparse.Namespace) -> int:
         print(json.dumps({"error": f"Unknown format {fmt_req}"}), file=sys.stderr)
         return 2
 
-    if target_fmt == "HQMOE001" and not hdr.is_moe:
+    if target_fmt in ("HQMOE001", "HQGOE001") and not hdr.is_moe:
         print(json.dumps({"error": f"{gguf_path} is a dense model ({hdr.architecture}), not MoE."}), file=sys.stderr)
         return 2
     if target_fmt in ("HQDN0001", "HQDN0002") and hdr.is_moe:
@@ -463,6 +465,7 @@ def _pack(arguments: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parents[2]
     script_map = {
         "HQMOE001": repo_root / "scripts" / "pack_qwen3_moe_gguf_to_hqsp.py",
+        "HQGOE001": repo_root / "scripts" / "pack_gptoss_moe_gguf_to_hqsp.py",
         "HQDN0001": repo_root / "scripts" / "pack_dense_llama_gguf_to_hqsp.py",
         "HQDN0002": repo_root / "scripts" / "pack_dense_neuron_hqdn2.py",
     }
@@ -499,13 +502,17 @@ def _pack(arguments: argparse.Namespace) -> int:
             Path("/tmp/harpq-build/native/cuda/libharpq_sym_gemv.so"),
         ]
     )
-    if libggml is None or so_path is None:
+    need_libggml = target_fmt != "HQGOE001"
+    if (need_libggml and libggml is None) or so_path is None:
         print(
             json.dumps(
                 {
                     "error": (
-                        "GPU packing requires libggml-base.so and libharpq_sym_gemv.so. "
-                        "Pass --libggml PATH and --so-path PATH (or use --export-tokenizer-only / --dry-run)."
+                        "GPU packing requires libharpq_sym_gemv.so"
+                        + (" and libggml-base.so" if need_libggml else "")
+                        + ". Pass --so-path PATH"
+                        + (" and --libggml PATH" if need_libggml else "")
+                        + " (or use --export-tokenizer-only / --dry-run)."
                     )
                 }
             ),
@@ -519,13 +526,13 @@ def _pack(arguments: argparse.Namespace) -> int:
         str(packer_script),
         "--gguf",
         str(gguf_path),
-        "--libggml",
-        str(libggml),
         "--so-path",
         str(so_path),
         "--out-dir",
         str(out_dir),
     ]
+    if need_libggml:
+        cmd.extend(["--libggml", str(libggml)])
     if target_fmt == "HQDN0002" and arguments.reuse_emb_from:
         cmd.extend(["--reuse-emb-from", str(arguments.reuse_emb_from)])
     rc = subprocess.call(cmd)
@@ -931,7 +938,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pack_cmd.add_argument("gguf", help="path to source .gguf model file")
     pack_cmd.add_argument("--output", "-o", required=True, help="output HARP-Q pack directory")
-    pack_cmd.add_argument("--format", choices=("auto", "moe", "dense", "dense-neuron"), default="auto")
+    pack_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "dense", "dense-neuron"), default="auto")
     pack_cmd.add_argument("--reuse-emb-from", type=Path, help="optional existing pack dir to reuse embeddings (HQDN0002)")
     pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GPU packing")
     pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for GPU packing")
