@@ -1,5 +1,7 @@
 # HARP-Q
 
+[Küçük-PC Hızlı Başlangıç (`S7`): Tek Komutluk CLI (`pack / model-verify / run / chat / serve`) & OpenAI Uyumlu Sunucu](docs/QUICKSTART_SMALL_PC.md).
+
 [Canlı proje günlüğü: yoğun ve MoE sonuçları, rakipler, açık deneyler ve ürün planı](docs/PROJE_GUNLUGU.md).
 
 [Çalışan prototip: iki tam model, RTX 4090 sonuçları ve tekrar komutları](docs/RTX_PROTOTYPE_MILESTONE.md).

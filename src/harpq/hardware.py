@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import os
 import platform
 import shutil
@@ -14,8 +15,6 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
-
-import numpy as np
 
 from .types import HardwareProfile
 
@@ -230,6 +229,8 @@ def measure_ram_copy_bandwidth(
         raise ValueError("buffer_bytes must be a positive integer")
     if isinstance(repetitions, bool) or not isinstance(repetitions, int) or repetitions <= 0:
         raise ValueError("repetitions must be a positive integer")
+    import numpy as np
+
     element_count = max(1, buffer_bytes // np.dtype(np.float32).itemsize)
     source = np.arange(element_count, dtype=np.float32)
     destination = np.empty_like(source)
@@ -370,7 +371,7 @@ def _parse_fio_output(decoded: object) -> dict[str, Any]:
         if (
             isinstance(bandwidth, bool)
             or not isinstance(bandwidth, (int, float))
-            or not np.isfinite(float(bandwidth))
+            or not math.isfinite(float(bandwidth))
             or bandwidth <= 0
         ):
             return {"status": "failed", "reason": f"fio job {name} reported no bandwidth"}

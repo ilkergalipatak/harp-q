@@ -1,0 +1,918 @@
+"""Unified HARP-Q model pack inspector, CRC32C integrity verifier, and preflight resource planner.
+
+Handles the standalone small-PC streaming formats:
+  - ``HQMOE001`` (zero-Host-RAM-mirror MoE streaming -> ``harpq_run_moe``)
+  - ``HQDN0001`` (pipelined dense layer streaming   -> ``harpq_run_dense_stream``)
+  - ``HQDN0002`` (exact-sector per-neuron io_uring  -> ``harpq_run_dense_neuron``)
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import platform
+import re
+import shutil
+import struct
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Sequence
+
+from .gguf_tokenizer import TOKENIZER_FILENAME
+from .hardware import basic_profile
+from .integrity import crc32c
+
+SECTOR_ALIGN = 4096
+_SIZE_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([kmgKMG]?i?[bB]?)\s*$")
+
+
+class PreflightError(RuntimeError):
+    """Raised when a model pack, disk/VRAM/RAM budget, or host lacks a prerequisite."""
+
+
+def parse_size_gb(spec: str | float | int | None) -> float | None:
+    """Parse human memory specifications such as 'auto', '4G', '12GB', '8192M', or numeric GB."""
+    if spec is None:
+        return None
+    if isinstance(spec, (int, float)):
+        val = float(spec)
+        if val <= 0:
+            raise ValueError(f"VRAM budget must be positive, got {spec}")
+        return val
+    text = str(spec).strip()
+    if not text or text.lower() == "auto":
+        return None
+    m = _SIZE_RE.match(text)
+    if not m:
+        raise ValueError(f"Invalid size specification {spec!r}; use e.g. '4G', '12GB', '8192M', or 'auto'")
+    num = float(m.group(1))
+    unit = m.group(2).lower()
+    if num <= 0:
+        raise ValueError(f"Size must be positive, got {spec!r}")
+    if unit in ("", "g", "gb", "gib"):
+        return num
+    if unit in ("m", "mb", "mib"):
+        return num / 1024.0
+    if unit in ("k", "kb", "kib"):
+        return num / (1024.0 * 1024.0)
+    if unit == "b":
+        return num / 1e9
+    raise ValueError(f"Unsupported size unit in {spec!r}")
+
+
+@dataclass(frozen=True)
+class HostResources:
+    platform_name: str
+    machine: str
+    total_ram_gb: float
+    available_ram_gb: float
+    free_disk_gb: float
+    cuda_available: bool
+    io_uring_available: bool
+    gpu_name: str | None = None
+    gpu_total_vram_gb: float | None = None
+    gpu_free_vram_gb: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "platform": self.platform_name,
+            "machine": self.machine,
+            "total_ram_gb": round(self.total_ram_gb, 3),
+            "available_ram_gb": round(self.available_ram_gb, 3),
+            "free_disk_gb": round(self.free_disk_gb, 3),
+            "cuda_available": self.cuda_available,
+            "io_uring_available": self.io_uring_available,
+            "gpu_name": self.gpu_name,
+            "gpu_total_vram_gb": round(self.gpu_total_vram_gb, 3) if self.gpu_total_vram_gb is not None else None,
+            "gpu_free_vram_gb": round(self.gpu_free_vram_gb, 3) if self.gpu_free_vram_gb is not None else None,
+        }
+
+
+def _query_host_ram_gb() -> tuple[float, float]:
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        total_kb = avail_kb = 0
+        for line in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                total_kb = int(line.split()[1])
+            elif line.startswith("MemAvailable:"):
+                avail_kb = int(line.split()[1])
+        if total_kb > 0:
+            return total_kb / (1024.0 * 1024.0), (avail_kb or total_kb) / (1024.0 * 1024.0)
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_sz = os.sysconf("SC_PAGE_SIZE")
+        total_gb = (pages * page_sz) / (1024.0 ** 3)
+        return total_gb, total_gb * 0.75
+    except (ValueError, OSError, AttributeError):
+        return 0.0, 0.0
+
+
+def _query_nvidia_vram() -> tuple[str | None, float | None, float | None]:
+    if shutil.which("nvidia-smi") is None:
+        return None, None, None
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,memory.free",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        lines = [ln.strip() for ln in out.strip().splitlines() if ln.strip()]
+        if not lines:
+            return None, None, None
+        dev_idx = 0
+        vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+        if vis and vis.split(",")[0].isdigit():
+            cand = int(vis.split(",")[0])
+            if 0 <= cand < len(lines):
+                dev_idx = cand
+        parts = [p.strip() for p in lines[dev_idx].split(",")]
+        if len(parts) >= 3:
+            return parts[0], float(parts[1]) / 1024.0, float(parts[2]) / 1024.0
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, None, None
+    return None, None, None
+
+
+def query_host_resources(disk_path: Path | str | None = None) -> HostResources:
+    prof = basic_profile()
+    total_ram, avail_ram = _query_host_ram_gb()
+    check_path = Path(disk_path) if disk_path else Path.cwd()
+    while not check_path.exists() and check_path.parent != check_path:
+        check_path = check_path.parent
+    try:
+        free_disk_gb = shutil.disk_usage(check_path).free / 1e9
+    except OSError:
+        free_disk_gb = 0.0
+    gpu_name, gpu_total, gpu_free = _query_nvidia_vram()
+    return HostResources(
+        platform_name=platform.system(),
+        machine=platform.machine(),
+        total_ram_gb=total_ram,
+        available_ram_gb=avail_ram,
+        free_disk_gb=free_disk_gb,
+        cuda_available=bool(prof.cuda_available or gpu_name is not None),
+        io_uring_available=bool(prof.io_uring_available),
+        gpu_name=gpu_name,
+        gpu_total_vram_gb=gpu_total,
+        gpu_free_vram_gb=gpu_free,
+    )
+
+
+def find_native_binary(binary_name: str, native_build: Path | str | None = None) -> Path | None:
+    """Locate a compiled HARP-Q native CUDA binary across explicit/env/standard build paths."""
+    candidates: list[Path] = []
+    if native_build is not None:
+        nb = Path(native_build)
+        candidates.extend([nb / binary_name, nb / "native" / "cuda" / binary_name, nb / "cuda" / binary_name])
+    env_dir = os.environ.get("HARPQ_NATIVE_BUILD")
+    if env_dir:
+        eb = Path(env_dir)
+        candidates.extend([eb / binary_name, eb / "native" / "cuda" / binary_name, eb / "cuda" / binary_name])
+
+    repo_root = Path(__file__).resolve().parents[2]
+    for rel in (
+        "build/native-cuda/native/cuda",
+        "build/cuda/native/cuda",
+        "build/native/cuda",
+        "build/release/native/cuda",
+    ):
+        candidates.append(repo_root / rel / binary_name)
+    candidates.append(Path("/tmp/harpq-build/native/cuda") / binary_name)
+
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    found = shutil.which(binary_name)
+    return Path(found) if found else None
+
+
+def find_native_library(lib_name: str, native_build: Path | str | None = None) -> Path | None:
+    """Locate a compiled HARP-Q shared library (e.g. libharpq_sym_gemv.so)."""
+    candidates: list[Path] = []
+    if native_build is not None:
+        nb = Path(native_build)
+        candidates.extend([nb / lib_name, nb / "native" / "cuda" / lib_name, nb / "cuda" / lib_name])
+    env_dir = os.environ.get("HARPQ_NATIVE_BUILD")
+    if env_dir:
+        eb = Path(env_dir)
+        candidates.extend([eb / lib_name, eb / "native" / "cuda" / lib_name, eb / "cuda" / lib_name])
+    repo_root = Path(__file__).resolve().parents[2]
+    for rel in ("build/native-cuda/native/cuda", "build/cuda/native/cuda", "build/native/cuda", "build"):
+        candidates.append(repo_root / rel / lib_name)
+    candidates.append(Path("/tmp/harpq-build/native/cuda") / lib_name)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _make_fast_crc32c(native_build: Path | str | None = None):
+    """Return ``(crc_fn, backend_name)`` using hardware SSE4.2 libharpq_sym_gemv.so when present."""
+    lib_path = find_native_library("libharpq_sym_gemv.so", native_build=native_build)
+    if lib_path is not None:
+        try:
+            lib = ctypes.CDLL(str(lib_path))
+            fn = lib.harpq_crc32c
+            fn.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+            fn.restype = ctypes.c_uint32
+            test_buf = ctypes.create_string_buffer(b"123456789", 9)
+            if int(fn(ctypes.addressof(test_buf), 9, 0)) == 0xE3069283:
+
+                def _native_crc(data: bytes | bytearray | memoryview) -> int:
+                    n = len(data)
+                    if n == 0:
+                        return 0
+                    if isinstance(data, bytes):
+                        return int(fn(ctypes.cast(ctypes.c_char_p(data), ctypes.c_void_p), n, 0))
+                    if isinstance(data, memoryview) and data.readonly:
+                        b = data.tobytes()
+                        return int(fn(ctypes.cast(ctypes.c_char_p(b), ctypes.c_void_p), n, 0))
+                    arr = (ctypes.c_char * n).from_buffer(data)
+                    return int(fn(ctypes.addressof(arr), n, 0))
+
+                return _native_crc, "native_sse42"
+        except (OSError, AttributeError):
+            pass
+    return crc32c, "python_ref"
+
+
+@dataclass(frozen=True)
+class ModelPackInfo:
+    pack_dir: Path
+    format: str  # HQMOE001 | HQDN0001 | HQDN0002
+    model_name: str
+    n_layers: int
+    hidden: int
+    inter: int
+    q_dim: int
+    kv_dim: int
+    head_dim: int
+    n_heads: int
+    n_kv_heads: int
+    vocab: int
+    n_experts: int
+    top_k: int
+    disk_bytes: int
+    trunk_bytes: int
+    emb_bytes: int
+    stage_files: dict[str, int]
+    available_stages: list[int]
+    has_tokenizer: bool
+    source_gguf: str | None
+    min_vram_gb: float
+    recommended_vram_gb: float
+    estimated_host_rss_gb: float
+    kv_bytes_per_token: int
+    manifest: dict[str, Any] = field(repr=False)
+
+    @property
+    def engine_binary_name(self) -> str:
+        if self.format == "HQMOE001":
+            return "harpq_run_moe"
+        if self.format == "HQDN0001":
+            return "harpq_run_dense_stream"
+        if self.format == "HQDN0002":
+            return "harpq_run_dense_neuron"
+        raise PreflightError(f"Unsupported HARP-Q pack format: {self.format}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "pack_dir": str(self.pack_dir),
+            "format": self.format,
+            "model_name": self.model_name,
+            "engine_binary": self.engine_binary_name,
+            "n_layers": self.n_layers,
+            "hidden": self.hidden,
+            "inter": self.inter,
+            "q_dim": self.q_dim,
+            "kv_dim": self.kv_dim,
+            "head_dim": self.head_dim,
+            "n_heads": self.n_heads,
+            "n_kv_heads": self.n_kv_heads,
+            "vocab": self.vocab,
+            "n_experts": self.n_experts,
+            "top_k": self.top_k,
+            "disk_gb": round(self.disk_bytes / 1e9, 3),
+            "disk_bytes": self.disk_bytes,
+            "trunk_mb": round(self.trunk_bytes / 1e6, 2),
+            "emb_mb": round(self.emb_bytes / 1e6, 2),
+            "stage_files": self.stage_files,
+            "available_stages": self.available_stages,
+            "has_tokenizer": self.has_tokenizer,
+            "source_gguf": self.source_gguf,
+            "min_vram_gb": round(self.min_vram_gb, 2),
+            "recommended_vram_gb": round(self.recommended_vram_gb, 2),
+            "estimated_host_rss_gb": round(self.estimated_host_rss_gb, 3),
+            "kv_bytes_per_token": self.kv_bytes_per_token,
+        }
+
+
+def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
+    """Inspect a HARP-Q streaming model pack directory and compute memory footprints."""
+    pdir = Path(pack_dir)
+    if not pdir.is_dir():
+        raise FileNotFoundError(f"HARP-Q pack directory not found: {pdir}")
+    mpath = pdir / "manifest.json"
+    if not mpath.is_file():
+        raise FileNotFoundError(f"Missing manifest.json in HARP-Q pack directory: {pdir}")
+
+    try:
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PreflightError(f"Corrupt manifest.json in {pdir}: {exc}") from exc
+
+    fmt = str(manifest.get("format", ""))
+    if fmt not in ("HQMOE001", "HQDN0001", "HQDN0002"):
+        raise PreflightError(
+            f"Unsupported pack format {fmt!r} in {pdir} (expected HQMOE001, HQDN0001, or HQDN0002)."
+        )
+
+    n_layers = int(manifest["n_layers"])
+    hidden = int(manifest["hidden"])
+    inter = int(manifest.get("inter", manifest.get("exp_inter", 0)))
+    q_dim = int(manifest["q_dim"])
+    kv_dim = int(manifest["kv_dim"])
+    head_dim = int(manifest["head_dim"])
+    n_heads = int(manifest["n_heads"])
+    n_kv_heads = int(manifest["n_kv_heads"])
+    vocab = int(manifest["vocab"])
+    n_experts = int(manifest.get("n_experts", 0))
+    top_k = int(manifest.get("top_k", 0))
+    model_name = str(manifest.get("model_name", pdir.name))
+    kv_bytes_per_token = 2 * n_layers * kv_dim * 2  # FP16 K + FP16 V
+
+    emb_path = pdir / "token_embd_f16.bin"
+    if not emb_path.is_file():
+        raise FileNotFoundError(f"Missing required embedding file: {emb_path}")
+    emb_bytes = emb_path.stat().st_size
+
+    stage_files: dict[str, int] = {}
+    avail_stages: list[int] = []
+    if fmt == "HQMOE001":
+        trunk_path = pdir / "trunk_moe.bin"
+        signs_path = pdir / "rht_signs_4096.bin"
+        if not trunk_path.is_file():
+            raise FileNotFoundError(f"Missing required trunk file: {trunk_path}")
+        if not signs_path.is_file():
+            raise FileNotFoundError(f"Missing required RHT sign file: {signs_path}")
+        trunk_bytes = trunk_path.stat().st_size
+        for st, fname in ((0, "experts_s0.bin"), (1, "experts_s1.bin"), (2, "experts_s2.bin")):
+            fp = pdir / fname
+            if fp.is_file():
+                stage_files[fname] = fp.stat().st_size
+                avail_stages.append(st)
+        if 0 not in avail_stages:
+            raise FileNotFoundError(f"Missing mandatory base stage file: {pdir / 'experts_s0.bin'}")
+        kv_2k_gb = (kv_bytes_per_token * 2048) / 1e9
+        min_vram_gb = (trunk_bytes / 1e9) + kv_2k_gb + 1.85  # paged mode with >=512MB expert cache + CUDA ctx
+        all_p2_bytes = stage_files.get("experts_s0.bin", 0) + stage_files.get("experts_s1.bin", 0)
+        rec_vram_gb = (trunk_bytes + all_p2_bytes) / 1e9 + kv_2k_gb + 1.35
+        host_rss_gb = 0.22
+    elif fmt == "HQDN0001":
+        trunk_path = pdir / "trunk_dense.bin"
+        signs_path = pdir / "rht_signs_max.bin"
+        if not trunk_path.is_file():
+            raise FileNotFoundError(f"Missing required trunk file: {trunk_path}")
+        if not signs_path.is_file():
+            raise FileNotFoundError(f"Missing required RHT sign file: {signs_path}")
+        trunk_bytes = trunk_path.stat().st_size
+        for st, fname in ((0, "layers_s0.bin"), (1, "layers_s1.bin")):
+            fp = pdir / fname
+            if fp.is_file():
+                stage_files[fname] = fp.stat().st_size
+                avail_stages.append(st)
+        if 0 not in avail_stages:
+            raise FileNotFoundError(f"Missing mandatory base stage file: {pdir / 'layers_s0.bin'}")
+        kv_2k_gb = (kv_bytes_per_token * 2048) / 1e9
+        layer_p2_b = int(manifest["layer_s0_pkt_bytes"]) + (
+            int(manifest["layer_s1_pkt_bytes"]) if 1 in avail_stages else 0
+        )
+        min_vram_gb = (trunk_bytes + 2 * layer_p2_b) / 1e9 + kv_2k_gb + 1.25
+        rec_vram_gb = min((trunk_bytes + n_layers * layer_p2_b) / 1e9 + kv_2k_gb + 1.35, 16.0)
+        host_rss_gb = 0.55 if hidden >= 8192 else 0.25
+    else:  # HQDN0002
+        trunk_path = pdir / "trunk_dense.bin"
+        signs_path = pdir / "rht_signs_max.bin"
+        core_path = pdir / "layers_core.bin"
+        neur_path = pdir / "layers_neurons.bin"
+        for req in (trunk_path, signs_path, core_path, neur_path):
+            if not req.is_file():
+                raise FileNotFoundError(f"Missing required HQDN0002 file: {req}")
+        trunk_bytes = trunk_path.stat().st_size
+        stage_files["layers_core.bin"] = core_path.stat().st_size
+        stage_files["layers_neurons.bin"] = neur_path.stat().st_size
+        avail_stages = [0, 1]
+        kv_2k_gb = (kv_bytes_per_token * 2048) / 1e9
+        core_pkt = int(manifest["core_pkt_bytes"])
+        neur_layer = inter * int(manifest["neuron_rec_bytes"])
+        min_vram_gb = (trunk_bytes + 2 * core_pkt + neur_layer) / 1e9 + kv_2k_gb + 0.65
+        rec_vram_gb = (trunk_bytes + n_layers * core_pkt + neur_layer) / 1e9 + kv_2k_gb + 0.75
+        host_rss_gb = 0.55 if hidden >= 8192 else 0.25
+
+    disk_bytes = trunk_bytes + emb_bytes + sum(stage_files.values())
+    return ModelPackInfo(
+        pack_dir=pdir,
+        format=fmt,
+        model_name=model_name,
+        n_layers=n_layers,
+        hidden=hidden,
+        inter=inter,
+        q_dim=q_dim,
+        kv_dim=kv_dim,
+        head_dim=head_dim,
+        n_heads=n_heads,
+        n_kv_heads=n_kv_heads,
+        vocab=vocab,
+        n_experts=n_experts,
+        top_k=top_k,
+        disk_bytes=disk_bytes,
+        trunk_bytes=trunk_bytes,
+        emb_bytes=emb_bytes,
+        stage_files=stage_files,
+        available_stages=avail_stages,
+        has_tokenizer=(pdir / TOKENIZER_FILENAME).is_file(),
+        source_gguf=manifest.get("source_gguf"),
+        min_vram_gb=min_vram_gb,
+        recommended_vram_gb=rec_vram_gb,
+        estimated_host_rss_gb=host_rss_gb,
+        kv_bytes_per_token=kv_bytes_per_token,
+        manifest=manifest,
+    )
+
+
+@dataclass(frozen=True)
+class PackVerificationReport:
+    pack_dir: str
+    format: str
+    verified: bool
+    trunk_sections_checked: int
+    packets_checked: int
+    neurons_checked: int
+    deep: bool
+    errors: list[str]
+    warnings: list[str]
+    crc32c_backend: str = "python_ref"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "pack_dir": self.pack_dir,
+            "format": self.format,
+            "verified": self.verified,
+            "trunk_sections_checked": self.trunk_sections_checked,
+            "packets_checked": self.packets_checked,
+            "neurons_checked": self.neurons_checked,
+            "deep": self.deep,
+            "crc32c_backend": self.crc32c_backend,
+            "errors": self.errors,
+            "warnings": self.warnings,
+        }
+
+
+def _select_indices(total: int, *, deep: bool, sample_count: int) -> list[int]:
+    if total <= 0:
+        return []
+    if deep or total <= sample_count:
+        return list(range(total))
+    step = max(1, (total - 1) // max(1, sample_count - 1))
+    idxs = sorted(set(list(range(0, total, step)) + [total - 1]))
+    return idxs
+
+
+def verify_model_pack(
+    pack_dir: Path | str,
+    *,
+    deep: bool = False,
+    sample_count: int = 8,
+    native_build: Path | str | None = None,
+) -> PackVerificationReport:
+    """Verify binary header magic, 4096B sector alignment, and Castagnoli CRC32C checksums."""
+    info = inspect_model_pack(pack_dir)
+    pdir = info.pack_dir
+    crc_fn, crc_backend = _make_fast_crc32c(native_build=native_build)
+    errors: list[str] = []
+    warnings: list[str] = []
+    trunk_checked = 0
+    packets_checked = 0
+    neurons_checked = 0
+
+    if not info.has_tokenizer:
+        warnings.append(
+            f"Missing {TOKENIZER_FILENAME}; run `harpq pack <gguf> --output {pdir} --export-tokenizer-only` "
+            "before using `harpq run`, `harpq chat`, or `harpq serve`."
+        )
+
+    # Check 4096B sector alignment of packet & embedding files
+    for fname, sz in info.stage_files.items():
+        if sz % SECTOR_ALIGN != 0:
+            errors.append(f"{fname} size ({sz}) is not 4096-byte aligned")
+    if info.emb_bytes % SECTOR_ALIGN != 0:
+        errors.append(f"token_embd_f16.bin size ({info.emb_bytes}) is not 4096-byte aligned")
+
+    # Verify trunk header & every trunk CRC32C section
+    trunk_name = "trunk_moe.bin" if info.format == "HQMOE001" else "trunk_dense.bin"
+    trunk_path = pdir / trunk_name
+    if trunk_path.stat().st_size % SECTOR_ALIGN != 0:
+        errors.append(f"{trunk_name} size ({trunk_path.stat().st_size}) is not 4096-byte aligned")
+    with trunk_path.open("rb") as ft:
+        hdr = ft.read(SECTOR_ALIGN)
+        if len(hdr) != SECTOR_ALIGN:
+            errors.append(f"{trunk_name} header truncated ({len(hdr)} bytes)")
+        else:
+            magic = hdr[:8]
+            expected_magic = info.format.encode("ascii")
+            if magic != expected_magic:
+                errors.append(f"{trunk_name} magic mismatch: got {magic!r}, expected {expected_magic!r}")
+            else:
+                if info.format == "HQMOE001":
+                    fields = struct.unpack_from("<8sIIIIIIIIIIIIffIIII", hdr, 0)
+                    n_sec = int(fields[18])
+                else:
+                    fields = struct.unpack_from("<8sIIIIIIIIIIffIII", hdr, 0)
+                    n_sec = int(fields[15])
+                for sidx in range(n_sec):
+                    soff, slen, scrc, _ = struct.unpack_from("<QQII", hdr, 128 + sidx * 24)
+                    if soff % SECTOR_ALIGN != 0:
+                        errors.append(f"{trunk_name} section {sidx} offset {soff} is not 4096B aligned")
+                        continue
+                    ft.seek(soff)
+                    data = ft.read(slen)
+                    if len(data) != slen:
+                        errors.append(f"{trunk_name} section {sidx} truncated (expected {slen}, got {len(data)})")
+                        continue
+                    got_crc = crc_fn(data)
+                    if got_crc != scrc:
+                        errors.append(
+                            f"{trunk_name} section {sidx} CRC32C mismatch: got 0x{got_crc:08x}, expected 0x{scrc:08x}"
+                        )
+                    trunk_checked += 1
+
+    # Verify stage packets (sampled by default; exhaustive when deep=True)
+    if info.format == "HQMOE001":
+        total_experts = info.n_layers * info.n_experts
+        idxs = _select_indices(total_experts, deep=deep, sample_count=sample_count)
+        stage_specs = [
+            (0, "experts_s0.bin", b"HQE0", int(info.manifest["exp_s0_pkt_bytes"])),
+            (1, "experts_s1.bin", b"HQE1", int(info.manifest["exp_s1_pkt_bytes"])),
+            (2, "experts_s2.bin", b"HQE2", int(info.manifest["exp_s2_pkt_bytes"])),
+        ]
+        for st, fname, emagic, pkt_bytes in stage_specs:
+            fp = pdir / fname
+            if not fp.is_file():
+                continue
+            expected_sz = total_experts * pkt_bytes
+            if fp.stat().st_size != expected_sz:
+                errors.append(f"{fname} size {fp.stat().st_size} != expected {expected_sz}")
+                continue
+            with fp.open("rb") as f:
+                for gid in idxs:
+                    f.seek(gid * pkt_bytes)
+                    phdr = f.read(64)
+                    pmagic, pgid, pl, pe, pst, plen, pcrc = struct.unpack_from("<4sIIIIII", phdr, 0)
+                    exp_l, exp_e = divmod(gid, info.n_experts)
+                    if pmagic != emagic or pgid != gid or pl != exp_l or pe != exp_e or pst != st:
+                        errors.append(f"{fname}[{gid}] header mismatch")
+                        continue
+                    if 64 + plen > pkt_bytes:
+                        errors.append(f"{fname}[{gid}] payload length {plen} exceeds packet size {pkt_bytes}")
+                        continue
+                    got = crc_fn(f.read(plen))
+                    if got != pcrc:
+                        errors.append(f"{fname}[{gid}] CRC32C mismatch: 0x{got:08x} != 0x{pcrc:08x}")
+                    packets_checked += 1
+
+    elif info.format == "HQDN0001":
+        idxs = _select_indices(info.n_layers, deep=deep, sample_count=sample_count)
+        stage_specs = [
+            (0, "layers_s0.bin", b"HQL0", int(info.manifest["layer_s0_pkt_bytes"])),
+            (1, "layers_s1.bin", b"HQL1", int(info.manifest["layer_s1_pkt_bytes"])),
+        ]
+        for st, fname, emagic, pkt_bytes in stage_specs:
+            fp = pdir / fname
+            if not fp.is_file():
+                continue
+            expected_sz = info.n_layers * pkt_bytes
+            if fp.stat().st_size != expected_sz:
+                errors.append(f"{fname} size {fp.stat().st_size} != expected {expected_sz}")
+                continue
+            with fp.open("rb") as f:
+                for l in idxs:
+                    f.seek(l * pkt_bytes)
+                    phdr = f.read(64)
+                    pmagic, pl, pst, plen, pcrc = struct.unpack_from("<4sIIII", phdr, 0)
+                    if pmagic != emagic or pl != l or pst != st:
+                        errors.append(f"{fname}[L{l}] header mismatch")
+                        continue
+                    if 64 + plen > pkt_bytes:
+                        errors.append(f"{fname}[L{l}] payload length {plen} exceeds packet size {pkt_bytes}")
+                        continue
+                    got = crc_fn(f.read(plen))
+                    if got != pcrc:
+                        errors.append(f"{fname}[L{l}] CRC32C mismatch: 0x{got:08x} != 0x{pcrc:08x}")
+                    packets_checked += 1
+
+    elif info.format == "HQDN0002":
+        core_pkt = int(info.manifest["core_pkt_bytes"])
+        neur_rec = int(info.manifest["neuron_rec_bytes"])
+        core_fp = pdir / "layers_core.bin"
+        neur_fp = pdir / "layers_neurons.bin"
+        if core_fp.stat().st_size != info.n_layers * core_pkt:
+            errors.append(f"layers_core.bin size {core_fp.stat().st_size} != expected {info.n_layers * core_pkt}")
+        if neur_fp.stat().st_size != info.n_layers * info.inter * neur_rec:
+            errors.append(
+                f"layers_neurons.bin size {neur_fp.stat().st_size} != expected {info.n_layers * info.inter * neur_rec}"
+            )
+        if not errors:
+            l_idxs = _select_indices(info.n_layers, deep=deep, sample_count=sample_count)
+            n_idxs = _select_indices(info.inter, deep=deep, sample_count=min(16, info.inter))
+            with core_fp.open("rb") as fc, neur_fp.open("rb") as fn:
+                for l in l_idxs:
+                    fc.seek(l * core_pkt)
+                    phdr = fc.read(64)
+                    pmagic, pl, pst, plen, pcrc = struct.unpack_from("<4sIIII", phdr, 0)
+                    if pmagic != b"HQC0" or pl != l or pst != 0:
+                        errors.append(f"layers_core.bin[L{l}] header mismatch")
+                        continue
+                    if 64 + plen > core_pkt or plen < info.inter * 4:
+                        errors.append(f"layers_core.bin[L{l}] invalid payload length {plen}")
+                        continue
+                    pay = fc.read(plen)
+                    got = crc_fn(pay)
+                    if got != pcrc:
+                        errors.append(f"layers_core.bin[L{l}] CRC32C mismatch: 0x{got:08x} != 0x{pcrc:08x}")
+                        continue
+                    packets_checked += 1
+                    crc_table_off = plen - info.inter * 4
+                    for j in n_idxs:
+                        (expected_ncrc,) = struct.unpack_from("<I", pay, crc_table_off + j * 4)
+                        fn.seek((l * info.inter + j) * neur_rec)
+                        nrec = fn.read(neur_rec)
+                        got_ncrc = crc_fn(nrec)
+                        if got_ncrc != expected_ncrc:
+                            errors.append(
+                                f"layers_neurons.bin[L{l},n={j}] CRC32C mismatch: "
+                                f"0x{got_ncrc:08x} != 0x{expected_ncrc:08x}"
+                            )
+                        neurons_checked += 1
+
+    return PackVerificationReport(
+        pack_dir=str(pdir),
+        format=info.format,
+        verified=(len(errors) == 0),
+        trunk_sections_checked=trunk_checked,
+        packets_checked=packets_checked,
+        neurons_checked=neurons_checked,
+        deep=deep,
+        errors=errors,
+        warnings=warnings,
+        crc32c_backend=crc_backend,
+    )
+
+
+@dataclass(frozen=True)
+class ExecutionPlan:
+    pack_info: ModelPackInfo
+    binary_path: Path | None
+    binary_name: str
+    vram_budget_gb: float
+    max_seq: int
+    engine_mode: str
+    engine_args: list[str]
+    estimated_vram_gb: float
+    estimated_host_rss_gb: float
+    estimated_kv_gb: float
+    estimated_ssd_gb_per_tok: float
+    warnings: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "pack_dir": str(self.pack_info.pack_dir),
+            "format": self.pack_info.format,
+            "model_name": self.pack_info.model_name,
+            "binary_name": self.binary_name,
+            "binary_path": str(self.binary_path) if self.binary_path else None,
+            "vram_budget_gb": round(self.vram_budget_gb, 2),
+            "max_seq": self.max_seq,
+            "engine_mode": self.engine_mode,
+            "engine_args": list(self.engine_args),
+            "estimated_vram_gb": round(self.estimated_vram_gb, 2),
+            "estimated_host_rss_gb": round(self.estimated_host_rss_gb, 3),
+            "estimated_kv_gb": round(self.estimated_kv_gb, 3),
+            "estimated_ssd_gb_per_tok": round(self.estimated_ssd_gb_per_tok, 3),
+            "warnings": list(self.warnings),
+        }
+
+
+def plan_execution(
+    pack_dir: Path | str,
+    *,
+    vram_budget: str | float | None = "auto",
+    max_seq: int = 2048,
+    mode: str = "auto",
+    prefix: int | None = None,
+    spec_mode: str = "none",
+    spec_k: int = 12,
+    active_frac: float = 0.4,
+    protect_ends: int = 4,
+    max_gap: int = 1,
+    native_build: Path | str | None = None,
+    host: HostResources | None = None,
+    require_binary: bool = True,
+) -> ExecutionPlan:
+    """Validate host + pack prerequisites and compute exact small-PC engine launch flags."""
+    if max_seq < 64 or max_seq > 131072:
+        raise PreflightError(f"--max-seq must be between 64 and 131072, got {max_seq}")
+
+    info = inspect_model_pack(pack_dir)
+    res = host if host is not None else query_host_resources(info.pack_dir)
+    warnings: list[str] = []
+
+    if info.format == "HQDN0002" and not res.io_uring_available:
+        raise PreflightError(
+            "HQDN0002 per-neuron streaming requires Linux io_uring (unavailable on this host). "
+            "Use an HQDN0001 pack or run on Linux with io_uring enabled."
+        )
+
+    kv_gb = (info.kv_bytes_per_token * max_seq) / 1e9
+    requested_vram = parse_size_gb(vram_budget)
+    if requested_vram is None:
+        if res.gpu_free_vram_gb is not None and res.gpu_free_vram_gb > 1.0:
+            # Leave 0.6 GB safety margin below reported free VRAM
+            target_vram_gb = max(2.0, res.gpu_free_vram_gb - 0.6)
+        else:
+            target_vram_gb = info.recommended_vram_gb
+    else:
+        target_vram_gb = requested_vram
+        if res.gpu_free_vram_gb is not None and target_vram_gb > res.gpu_free_vram_gb + 0.25:
+            warnings.append(
+                f"Requested --vram {target_vram_gb:.1f} GB exceeds currently free GPU VRAM "
+                f"({res.gpu_free_vram_gb:.1f} GB)."
+            )
+
+    if res.available_ram_gb > 0 and res.available_ram_gb < info.estimated_host_rss_gb + 0.25:
+        raise PreflightError(
+            f"Insufficient available Host RAM ({res.available_ram_gb:.2f} GB) for HARP-Q staging "
+            f"(needs ~{info.estimated_host_rss_gb + 0.25:.2f} GB)."
+        )
+
+    binary_name = info.engine_binary_name
+    binary_path = find_native_binary(binary_name, native_build=native_build)
+    if require_binary and binary_path is None:
+        raise PreflightError(
+            f"Native CUDA runtime binary '{binary_name}' not found. "
+            f"Build with `-DHARPQ_ENABLE_CUDA=ON` and pass `--native-build <dir>` or set `HARPQ_NATIVE_BUILD`."
+        )
+
+    args: list[str] = ["--pack-dir", str(info.pack_dir), "--max-seq", str(max_seq)]
+    engine_mode = mode
+    est_vram_gb = 0.0
+    est_ssd_gb_tok = 0.0
+
+    if info.format == "HQMOE001":
+        trunk_gb = info.trunk_bytes / 1e9
+        base_overhead_gb = trunk_gb + kv_gb + 1.35
+        avail_exp_gb = target_vram_gb - base_overhead_gb
+        s0_gb = info.stage_files.get("experts_s0.bin", 0) / 1e9
+        s1_gb = info.stage_files.get("experts_s1.bin", 0) / 1e9
+        s2_gb = info.stage_files.get("experts_s2.bin", 0) / 1e9
+        has_s1 = 1 in info.available_stages
+        has_s2 = 2 in info.available_stages
+
+        if avail_exp_gb < 0.50:
+            raise PreflightError(
+                f"VRAM budget ({target_vram_gb:.2f} GB) is too small for {info.model_name} at max_seq={max_seq}. "
+                f"Minimum required VRAM is ~{base_overhead_gb + 0.55:.2f} GB (trunk={trunk_gb:.2f} GB, KV={kv_gb:.2f} GB)."
+            )
+
+        if mode == "auto":
+            if has_s1 and avail_exp_gb >= (s0_gb + s1_gb):
+                engine_mode = "resident_p2"
+            elif has_s1 and avail_exp_gb >= (s0_gb + 1.0):
+                engine_mode = "prog_p1_hot_p2"
+            elif has_s1:
+                engine_mode = "paged_p2"
+            elif avail_exp_gb >= s0_gb:
+                engine_mode = "resident_p1"
+            else:
+                engine_mode = "paged_p1"
+        else:
+            valid_moe_modes = {
+                "resident_p1", "resident_p2", "paged_p1", "paged_p2", "prog_p1_hot_p2", "prog_p2_hot_p3"
+            }
+            if mode not in valid_moe_modes:
+                raise PreflightError(f"Unsupported HQMOE001 mode {mode!r}; choose from {sorted(valid_moe_modes)}")
+            if "p2" in mode and not has_s1:
+                raise PreflightError(f"Mode {mode!r} requires experts_s1.bin (not present in {info.pack_dir})")
+            if "p3" in mode and not has_s2:
+                raise PreflightError(f"Mode {mode!r} requires experts_s2.bin (not present in {info.pack_dir})")
+            engine_mode = mode
+
+        args.extend(["--mode", engine_mode])
+        vram_expert_mb = max(512, int(avail_exp_gb * 1024))
+        if engine_mode == "resident_p2":
+            est_vram_gb = base_overhead_gb + s0_gb + s1_gb
+            est_ssd_gb_tok = 0.0
+        elif engine_mode == "resident_p1":
+            est_vram_gb = base_overhead_gb + s0_gb
+            est_ssd_gb_tok = 0.0
+        elif engine_mode == "prog_p1_hot_p2":
+            args.extend(["--vram-expert-mb", str(vram_expert_mb)])
+            est_vram_gb = min(target_vram_gb, base_overhead_gb + s0_gb + s1_gb)
+            est_ssd_gb_tok = 0.0
+        elif engine_mode == "prog_p2_hot_p3":
+            args.extend(["--vram-expert-mb", str(vram_expert_mb)])
+            est_vram_gb = min(target_vram_gb, base_overhead_gb + s0_gb + s1_gb + s2_gb)
+            est_ssd_gb_tok = 0.0
+        else:
+            args.extend(["--vram-expert-mb", str(vram_expert_mb)])
+            est_vram_gb = target_vram_gb
+            pkt = int(info.manifest["exp_s0_pkt_bytes"]) + (
+                int(info.manifest["exp_s1_pkt_bytes"]) if engine_mode == "paged_p2" else 0
+            )
+            miss_est = max(0.05, 1.0 - min(0.95, avail_exp_gb / max(0.1, s0_gb + (s1_gb if engine_mode == "paged_p2" else 0.0))))
+            est_ssd_gb_tok = (info.n_layers * info.top_k * pkt * miss_est) / 1e9
+
+    elif info.format == "HQDN0001":
+        use_prefix = prefix if prefix is not None else (2 if 1 in info.available_stages else 1)
+        if use_prefix not in (1, 2):
+            raise PreflightError(f"HQDN0001 supports --prefix 1 or 2, got {use_prefix}")
+        if use_prefix == 2 and 1 not in info.available_stages:
+            raise PreflightError(f"--prefix 2 requires layers_s1.bin in {info.pack_dir}")
+        layer_pkt = int(info.manifest["layer_s0_pkt_bytes"]) + (
+            int(info.manifest["layer_s1_pkt_bytes"]) if use_prefix == 2 else 0
+        )
+        per_layer_gb = layer_pkt / 1e9
+        # Include CUDA runtime + --serve-stdio max_batch=128 activation scratchpad so actual VRAM stays <= target
+        scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
+        min_req = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
+        if target_vram_gb < min_req:
+            raise PreflightError(
+                f"VRAM budget ({target_vram_gb:.2f} GB) is below minimum required ({min_req:.2f} GB) "
+                f"for {info.model_name} (prefix=p{use_prefix}, max_seq={max_seq})."
+            )
+        resident_layers = max(0, min(info.n_layers, int((target_vram_gb - min_req) / max(1e-6, per_layer_gb))))
+        engine_mode = f"dense_p{use_prefix}_res{resident_layers}"
+        args.extend([
+            "--prefix", str(use_prefix),
+            "--resident-layers", str(resident_layers),
+            "--io-mode", "pipelined",
+        ])
+        if spec_mode and spec_mode != "none":
+            args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
+        est_vram_gb = min_req + resident_layers * per_layer_gb
+        est_ssd_gb_tok = (info.n_layers - resident_layers) * per_layer_gb
+
+    else:  # HQDN0002
+        if not (0.10 <= active_frac <= 1.0):
+            raise PreflightError(f"--active-frac must be in [0.10, 1.0], got {active_frac}")
+        core_pkt = int(info.manifest["core_pkt_bytes"])
+        neur_rec = int(info.manifest["neuron_rec_bytes"])
+        per_core_gb = core_pkt / 1e9
+        neur_layer_gb = (info.inter * neur_rec) / 1e9
+        scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
+        min_req = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_core_gb + neur_layer_gb + scratch_gb + 1.05
+        if target_vram_gb < min_req:
+            raise PreflightError(
+                f"VRAM budget ({target_vram_gb:.2f} GB) is below minimum required ({min_req:.2f} GB) "
+                f"for HQDN0002 {info.model_name} (max_seq={max_seq})."
+            )
+        res_core = max(0, min(info.n_layers, int((target_vram_gb - min_req) / max(1e-6, per_core_gb))))
+        engine_mode = f"neuron_act{int(round(active_frac * 100))}_core{res_core}"
+        args.extend([
+            "--resident-core-layers", str(res_core),
+            "--active-frac", f"{active_frac:.3f}",
+            "--protect-ends", str(protect_ends),
+            "--max-gap", str(max_gap),
+        ])
+        if spec_mode and spec_mode != "none":
+            args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
+        est_vram_gb = min_req + res_core * per_core_gb
+        dense_layers = min(info.n_layers, 2 * protect_ends)
+        sparse_layers = max(0, info.n_layers - dense_layers)
+        gap_factor = 1.19 if (max_gap >= 1 and active_frac < 0.99) else 1.0
+        est_ssd_gb_tok = (
+            (info.n_layers - res_core) * per_core_gb
+            + (dense_layers + sparse_layers * min(1.0, active_frac * gap_factor)) * neur_layer_gb
+        )
+
+    return ExecutionPlan(
+        pack_info=info,
+        binary_path=binary_path,
+        binary_name=binary_name,
+        vram_budget_gb=target_vram_gb,
+        max_seq=max_seq,
+        engine_mode=engine_mode,
+        engine_args=args,
+        estimated_vram_gb=est_vram_gb,
+        estimated_host_rss_gb=info.estimated_host_rss_gb,
+        estimated_kv_gb=kv_gb,
+        estimated_ssd_gb_per_tok=est_ssd_gb_tok,
+        warnings=warnings,
+    )

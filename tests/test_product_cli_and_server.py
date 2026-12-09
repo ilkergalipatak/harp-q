@@ -1,0 +1,800 @@
+"""Deterministic Mac/Linux tests for HARP-Q S7 product CLI, GGUF tokenizer, pack verifier, and OpenAI HTTP/SSE server."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import stat
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from harpq import cli
+from harpq.engine_session import NativeEngineSession
+from harpq.gguf_tokenizer import (
+    TOKENIZER_FILENAME,
+    GgufTokenizer,
+    _BYTE_ENCODER,
+    inspect_gguf_header,
+)
+from harpq.integrity import crc32c
+from harpq.model_runtime import (
+    SECTOR_ALIGN,
+    HostResources,
+    PreflightError,
+    inspect_model_pack,
+    parse_size_gb,
+    plan_execution,
+    verify_model_pack,
+)
+from harpq.server import create_server
+
+
+def _align_up(n: int, align: int = SECTOR_ALIGN) -> int:
+    return ((n + align - 1) // align) * align
+
+
+def _pack_gguf_str(s: str) -> bytes:
+    b = s.encode("utf-8")
+    return struct.pack("<Q", len(b)) + b
+
+
+def _write_minimal_gguf(
+    path: Path,
+    *,
+    arch: str,
+    model_name: str,
+    n_layers: int,
+    hidden: int,
+    inter: int,
+    n_heads: int,
+    n_kv_heads: int,
+    tokenizer_model: str,
+    tokens: list[str],
+    merges: list[str] | None = None,
+    scores: list[float] | None = None,
+    token_types: list[int] | None = None,
+    bos_id: int = 0,
+    eos_id: int = 1,
+    n_experts: int = 0,
+    top_k: int = 0,
+) -> None:
+    kvs: list[tuple[str, int, bytes]] = [
+        ("general.architecture", 8, _pack_gguf_str(arch)),
+        ("general.name", 8, _pack_gguf_str(model_name)),
+        ("general.parameter_count", 10, struct.pack("<Q", 7_000_000_000)),
+        (f"{arch}.block_count", 4, struct.pack("<I", n_layers)),
+        (f"{arch}.embedding_length", 4, struct.pack("<I", hidden)),
+        (f"{arch}.feed_forward_length", 4, struct.pack("<I", inter)),
+        (f"{arch}.attention.head_count", 4, struct.pack("<I", n_heads)),
+        (f"{arch}.attention.head_count_kv", 4, struct.pack("<I", n_kv_heads)),
+        ("tokenizer.ggml.model", 8, _pack_gguf_str(tokenizer_model)),
+        ("tokenizer.ggml.bos_token_id", 4, struct.pack("<I", bos_id)),
+        ("tokenizer.ggml.eos_token_id", 4, struct.pack("<I", eos_id)),
+        (
+            "tokenizer.ggml.tokens",
+            9,
+            struct.pack("<IQ", 8, len(tokens)) + b"".join(_pack_gguf_str(t) for t in tokens),
+        ),
+    ]
+    if n_experts > 0:
+        kvs.append((f"{arch}.expert_count", 4, struct.pack("<I", n_experts)))
+        kvs.append((f"{arch}.expert_used_count", 4, struct.pack("<I", top_k)))
+    if merges is not None:
+        kvs.append(
+            (
+                "tokenizer.ggml.merges",
+                9,
+                struct.pack("<IQ", 8, len(merges)) + b"".join(_pack_gguf_str(m) for m in merges),
+            )
+        )
+    if scores is not None:
+        kvs.append(
+            (
+                "tokenizer.ggml.scores",
+                9,
+                struct.pack("<IQ", 6, len(scores)) + struct.pack("<" + "f" * len(scores), *scores),
+            )
+        )
+    if token_types is not None:
+        kvs.append(
+            (
+                "tokenizer.ggml.token_type",
+                9,
+                struct.pack("<IQ", 5, len(token_types)) + struct.pack("<" + "i" * len(token_types), *token_types),
+            )
+        )
+
+    with path.open("wb") as f:
+        f.write(b"GGUF")
+        f.write(struct.pack("<IQQ", 3, 0, len(kvs)))
+        for k, vt, payload in kvs:
+            f.write(_pack_gguf_str(k))
+            f.write(struct.pack("<I", vt))
+            f.write(payload)
+
+
+def _write_synthetic_hqdn0001(pack_dir: Path, *, include_s1: bool = True, n_layers: int = 2) -> None:
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    hidden, inter, q_dim, kv_dim, head_dim, vocab = 256, 512, 256, 128, 64, 64
+    s0_pay, s1_pay = 1024, 768
+    s0_pkt, s1_pkt = _align_up(64 + s0_pay), _align_up(64 + s1_pay)
+
+    # Trunk with 2 valid CRC32C sections
+    sec0 = b"A" * 128
+    sec1 = b"B" * 256
+    hdr = bytearray(SECTOR_ALIGN)
+    struct.pack_into(
+        "<8sIIIIIIIIIIffIII",
+        hdr,
+        0,
+        b"HQDN0001",
+        1,
+        n_layers,
+        hidden,
+        inter,
+        q_dim,
+        kv_dim,
+        head_dim,
+        4,
+        2,
+        vocab,
+        1e-5,
+        10000.0,
+        s0_pkt,
+        s1_pkt,
+        2,
+    )
+    struct.pack_into("<QQII", hdr, 128, SECTOR_ALIGN, len(sec0), crc32c(sec0), 0)
+    struct.pack_into("<QQII", hdr, 128 + 24, 2 * SECTOR_ALIGN, len(sec1), crc32c(sec1), 0)
+    with (pack_dir / "trunk_dense.bin").open("wb") as f:
+        f.write(hdr)
+        f.write(sec0 + b"\x00" * (SECTOR_ALIGN - len(sec0)))
+        f.write(sec1 + b"\x00" * (SECTOR_ALIGN - len(sec1)))
+
+    (pack_dir / "token_embd_f16.bin").write_bytes(b"\x00" * (vocab * SECTOR_ALIGN))
+    (pack_dir / "rht_signs_max.bin").write_bytes(b"\x01" * inter)
+
+    with (pack_dir / "layers_s0.bin").open("wb") as f0:
+        for l in range(n_layers):
+            buf = bytearray(s0_pkt)
+            pay = bytes([(l * 31 + i) & 0xFF for i in range(s0_pay)])
+            buf[64 : 64 + s0_pay] = pay
+            struct.pack_into("<4sIIII", buf, 0, b"HQL0", l, 0, s0_pay, crc32c(pay))
+            f0.write(buf)
+    if include_s1:
+        with (pack_dir / "layers_s1.bin").open("wb") as f1:
+            for l in range(n_layers):
+                buf = bytearray(s1_pkt)
+                pay = bytes([(l * 17 + i + 3) & 0xFF for i in range(s1_pay)])
+                buf[64 : 64 + s1_pay] = pay
+                struct.pack_into("<4sIIII", buf, 0, b"HQL1", l, 1, s1_pay, crc32c(pay))
+                f1.write(buf)
+
+    manifest = {
+        "format": "HQDN0001",
+        "model_name": "Synthetic-Dense-Test",
+        "n_layers": n_layers,
+        "hidden": hidden,
+        "inter": inter,
+        "q_dim": q_dim,
+        "kv_dim": kv_dim,
+        "head_dim": head_dim,
+        "n_heads": 4,
+        "n_kv_heads": 2,
+        "vocab": vocab,
+        "rms_eps": 1e-5,
+        "rope_theta": 10000.0,
+        "layer_s0_pkt_bytes": s0_pkt,
+        "layer_s1_pkt_bytes": s1_pkt,
+        "layer_s0_pay_bytes": s0_pay,
+        "layer_s1_pay_bytes": s1_pay,
+    }
+    (pack_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def _write_synthetic_hqdn0002(pack_dir: Path, *, n_layers: int = 2, inter: int = 4) -> None:
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    hidden, q_dim, kv_dim, head_dim, vocab = 4096, 4096, 1024, 128, 32
+    neur_rec = SECTOR_ALIGN
+    core_pay = 512 + inter * 4
+    core_pkt = _align_up(64 + core_pay)
+
+    sec0 = b"C" * 200
+    hdr = bytearray(SECTOR_ALIGN)
+    struct.pack_into(
+        "<8sIIIIIIIIIIffIII",
+        hdr,
+        0,
+        b"HQDN0002",
+        2,
+        n_layers,
+        hidden,
+        inter,
+        q_dim,
+        kv_dim,
+        head_dim,
+        32,
+        8,
+        vocab,
+        1e-5,
+        10000.0,
+        core_pkt,
+        neur_rec,
+        1,
+    )
+    struct.pack_into("<QQII", hdr, 128, SECTOR_ALIGN, len(sec0), crc32c(sec0), 0)
+    with (pack_dir / "trunk_dense.bin").open("wb") as f:
+        f.write(hdr)
+        f.write(sec0 + b"\x00" * (SECTOR_ALIGN - len(sec0)))
+
+    (pack_dir / "token_embd_f16.bin").write_bytes(b"\x00" * (vocab * SECTOR_ALIGN))
+    (pack_dir / "rht_signs_max.bin").write_bytes(b"\x01" * hidden)
+
+    with (pack_dir / "layers_core.bin").open("wb") as fc, (pack_dir / "layers_neurons.bin").open("wb") as fn:
+        for l in range(n_layers):
+            ncrcs = bytearray()
+            for j in range(inter):
+                rec = bytes([(l * 7 + j * 13 + i) & 0xFF for i in range(neur_rec)])
+                fn.write(rec)
+                ncrcs.extend(struct.pack("<I", crc32c(rec)))
+            pay = b"\x55" * 512 + bytes(ncrcs)
+            buf = bytearray(core_pkt)
+            buf[64 : 64 + len(pay)] = pay
+            struct.pack_into("<4sIIII", buf, 0, b"HQC0", l, 0, len(pay), crc32c(pay))
+            fc.write(buf)
+
+    manifest = {
+        "format": "HQDN0002",
+        "model_name": "Synthetic-Neuron-70B-Mini",
+        "n_layers": n_layers,
+        "hidden": hidden,
+        "inter": inter,
+        "q_dim": q_dim,
+        "kv_dim": kv_dim,
+        "head_dim": head_dim,
+        "n_heads": 32,
+        "n_kv_heads": 8,
+        "vocab": vocab,
+        "rms_eps": 1e-5,
+        "rope_theta": 10000.0,
+        "core_pkt_bytes": core_pkt,
+        "neuron_rec_bytes": neur_rec,
+    }
+    (pack_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def _write_synthetic_hqmoe0001(pack_dir: Path, *, n_layers: int = 2, n_experts: int = 4) -> None:
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    hidden, q_dim, kv_dim, head_dim, exp_inter, vocab = 256, 256, 128, 64, 128, 64
+    s0_pay, s1_pay = 512, 384
+    s0_pkt, s1_pkt = _align_up(64 + s0_pay), _align_up(64 + s1_pay)
+    sec0 = b"M" * 160
+    hdr = bytearray(SECTOR_ALIGN)
+    struct.pack_into(
+        "<8sIIIIIIIIIIIIffIIII",
+        hdr,
+        0,
+        b"HQMOE001",
+        1,
+        n_layers,
+        hidden,
+        q_dim,
+        kv_dim,
+        head_dim,
+        4,
+        2,
+        n_experts,
+        2,
+        exp_inter,
+        vocab,
+        1e-6,
+        1000000.0,
+        s0_pkt,
+        s1_pkt,
+        s1_pkt,
+        1,
+    )
+    struct.pack_into("<QQII", hdr, 128, SECTOR_ALIGN, len(sec0), crc32c(sec0), 0)
+    with (pack_dir / "trunk_moe.bin").open("wb") as f:
+        f.write(hdr)
+        f.write(sec0 + b"\x00" * (SECTOR_ALIGN - len(sec0)))
+    (pack_dir / "token_embd_f16.bin").write_bytes(b"\x00" * (vocab * SECTOR_ALIGN))
+    (pack_dir / "rht_signs_4096.bin").write_bytes(b"\x01" * 4096)
+
+    with (pack_dir / "experts_s0.bin").open("wb") as f0, (pack_dir / "experts_s1.bin").open("wb") as f1:
+        for l in range(n_layers):
+            for e in range(n_experts):
+                gid = l * n_experts + e
+                p0 = bytes([(gid * 5 + i) & 0xFF for i in range(s0_pay)])
+                b0 = bytearray(s0_pkt)
+                b0[64 : 64 + s0_pay] = p0
+                struct.pack_into("<4sIIIIII", b0, 0, b"HQE0", gid, l, e, 0, s0_pay, crc32c(p0))
+                f0.write(b0)
+                p1 = bytes([(gid * 11 + i) & 0xFF for i in range(s1_pay)])
+                b1 = bytearray(s1_pkt)
+                b1[64 : 64 + s1_pay] = p1
+                struct.pack_into("<4sIIIIII", b1, 0, b"HQE1", gid, l, e, 1, s1_pay, crc32c(p1))
+                f1.write(b1)
+
+    manifest = {
+        "format": "HQMOE001",
+        "model_name": "Synthetic-Qwen3-MoE-Mini",
+        "n_layers": n_layers,
+        "hidden": hidden,
+        "q_dim": q_dim,
+        "kv_dim": kv_dim,
+        "head_dim": head_dim,
+        "n_heads": 4,
+        "n_kv_heads": 2,
+        "n_experts": n_experts,
+        "top_k": 2,
+        "exp_inter": exp_inter,
+        "vocab": vocab,
+        "rms_eps": 1e-6,
+        "rope_theta": 1000000.0,
+        "exp_s0_pkt_bytes": s0_pkt,
+        "exp_s1_pkt_bytes": s1_pkt,
+        "exp_s2_pkt_bytes": s1_pkt,
+    }
+    (pack_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def _build_gpt2_turkish_tokenizer() -> GgufTokenizer:
+    # Build complete 256 byte-level single-byte vocab + merged words + ChatML special tokens
+    tokens = [_BYTE_ENCODER[b] for b in range(256)]
+    types = [1] * 256
+    merges: list[str] = []
+
+    def add_merge(a: str, b: str) -> int:
+        merges.append(f"{a} {b}")
+        tokens.append(a + b)
+        types.append(1)
+        return len(tokens) - 1
+
+    add_merge("H", "e")
+    add_merge("He", "l")
+    add_merge("Hel", "l")
+    add_merge("Hell", "o")
+    add_merge(_BYTE_ENCODER[ord(" ")], "w")
+    add_merge(_BYTE_ENCODER[ord(" ")] + "w", "o")
+    add_merge(_BYTE_ENCODER[ord(" ")] + "wo", "r")
+    add_merge(_BYTE_ENCODER[ord(" ")] + "wor", "l")
+    add_merge(_BYTE_ENCODER[ord(" ")] + "worl", "d")
+
+    im_start = len(tokens)
+    tokens.append("<|im_start|>")
+    types.append(3)
+    im_end = len(tokens)
+    tokens.append("<|im_end|>")
+    types.append(3)
+
+    return GgufTokenizer(
+        model_type="gpt2",
+        tokens=tokens,
+        merges=merges,
+        token_types=types,
+        bos_token_id=None,
+        eos_token_id=im_end,
+        add_bos_token=False,
+        model_name="Synthetic-Qwen3-Chat",
+        architecture="qwen3moe",
+    )
+
+
+def _write_stub_worker(binary_path: Path, emit_token_ids: list[int]) -> None:
+    script = f"""#!{sys.executable}
+import json, sys
+emit_ids = {emit_token_ids!r}
+print(json.dumps({{
+    "event": "ready",
+    "runtime": "stub_cuda_engine",
+    "cold_boot_ms": 12.5,
+    "gpu_vram_used_gb": 3.25,
+    "host_peak_rss_gb": 0.21,
+    "max_seq": 2048
+}}), flush=True)
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    if line == "QUIT":
+        break
+    parts = line.split()
+    req_id = parts[1]
+    max_toks = int(parts[2])
+    stop_csv = parts[5]
+    prompt_csv = parts[6]
+    stops = set() if stop_csv == "none" else {{int(x) for x in stop_csv.split(",") if x}}
+    prompt_ids = [int(x) for x in prompt_csv.split(",") if x]
+    emitted = 0
+    finish_reason = "length"
+    for tid in emit_ids:
+        if emitted >= max_toks:
+            break
+        if tid in stops:
+            finish_reason = "stop"
+            break
+        print(json.dumps({{"event": "token", "id": req_id, "token_id": tid, "step": emitted}}), flush=True)
+        emitted += 1
+    print(json.dumps({{
+        "event": "done",
+        "id": req_id,
+        "finish_reason": finish_reason,
+        "prompt_tokens": len(prompt_ids),
+        "gen_tokens": emitted,
+        "ttft_ms": 18.4,
+        "steady_tok_s": 142.5,
+        "steady_odirect_gb_per_tok": 0.42,
+        "gpu_vram_used_gb": 3.25,
+        "host_peak_rss_gb": 0.21,
+        "vram_hit_pct": 98.5
+    }}), flush=True)
+"""
+    binary_path.write_text(script, encoding="utf-8")
+    binary_path.chmod(binary_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+class ProductCliAndServerTests(unittest.TestCase):
+    def test_gguf_header_inspector_and_tokenizer_roundtrip_turkish_streaming(self) -> None:
+        tok = _build_gpt2_turkish_tokenizer()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            gguf_moe = root / "qwen3_mini.gguf"
+            _write_minimal_gguf(
+                gguf_moe,
+                arch="qwen3moe",
+                model_name="Qwen3-Coder-30B-Mini",
+                n_layers=48,
+                hidden=2048,
+                inter=768,
+                n_heads=32,
+                n_kv_heads=4,
+                tokenizer_model="gpt2",
+                tokens=tok.tokens,
+                merges=tok.merges,
+                token_types=tok.token_types,
+                eos_id=tok.eos_token_id or 0,
+                n_experts=128,
+                top_k=8,
+            )
+            info = inspect_gguf_header(gguf_moe)
+            self.assertEqual(info.architecture, "qwen3moe")
+            self.assertTrue(info.is_moe)
+            self.assertEqual(info.recommended_format, "HQMOE001")
+            self.assertTrue(info.supported_for_pack)
+            self.assertEqual(info.vocab_size, tok.vocab_size)
+
+            # Unsupported architecture must fail closed
+            gguf_bad = root / "unknown.gguf"
+            _write_minimal_gguf(
+                gguf_bad,
+                arch="mamba99",
+                model_name="Unsupported-Arch",
+                n_layers=8,
+                hidden=1024,
+                inter=2048,
+                n_heads=8,
+                n_kv_heads=8,
+                tokenizer_model="gpt2",
+                tokens=tok.tokens[:10],
+            )
+            bad_info = inspect_gguf_header(gguf_bad)
+            self.assertFalse(bad_info.supported_for_pack)
+
+            # Extract from GGUF -> save -> reload -> verify exact BPE + multi-byte Turkish UTF-8 streaming
+            loaded = GgufTokenizer.from_gguf(gguf_moe)
+            saved_path = loaded.save(root / TOKENIZER_FILENAME)
+            reloaded = GgufTokenizer.load(saved_path)
+            self.assertEqual(reloaded.detect_chat_style(), "chatml")
+
+            sample = "Hello world! İstanbul çok güzel — şğüöçİ."
+            ids = reloaded.encode(sample)
+            self.assertEqual(reloaded.decode(ids), sample)
+
+            # Streaming decoder handles multi-byte UTF-8 split across individual byte tokens with ZERO glitches
+            dec = reloaded.create_streaming_decoder()
+            pieces = [dec.push(tid) for tid in ids] + [dec.flush()]
+            self.assertEqual("".join(pieces), sample)
+            self.assertNotIn("\ufffd", "".join(pieces))
+
+            # ChatML special tokens stay atomic (never split into single chars)
+            chat_prompt = reloaded.format_chat_prompt([{"role": "user", "content": "Hello world"}])
+            chat_ids = reloaded.encode(chat_prompt)
+            self.assertIn(reloaded.token_to_id["<|im_start|>"], chat_ids)
+            self.assertIn(reloaded.token_to_id["<|im_end|>"], chat_ids)
+
+    def test_sentencepiece_tokenizer_scores_and_byte_fallback(self) -> None:
+        spm_tokens = ["<s>", "</s>", "<0xC5>", "<0x9F>", "▁", "T", "h", "e", "▁T", "▁Th", "▁The", "▁c", "a", "t", "▁ca", "▁cat"]
+        spm_scores = [0.0, 0.0, -5.0, -5.0, -1.0, -2.0, -2.0, -2.0, -0.5, -0.3, -0.1, -0.6, -2.0, -2.0, -0.4, -0.1]
+        tok = GgufTokenizer(
+            model_type="llama",
+            tokens=spm_tokens,
+            scores=spm_scores,
+            bos_token_id=0,
+            eos_token_id=1,
+            add_bos_token=True,
+            add_space_prefix=True,
+            model_name="Mistral-7B-Test",
+            architecture="llama",
+        )
+        ids = tok.encode("The cat")
+        self.assertEqual(ids, [0, spm_tokens.index("▁The"), spm_tokens.index("▁cat")])
+        self.assertEqual(tok.decode(ids).strip(), "The cat")
+        # Byte fallback for UTF-8 'ş' (0xC5 0x9F)
+        tr_ids = tok.encode("ş", add_bos=False)
+        self.assertEqual(tok.decode(tr_ids).strip(), "ş")
+
+    def test_pack_verification_clean_and_tamper_detection_all_formats(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 1. HQDN0001 clean + optional s1 absent + 1-bit tamper catch
+            d1 = root / "dense1"
+            _write_synthetic_hqdn0001(d1, include_s1=True)
+            rep1 = verify_model_pack(d1, deep=True)
+            self.assertTrue(rep1.verified, rep1.errors)
+            self.assertEqual(rep1.trunk_sections_checked, 2)
+            self.assertEqual(rep1.packets_checked, 4)
+
+            # Flip 1 bit in layers_s1.bin -> must fail closed!
+            s1_path = d1 / "layers_s1.bin"
+            raw = bytearray(s1_path.read_bytes())
+            raw[80] ^= 0x01
+            s1_path.write_bytes(raw)
+            rep1_bad = verify_model_pack(d1, deep=True)
+            self.assertFalse(rep1_bad.verified)
+            self.assertTrue(any("CRC32C mismatch" in e for e in rep1_bad.errors))
+
+            # Removing optional s1 leaves base s0 verified & executable!
+            s1_path.unlink()
+            rep1_base = verify_model_pack(d1, deep=True)
+            self.assertTrue(rep1_base.verified, rep1_base.errors)
+            self.assertEqual(inspect_model_pack(d1).available_stages, [0])
+
+            # 2. HQDN0002 clean + 1-bit per-neuron tamper catch
+            d2 = root / "dense2"
+            _write_synthetic_hqdn0002(d2)
+            rep2 = verify_model_pack(d2, deep=True)
+            self.assertTrue(rep2.verified, rep2.errors)
+            self.assertEqual(rep2.neurons_checked, 8)
+            npath = d2 / "layers_neurons.bin"
+            nraw = bytearray(npath.read_bytes())
+            nraw[SECTOR_ALIGN + 17] ^= 0x80
+            npath.write_bytes(nraw)
+            rep2_bad = verify_model_pack(d2, deep=True)
+            self.assertFalse(rep2_bad.verified)
+            self.assertTrue(any("layers_neurons.bin" in e for e in rep2_bad.errors))
+
+            # 3. HQMOE001 clean + tamper catch
+            dm = root / "moe1"
+            _write_synthetic_hqmoe0001(dm)
+            repm = verify_model_pack(dm, deep=True)
+            self.assertTrue(repm.verified, repm.errors)
+            self.assertEqual(repm.packets_checked, 16)
+
+    def test_preflight_vram_planner_and_size_parser(self) -> None:
+        self.assertAlmostEqual(parse_size_gb("4G") or 0.0, 4.0)
+        self.assertAlmostEqual(parse_size_gb("8192M") or 0.0, 8.0)
+        self.assertIsNone(parse_size_gb("auto"))
+        with self.assertRaises(ValueError):
+            parse_size_gb("-2G")
+
+        linux_host = HostResources("Linux", "x86_64", 32.0, 24.0, 100.0, True, True, "RTX 4090", 24.0, 23.5)
+        mac_host = HostResources("Darwin", "arm64", 16.0, 10.0, 100.0, False, False, None, None, None)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # HQDN0002 requires io_uring
+            d2 = root / "dense2"
+            _write_synthetic_hqdn0002(d2)
+            with self.assertRaises(PreflightError):
+                plan_execution(d2, vram_budget="8G", host=mac_host, require_binary=False)
+            p2 = plan_execution(d2, vram_budget="8G", host=linux_host, require_binary=False)
+            self.assertIn("--resident-core-layers", p2.engine_args)
+            self.assertIn("--active-frac", p2.engine_args)
+
+            # HQMOE001 VRAM budget auto-selection across small-PC tiers
+            dm = root / "moe1"
+            _write_synthetic_hqmoe0001(dm)
+            # Inflate manifest stage estimates via a realistic 30B-like copy? Keep real files & verify tier transitions!
+            p_res = plan_execution(dm, vram_budget="16G", host=linux_host, require_binary=False)
+            self.assertEqual(p_res.engine_mode, "resident_p2")
+            with self.assertRaises(PreflightError):
+                plan_execution(dm, vram_budget="0.2G", host=linux_host, require_binary=False)
+
+    def test_end_to_end_cli_warm_session_and_openai_http_sse_server(self) -> None:
+        tok = _build_gpt2_turkish_tokenizer()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pack_dir = root / "my_pack"
+            _write_synthetic_hqdn0001(pack_dir, include_s1=True)
+
+            # Export tokenizer via CLI `harpq pack --export-tokenizer-only`
+            gguf_path = root / "model.gguf"
+            _write_minimal_gguf(
+                gguf_path,
+                arch="llama",
+                model_name="Synthetic-Dense-Test",
+                n_layers=2,
+                hidden=256,
+                inter=512,
+                n_heads=4,
+                n_kv_heads=2,
+                tokenizer_model="gpt2",
+                tokens=tok.tokens,
+                merges=tok.merges,
+                token_types=tok.token_types,
+                eos_id=tok.eos_token_id or 0,
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["pack", str(gguf_path), "-o", str(pack_dir), "--export-tokenizer-only", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertTrue((pack_dir / TOKENIZER_FILENAME).is_file())
+
+            # `harpq pack --dry-run`
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["pack", str(gguf_path), "-o", str(root / "out_dry"), "--dry-run"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())["target_format"], "HQDN0001")
+
+            # `harpq model-inspect --json` and `harpq model-verify --deep --json`
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["model-inspect", str(pack_dir), "--vram", "4G", "--json"])
+            self.assertEqual(rc, 0)
+            insp = json.loads(buf.getvalue())
+            self.assertEqual(insp["pack"]["format"], "HQDN0001")
+            self.assertTrue(insp["pack"]["has_tokenizer"])
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["model-verify", str(pack_dir), "--deep", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(buf.getvalue())["verified"])
+
+            # Create stub native binary emitting Turkish UTF-8 text + EOS stop token
+            expected_reply = "Hello world! İstanbul güzel."
+            emit_ids = tok.encode(expected_reply, add_bos=False) + [tok.token_to_id["<|im_end|>"]]
+            bin_dir = root / "native_bin"
+            bin_dir.mkdir()
+            _write_stub_worker(bin_dir / "harpq_run_dense_stream", emit_ids)
+
+            # 1. `harpq run --chat --json` end-to-end
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(
+                    [
+                        "run",
+                        str(pack_dir),
+                        "--prompt",
+                        "Merhaba",
+                        "--chat",
+                        "--vram",
+                        "4G",
+                        "--native-build",
+                        str(bin_dir),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            run_out = json.loads(buf.getvalue())
+            self.assertEqual(run_out["result"]["text"], expected_reply)
+            self.assertEqual(run_out["result"]["finish_reason"], "stop")
+            self.assertAlmostEqual(run_out["result"]["steady_tok_s"], 142.5)
+
+            # 2. Live OpenAI-compatible HTTP + SSE server (`GET /health`, `/v1/models`, `/v1/harpq/telemetry`,
+            #    `POST /v1/completions`, `POST /v1/chat/completions` both non-stream & `stream: true`)
+            plan = plan_execution(pack_dir, vram_budget="4G", native_build=bin_dir, require_binary=True)
+            session = NativeEngineSession(plan, GgufTokenizer.load(pack_dir))
+            with session:
+                httpd = create_server("127.0.0.1", 0, session)
+                port = httpd.server_address[1]
+                thr = threading.Thread(target=httpd.serve_forever, daemon=True)
+                thr.start()
+                base = f"http://127.0.0.1:{port}"
+                try:
+                    with urllib.request.urlopen(f"{base}/health") as r:
+                        h = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(h["status"], "ok")
+                        self.assertEqual(h["format"], "HQDN0001")
+
+                    with urllib.request.urlopen(f"{base}/v1/models") as r:
+                        models = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(models["object"], "list")
+                        self.assertEqual(models["data"][0]["id"], "Synthetic-Dense-Test")
+
+                    # Non-streaming chat completion
+                    req = urllib.request.Request(
+                        f"{base}/v1/chat/completions",
+                        data=json.dumps(
+                            {
+                                "model": "Synthetic-Dense-Test",
+                                "messages": [{"role": "user", "content": "Selam"}],
+                                "max_tokens": 64,
+                                "stream": False,
+                            }
+                        ).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req) as r:
+                        resp = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(resp["choices"][0]["message"]["content"], expected_reply)
+                        self.assertEqual(resp["choices"][0]["finish_reason"], "stop")
+                        self.assertIn("harpq_metrics", resp)
+
+                    # Streaming SSE chat completion
+                    req_sse = urllib.request.Request(
+                        f"{base}/v1/chat/completions",
+                        data=json.dumps(
+                            {
+                                "model": "Synthetic-Dense-Test",
+                                "messages": [{"role": "user", "content": "Selam SSE"}],
+                                "max_tokens": 64,
+                                "stream": True,
+                            }
+                        ).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    collected: list[str] = []
+                    saw_done = False
+                    saw_role = False
+                    with urllib.request.urlopen(req_sse) as r:
+                        self.assertIn("text/event-stream", r.headers.get("Content-Type", ""))
+                        for raw_line in r:
+                            ln = raw_line.decode("utf-8").strip()
+                            if not ln.startswith("data: "):
+                                continue
+                            payload = ln[6:]
+                            if payload == "[DONE]":
+                                saw_done = True
+                                break
+                            ev = json.loads(payload)
+                            delta = ev["choices"][0]["delta"]
+                            if delta.get("role") == "assistant":
+                                saw_role = True
+                            if "content" in delta:
+                                collected.append(delta["content"])
+                    self.assertTrue(saw_role)
+                    self.assertTrue(saw_done)
+                    self.assertEqual("".join(collected), expected_reply)
+
+                    # Non-streaming completion + telemetry check
+                    req_c = urllib.request.Request(
+                        f"{base}/v1/completions",
+                        data=json.dumps({"prompt": "Hello", "max_tokens": 32}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_c) as r:
+                        cresp = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(cresp["choices"][0]["text"], expected_reply)
+
+                    with urllib.request.urlopen(f"{base}/v1/harpq/telemetry") as r:
+                        tel = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(tel["total_requests"], 3)
+                        self.assertAlmostEqual(tel["gpu_vram_used_gb"], 3.25)
+                        self.assertAlmostEqual(tel["host_peak_rss_gb"], 0.21)
+
+                    # Error handling: 400 on bad payload, 404 on unknown endpoint
+                    with self.assertRaises(urllib.error.HTTPError) as ctx404:
+                        urllib.request.urlopen(f"{base}/v1/does_not_exist")
+                    self.assertEqual(ctx404.exception.code, 404)
+                finally:
+                    httpd.shutdown()
+                    httpd.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

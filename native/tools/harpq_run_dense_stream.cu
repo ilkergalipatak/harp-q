@@ -33,9 +33,11 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "harpq/symmetric_progressive_gemv.hpp"
@@ -682,6 +684,7 @@ int main(int argc, char** argv) {
   std::string perm_file;
   std::string dump_gate_act_file;
   std::string out_json;
+  bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -707,6 +710,7 @@ int main(int argc, char** argv) {
     else if (a == "--dump-gate-act" && i + 1 < argc) dump_gate_act_file = argv[++i];
     else if (a == "--out-json" && i + 1 < argc) out_json = argv[++i];
     else if (a == "--test-tamper") test_tamper = true;
+    else if (a == "--serve-stdio") serve_stdio = true;
   }
   if (pack_dir.empty() || (prefix != 1 && prefix != 2)) {
     std::fprintf(stderr, "Usage: harpq_run_dense_stream --pack-dir DIR --prefix 1|2 --resident-layers N ...\n");
@@ -721,8 +725,8 @@ int main(int argc, char** argv) {
   int fd_trunk = open((pack_dir + "/trunk_dense.bin").c_str(), O_RDONLY | O_DIRECT);
   int fd_emb   = open((pack_dir + "/token_embd_f16.bin").c_str(), O_RDONLY | O_DIRECT);
   int fd_s0    = open((pack_dir + "/layers_s0.bin").c_str(), O_RDONLY | O_DIRECT);
-  int fd_s1    = open((pack_dir + "/layers_s1.bin").c_str(), O_RDONLY | O_DIRECT);
-  if (fd_trunk < 0 || fd_emb < 0 || fd_s0 < 0 || fd_s1 < 0) {
+  int fd_s1    = (prefix >= 2) ? open((pack_dir + "/layers_s1.bin").c_str(), O_RDONLY | O_DIRECT) : -1;
+  if (fd_trunk < 0 || fd_emb < 0 || fd_s0 < 0 || (prefix >= 2 && fd_s1 < 0)) {
     std::fprintf(stderr, "Failed to open HQDN0001 O_DIRECT files in %s (errno=%d)\n", pack_dir.c_str(), errno);
     return 1;
   }
@@ -934,10 +938,10 @@ int main(int argc, char** argv) {
     }
   }
 
-  const int max_batch = std::max<int>(32, std::max<int>(parallel_batch,
+  const int max_batch = std::max<int>(serve_stdio ? 128 : 32, std::max<int>(parallel_batch,
                                       std::max<int>(static_cast<int>(prompt_ids.size()),
                                       std::max<int>(static_cast<int>(eval_ppl_ids.size()), spec_k + 2))));
-  if (max_seq < max_batch + gen_tokens + warmup_tokens + 32) {
+  if (!serve_stdio && max_seq < max_batch + gen_tokens + warmup_tokens + 32) {
     max_seq = max_batch + gen_tokens + warmup_tokens + 32;
   }
 
@@ -1217,6 +1221,163 @@ int main(int argc, char** argv) {
     }
     return out;
   };
+
+  if (serve_stdio) {
+    size_t fv0 = 0, tv0 = 0;
+    CUDA_CHECK(cudaMemGetInfo(&fv0, &tv0));
+    double ready_vram = static_cast<double>(tv0 - fv0) / (1024.0 * 1024.0 * 1024.0);
+    std::printf("{\"event\":\"ready\",\"runtime\":\"harpq_run_dense_stream\",\"prefix\":%d,"
+                "\"resident_layers\":%d,\"cold_boot_ms\":%.3f,\"gpu_vram_used_gb\":%.4f,"
+                "\"host_peak_rss_gb\":%.4f,\"max_seq\":%d}\n",
+                prefix, resident_layers, boot_ms, ready_vram, ReadPeakRssGb(), max_seq);
+    std::fflush(stdout);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      if (line.empty()) continue;
+      if (line == "QUIT") break;
+      std::istringstream iss(line);
+      std::string cmd, req_id, req_spec_mode, stop_csv, req_prompt_csv;
+      int req_max_tokens = 128, req_spec_k = 12;
+      iss >> cmd >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
+      if (cmd != "REQ" || req_id.empty() || req_prompt_csv.empty()) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"invalid REQ line\"}\n", req_id.c_str());
+        std::fflush(stdout);
+        continue;
+      }
+      std::vector<int> req_prompt = ParseCsvIds(req_prompt_csv);
+      std::unordered_set<int> stop_set;
+      if (stop_csv != "none" && !stop_csv.empty()) {
+        for (int sid : ParseCsvIds(stop_csv)) stop_set.insert(sid);
+      }
+      if (req_prompt.empty() || static_cast<int>(req_prompt.size()) >= max_seq) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"prompt length %zu exceeds max_seq %d\"}\n",
+                    req_id.c_str(), req_prompt.size(), max_seq);
+        std::fflush(stdout);
+        continue;
+      }
+      std::string use_spec = (req_spec_mode == "default" || req_spec_mode.empty()) ? spec_mode : req_spec_mode;
+      int use_spec_k = (req_spec_k > 0) ? std::min(req_spec_k, max_batch - 2) : std::min(spec_k, max_batch - 2);
+
+      odirect_reads.store(0); odirect_bytes.store(0); crc_verified.store(0);
+      auto rt0 = std::chrono::steady_clock::now();
+      int cur_tok = 0;
+      int pos = 0;
+      for (size_t off = 0; off < req_prompt.size(); off += static_cast<size_t>(max_batch)) {
+        size_t len = std::min<size_t>(static_cast<size_t>(max_batch), req_prompt.size() - off);
+        bool is_last_chunk = (off + len == req_prompt.size());
+        std::vector<int> chunk(req_prompt.begin() + off, req_prompt.begin() + off + len);
+        auto p_out = step_batch(chunk, pos, 1, false, is_last_chunk, false);
+        pos += static_cast<int>(len);
+        if (is_last_chunk) cur_tok = p_out[0];
+      }
+      double req_ttft_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
+
+      std::vector<int> hist = req_prompt;
+      odirect_reads.store(0); odirect_bytes.store(0); crc_verified.store(0);
+      auto rd0 = std::chrono::steady_clock::now();
+      std::string finish_reason = "length";
+      int emitted = 0;
+      if (req_max_tokens > 0) {
+        if (stop_set.count(cur_tok)) {
+          finish_reason = "stop";
+        } else {
+          hist.push_back(cur_tok);
+          std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                      req_id.c_str(), cur_tok, emitted);
+          std::fflush(stdout);
+          emitted++;
+          while (emitted < req_max_tokens && pos < max_seq - 1) {
+            if (use_spec == "lookup" && use_spec_k > 0) {
+              int rem = std::min(req_max_tokens - emitted, (max_seq - 1) - pos);
+              int k_lim = std::min(use_spec_k, rem - 1);
+              std::vector<int> draft = (k_lim > 0) ? LookupDraft(hist, k_lim) : std::vector<int>{};
+              std::vector<int> batch_in;
+              batch_in.reserve(1 + draft.size());
+              batch_in.push_back(cur_tok);
+              for (int dt : draft) batch_in.push_back(dt);
+              auto pred = step_batch(batch_in, pos, 1, true, false, false);
+              int acc = 0;
+              for (size_t j = 0; j < draft.size(); ++j) {
+                if (pred[j] == draft[j]) acc++;
+                else break;
+              }
+              bool hit_stop = false;
+              for (int j = 0; j <= acc; ++j) {
+                int tok = pred[j];
+                if (stop_set.count(tok)) {
+                  finish_reason = "stop";
+                  hit_stop = true;
+                  break;
+                }
+                hist.push_back(tok);
+                std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                            req_id.c_str(), tok, emitted);
+                std::fflush(stdout);
+                emitted++;
+                cur_tok = tok;
+              }
+              pos += (acc + 1);
+              if (hit_stop) break;
+            } else {
+              cur_tok = step_batch({cur_tok}, pos++, 1, false, true, false)[0];
+              if (stop_set.count(cur_tok)) {
+                finish_reason = "stop";
+                break;
+              }
+              hist.push_back(cur_tok);
+              std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                          req_id.c_str(), cur_tok, emitted);
+              std::fflush(stdout);
+              emitted++;
+            }
+          }
+        }
+      }
+      double dec_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rd0).count();
+      int decode_steps = std::max(0, emitted - 1);
+      double req_tok_s = (decode_steps > 0 && dec_ms > 0.0)
+                             ? (decode_steps * 1000.0 / dec_ms)
+                             : ((emitted > 0 && req_ttft_ms > 0.0) ? (1000.0 / req_ttft_ms) : 0.0);
+      double req_od_gb = static_cast<double>(odirect_bytes.load()) / 1e9;
+      double req_od_gb_tok = (decode_steps > 0) ? (req_od_gb / decode_steps) : 0.0;
+      size_t fv = 0, tv = 0;
+      CUDA_CHECK(cudaMemGetInfo(&fv, &tv));
+      double cur_vram_gb = static_cast<double>(tv - fv) / (1024.0 * 1024.0 * 1024.0);
+      std::printf("{\"event\":\"done\",\"id\":\"%s\",\"finish_reason\":\"%s\","
+                  "\"prompt_tokens\":%zu,\"gen_tokens\":%d,\"ttft_ms\":%.3f,\"steady_tok_s\":%.4f,"
+                  "\"steady_odirect_gb_per_tok\":%.5f,\"gpu_vram_used_gb\":%.4f,"
+                  "\"host_peak_rss_gb\":%.4f,\"vram_hit_pct\":100.0}\n",
+                  req_id.c_str(), finish_reason.c_str(), req_prompt.size(), emitted, req_ttft_ms,
+                  req_tok_s, req_od_gb_tok, cur_vram_gb, ReadPeakRssGb());
+      std::fflush(stdout);
+    }
+    for (int l = 0; l < resident_layers; ++l) {
+      if (d_res_s0[l]) cudaFree(d_res_s0[l]);
+      if (d_res_s1[l]) cudaFree(d_res_s1[l]);
+    }
+    for (int sl = 0; sl < 2; ++sl) {
+      if (d_slot_s0[sl]) cudaFree(d_slot_s0[sl]);
+      if (d_slot_s1[sl]) cudaFree(d_slot_s1[sl]);
+    }
+    cudaHostUnregister(h_stage_s0); free(h_stage_s0);
+    if (h_stage_s1) { cudaHostUnregister(h_stage_s1); free(h_stage_s1); }
+    cudaHostUnregister(h_emb_buf); free(h_emb_buf);
+    cudaFree(d_signs);
+    for (void* p : d_secs) if (p) cudaFree(p);
+    cudaFree(d_k_cache); cudaFree(d_v_cache);
+    cudaFree(d_hidden); cudaFree(d_norm); cudaFree(d_rot);
+    cudaFree(d_q); cudaFree(d_k); cudaFree(d_v);
+    cudaFree(d_attn_out); cudaFree(d_attn_rot); cudaFree(d_o_out);
+    cudaFree(d_mlp_mid); cudaFree(d_mlp_rot); cudaFree(d_down_out);
+    cudaFree(d_logits); cudaFree(d_part_out); cudaFree(d_part_lse);
+    cudaFree(d_next_toks); cudaFree(d_targets); cudaFree(d_nll);
+    if (d_gate_scout) cudaFree(d_gate_scout);
+    if (d_abs_silu) cudaFree(d_abs_silu);
+    if (d_mlp_mask) cudaFree(d_mlp_mask);
+    cudaStreamDestroy(compute_stream); cudaStreamDestroy(copy_stream);
+    close(fd_emb); close(fd_s0); if (fd_s1 >= 0) close(fd_s1);
+    return 0;
+  }
 
   // Optional 1-pass WikiText PPL evaluation mode!
   double eval_ppl = -1.0;

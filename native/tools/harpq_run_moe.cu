@@ -36,10 +36,12 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "harpq/symmetric_progressive_gemv.hpp"
@@ -1226,6 +1228,7 @@ int main(int argc, char** argv) {
   int warmup_tokens = 8;
   bool test_tamper = false;
   bool eval_ppl = false;
+  bool serve_stdio = false;
   std::string ppl_csv;
   std::string prompt_csv =
       "151644,872,198,641,288,264,13027,279,1447,429,3447,264,5361,323,4354,1203,264,1608,315,"
@@ -1244,6 +1247,7 @@ int main(int argc, char** argv) {
     else if (a == "--eval-ppl-ids" && i + 1 < argc) { eval_ppl = true; ppl_csv = argv[++i]; }
     else if (a == "--out-json" && i + 1 < argc) out_json = argv[++i];
     else if (a == "--test-tamper") test_tamper = true;
+    else if (a == "--serve-stdio") serve_stdio = true;
   }
   if (pack_dir.empty()) {
     std::fprintf(stderr, "Usage: harpq_run_moe --pack-dir DIR [--mode ...] [--vram-expert-mb MB]\n");
@@ -1519,6 +1523,121 @@ int main(int argc, char** argv) {
     if (need_logits) next_tok = *h_next_tok_pinned;
     return next_tok;
   };
+
+  if (serve_stdio) {
+    std::printf("{\"event\":\"ready\",\"runtime\":\"harpq_run_moe\",\"mode\":\"%s\","
+                "\"cold_boot_ms\":%.3f,\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f,\"max_seq\":%d}\n",
+                mode.c_str(), boot_ms, vram_used_gb, boot_rss_gb, max_seq);
+    std::fflush(stdout);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      if (line.empty()) continue;
+      if (line == "QUIT") break;
+      std::istringstream iss(line);
+      std::string cmd, req_id, req_spec_mode, stop_csv, req_prompt_csv;
+      int req_max_tokens = 128, req_spec_k = 0;
+      iss >> cmd >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
+      if (cmd != "REQ" || req_id.empty() || req_prompt_csv.empty()) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"invalid REQ line\"}\n", req_id.c_str());
+        std::fflush(stdout);
+        continue;
+      }
+      std::vector<int> req_prompt;
+      {
+        std::stringstream ss(req_prompt_csv);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+          if (!item.empty()) req_prompt.push_back(std::stoi(item));
+        }
+      }
+      std::unordered_set<int> stop_set;
+      if (stop_csv != "none" && !stop_csv.empty()) {
+        std::stringstream ss(stop_csv);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+          if (!item.empty()) stop_set.insert(std::stoi(item));
+        }
+      }
+      if (req_prompt.empty() || static_cast<int>(req_prompt.size()) >= max_seq) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"prompt length %zu exceeds max_seq %d\"}\n",
+                    req_id.c_str(), req_prompt.size(), max_seq);
+        std::fflush(stdout);
+        continue;
+      }
+      mgr.stats.Reset();
+      auto rt0 = std::chrono::steady_clock::now();
+      int cur_tok = req_prompt[0];
+      int pos = 0;
+      for (size_t i = 0; i < req_prompt.size(); ++i) {
+        bool last = (i + 1 == req_prompt.size());
+        int nxt = step_token(req_prompt[i], pos++, last);
+        if (last) cur_tok = nxt;
+      }
+      double req_ttft_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
+
+      mgr.stats.Reset();
+      auto rd0 = std::chrono::steady_clock::now();
+      std::string finish_reason = "length";
+      int emitted = 0;
+      if (req_max_tokens > 0) {
+        if (stop_set.count(cur_tok)) {
+          finish_reason = "stop";
+        } else {
+          std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                      req_id.c_str(), cur_tok, emitted);
+          std::fflush(stdout);
+          emitted++;
+          while (emitted < req_max_tokens && pos < max_seq - 1) {
+            cur_tok = step_token(cur_tok, pos++, true);
+            if (stop_set.count(cur_tok)) {
+              finish_reason = "stop";
+              break;
+            }
+            std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                        req_id.c_str(), cur_tok, emitted);
+            std::fflush(stdout);
+            emitted++;
+          }
+        }
+      }
+      if (is_prog) mgr.DrainBgPromotions(stream);
+      double dec_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rd0).count();
+      int decode_steps = std::max(0, emitted - 1);
+      double req_tok_s = (decode_steps > 0 && dec_ms > 0.0)
+                             ? (decode_steps * 1000.0 / dec_ms)
+                             : ((emitted > 0 && req_ttft_ms > 0.0) ? (1000.0 / req_ttft_ms) : 0.0);
+      double req_od_gb = static_cast<double>(mgr.stats.odirect_bytes.load()) / 1e9;
+      double req_od_gb_tok = (emitted > 0) ? (req_od_gb / emitted) : 0.0;
+      double req_hit_pct = (mgr.stats.total_activations > 0)
+                               ? (100.0 * mgr.stats.vram_hits / mgr.stats.total_activations)
+                               : 100.0;
+      CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+      double cur_vram_gb = static_cast<double>(total_vram - free_vram) / (1024.0 * 1024.0 * 1024.0);
+      double cur_peak_rss = ReadPeakRssGb();
+      std::printf("{\"event\":\"done\",\"id\":\"%s\",\"finish_reason\":\"%s\","
+                  "\"prompt_tokens\":%zu,\"gen_tokens\":%d,\"ttft_ms\":%.3f,\"steady_tok_s\":%.4f,"
+                  "\"steady_odirect_gb_per_tok\":%.5f,\"gpu_vram_used_gb\":%.4f,"
+                  "\"host_peak_rss_gb\":%.4f,\"vram_hit_pct\":%.2f}\n",
+                  req_id.c_str(), finish_reason.c_str(), req_prompt.size(), emitted, req_ttft_ms,
+                  req_tok_s, req_od_gb_tok, cur_vram_gb, cur_peak_rss, req_hit_pct);
+      std::fflush(stdout);
+    }
+    mgr.Shutdown();
+    close(fd_emb);
+    cudaHostUnregister(h_emb_row); free(h_emb_row);
+    cudaFreeHost(h_top8_pinned); cudaFreeHost(h_all_top8_pinned); cudaFreeHost(h_next_tok_pinned);
+    cudaFree(d_signs);
+    for (void* p : d_secs) if (p) cudaFree(p);
+    cudaFree(d_k_cache); cudaFree(d_v_cache);
+    cudaFree(d_hidden); cudaFree(d_norm); cudaFree(d_rot);
+    cudaFree(d_q); cudaFree(d_k); cudaFree(d_v);
+    cudaFree(d_attn_out); cudaFree(d_attn_rot); cudaFree(d_o_out);
+    cudaFree(d_exp_mid); cudaFree(d_exp_mid_rot); cudaFree(d_logits);
+    cudaFree(d_part_out); cudaFree(d_part_lse);
+    cudaFree(d_top8_ids); cudaFree(d_top8_w); cudaFree(d_all_top8); cudaFree(d_next_tok);
+    cudaStreamDestroy(stream);
+    return 0;
+  }
 
   bool tamper_ok = false;
   if (test_tamper && mode == "paged_p2") {

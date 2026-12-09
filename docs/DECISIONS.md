@@ -1077,6 +1077,41 @@ To break the `35.30 GB/token` dense SSD bandwidth wall observed on `DeepSeek-R1-
   genuine outlier layers while keeping normal weights untouched (`HQDN0002` dense PPL `138.52 → 27.88`).
   Verified in `tests/test_small_pc_streaming_helpers.py` and [G70–G71 Result](G70_G71_DEEPSEEK70B_FAST_STREAMING_RESULT.md).
 
+## D-061 — Zero-Dependency Small-PC Product CLI, Portable GGUF Tokenizer, Persistent `--serve-stdio` Worker Protocol, and OpenAI-Compatible HTTP/SSE Server (`S7`)
+
+Status: accepted (additive user-facing CLI/server layer and backward-compatible `--serve-stdio` flag on standalone CUDA runtimes; all existing CPU reference commands and G68–G71 single-shot flags remain unchanged).
+
+To turn HARP-Q's standalone pure C++17/CUDA streaming runtimes (`harpq_run_moe`,
+`harpq_run_dense_stream`, `harpq_run_dense_neuron`) into a cohesive, clean-install small-PC user
+tool (`S7`) without adding heavy Python dependencies (`torch`, `transformers`, `fastapi`, or even
+`numpy` at inference/serving time):
+
+- **Self-contained portable tokenizer (`src/harpq/gguf_tokenizer.py`, `tokenizer.hqtok.json`):**
+  Parses GGUF v2/v3 metadata directly in pure Python stdlib, exports a portable
+  `tokenizer.hqtok.json` into every pack directory, and implements exact GPT-2/Llama-3/Qwen3
+  byte-level BPE (with 3-digit `[0-9]{1,3}` pre-tokenization), SentencePiece score merging +
+  `<0xXX>` byte fallback, RFC-3629 incremental UTF-8 streaming (`codecs.getincrementaldecoder`),
+  and native chat templates (ChatML, DeepSeek-R1, Llama-3, Mistral).
+- **Preflight planner & hardware SSE4.2 pack verifier (`src/harpq/model_runtime.py`):**
+  Auto-detects `HQMOE001` / `HQDN0001` / `HQDN0002`, maps `--vram 4G|8G|12G|16G|20G|auto` and
+  `--max-seq` into exact residency/cache flags while accounting for CUDA context + `max_batch=128`
+  scratchpad headroom, fails closed on unsupported architectures / missing base stages / missing
+  `io_uring`, and accelerates `harpq model-verify` via `ctypes` `libharpq_sym_gemv.so`
+  `harpq_crc32c` (`native_sse42`, verifying `38 GB` 70B packs in `< 2 s`) with automatic fallback
+  to `harpq.integrity.crc32c` on CPU-only/Mac hosts.
+- **Persistent warm `--serve-stdio` protocol (`native/tools/harpq_run_{moe,dense_stream,dense_neuron}.cu` + `src/harpq/engine_session.py`):**
+  Boots GPU weights and caches once, accepts `REQ <id> <max_tokens> <spec_mode> <spec_k> <stop_csv> <prompt_csv>`
+  lines on stdin (chunking long prompts across `max_batch=128` on dense engines), and flushes
+  JSONL `ready`/`token`/`done`/`error` events on stdout for real-time terminal and SSE streaming.
+- **Zero-dependency OpenAI HTTP/SSE server (`src/harpq/server.py`, `harpq serve`):**
+  Stdlib `ThreadingHTTPServer` exposing `/health`, `/v1/models`, `/v1/harpq/telemetry`,
+  `/v1/completions`, and `/v1/chat/completions` (`stream: false` and `stream: true` SSE). Verified
+  on Mac (`tests/test_product_cli_and_server.py`) and live on bare WSL2 Python `3.14.4`
+  (`numpy=False`) on exclusive `0 MiB` RTX 4090 GPU 0 across `Qwen3-Coder-30B-A3B` (`11.93 GB` VRAM +
+  `0.20 GB` RAM, `59.3 → 86.0 tok/s` SSE Turkish), `Mistral-7B`, and `DeepSeek-R1-70B` (`3.84 GB` VRAM +
+  `0.53 GB` RAM `HQDN0001` and `1.27 tok/s` / `2.68 GB/tok` `HQDN0002+lookup`). See
+  [Quickstart](QUICKSTART_SMALL_PC.md) and [S7 SHA-256 Ledger](evidence/s7_product_cli_and_server.sha256).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

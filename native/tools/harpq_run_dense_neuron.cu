@@ -37,9 +37,11 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "harpq/symmetric_progressive_gemv.hpp"
@@ -762,6 +764,7 @@ int main(int argc, char** argv) {
   std::string prompt_csv = "128000,791,6864,315,9822,374";
   std::string eval_ppl_csv;
   std::string out_json;
+  bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -779,6 +782,7 @@ int main(int argc, char** argv) {
     else if (a == "--eval-ppl-ids" && i + 1 < argc) eval_ppl_csv = argv[++i];
     else if (a == "--out-json" && i + 1 < argc) out_json = argv[++i];
     else if (a == "--test-tamper") test_tamper = true;
+    else if (a == "--serve-stdio") serve_stdio = true;
   }
   if (pack_dir.empty()) {
     std::fprintf(stderr, "Usage: harpq_run_dense_neuron --pack-dir DIR [--resident-core-layers N] [--active-frac 0.40] ...\n");
@@ -926,9 +930,9 @@ int main(int argc, char** argv) {
   uint8_t* d_neur_buf = nullptr;
   CUDA_CHECK(cudaMalloc(&d_neur_buf, layer_neur_bytes));
 
-  const int max_batch = std::max<int>(32, std::max<int>(static_cast<int>(prompt_ids.size()),
+  const int max_batch = std::max<int>(serve_stdio ? 128 : 32, std::max<int>(static_cast<int>(prompt_ids.size()),
                                       std::max<int>(static_cast<int>(eval_ppl_ids.size()), spec_k + 2)));
-  if (max_seq < max_batch + gen_tokens + warmup_tokens + 32) {
+  if (!serve_stdio && max_seq < max_batch + gen_tokens + warmup_tokens + 32) {
     max_seq = max_batch + gen_tokens + warmup_tokens + 32;
   }
 
@@ -1230,6 +1234,157 @@ int main(int argc, char** argv) {
     }
     return out;
   };
+
+  if (serve_stdio) {
+    size_t fv0 = 0, tv0 = 0;
+    CUDA_CHECK(cudaMemGetInfo(&fv0, &tv0));
+    double ready_vram = static_cast<double>(tv0 - fv0) / (1024.0 * 1024.0 * 1024.0);
+    std::printf("{\"event\":\"ready\",\"runtime\":\"harpq_run_dense_neuron\","
+                "\"resident_core_layers\":%d,\"active_frac\":%.3f,\"cold_boot_ms\":%.3f,"
+                "\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f,\"max_seq\":%d}\n",
+                resident_core_layers, active_frac, boot_ms, ready_vram, ReadPeakRssGb(), max_seq);
+    std::fflush(stdout);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      if (line.empty()) continue;
+      if (line == "QUIT") break;
+      std::istringstream iss(line);
+      std::string cmd, req_id, req_spec_mode, stop_csv, req_prompt_csv;
+      int req_max_tokens = 128, req_spec_k = 12;
+      iss >> cmd >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
+      if (cmd != "REQ" || req_id.empty() || req_prompt_csv.empty()) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"invalid REQ line\"}\n", req_id.c_str());
+        std::fflush(stdout);
+        continue;
+      }
+      std::vector<int> req_prompt = ParseCsvIds(req_prompt_csv);
+      std::unordered_set<int> stop_set;
+      if (stop_csv != "none" && !stop_csv.empty()) {
+        for (int sid : ParseCsvIds(stop_csv)) stop_set.insert(sid);
+      }
+      if (req_prompt.empty() || static_cast<int>(req_prompt.size()) >= max_seq) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"prompt length %zu exceeds max_seq %d\"}\n",
+                    req_id.c_str(), req_prompt.size(), max_seq);
+        std::fflush(stdout);
+        continue;
+      }
+      std::string use_spec = (req_spec_mode == "default" || req_spec_mode.empty()) ? spec_mode : req_spec_mode;
+      int use_spec_k = (req_spec_k > 0) ? std::min(req_spec_k, max_batch - 2) : std::min(spec_k, max_batch - 2);
+
+      odirect_bytes.store(0); crc_verified.store(0); neuron_ops.store(0);
+      neuron_skipped.store(0); neuron_total.store(0);
+      auto rt0 = std::chrono::steady_clock::now();
+      int cur_tok = 0, pos = 0;
+      for (size_t off = 0; off < req_prompt.size(); off += static_cast<size_t>(max_batch)) {
+        size_t len = std::min<size_t>(static_cast<size_t>(max_batch), req_prompt.size() - off);
+        bool is_last_chunk = (off + len == req_prompt.size());
+        std::vector<int> chunk(req_prompt.begin() + off, req_prompt.begin() + off + len);
+        auto p_out = step_batch(chunk, pos, false, is_last_chunk, /*force_dense=*/true, false);
+        pos += static_cast<int>(len);
+        if (is_last_chunk) cur_tok = p_out[0];
+      }
+      double req_ttft_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
+
+      std::vector<int> hist = req_prompt;
+      odirect_bytes.store(0); crc_verified.store(0); neuron_ops.store(0);
+      neuron_skipped.store(0); neuron_total.store(0);
+      auto rd0 = std::chrono::steady_clock::now();
+      std::string finish_reason = "length";
+      int emitted = 0;
+      if (req_max_tokens > 0) {
+        if (stop_set.count(cur_tok)) {
+          finish_reason = "stop";
+        } else {
+          hist.push_back(cur_tok);
+          std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                      req_id.c_str(), cur_tok, emitted);
+          std::fflush(stdout);
+          emitted++;
+          while (emitted < req_max_tokens && pos < max_seq - 1) {
+            if (use_spec == "lookup" && use_spec_k > 0) {
+              int rem = std::min(req_max_tokens - emitted, (max_seq - 1) - pos);
+              int k_lim = std::min(use_spec_k, rem - 1);
+              auto draft = (k_lim > 0) ? LookupDraft(hist, k_lim) : std::vector<int>{};
+              std::vector<int> bin = {cur_tok};
+              for (int dt : draft) bin.push_back(dt);
+              auto pred = step_batch(bin, pos, true, false, false, false);
+              int acc = 0;
+              for (size_t j = 0; j < draft.size(); ++j) {
+                if (pred[j] == draft[j]) acc++;
+                else break;
+              }
+              bool hit_stop = false;
+              for (int j = 0; j <= acc; ++j) {
+                int tok = pred[j];
+                if (stop_set.count(tok)) {
+                  finish_reason = "stop";
+                  hit_stop = true;
+                  break;
+                }
+                hist.push_back(tok);
+                std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                            req_id.c_str(), tok, emitted);
+                std::fflush(stdout);
+                emitted++;
+                cur_tok = tok;
+              }
+              pos += (acc + 1);
+              if (hit_stop) break;
+            } else {
+              cur_tok = step_batch({cur_tok}, pos++, false, true, false, false)[0];
+              if (stop_set.count(cur_tok)) {
+                finish_reason = "stop";
+                break;
+              }
+              hist.push_back(cur_tok);
+              std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                          req_id.c_str(), cur_tok, emitted);
+              std::fflush(stdout);
+              emitted++;
+            }
+          }
+        }
+      }
+      double dec_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rd0).count();
+      int decode_steps = std::max(0, emitted - 1);
+      double req_tok_s = (decode_steps > 0 && dec_ms > 0.0)
+                             ? (decode_steps * 1000.0 / dec_ms)
+                             : ((emitted > 0 && req_ttft_ms > 0.0) ? (1000.0 / req_ttft_ms) : 0.0);
+      double req_od_gb = static_cast<double>(odirect_bytes.load()) / 1e9;
+      double req_od_gb_tok = (decode_steps > 0) ? (req_od_gb / decode_steps) : 0.0;
+      double req_skip_pct = (neuron_total.load() > 0) ? (100.0 * neuron_skipped.load() / neuron_total.load()) : 0.0;
+      size_t fv = 0, tv = 0;
+      CUDA_CHECK(cudaMemGetInfo(&fv, &tv));
+      double cur_vram_gb = static_cast<double>(tv - fv) / (1024.0 * 1024.0 * 1024.0);
+      std::printf("{\"event\":\"done\",\"id\":\"%s\",\"finish_reason\":\"%s\","
+                  "\"prompt_tokens\":%zu,\"gen_tokens\":%d,\"ttft_ms\":%.3f,\"steady_tok_s\":%.4f,"
+                  "\"steady_odirect_gb_per_tok\":%.5f,\"neurons_skipped_pct\":%.2f,"
+                  "\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f,\"vram_hit_pct\":100.0}\n",
+                  req_id.c_str(), finish_reason.c_str(), req_prompt.size(), emitted, req_ttft_ms,
+                  req_tok_s, req_od_gb_tok, req_skip_pct, cur_vram_gb, ReadPeakRssGb());
+      std::fflush(stdout);
+    }
+    for (auto* p : d_res_core) if (p) cudaFree(p);
+    if (d_stream_core) cudaFree(d_stream_core);
+    cudaFree(d_neur_buf);
+    cudaHostUnregister(h_core_stage); free(h_core_stage);
+    cudaHostUnregister(h_neur_stage); free(h_neur_stage);
+    cudaHostUnregister(h_emb_buf); free(h_emb_buf);
+    cudaFree(d_signs);
+    for (void* p : d_secs) if (p) cudaFree(p);
+    cudaFree(d_k_cache); cudaFree(d_v_cache);
+    cudaFree(d_hidden); cudaFree(d_norm); cudaFree(d_rot);
+    cudaFree(d_q); cudaFree(d_k); cudaFree(d_v);
+    cudaFree(d_attn_out); cudaFree(d_attn_rot); cudaFree(d_o_out);
+    cudaFree(d_gate_out); cudaFree(d_logits);
+    cudaFree(d_gate_silu); cudaFree(d_neuron_score); cudaFree(d_mlp_act); cudaFree(d_y_rot);
+    cudaFree(d_part_out); cudaFree(d_part_lse); cudaFree(d_nll);
+    cudaFree(d_act_id); cudaFree(d_act_slot); cudaFree(d_next_toks); cudaFree(d_targets);
+    if (d_per_tok_mask) cudaFree(d_per_tok_mask);
+    cudaStreamDestroy(compute_stream); cudaStreamDestroy(copy_stream);
+    close(fd_emb); close(fd_core); close(fd_neur);
+    return 0;
+  }
 
   // Optional 1-pass WikiText PPL evaluation!
   double eval_ppl = -1.0, eval_mean_nll = -1.0;
