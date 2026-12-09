@@ -22,18 +22,19 @@ SymmetricProgressiveMatrix MakeMatrix(std::size_t rows,
                                       std::size_t cols,
                                       bool rotated,
                                       bool nested,
-                                      std::uint64_t seed) {
+                                      std::uint64_t seed,
+                                      std::size_t group_size = 128U) {
   const std::size_t pad_r = ((rows + 127U) / 128U) * 128U;
   const std::size_t pad_c = ((cols + 127U) / 128U) * 128U;
   const std::size_t code_bytes = (pad_r * pad_c) / 4U;
-  const std::size_t scale_count = (pad_r * pad_c) / 128U;
+  const std::size_t scale_count = (pad_r * pad_c) / group_size;
 
   std::mt19937 rng(static_cast<std::uint32_t>(seed));
   std::uniform_int_distribution<int> byte_dist(0, 255);
   std::uniform_real_distribution<float> scale_dist(0.004F, 0.04F);
 
   SymmetricProgressiveMatrix mat{};
-  mat.geometry = {rows, cols, pad_r, pad_c, 128U, 128U, 128U};
+  mat.geometry = {rows, cols, pad_r, pad_c, 128U, 128U, group_size};
   mat.mode = nested ? SymmetricMode::kNested : SymmetricMode::kClippedNested;
   mat.rotated = rotated;
   mat.seed = seed;
@@ -214,6 +215,204 @@ int main() {
           Require(std::fabs(Fp16BitsToFloat(hm[r]) - ref) < 3.5e-2F, "fused Gate+Up+SiLU f16 parity");
         }
       }
+
+      // G64: Verify Multi-Token Register-Reuse GEMM (B=4, 5) and Ada sm_89 Tensor Core WMMA GEMM (B=17, 64)
+      // across GemvPreRotatedF16 (+ non-null bias_f16), FusedQkvF16 (incl. (2,2,3)), and FusedGateUpSiluF16!
+      const std::size_t test_batches[4] = {4, 5, 17, 64};
+      std::vector<float> q_bias_f32(q_rows);
+      std::vector<std::uint16_t> q_bias_f16(q_rows);
+      for (std::size_t r = 0; r < q_rows; ++r) {
+        q_bias_f32[r] = dist(rng) * 0.3F;
+        q_bias_f16[r] = FloatToFp16Bits(q_bias_f32[r]);
+        q_bias_f32[r] = Fp16BitsToFloat(q_bias_f16[r]);
+      }
+      std::uint16_t* d_qbias = nullptr;
+      Require(cudaMalloc(&d_qbias, q_rows * 2) == cudaSuccess, "malloc d_qbias");
+      Require(cudaMemcpy(d_qbias, q_bias_f16.data(), q_rows * 2, cudaMemcpyHostToDevice) == cudaSuccess, "h2d qbias");
+      allocs.push_back(d_qbias);
+
+      for (std::size_t B : test_batches) {
+        std::vector<float> xb_f32(B * cols);
+        std::vector<std::uint16_t> xb_f16(B * cols);
+        for (std::size_t i = 0; i < B * cols; ++i) {
+          xb_f32[i] = dist(rng) * 0.4F;
+          xb_f16[i] = FloatToFp16Bits(xb_f32[i]);
+          xb_f32[i] = Fp16BitsToFloat(xb_f16[i]);
+        }
+        std::uint16_t *d_xb = nullptr, *d_xb_rot = nullptr;
+        std::uint16_t *d_bq = nullptr, *d_bk = nullptr, *d_bv = nullptr, *d_bmlp = nullptr;
+        Require(cudaMalloc(&d_xb, B * cols * 2) == cudaSuccess, "malloc d_xb");
+        Require(cudaMalloc(&d_xb_rot, B * cols * 2) == cudaSuccess, "malloc d_xb_rot");
+        Require(cudaMalloc(&d_bq, B * q_rows * 2) == cudaSuccess, "malloc d_bq");
+        Require(cudaMalloc(&d_bk, B * k_rows * 2) == cudaSuccess, "malloc d_bk");
+        Require(cudaMalloc(&d_bv, B * v_rows * 2) == cudaSuccess, "malloc d_bv");
+        Require(cudaMalloc(&d_bmlp, B * mlp_rows * 2) == cudaSuccess, "malloc d_bmlp");
+        Require(cudaMemcpy(d_xb, xb_f16.data(), B * cols * 2, cudaMemcpyHostToDevice) == cudaSuccess, "h2d xb");
+        Require(LaunchRht128InputBatchF16(d_xb, d_signs, d_xb_rot, B, cols, cols, true, nullptr) == cudaSuccess,
+                "LaunchRht128InputBatchF16(B)");
+
+        // 1. PreRotated GEMM with non-null bias_f16 across p1..p4
+        for (std::size_t pref = 1; pref <= 4; ++pref) {
+          Require(LaunchSymmetricProgressiveGemvPreRotatedF16(
+                      d_xb_rot, d_qbias, d_bq, B, dq, pref, nullptr) == cudaSuccess,
+                  "LaunchSymmetricProgressiveGemvPreRotatedF16(B, bias)");
+          Require(cudaDeviceSynchronize() == cudaSuccess, "sync batched gemm");
+          std::vector<std::uint16_t> hq(B * q_rows);
+          cudaMemcpy(hq.data(), d_bq, B * q_rows * 2, cudaMemcpyDeviceToHost);
+          auto rq = SymmetricLinearFused(xb_f32.data(), B, qm, pref, signs.data(), q_bias_f32.data());
+          for (std::size_t idx = 0; idx < B * q_rows; ++idx) {
+            const float diff = std::fabs(Fp16BitsToFloat(hq[idx]) - rq[idx]);
+            if (diff >= 3.5e-2F) {
+              std::cerr << "Batched GEMM f16 mismatch B=" << B << " pref=" << pref
+                        << " idx=" << idx << " diff=" << diff << '\n';
+              return 1;
+            }
+          }
+        }
+
+        // 2. Fused QKV with mixed (2,2,3) and uniform (3,3,3)
+        const std::size_t bqkv[2][3] = {{2, 2, 3}, {3, 3, 3}};
+        for (const auto& c : bqkv) {
+          Require(LaunchSymmetricProgressiveFusedQkvF16(
+                      d_xb_rot, d_bq, d_bk, d_bv, B, dq, c[0], dk, c[1], dv, c[2], nullptr) == cudaSuccess,
+                  "LaunchSymmetricProgressiveFusedQkvF16(B)");
+          Require(cudaDeviceSynchronize() == cudaSuccess, "sync batched qkv");
+          std::vector<std::uint16_t> hq(B * q_rows), hk(B * k_rows), hv(B * v_rows);
+          cudaMemcpy(hq.data(), d_bq, B * q_rows * 2, cudaMemcpyDeviceToHost);
+          cudaMemcpy(hk.data(), d_bk, B * k_rows * 2, cudaMemcpyDeviceToHost);
+          cudaMemcpy(hv.data(), d_bv, B * v_rows * 2, cudaMemcpyDeviceToHost);
+          auto rq = SymmetricLinearFused(xb_f32.data(), B, qm, c[0], signs.data());
+          auto rk = SymmetricLinearFused(xb_f32.data(), B, km, c[1], signs.data());
+          auto rv = SymmetricLinearFused(xb_f32.data(), B, vm, c[2], signs.data());
+          for (std::size_t i = 0; i < B * q_rows; ++i)
+            Require(std::fabs(Fp16BitsToFloat(hq[i]) - rq[i]) < 3.5e-2F, "batched Q f16 parity");
+          for (std::size_t i = 0; i < B * k_rows; ++i)
+            Require(std::fabs(Fp16BitsToFloat(hk[i]) - rk[i]) < 3.5e-2F, "batched K f16 parity");
+          for (std::size_t i = 0; i < B * v_rows; ++i)
+            Require(std::fabs(Fp16BitsToFloat(hv[i]) - rv[i]) < 3.5e-2F, "batched V f16 parity");
+        }
+
+        // 3. Fused Gate+Up+SiLU with (2,2), (2,3), and (3,3)
+        const std::size_t bgu[3][2] = {{2, 2}, {2, 3}, {3, 3}};
+        for (const auto& c : bgu) {
+          Require(LaunchSymmetricProgressiveFusedGateUpSiluF16(
+                      d_xb_rot, d_bmlp, B, dg, c[0], du, c[1], nullptr) == cudaSuccess,
+                  "LaunchSymmetricProgressiveFusedGateUpSiluF16(B)");
+          Require(cudaDeviceSynchronize() == cudaSuccess, "sync batched gate+up");
+          std::vector<std::uint16_t> hm(B * mlp_rows);
+          cudaMemcpy(hm.data(), d_bmlp, B * mlp_rows * 2, cudaMemcpyDeviceToHost);
+          auto rg = SymmetricLinearFused(xb_f32.data(), B, gm, c[0], signs.data());
+          auto ru = SymmetricLinearFused(xb_f32.data(), B, um, c[1], signs.data());
+          for (std::size_t i = 0; i < B * mlp_rows; ++i) {
+            const float ref = (rg[i] / (1.0F + std::exp(-rg[i]))) * ru[i];
+            if (std::fabs(Fp16BitsToFloat(hm[i]) - ref) >= 4.5e-2F) {
+              std::cerr << "Batched GateUpSiLU mismatch B=" << B << " c=(" << c[0] << "," << c[1]
+                        << ") i=" << i << " got=" << Fp16BitsToFloat(hm[i]) << " ref=" << ref << '\n';
+              return 1;
+            }
+          }
+        }
+
+        cudaFree(d_xb);
+        cudaFree(d_xb_rot);
+        cudaFree(d_bq);
+        cudaFree(d_bk);
+        cudaFree(d_bv);
+        cudaFree(d_bmlp);
+      }
+
+      // Edge-padding non-multiple row count (130 x 256) with WMMA (B=19) & Multi-Token (B=5)
+      {
+        auto em = MakeMatrix(130, 256, true, true, 777ULL);
+        auto esigns = GenerateRht128Signs(256, 777ULL);
+        std::vector<void*> eallocs;
+        auto de = upload_mat(em, eallocs);
+        std::int8_t* d_es = nullptr;
+        Require(cudaMalloc(&d_es, 256) == cudaSuccess, "malloc d_es");
+        Require(cudaMemcpy(d_es, esigns.data(), 256, cudaMemcpyHostToDevice) == cudaSuccess, "h2d es");
+        eallocs.push_back(d_es);
+        for (std::size_t B : {std::size_t{5}, std::size_t{19}}) {
+          std::vector<float> xf(B * 256);
+          std::vector<std::uint16_t> xh(B * 256);
+          for (std::size_t i = 0; i < B * 256; ++i) {
+            xf[i] = dist(rng) * 0.3F;
+            xh[i] = FloatToFp16Bits(xf[i]);
+            xf[i] = Fp16BitsToFloat(xh[i]);
+          }
+          std::uint16_t *dx = nullptr, *dxr = nullptr, *dout = nullptr;
+          Require(cudaMalloc(&dx, B * 256 * 2) == cudaSuccess, "dx");
+          Require(cudaMalloc(&dxr, B * 256 * 2) == cudaSuccess, "dxr");
+          Require(cudaMalloc(&dout, B * 130 * 2) == cudaSuccess, "dout");
+          cudaMemcpy(dx, xh.data(), B * 256 * 2, cudaMemcpyHostToDevice);
+          Require(LaunchRht128InputBatchF16(dx, d_es, dxr, B, 256, 256, true, nullptr) == cudaSuccess, "rht edge");
+          Require(LaunchSymmetricProgressiveGemvPreRotatedF16(dxr, nullptr, dout, B, de, 3, nullptr) == cudaSuccess,
+                  "edge gemm B");
+          Require(cudaDeviceSynchronize() == cudaSuccess, "sync edge");
+          std::vector<std::uint16_t> hout(B * 130);
+          cudaMemcpy(hout.data(), dout, B * 130 * 2, cudaMemcpyDeviceToHost);
+          auto ref = SymmetricLinearFused(xf.data(), B, em, 3, esigns.data());
+          for (std::size_t i = 0; i < B * 130; ++i) {
+            Require(std::fabs(Fp16BitsToFloat(hout[i]) - ref[i]) < 3.5e-2F, "edge 130x256 batched parity");
+          }
+          cudaFree(dx);
+          cudaFree(dxr);
+          cudaFree(dout);
+        }
+        for (void* p : eallocs) cudaFree(p);
+      }
+
+      // HQSP0002 matched-block RHT-32/64 + group_size=32/64 across B=1, B=5 (multi-token), B=32 (WMMA)!
+      for (std::uint32_t gs : {std::uint32_t{32}, std::uint32_t{64}}) {
+        auto gm = MakeMatrix(130, 512, true, true, 9000ULL + gs, gs);
+        auto gsigns = GenerateRht128Signs(512, 9000ULL + gs);
+        std::vector<void*> gallocs;
+        auto dg = upload_mat(gm, gallocs);
+        dg.group_size = gs;
+        std::int8_t* d_gs = nullptr;
+        Require(cudaMalloc(&d_gs, 512) == cudaSuccess, "malloc d_gs");
+        Require(cudaMemcpy(d_gs, gsigns.data(), 512, cudaMemcpyHostToDevice) == cudaSuccess, "h2d gs");
+        gallocs.push_back(d_gs);
+        for (std::size_t B : {std::size_t{1}, std::size_t{5}, std::size_t{32}}) {
+          std::vector<float> xf(B * 512);
+          std::vector<std::uint16_t> xh(B * 512);
+          for (std::size_t i = 0; i < B * 512; ++i) {
+            xf[i] = dist(rng) * 0.25F;
+            xh[i] = FloatToFp16Bits(xf[i]);
+            xf[i] = Fp16BitsToFloat(xh[i]);
+          }
+          std::uint16_t *dx = nullptr, *dxr = nullptr, *dout = nullptr;
+          Require(cudaMalloc(&dx, B * 512 * 2) == cudaSuccess, "g dx");
+          Require(cudaMalloc(&dxr, B * 512 * 2) == cudaSuccess, "g dxr");
+          Require(cudaMalloc(&dout, B * 130 * 2) == cudaSuccess, "g dout");
+          cudaMemcpy(dx, xh.data(), B * 512 * 2, cudaMemcpyHostToDevice);
+          Require(LaunchRhtBlockInputBatchF16(dx, d_gs, dxr, B, 512, 512, gs, true, nullptr) == cudaSuccess,
+                  "rht block f16");
+          for (std::size_t pref : {std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+            Require(LaunchSymmetricProgressiveGemvPreRotatedF16(dxr, nullptr, dout, B, dg, pref, nullptr) == cudaSuccess,
+                    "hqsp0002 gemm");
+            Require(cudaDeviceSynchronize() == cudaSuccess, "sync hqsp0002");
+            std::vector<std::uint16_t> hout(B * 130);
+            cudaMemcpy(hout.data(), dout, B * 130 * 2, cudaMemcpyDeviceToHost);
+            auto ref = SymmetricLinearFused(xf.data(), B, gm, pref, gsigns.data());
+            for (std::size_t i = 0; i < B * 130; ++i) {
+              Require(std::fabs(Fp16BitsToFloat(hout[i]) - ref[i]) < 4.5e-2F, "HQSP0002 g=32/64 CUDA parity");
+            }
+          }
+          cudaFree(dx);
+          cudaFree(dxr);
+          cudaFree(dout);
+        }
+        // Also verify FP32 owning wrapper SymmetricProgressiveGemvCuda on HQSP0002 g=32/64!
+        std::vector<float> x1(512);
+        for (float& v : x1) v = dist(rng) * 0.25F;
+        auto gpu_f32 = SymmetricProgressiveGemvCuda(x1, gm, 3, gsigns.data());
+        auto cpu_f32 = SymmetricLinearFused(x1.data(), 1, gm, 3, gsigns.data());
+        for (std::size_t r = 0; r < 130; ++r) {
+          Require(std::fabs(gpu_f32[r] - cpu_f32[r]) < 5e-4F, "HQSP0002 FP32 CUDA parity");
+        }
+        for (void* p : gallocs) cudaFree(p);
+      }
+
       for (void* ptr : allocs) cudaFree(ptr);
     }
 

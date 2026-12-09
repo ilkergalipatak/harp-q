@@ -21,7 +21,7 @@ def write_fixture(path: Path, q, x: np.ndarray, prefix: int) -> None:
     pad_r, pad_c = q.padded_shape
     expected = q.matmul(x, prefix).astype(np.float32)
     with path.open("wb") as f:
-        f.write(struct.pack("<7Q", rows, cols, pad_r, pad_c, int(q.rotated), q.stage_count, prefix))
+        f.write(struct.pack("<8Q", rows, cols, pad_r, pad_c, int(q.rotated), q.stage_count, prefix, q.group_size))
         if q.rotated:
             signs = rht128_signs(pad_c, q.seed).astype(np.int8)
             f.write(signs.tobytes())
@@ -45,20 +45,25 @@ def main() -> None:
 
     rng = np.random.default_rng(20261208)
     cases = [
-        ((128, 256), "nested", False),
-        ((128, 256), "nested", True),
-        ((130, 150), "nested", True),
-        ((256, 512), "clipped_nested", True),
-        ((130, 150), "adaptive", True),
+        ((128, 256), "nested", False, 128),
+        ((128, 256), "nested", True, 128),
+        ((130, 150), "nested", True, 128),
+        ((256, 512), "clipped_nested", True, 128),
+        ((130, 150), "adaptive", True, 128),
+        ((128, 256), "nested", True, 64),
+        ((130, 150), "nested", True, 32),
+        ((256, 512), "nested", False, 32),
     ]
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         checked = 0
-        for idx, (shape, mode, rotated) in enumerate(cases):
+        for idx, (shape, mode, rotated, gs) in enumerate(cases):
             w = rng.normal(0.0, 0.06, size=shape).astype(np.float32)
             x = rng.normal(0.0, 1.0, size=(shape[1],)).astype(np.float32)
-            q = quantize_symmetric_progressive(w, mode=mode, rotated=rotated, seed=DEFAULT_RHT_SEED + idx)
+            q = quantize_symmetric_progressive(
+                w, mode=mode, rotated=rotated, seed=DEFAULT_RHT_SEED + idx, group_size=gs
+            )
             for prefix in (1, 2, 3, 4):
                 fp = tmp_path / f"case_{idx}_p{prefix}.bin"
                 write_fixture(fp, q, x, prefix)

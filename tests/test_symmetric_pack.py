@@ -165,6 +165,36 @@ class SymmetricPackTests(unittest.TestCase):
             with self.assertRaises(IntegrityError):
                 reader.load_stage("a", 2, expected_parent_sha256="0" * 64)
 
+    def test_hqsp0002_group_sizes_32_and_64_matched_rht_roundtrip_and_fallback(self) -> None:
+        rng = np.random.default_rng(6502)
+        w = rng.normal(0.0, 0.05, size=(130, 256)).astype(np.float32)
+        x = rng.normal(0.0, 0.5, size=(3, 256)).astype(np.float32)
+        for gs in (32, 64):
+            q = quantize_symmetric_progressive(w, mode="nested", rotated=True, seed=2026, stage_count=3, group_size=gs)
+            self.assertEqual(q.group_size, gs)
+            self.assertEqual(q.stages[0].scales.shape, (2, 2, 128, 128 // gs))
+            with tempfile.TemporaryDirectory() as tmp:
+                pdir = Path(tmp) / f"hqsp0002_g{gs}"
+                manifest = write_symmetric_pack(pdir, {"w": q}, metadata={"codec": f"hqsp0002_g{gs}"})
+                self.assertEqual(manifest["format"], "HQSP0002")
+                self.assertEqual(manifest["version"], 2)
+                reader = SymmetricPackReader(pdir, use_odirect=False)
+                loaded, report = reader.load_matrix("w", requested_prefix=3, strict=True)
+                self.assertEqual(loaded.group_size, gs)
+                self.assertEqual(report.achieved_prefix, 3)
+                for pref in (1, 2, 3):
+                    np.testing.assert_allclose(loaded.dequantize(pref), q.dequantize(pref), atol=1e-6)
+                    np.testing.assert_allclose(loaded.matmul(x, pref), q.matmul(x, pref), atol=1e-5)
+                # Resilient fallback on corrupted optional stage 2 still works in HQSP0002!
+                ref2 = pdir / "refine-2.pack"
+                raw = bytearray(ref2.read_bytes())
+                raw[72] ^= 0x80
+                ref2.write_bytes(bytes(raw))
+                fb_mat, fb_rep = reader.load_matrix("w", requested_prefix=3, strict=False)
+                self.assertEqual(fb_rep.achieved_prefix, 2)
+                self.assertEqual(len(fb_rep.rejected_stages), 1)
+                np.testing.assert_allclose(fb_mat.dequantize(2), q.dequantize(2), atol=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()

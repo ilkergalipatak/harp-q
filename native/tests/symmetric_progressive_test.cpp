@@ -173,6 +173,7 @@ void RunBinaryParityFixture(const std::string& path) {
   const bool rotated = (read_u64() != 0ULL);
   const std::size_t stage_count = static_cast<std::size_t>(read_u64());
   const std::size_t prefix = static_cast<std::size_t>(read_u64());
+  const std::size_t group_size = static_cast<std::size_t>(read_u64());
 
   std::vector<std::int8_t> signs;
   if (rotated) {
@@ -182,7 +183,7 @@ void RunBinaryParityFixture(const std::string& path) {
   }
 
   SymmetricProgressiveMatrix mat{};
-  mat.geometry = {rows, cols, pad_r, pad_c, 128U, 128U, 128U};
+  mat.geometry = {rows, cols, pad_r, pad_c, 128U, 128U, group_size};
   mat.rotated = rotated;
   mat.stages.resize(stage_count);
   for (std::size_t s = 0; s < stage_count; ++s) {
@@ -220,6 +221,58 @@ void RunBinaryParityFixture(const std::string& path) {
             << " max_abs=" << max_abs << '\n';
 }
 
+void TestHqsp0002GroupSizes32And64() {
+  std::mt19937 rng(6502U);
+  std::uniform_int_distribution<int> byte_dist(0, 255);
+  std::uniform_real_distribution<float> scale_dist(0.005F, 0.05F);
+  std::uniform_real_distribution<float> x_dist(-1.0F, 1.0F);
+
+  for (std::size_t gs : {std::size_t{32}, std::size_t{64}}) {
+    for (bool rotated : {false, true}) {
+      const std::size_t rows = 130, cols = 192, pad_r = 256, pad_c = 256;
+      const std::size_t code_bytes = (pad_r * pad_c) / 4U;
+      const std::size_t scale_count = (pad_r * pad_c) / gs;
+      SymmetricProgressiveMatrix mat{};
+      mat.geometry = {rows, cols, pad_r, pad_c, 128U, 128U, gs};
+      mat.mode = SymmetricMode::kNested;
+      mat.rotated = rotated;
+      mat.seed = 20261207ULL + gs;
+      mat.stages.resize(3);
+      for (std::size_t s = 0; s < 3; ++s) {
+        mat.stages[s].stage_index = static_cast<std::uint16_t>(s);
+        mat.stages[s].packed_codes.resize(code_bytes);
+        for (std::size_t i = 0; i < code_bytes; ++i) {
+          mat.stages[s].packed_codes[i] = static_cast<std::uint8_t>(byte_dist(rng));
+        }
+        if (s == 0) {
+          mat.stages[s].scale_fp16_bits.resize(scale_count);
+          for (std::size_t i = 0; i < scale_count; ++i) {
+            mat.stages[s].scale_fp16_bits[i] = FloatToFp16Bits(scale_dist(rng));
+          }
+        }
+      }
+      const auto signs = GenerateRht128Signs(pad_c, mat.seed);
+      std::vector<float> x(2 * cols);
+      for (float& v : x) v = x_dist(rng);
+      for (std::size_t pref = 1; pref <= 3; ++pref) {
+        const auto w_hat = SymmetricDequantizePrefix(mat, pref, signs.data());
+        const auto y_fused = SymmetricLinearFused(x.data(), 2, mat, pref, signs.data());
+        float max_diff = 0.0F;
+        for (std::size_t b = 0; b < 2; ++b) {
+          for (std::size_t r = 0; r < rows; ++r) {
+            double ref = 0.0;
+            for (std::size_t c = 0; c < cols; ++c) {
+              ref += static_cast<double>(x[b * cols + c]) * static_cast<double>(w_hat[r * cols + c]);
+            }
+            max_diff = std::max(max_diff, std::fabs(y_fused[b * rows + r] - static_cast<float>(ref)));
+          }
+        }
+        Require(max_diff < 5e-4F, "HQSP0002 g=32/64 fused linear matches dequantize + matmul");
+      }
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -231,6 +284,7 @@ int main(int argc, char** argv) {
     TestFp16RoundTrip();
     TestFwht128SelfInverseAndOrthonormality();
     TestFusedLinearMatchesExplicitDequantize();
+    TestHqsp0002GroupSizes32And64();
     std::cout << "symmetric_progressive_test: ALL PASSED\n";
     return 0;
   } catch (const std::exception& ex) {

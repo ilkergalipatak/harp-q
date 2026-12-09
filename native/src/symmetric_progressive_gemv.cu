@@ -2,6 +2,7 @@
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <mma.h>
 
 #include <cstdint>
 #include <sstream>
@@ -15,6 +16,111 @@ namespace {
 constexpr int kWarpsPerBlock = 4;
 constexpr int kThreadsPerBlock = kWarpsPerBlock * 32;  // 128 threads = 4 output rows/block
 constexpr float kInvSqrt128Device = 0.08838834764831844F;
+constexpr float kInvSqrt64Device = 0.125F;
+constexpr float kInvSqrt32Device = 0.17677669529663689F;
+
+__device__ __forceinline__ float LoadScaleU32Lane(const std::uint16_t* scales,
+                                                  std::uint64_t base_scale_idx,
+                                                  int lane,
+                                                  int word_in_blk,
+                                                  std::uint32_t group_size) noexcept {
+  float s = 0.0F;
+  if (group_size == 128U || group_size == 0U) {
+    if (word_in_blk == 0) {
+      __half h = __ushort_as_half(__ldg(scales + base_scale_idx));
+      s = __half2float(h);
+    }
+    return __shfl_sync(0xFFFFFFFFU, s, lane & ~7);
+  }
+  if (group_size == 64U) {
+    if ((word_in_blk & 3) == 0) {
+      __half h = __ushort_as_half(__ldg(scales + (base_scale_idx << 1) + (word_in_blk >> 2)));
+      s = __half2float(h);
+    }
+    return __shfl_sync(0xFFFFFFFFU, s, lane & ~3);
+  }
+  if ((word_in_blk & 1) == 0) {
+    __half h = __ushort_as_half(__ldg(scales + (base_scale_idx << 2) + (word_in_blk >> 1)));
+    s = __half2float(h);
+  }
+  return __shfl_sync(0xFFFFFFFFU, s, lane & ~1);
+}
+
+__device__ __forceinline__ float LoadScaleByteLane(const std::uint16_t* scales,
+                                                   std::uint64_t base_scale_idx,
+                                                   int lane,
+                                                   std::uint32_t group_size) noexcept {
+  float s = 0.0F;
+  if (group_size == 128U || group_size == 0U) {
+    if (lane == 0) {
+      __half h = __ushort_as_half(__ldg(scales + base_scale_idx));
+      s = __half2float(h);
+    }
+    return __shfl_sync(0xFFFFFFFFU, s, 0);
+  }
+  if (group_size == 64U) {
+    if ((lane & 15) == 0) {
+      __half h = __ushort_as_half(__ldg(scales + (base_scale_idx << 1) + (lane >> 4)));
+      s = __half2float(h);
+    }
+    return __shfl_sync(0xFFFFFFFFU, s, lane & ~15);
+  }
+  if ((lane & 7) == 0) {
+    __half h = __ushort_as_half(__ldg(scales + (base_scale_idx << 2) + (lane >> 3)));
+    s = __half2float(h);
+  }
+  return __shfl_sync(0xFFFFFFFFU, s, lane & ~7);
+}
+
+template <std::uint32_t kBlockSize>
+__global__ void RhtBlockInputBatchKernel(const float* __restrict__ input,
+                                         const std::int8_t* __restrict__ signs,
+                                         float* __restrict__ output,
+                                         std::uint64_t original_columns,
+                                         std::uint64_t padded_columns,
+                                         bool rotated) {
+  const std::uint64_t b = static_cast<std::uint64_t>(blockIdx.y);
+  float* out_row = output + b * padded_columns;
+  if constexpr (kBlockSize == 32U) {
+    const int lane = threadIdx.x & 31;
+    const std::uint64_t blk = static_cast<std::uint64_t>(blockIdx.x) * 4ULL + (threadIdx.x >> 5);
+    const std::uint64_t col = (blk << 5) + static_cast<std::uint64_t>(lane);
+    if (col >= padded_columns) return;
+    float v = (col < original_columns) ? input[b * original_columns + col] : 0.0F;
+    if (rotated) {
+      v *= static_cast<float>(__ldg(signs + col));
+#pragma unroll
+      for (int mask = 1; mask < 32; mask <<= 1) {
+        const float other = __shfl_xor_sync(0xFFFFFFFFU, v, mask);
+        v = ((lane & mask) == 0) ? (v + other) : (other - v);
+      }
+      v *= kInvSqrt32Device;
+    }
+    out_row[col] = v;
+    return;
+  }
+  __shared__ float smem[kBlockSize];
+  const std::uint64_t tid = static_cast<std::uint64_t>(threadIdx.x);
+  const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * kBlockSize + tid;
+  const float val = (col < original_columns) ? input[b * original_columns + col] : 0.0F;
+  if (!rotated) {
+    out_row[col] = val;
+    return;
+  }
+  smem[tid] = val * static_cast<float>(signs[col]);
+  __syncthreads();
+  for (unsigned int step = 1U; step < kBlockSize; step <<= 1U) {
+    const unsigned int pair = static_cast<unsigned int>(tid) ^ step;
+    const float a = smem[tid];
+    const float b_val = smem[pair];
+    const float res = ((tid & step) == 0U) ? (a + b_val) : (b_val - a);
+    __syncthreads();
+    smem[tid] = res;
+    __syncthreads();
+  }
+  constexpr float kInv = (kBlockSize == 64U) ? kInvSqrt64Device : kInvSqrt128Device;
+  out_row[col] = smem[tid] * kInv;
+}
 
 static_assert(std::is_trivially_copyable_v<SymmetricGemvDeviceView>,
               "device view must be trivially copyable for CUDA kernel launch");
@@ -135,7 +241,6 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemvBatc
   if constexpr (kAlignedU32) {
     const int sub_blk = lane >> 3;      // 0..3 (which of the 4 blocks)
     const int word_in_blk = lane & 7;   // 0..7 (4 bytes = 16 weights per lane)
-    const int scale_src_lane = lane & ~7;
     const std::uint64_t row_word_base = row_byte_base >> 2;
     const auto* c0_u32 = reinterpret_cast<const std::uint32_t*>(mat.stages[0].packed_codes);
     const auto* c1_u32 = (kPrefix >= 2)
@@ -154,12 +259,8 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemvBatc
       const std::uint64_t word_offset = row_word_base + (blk << 3) + static_cast<std::uint64_t>(lane);
       const std::uint64_t x4_base = (cur_blk << 5) + (static_cast<std::uint64_t>(word_in_blk) << 2);
 
-      // Only 1 lane per 8-lane sub-block loads FP16 scale, then warp-shuffle broadcasts it.
-      float s0 = 0.0F;
-      if (word_in_blk == 0) {
-        s0 = HalfBitsToFloatDevice(__ldg(mat.stages[0].scale_fp16_bits + scale_idx));
-      }
-      s0 = __shfl_sync(0xFFFFFFFFU, s0, scale_src_lane);
+      // Load per-group FP16 scale (supports HQSP0001 g=128 and HQSP0002 g=64/g=32).
+      const float s0 = LoadScaleU32Lane(mat.stages[0].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
 
       const std::uint32_t w0 = __ldg(c0_u32 + word_offset);
       const std::uint32_t w1 = (kPrefix >= 2) ? __ldg(c1_u32 + word_offset) : 0U;
@@ -205,30 +306,21 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemvBatc
         if constexpr (kPrefix >= 2) {
           float s1 = s0 * 0.25F;
           if (mat.stages[1].scale_fp16_bits != nullptr) {
-            if (word_in_blk == 0) {
-              s1 = HalfBitsToFloatDevice(__ldg(mat.stages[1].scale_fp16_bits + scale_idx));
-            }
-            s1 = __shfl_sync(0xFFFFFFFFU, s1, scale_src_lane);
+            s1 = LoadScaleU32Lane(mat.stages[1].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
           }
           blk_sum = fmaf(dot_u32(w1), s1, blk_sum);
         }
         if constexpr (kPrefix >= 3) {
           float s2 = s0 * 0.0625F;
           if (mat.stages[2].scale_fp16_bits != nullptr) {
-            if (word_in_blk == 0) {
-              s2 = HalfBitsToFloatDevice(__ldg(mat.stages[2].scale_fp16_bits + scale_idx));
-            }
-            s2 = __shfl_sync(0xFFFFFFFFU, s2, scale_src_lane);
+            s2 = LoadScaleU32Lane(mat.stages[2].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
           }
           blk_sum = fmaf(dot_u32(w2), s2, blk_sum);
         }
         if constexpr (kPrefix >= 4) {
           float s3 = s0 * 0.015625F;
           if (mat.stages[3].scale_fp16_bits != nullptr) {
-            if (word_in_blk == 0) {
-              s3 = HalfBitsToFloatDevice(__ldg(mat.stages[3].scale_fp16_bits + scale_idx));
-            }
-            s3 = __shfl_sync(0xFFFFFFFFU, s3, scale_src_lane);
+            s3 = LoadScaleU32Lane(mat.stages[3].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
           }
           blk_sum = fmaf(dot_u32(w3), s3, blk_sum);
         }
@@ -243,11 +335,7 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemvBatc
     const std::uint64_t scale_idx = ((tile_row * col_blocks + blk) << 7) + row_in_tile;
     const std::uint64_t byte_offset = row_byte_base + (blk << 5) + static_cast<std::uint64_t>(lane);
 
-    float s0 = 0.0F;
-    if (lane == 0) {
-      s0 = HalfBitsToFloatDevice(__ldg(mat.stages[0].scale_fp16_bits + scale_idx));
-    }
-    s0 = __shfl_sync(0xFFFFFFFFU, s0, 0);
+    const float s0 = LoadScaleByteLane(mat.stages[0].scale_fp16_bits, scale_idx, lane, mat.group_size);
 
     const std::uint8_t b0 = __ldg(mat.stages[0].packed_codes + byte_offset);
     if constexpr (kNested) {
@@ -261,24 +349,21 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemvBatc
       if constexpr (kPrefix >= 2) {
         float s1 = s0 * 0.25F;
         if (mat.stages[1].scale_fp16_bits != nullptr) {
-          if (lane == 0) s1 = HalfBitsToFloatDevice(__ldg(mat.stages[1].scale_fp16_bits + scale_idx));
-          s1 = __shfl_sync(0xFFFFFFFFU, s1, 0);
+          s1 = LoadScaleByteLane(mat.stages[1].scale_fp16_bits, scale_idx, lane, mat.group_size);
         }
         blk_sum = fmaf(DecodeMidriser4(__ldg(mat.stages[1].packed_codes + byte_offset), x4), s1, blk_sum);
       }
       if constexpr (kPrefix >= 3) {
         float s2 = s0 * 0.0625F;
         if (mat.stages[2].scale_fp16_bits != nullptr) {
-          if (lane == 0) s2 = HalfBitsToFloatDevice(__ldg(mat.stages[2].scale_fp16_bits + scale_idx));
-          s2 = __shfl_sync(0xFFFFFFFFU, s2, 0);
+          s2 = LoadScaleByteLane(mat.stages[2].scale_fp16_bits, scale_idx, lane, mat.group_size);
         }
         blk_sum = fmaf(DecodeMidriser4(__ldg(mat.stages[2].packed_codes + byte_offset), x4), s2, blk_sum);
       }
       if constexpr (kPrefix >= 4) {
         float s3 = s0 * 0.015625F;
         if (mat.stages[3].scale_fp16_bits != nullptr) {
-          if (lane == 0) s3 = HalfBitsToFloatDevice(__ldg(mat.stages[3].scale_fp16_bits + scale_idx));
-          s3 = __shfl_sync(0xFFFFFFFFU, s3, 0);
+          s3 = LoadScaleByteLane(mat.stages[3].scale_fp16_bits, scale_idx, lane, mat.group_size);
         }
         blk_sum = fmaf(DecodeMidriser4(__ldg(mat.stages[3].packed_codes + byte_offset), x4), s3, blk_sum);
       }
@@ -299,6 +384,57 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemvBatc
 // ============================================================================
 // FP16-I/O, FP32-accumulate kernels (G54): RHT-128, GEMV, Fused Gate+Up+SiLU, Fused QKV
 // ============================================================================
+
+template <std::uint32_t kBlockSize>
+__global__ void RhtBlockInputBatchF16Kernel(const __half* __restrict__ input,
+                                            const std::int8_t* __restrict__ signs,
+                                            __half* __restrict__ output,
+                                            std::uint64_t original_columns,
+                                            std::uint64_t padded_columns,
+                                            bool rotated) {
+  const std::uint64_t b = static_cast<std::uint64_t>(blockIdx.y);
+  __half* out_row = output + b * padded_columns;
+  if constexpr (kBlockSize == 32U) {
+    // Zero-SMEM register-only 32-point Walsh-Hadamard butterfly via 5 __shfl_xor_sync ops!
+    const int lane = threadIdx.x & 31;
+    const std::uint64_t blk = static_cast<std::uint64_t>(blockIdx.x) * 4ULL + (threadIdx.x >> 5);
+    const std::uint64_t col = (blk << 5) + static_cast<std::uint64_t>(lane);
+    if (col >= padded_columns) return;
+    float v = (col < original_columns) ? __half2float(input[b * original_columns + col]) : 0.0F;
+    if (rotated) {
+      v *= static_cast<float>(__ldg(signs + col));
+#pragma unroll
+      for (int mask = 1; mask < 32; mask <<= 1) {
+        const float other = __shfl_xor_sync(0xFFFFFFFFU, v, mask);
+        v = ((lane & mask) == 0) ? (v + other) : (other - v);
+      }
+      v *= kInvSqrt32Device;
+    }
+    out_row[col] = __float2half(v);
+    return;
+  }
+  __shared__ float smem[kBlockSize];
+  const std::uint64_t tid = static_cast<std::uint64_t>(threadIdx.x);
+  const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * kBlockSize + tid;
+  const float val = (col < original_columns) ? __half2float(input[b * original_columns + col]) : 0.0F;
+  if (!rotated) {
+    out_row[col] = __float2half(val);
+    return;
+  }
+  smem[tid] = val * static_cast<float>(signs[col]);
+  __syncthreads();
+  for (unsigned int step = 1U; step < kBlockSize; step <<= 1U) {
+    const unsigned int pair = static_cast<unsigned int>(tid) ^ step;
+    const float a = smem[tid];
+    const float b_val = smem[pair];
+    const float res = ((tid & step) == 0U) ? (a + b_val) : (b_val - a);
+    __syncthreads();
+    smem[tid] = res;
+    __syncthreads();
+  }
+  constexpr float kInv = (kBlockSize == 64U) ? kInvSqrt64Device : kInvSqrt128Device;
+  out_row[col] = __float2half(smem[tid] * kInv);
+}
 
 __global__ void Rht128InputBatchF16Kernel(const __half* __restrict__ input,
                                           const std::int8_t* __restrict__ signs,
@@ -366,7 +502,6 @@ __device__ __forceinline__ float WarpDotRowF16(const __half* __restrict__ x_row,
   if constexpr (kUseU32) {
     const int sub_blk = lane >> 3;
     const int word_in_blk = lane & 7;
-    const int scale_src_lane = lane & ~7;
     const std::uint64_t row_word_base = row_byte_base >> 2;
     const auto* x_u4 = reinterpret_cast<const uint4*>(x_row);
     const auto* c0_u32 = reinterpret_cast<const std::uint32_t*>(mat.stages[0].packed_codes);
@@ -386,11 +521,7 @@ __device__ __forceinline__ float WarpDotRowF16(const __half* __restrict__ x_row,
       const std::uint64_t word_offset = row_word_base + (blk << 3) + static_cast<std::uint64_t>(lane);
       const std::uint64_t u4_base = (cur_blk << 4) + (static_cast<std::uint64_t>(word_in_blk) << 1);
 
-      float s0 = 0.0F;
-      if (word_in_blk == 0) {
-        s0 = HalfBitsToFloatDevice(__ldg(mat.stages[0].scale_fp16_bits + scale_idx));
-      }
-      s0 = __shfl_sync(0xFFFFFFFFU, s0, scale_src_lane);
+      const float s0 = LoadScaleU32Lane(mat.stages[0].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
 
       const std::uint32_t w0 = __ldg(c0_u32 + word_offset);
       const std::uint32_t w1 = (kPrefix >= 2) ? __ldg(c1_u32 + word_offset) : 0U;
@@ -436,24 +567,21 @@ __device__ __forceinline__ float WarpDotRowF16(const __half* __restrict__ x_row,
         if constexpr (kPrefix >= 2) {
           float s1 = s0 * 0.25F;
           if (mat.stages[1].scale_fp16_bits != nullptr) {
-            if (word_in_blk == 0) s1 = HalfBitsToFloatDevice(__ldg(mat.stages[1].scale_fp16_bits + scale_idx));
-            s1 = __shfl_sync(0xFFFFFFFFU, s1, scale_src_lane);
+            s1 = LoadScaleU32Lane(mat.stages[1].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
           }
           blk_sum = fmaf(dot_u32(w1), s1, blk_sum);
         }
         if constexpr (kPrefix >= 3) {
           float s2 = s0 * 0.0625F;
           if (mat.stages[2].scale_fp16_bits != nullptr) {
-            if (word_in_blk == 0) s2 = HalfBitsToFloatDevice(__ldg(mat.stages[2].scale_fp16_bits + scale_idx));
-            s2 = __shfl_sync(0xFFFFFFFFU, s2, scale_src_lane);
+            s2 = LoadScaleU32Lane(mat.stages[2].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
           }
           blk_sum = fmaf(dot_u32(w2), s2, blk_sum);
         }
         if constexpr (kPrefix >= 4) {
           float s3 = s0 * 0.015625F;
           if (mat.stages[3].scale_fp16_bits != nullptr) {
-            if (word_in_blk == 0) s3 = HalfBitsToFloatDevice(__ldg(mat.stages[3].scale_fp16_bits + scale_idx));
-            s3 = __shfl_sync(0xFFFFFFFFU, s3, scale_src_lane);
+            s3 = LoadScaleU32Lane(mat.stages[3].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size);
           }
           blk_sum = fmaf(dot_u32(w3), s3, blk_sum);
         }
@@ -468,11 +596,7 @@ __device__ __forceinline__ float WarpDotRowF16(const __half* __restrict__ x_row,
     const std::uint64_t scale_idx = ((tile_row * col_blocks + blk) << 7) + row_in_tile;
     const std::uint64_t byte_offset = row_byte_base + (blk << 5) + static_cast<std::uint64_t>(lane);
 
-    float s0 = 0.0F;
-    if (lane == 0) {
-      s0 = HalfBitsToFloatDevice(__ldg(mat.stages[0].scale_fp16_bits + scale_idx));
-    }
-    s0 = __shfl_sync(0xFFFFFFFFU, s0, 0);
+    const float s0 = LoadScaleByteLane(mat.stages[0].scale_fp16_bits, scale_idx, lane, mat.group_size);
 
     const std::uint8_t b0 = __ldg(mat.stages[0].packed_codes + byte_offset);
     if constexpr (kNested) {
@@ -486,24 +610,21 @@ __device__ __forceinline__ float WarpDotRowF16(const __half* __restrict__ x_row,
       if constexpr (kPrefix >= 2) {
         float s1 = s0 * 0.25F;
         if (mat.stages[1].scale_fp16_bits != nullptr) {
-          if (lane == 0) s1 = HalfBitsToFloatDevice(__ldg(mat.stages[1].scale_fp16_bits + scale_idx));
-          s1 = __shfl_sync(0xFFFFFFFFU, s1, 0);
+          s1 = LoadScaleByteLane(mat.stages[1].scale_fp16_bits, scale_idx, lane, mat.group_size);
         }
         blk_sum = fmaf(DecodeMidriser4(__ldg(mat.stages[1].packed_codes + byte_offset), x4), s1, blk_sum);
       }
       if constexpr (kPrefix >= 3) {
         float s2 = s0 * 0.0625F;
         if (mat.stages[2].scale_fp16_bits != nullptr) {
-          if (lane == 0) s2 = HalfBitsToFloatDevice(__ldg(mat.stages[2].scale_fp16_bits + scale_idx));
-          s2 = __shfl_sync(0xFFFFFFFFU, s2, 0);
+          s2 = LoadScaleByteLane(mat.stages[2].scale_fp16_bits, scale_idx, lane, mat.group_size);
         }
         blk_sum = fmaf(DecodeMidriser4(__ldg(mat.stages[2].packed_codes + byte_offset), x4), s2, blk_sum);
       }
       if constexpr (kPrefix >= 4) {
         float s3 = s0 * 0.015625F;
         if (mat.stages[3].scale_fp16_bits != nullptr) {
-          if (lane == 0) s3 = HalfBitsToFloatDevice(__ldg(mat.stages[3].scale_fp16_bits + scale_idx));
-          s3 = __shfl_sync(0xFFFFFFFFU, s3, 0);
+          s3 = LoadScaleByteLane(mat.stages[3].scale_fp16_bits, scale_idx, lane, mat.group_size);
         }
         blk_sum = fmaf(DecodeMidriser4(__ldg(mat.stages[3].packed_codes + byte_offset), x4), s3, blk_sum);
       }
@@ -567,7 +688,6 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedGateUpSiluF16K
   if constexpr (kNested && kGatePrefix >= 1 && kUpPrefix >= 1) {
     const int sub_blk = lane >> 3;
     const int word_in_blk = lane & 7;
-    const int scale_src_lane = lane & ~7;
     const std::uint64_t row_word_base = row_byte_base >> 2;
     const auto* x_u4 = reinterpret_cast<const uint4*>(x_row);
 
@@ -592,14 +712,8 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedGateUpSiluF16K
       UnpackHalf8ToTwoFloat4(__ldg(x_u4 + u4_base + 0ULL), x0, x1);
       UnpackHalf8ToTwoFloat4(__ldg(x_u4 + u4_base + 1ULL), x2, x3);
 
-      float sg = 0.0F;
-      float su = 0.0F;
-      if (word_in_blk == 0) {
-        sg = HalfBitsToFloatDevice(__ldg(gate_mat.stages[0].scale_fp16_bits + scale_idx));
-        su = HalfBitsToFloatDevice(__ldg(up_mat.stages[0].scale_fp16_bits + scale_idx));
-      }
-      sg = __shfl_sync(0xFFFFFFFFU, sg, scale_src_lane);
-      su = __shfl_sync(0xFFFFFFFFU, su, scale_src_lane);
+      const float sg = LoadScaleU32Lane(gate_mat.stages[0].scale_fp16_bits, scale_idx, lane, word_in_blk, gate_mat.group_size);
+      const float su = LoadScaleU32Lane(up_mat.stages[0].scale_fp16_bits, scale_idx, lane, word_in_blk, up_mat.group_size);
 
       const std::uint32_t wg0 = __ldg(g0 + word_offset);
       const std::uint32_t wg1 = (kGatePrefix >= 2) ? __ldg(g1 + word_offset) : 0U;
@@ -642,13 +756,8 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedGateUpSiluF16K
       const float4 x4 = UnpackHalf4ToFloat4(__ldg(x_u2 + (blk << 5) + static_cast<std::uint64_t>(lane)));
       const std::uint64_t scale_idx = ((tile_row * col_blocks + blk) << 7) + row_in_tile;
       const std::uint64_t byte_offset = row_byte_base + (blk << 5) + static_cast<std::uint64_t>(lane);
-      float sg = 0.0F, su = 0.0F;
-      if (lane == 0) {
-        sg = HalfBitsToFloatDevice(__ldg(gate_mat.stages[0].scale_fp16_bits + scale_idx));
-        su = HalfBitsToFloatDevice(__ldg(up_mat.stages[0].scale_fp16_bits + scale_idx));
-      }
-      sg = __shfl_sync(0xFFFFFFFFU, sg, 0);
-      su = __shfl_sync(0xFFFFFFFFU, su, 0);
+      const float sg = LoadScaleByteLane(gate_mat.stages[0].scale_fp16_bits, scale_idx, lane, gate_mat.group_size);
+      const float su = LoadScaleByteLane(up_mat.stages[0].scale_fp16_bits, scale_idx, lane, up_mat.group_size);
       const std::uint8_t bg0 = __ldg(gate_mat.stages[0].packed_codes + byte_offset);
       const std::uint8_t bg1 = (kGatePrefix >= 2) ? __ldg(gate_mat.stages[1].packed_codes + byte_offset) : 0U;
       const std::uint8_t bg2 = (kGatePrefix >= 3) ? __ldg(gate_mat.stages[2].packed_codes + byte_offset) : 0U;
@@ -709,6 +818,546 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedQkvNestedF16Ke
 }
 
 template <int kPrefix>
+__device__ __forceinline__ void DecodeNestedByte4ToFloat4(std::uint8_t b0,
+                                                          std::uint8_t b1,
+                                                          std::uint8_t b2,
+                                                          std::uint8_t b3,
+                                                          float scale_eff,
+                                                          float4& out) noexcept {
+  auto lv = [&](unsigned int shift) -> float {
+    unsigned int code = (b0 >> shift) & 3U;
+    if constexpr (kPrefix >= 2) code = (code << 2) | ((b1 >> shift) & 3U);
+    if constexpr (kPrefix >= 3) code = (code << 2) | ((b2 >> shift) & 3U);
+    if constexpr (kPrefix >= 4) code = (code << 2) | ((b3 >> shift) & 3U);
+    constexpr int kBias = (1 << (2 * kPrefix)) - 1;
+    return static_cast<float>(static_cast<int>(code) * 2 - kBias) * scale_eff;
+  };
+  out.x = lv(0U);
+  out.y = lv(2U);
+  out.z = lv(4U);
+  out.w = lv(6U);
+}
+
+template <int kPrefix>
+__device__ __forceinline__ void DecodeNestedU32To16Floats(std::uint32_t w0,
+                                                          std::uint32_t w1,
+                                                          std::uint32_t w2,
+                                                          std::uint32_t w3,
+                                                          float scale_eff,
+                                                          float4& f0,
+                                                          float4& f1,
+                                                          float4& f2,
+                                                          float4& f3) noexcept {
+  DecodeNestedByte4ToFloat4<kPrefix>(w0 & 0xFFU, w1 & 0xFFU, w2 & 0xFFU, w3 & 0xFFU, scale_eff, f0);
+  DecodeNestedByte4ToFloat4<kPrefix>((w0 >> 8) & 0xFFU, (w1 >> 8) & 0xFFU, (w2 >> 8) & 0xFFU, (w3 >> 8) & 0xFFU, scale_eff, f1);
+  DecodeNestedByte4ToFloat4<kPrefix>((w0 >> 16) & 0xFFU, (w1 >> 16) & 0xFFU, (w2 >> 16) & 0xFFU, (w3 >> 16) & 0xFFU, scale_eff, f2);
+  DecodeNestedByte4ToFloat4<kPrefix>((w0 >> 24) & 0xFFU, (w1 >> 24) & 0xFFU, (w2 >> 24) & 0xFFU, (w3 >> 24) & 0xFFU, scale_eff, f3);
+}
+
+__device__ __forceinline__ float DotFloat4(const float4& a, const float4& b) noexcept {
+  return fmaf(a.x, b.x, fmaf(a.y, b.y, fmaf(a.z, b.z, a.w * b.w)));
+}
+
+template <int kPrefix>
+__device__ __forceinline__ void DecodeNestedU32ToHalf16(std::uint32_t w0,
+                                                        std::uint32_t w1,
+                                                        std::uint32_t w2,
+                                                        std::uint32_t w3,
+                                                        float scale_eff,
+                                                        __half* dst16) noexcept {
+  float4 f0, f1, f2, f3;
+  DecodeNestedU32To16Floats<kPrefix>(w0, w1, w2, w3, scale_eff, f0, f1, f2, f3);
+  auto* dst_h2 = reinterpret_cast<__half2*>(dst16);
+  dst_h2[0] = __floats2half2_rn(f0.x, f0.y);
+  dst_h2[1] = __floats2half2_rn(f0.z, f0.w);
+  dst_h2[2] = __floats2half2_rn(f1.x, f1.y);
+  dst_h2[3] = __floats2half2_rn(f1.z, f1.w);
+  dst_h2[4] = __floats2half2_rn(f2.x, f2.y);
+  dst_h2[5] = __floats2half2_rn(f2.z, f2.w);
+  dst_h2[6] = __floats2half2_rn(f3.x, f3.y);
+  dst_h2[7] = __floats2half2_rn(f3.z, f3.w);
+}
+
+// Dequant-once multi-token warp GEMM for B in [2, 15] (speculative verification & small batches).
+// Loads each packed 2+2+2+2 weight word ONCE from VRAM and multiplies against kBTile tokens in registers.
+template <int kPrefix, int kBTile>
+__device__ __forceinline__ void WarpDotRowMultiTokenF16(
+    const __half* __restrict__ x_work,
+    std::uint64_t batch_size,
+    std::uint64_t b_base,
+    const SymmetricGemvDeviceView& mat,
+    std::uint64_t row,
+    int lane,
+    float acc[kBTile]) noexcept {
+#pragma unroll
+  for (int t = 0; t < kBTile; ++t) acc[t] = 0.0F;
+  if constexpr (kPrefix == 0) return;
+
+  const std::uint64_t col_blocks = mat.padded_columns >> 7;
+  const std::uint64_t tile_row = row >> 7;
+  const std::uint64_t row_in_tile = row & 127ULL;
+  const std::uint64_t row_byte_base = (row * mat.padded_columns) >> 2;
+  const std::uint64_t x_stride_u4 = mat.padded_columns >> 3;  // uint4 holds 8 halfs
+  const int sub_blk = lane >> 3;
+  const int word_in_blk = lane & 7;
+  const std::uint64_t row_word_base = row_byte_base >> 2;
+
+  const auto* c0_u32 = reinterpret_cast<const std::uint32_t*>(mat.stages[0].packed_codes);
+  const auto* c1_u32 = (kPrefix >= 2) ? reinterpret_cast<const std::uint32_t*>(mat.stages[1].packed_codes) : nullptr;
+  const auto* c2_u32 = (kPrefix >= 3) ? reinterpret_cast<const std::uint32_t*>(mat.stages[2].packed_codes) : nullptr;
+  const auto* c3_u32 = (kPrefix >= 4) ? reinterpret_cast<const std::uint32_t*>(mat.stages[3].packed_codes) : nullptr;
+  const auto* x_u4_base = reinterpret_cast<const uint4*>(x_work) + b_base * x_stride_u4;
+
+  std::uint64_t blk = 0;
+  for (; blk + 3ULL < col_blocks; blk += 4ULL) {
+    const std::uint64_t cur_blk = blk + static_cast<std::uint64_t>(sub_blk);
+    const std::uint64_t scale_idx = ((tile_row * col_blocks + cur_blk) << 7) + row_in_tile;
+    const std::uint64_t word_offset = row_word_base + (blk << 3) + static_cast<std::uint64_t>(lane);
+    const std::uint64_t u4_off = (cur_blk << 4) + (static_cast<std::uint64_t>(word_in_blk) << 1);
+
+    const float s0 = LoadScaleU32Lane(mat.stages[0].scale_fp16_bits, scale_idx, lane, word_in_blk, mat.group_size) * NestedScaleMul<kPrefix>();
+
+    const std::uint32_t w0 = __ldg(c0_u32 + word_offset);
+    const std::uint32_t w1 = (kPrefix >= 2) ? __ldg(c1_u32 + word_offset) : 0U;
+    const std::uint32_t w2 = (kPrefix >= 3) ? __ldg(c2_u32 + word_offset) : 0U;
+    const std::uint32_t w3 = (kPrefix >= 4) ? __ldg(c3_u32 + word_offset) : 0U;
+
+    float4 wf0, wf1, wf2, wf3;
+    DecodeNestedU32To16Floats<kPrefix>(w0, w1, w2, w3, 1.0F, wf0, wf1, wf2, wf3);
+
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      if (b_base + static_cast<std::uint64_t>(t) < batch_size) {
+        const uint4* xt = x_u4_base + static_cast<std::uint64_t>(t) * x_stride_u4 + u4_off;
+        float4 x0, x1, x2, x3;
+        UnpackHalf8ToTwoFloat4(__ldg(xt + 0ULL), x0, x1);
+        UnpackHalf8ToTwoFloat4(__ldg(xt + 1ULL), x2, x3);
+        const float sub = DotFloat4(wf0, x0) + DotFloat4(wf1, x1) + DotFloat4(wf2, x2) + DotFloat4(wf3, x3);
+        acc[t] = fmaf(sub, s0, acc[t]);
+      }
+    }
+  }
+
+  // Tail blocks when col_blocks % 4 != 0 (e.g., 130x150 padded edge matrices).
+  const auto* x_u2_base = reinterpret_cast<const uint2*>(x_work) + b_base * (mat.padded_columns >> 2);
+  const std::uint64_t x_stride_u2 = mat.padded_columns >> 2;
+  for (; blk < col_blocks; ++blk) {
+    const std::uint64_t scale_idx = ((tile_row * col_blocks + blk) << 7) + row_in_tile;
+    const std::uint64_t byte_offset = row_byte_base + (blk << 5) + static_cast<std::uint64_t>(lane);
+    const float s0 = LoadScaleByteLane(mat.stages[0].scale_fp16_bits, scale_idx, lane, mat.group_size) * NestedScaleMul<kPrefix>();
+
+    const std::uint8_t b0 = __ldg(mat.stages[0].packed_codes + byte_offset);
+    const std::uint8_t b1 = (kPrefix >= 2) ? __ldg(mat.stages[1].packed_codes + byte_offset) : 0U;
+    const std::uint8_t b2 = (kPrefix >= 3) ? __ldg(mat.stages[2].packed_codes + byte_offset) : 0U;
+    const std::uint8_t b3 = (kPrefix >= 4) ? __ldg(mat.stages[3].packed_codes + byte_offset) : 0U;
+    float4 wf;
+    DecodeNestedByte4ToFloat4<kPrefix>(b0, b1, b2, b3, s0, wf);
+
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      if (b_base + static_cast<std::uint64_t>(t) < batch_size) {
+        const float4 x4 = UnpackHalf4ToFloat4(
+            __ldg(x_u2_base + static_cast<std::uint64_t>(t) * x_stride_u2 + (blk << 5) + static_cast<std::uint64_t>(lane)));
+        acc[t] += DotFloat4(wf, x4);
+      }
+    }
+  }
+
+#pragma unroll
+  for (int t = 0; t < kBTile; ++t) {
+    for (int offset = 16; offset > 0; offset >>= 1) {
+      acc[t] += __shfl_down_sync(0xFFFFFFFFU, acc[t], offset);
+    }
+  }
+}
+
+template <int kPrefix, int kBTile>
+__global__ __launch_bounds__(kThreadsPerBlock) void SymmetricProgressiveGemmMultiTokenF16Kernel(
+    const __half* __restrict__ x_work,
+    const __half* __restrict__ bias,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView mat) {
+  const int warp_in_block = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
+  const std::uint64_t row =
+      static_cast<std::uint64_t>(blockIdx.x) * kWarpsPerBlock +
+      static_cast<std::uint64_t>(warp_in_block);
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.y) * static_cast<std::uint64_t>(kBTile);
+  if (row >= mat.original_rows) return;
+
+  float acc[kBTile];
+  WarpDotRowMultiTokenF16<kPrefix, kBTile>(x_work, batch_size, b_base, mat, row, lane, acc);
+  if (lane == 0) {
+    const float bval = (bias != nullptr) ? __half2float(bias[row]) : 0.0F;
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      const std::uint64_t b = b_base + static_cast<std::uint64_t>(t);
+      if (b < batch_size) {
+        output[b * mat.original_rows + row] = __float2half(acc[t] + bval);
+      }
+    }
+  }
+}
+
+template <int kGatePrefix, int kUpPrefix, int kBTile>
+__global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedGateUpSiluMultiTokenF16Kernel(
+    const __half* __restrict__ x_work,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView gate_mat,
+    SymmetricGemvDeviceView up_mat) {
+  const int warp_in_block = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
+  const std::uint64_t row =
+      static_cast<std::uint64_t>(blockIdx.x) * kWarpsPerBlock +
+      static_cast<std::uint64_t>(warp_in_block);
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.y) * static_cast<std::uint64_t>(kBTile);
+  if (row >= gate_mat.original_rows) return;
+
+  float acc_g[kBTile];
+  float acc_u[kBTile];
+  WarpDotRowMultiTokenF16<kGatePrefix, kBTile>(x_work, batch_size, b_base, gate_mat, row, lane, acc_g);
+  WarpDotRowMultiTokenF16<kUpPrefix, kBTile>(x_work, batch_size, b_base, up_mat, row, lane, acc_u);
+  if (lane == 0) {
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      const std::uint64_t b = b_base + static_cast<std::uint64_t>(t);
+      if (b < batch_size) {
+        const float silu_g = acc_g[t] / (1.0F + expf(-acc_g[t]));
+        output[b * gate_mat.original_rows + row] = __float2half(silu_g * acc_u[t]);
+      }
+    }
+  }
+}
+
+template <int kQPrefix, int kKPrefix, int kVPrefix, int kBTile>
+__global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedQkvMultiTokenF16Kernel(
+    const __half* __restrict__ x_work,
+    __half* __restrict__ out_q,
+    __half* __restrict__ out_k,
+    __half* __restrict__ out_v,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView q_mat,
+    SymmetricGemvDeviceView k_mat,
+    SymmetricGemvDeviceView v_mat) {
+  const int warp_in_block = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
+  const std::uint64_t grow =
+      static_cast<std::uint64_t>(blockIdx.x) * kWarpsPerBlock +
+      static_cast<std::uint64_t>(warp_in_block);
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.y) * static_cast<std::uint64_t>(kBTile);
+  const std::uint64_t q_rows = q_mat.original_rows;
+  const std::uint64_t qk_rows = q_rows + k_mat.original_rows;
+  const std::uint64_t total_rows = qk_rows + v_mat.original_rows;
+  if (grow >= total_rows) return;
+
+  float acc[kBTile];
+  if (grow < q_rows) {
+    WarpDotRowMultiTokenF16<kQPrefix, kBTile>(x_work, batch_size, b_base, q_mat, grow, lane, acc);
+    if (lane == 0) {
+#pragma unroll
+      for (int t = 0; t < kBTile; ++t) {
+        const std::uint64_t b = b_base + static_cast<std::uint64_t>(t);
+        if (b < batch_size) out_q[b * q_rows + grow] = __float2half(acc[t]);
+      }
+    }
+  } else if (grow < qk_rows) {
+    const std::uint64_t lrow = grow - q_rows;
+    WarpDotRowMultiTokenF16<kKPrefix, kBTile>(x_work, batch_size, b_base, k_mat, lrow, lane, acc);
+    if (lane == 0) {
+#pragma unroll
+      for (int t = 0; t < kBTile; ++t) {
+        const std::uint64_t b = b_base + static_cast<std::uint64_t>(t);
+        if (b < batch_size) out_k[b * k_mat.original_rows + lrow] = __float2half(acc[t]);
+      }
+    }
+  } else {
+    const std::uint64_t lrow = grow - qk_rows;
+    WarpDotRowMultiTokenF16<kVPrefix, kBTile>(x_work, batch_size, b_base, v_mat, lrow, lane, acc);
+    if (lane == 0) {
+#pragma unroll
+      for (int t = 0; t < kBTile; ++t) {
+        const std::uint64_t b = b_base + static_cast<std::uint64_t>(t);
+        if (b < batch_size) out_v[b * v_mat.original_rows + lrow] = __float2half(acc[t]);
+      }
+    }
+  }
+}
+
+// Ada sm_89 Tensor Core WMMA (64x64x32 tile, FP16xFP16 -> FP32 accumulate) for B >= 16 prefill/batched GEMM.
+// Dequantizes 64x32 packed 2+2+2+2 weights ONCE into bank-conflict-free shared memory (LD=40) and
+// multiplies against 64 tokens via 8 wmma::mma_sync Tensor Core instructions per warp per K=32 tile!
+constexpr int kWmmaBM = 64;
+constexpr int kWmmaBN = 64;
+constexpr int kWmmaBK = 32;
+constexpr int kWmmaLD = 40;  // 32 + 8 padding: 16B aligned & zero SMEM bank conflicts
+
+template <int kPrefix>
+__device__ __forceinline__ void LoadWmmaWeightTile(
+    __half (&smem_W)[kWmmaBM][kWmmaLD],
+    const SymmetricGemvDeviceView& mat,
+    std::uint64_t row_base,
+    std::uint64_t bk,
+    int tid) noexcept {
+  const int m_local = tid >> 1;      // 0..63
+  const int half_col = tid & 1;      // 0 -> cols 0..15, 1 -> cols 16..31
+  const std::uint64_t row = row_base + static_cast<std::uint64_t>(m_local);
+  __half* dst = &smem_W[m_local][half_col * 16];
+  if (row >= mat.original_rows) {
+    auto* dst_u4 = reinterpret_cast<uint4*>(dst);
+    dst_u4[0] = make_uint4(0U, 0U, 0U, 0U);
+    dst_u4[1] = make_uint4(0U, 0U, 0U, 0U);
+    return;
+  }
+  const std::uint64_t col_blocks = mat.padded_columns >> 7;
+  const std::uint64_t blk = bk >> 7;
+  const std::uint64_t tile_row = row >> 7;
+  const std::uint64_t row_in_tile = row & 127ULL;
+  const std::uint64_t gs = (mat.group_size == 32U || mat.group_size == 64U)
+                               ? static_cast<std::uint64_t>(mat.group_size)
+                               : 128ULL;
+  const std::uint64_t groups_per_blk = 128ULL / gs;
+  const std::uint64_t sub_g = (bk & 127ULL) / gs;
+  const std::uint64_t base_scale_idx = ((tile_row * col_blocks + blk) << 7) + row_in_tile;
+  const std::uint64_t scale_idx = base_scale_idx * groups_per_blk + sub_g;
+  const float scale_eff = HalfBitsToFloatDevice(__ldg(mat.stages[0].scale_fp16_bits + scale_idx)) * NestedScaleMul<kPrefix>();
+
+  const std::uint64_t word_off = ((row * mat.padded_columns) >> 4) + (bk >> 4) + static_cast<std::uint64_t>(half_col);
+  const std::uint32_t w0 = __ldg(reinterpret_cast<const std::uint32_t*>(mat.stages[0].packed_codes) + word_off);
+  const std::uint32_t w1 = (kPrefix >= 2) ? __ldg(reinterpret_cast<const std::uint32_t*>(mat.stages[1].packed_codes) + word_off) : 0U;
+  const std::uint32_t w2 = (kPrefix >= 3) ? __ldg(reinterpret_cast<const std::uint32_t*>(mat.stages[2].packed_codes) + word_off) : 0U;
+  const std::uint32_t w3 = (kPrefix >= 4) ? __ldg(reinterpret_cast<const std::uint32_t*>(mat.stages[3].packed_codes) + word_off) : 0U;
+  DecodeNestedU32ToHalf16<kPrefix>(w0, w1, w2, w3, scale_eff, dst);
+}
+
+__device__ __forceinline__ void LoadWmmaInputTile(
+    __half (&smem_X)[kWmmaBN][kWmmaLD],
+    const __half* __restrict__ x_work,
+    std::uint64_t batch_size,
+    std::uint64_t padded_columns,
+    std::uint64_t b_base,
+    std::uint64_t bk,
+    int tid) noexcept {
+  const int n_local = tid >> 1;      // 0..63
+  const int half_col = tid & 1;      // 0 -> cols 0..15, 1 -> cols 16..31
+  const std::uint64_t b = b_base + static_cast<std::uint64_t>(n_local);
+  auto* dst_u4 = reinterpret_cast<uint4*>(&smem_X[n_local][half_col * 16]);
+  if (b >= batch_size) {
+    dst_u4[0] = make_uint4(0U, 0U, 0U, 0U);
+    dst_u4[1] = make_uint4(0U, 0U, 0U, 0U);
+    return;
+  }
+  const auto* src_u4 = reinterpret_cast<const uint4*>(
+      x_work + b * padded_columns + bk + static_cast<std::uint64_t>(half_col * 16));
+  dst_u4[0] = __ldg(src_u4 + 0);
+  dst_u4[1] = __ldg(src_u4 + 1);
+}
+
+template <int kPrefix>
+__global__ __launch_bounds__(128) void SymmetricProgressiveWmmaF16Kernel(
+    const __half* __restrict__ x_work,
+    const __half* __restrict__ bias,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView mat) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  using namespace nvcuda;
+  __shared__ union {
+    struct {
+      __half W[kWmmaBM][kWmmaLD];
+      __half X[kWmmaBN][kWmmaLD];
+    } tile;
+    float C[kWmmaBM][kWmmaBN];
+  } smem;
+
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp_id = tid >> 5;
+  const int warp_m = warp_id >> 1;  // 0 or 1 (each warp owns 32 rows)
+  const int warp_n = warp_id & 1;   // 0 or 1 (each warp owns 32 tokens)
+  const std::uint64_t row_base = static_cast<std::uint64_t>(blockIdx.x) * kWmmaBM;
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.y) * kWmmaBN;
+
+  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[2][2];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+      wmma::fill_fragment(acc[i][j], 0.0F);
+    }
+  }
+
+  for (std::uint64_t bk = 0; bk < mat.padded_columns; bk += kWmmaBK) {
+    LoadWmmaWeightTile<kPrefix>(smem.tile.W, mat, row_base, bk, tid);
+    LoadWmmaInputTile(smem.tile.X, x_work, batch_size, mat.padded_columns, b_base, bk, tid);
+    __syncthreads();
+
+#pragma unroll
+    for (int k_sub = 0; k_sub < kWmmaBK; k_sub += 16) {
+      wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> frag_a[2];
+      wmma::fragment<wmma::matrix_b, 16, 16, 16, __half, wmma::col_major> frag_b[2];
+#pragma unroll
+      for (int i = 0; i < 2; ++i) {
+        wmma::load_matrix_sync(frag_a[i], &smem.tile.W[warp_m * 32 + i * 16][k_sub], kWmmaLD);
+      }
+#pragma unroll
+      for (int j = 0; j < 2; ++j) {
+        wmma::load_matrix_sync(frag_b[j], &smem.tile.X[warp_n * 32 + j * 16][k_sub], kWmmaLD);
+      }
+#pragma unroll
+      for (int i = 0; i < 2; ++i) {
+#pragma unroll
+        for (int j = 0; j < 2; ++j) {
+          wmma::mma_sync(acc[i][j], frag_a[i], frag_b[j], acc[i][j]);
+        }
+      }
+    }
+    __syncthreads();
+  }
+
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+      wmma::store_matrix_sync(
+          &smem.C[warp_m * 32 + i * 16][warp_n * 32 + j * 16], acc[i][j], kWmmaBN, wmma::mem_row_major);
+    }
+  }
+  __syncthreads();
+
+  // Epilogue: 128 threads cooperatively write 64x64 = 4096 outputs (32 elements/thread) in output[b, row] layout!
+  for (int idx = tid; idx < kWmmaBM * kWmmaBN; idx += 128) {
+    const int n_local = idx >> 6;  // 0..63 (token)
+    const int m_local = idx & 63;  // 0..63 (row) -> coalesced along output[b * original_rows + row]!
+    const std::uint64_t b = b_base + static_cast<std::uint64_t>(n_local);
+    const std::uint64_t row = row_base + static_cast<std::uint64_t>(m_local);
+    if (b < batch_size && row < mat.original_rows) {
+      float v = smem.C[m_local][n_local];
+      if (bias != nullptr) v += __half2float(bias[row]);
+      output[b * mat.original_rows + row] = __float2half(v);
+    }
+  }
+#endif
+}
+
+template <int kGatePrefix, int kUpPrefix>
+__global__ __launch_bounds__(128) void SymmetricFusedGateUpSiluWmmaF16Kernel(
+    const __half* __restrict__ x_work,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView gate_mat,
+    SymmetricGemvDeviceView up_mat) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  using namespace nvcuda;
+  __shared__ union {
+    struct {
+      __half W[kWmmaBM][kWmmaLD];
+      __half X[kWmmaBN][kWmmaLD];
+    } tile;
+    struct {
+      float Cg[kWmmaBM][kWmmaBN];
+      float Cu[kWmmaBM][kWmmaBN];
+    } out;
+  } smem;
+
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp_id = tid >> 5;
+  const int warp_m = warp_id >> 1;
+  const int warp_n = warp_id & 1;
+  const std::uint64_t row_base = static_cast<std::uint64_t>(blockIdx.x) * kWmmaBM;
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.y) * kWmmaBN;
+
+  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc_g[2][2];
+  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc_u[2][2];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+      wmma::fill_fragment(acc_g[i][j], 0.0F);
+      wmma::fill_fragment(acc_u[i][j], 0.0F);
+    }
+  }
+
+  for (std::uint64_t bk = 0; bk < gate_mat.padded_columns; bk += kWmmaBK) {
+    // Load X tile ONCE and reuse for BOTH gate and up projections!
+    LoadWmmaInputTile(smem.tile.X, x_work, batch_size, gate_mat.padded_columns, b_base, bk, tid);
+    LoadWmmaWeightTile<kGatePrefix>(smem.tile.W, gate_mat, row_base, bk, tid);
+    __syncthreads();
+
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, __half, wmma::col_major> frag_b0[2];
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, __half, wmma::col_major> frag_b1[2];
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+      wmma::load_matrix_sync(frag_b0[j], &smem.tile.X[warp_n * 32 + j * 16][0], kWmmaLD);
+      wmma::load_matrix_sync(frag_b1[j], &smem.tile.X[warp_n * 32 + j * 16][16], kWmmaLD);
+    }
+    {
+      wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> fa0[2], fa1[2];
+#pragma unroll
+      for (int i = 0; i < 2; ++i) {
+        wmma::load_matrix_sync(fa0[i], &smem.tile.W[warp_m * 32 + i * 16][0], kWmmaLD);
+        wmma::load_matrix_sync(fa1[i], &smem.tile.W[warp_m * 32 + i * 16][16], kWmmaLD);
+      }
+#pragma unroll
+      for (int i = 0; i < 2; ++i) {
+#pragma unroll
+        for (int j = 0; j < 2; ++j) {
+          wmma::mma_sync(acc_g[i][j], fa0[i], frag_b0[j], acc_g[i][j]);
+          wmma::mma_sync(acc_g[i][j], fa1[i], frag_b1[j], acc_g[i][j]);
+        }
+      }
+    }
+    __syncthreads();
+
+    LoadWmmaWeightTile<kUpPrefix>(smem.tile.W, up_mat, row_base, bk, tid);
+    __syncthreads();
+    {
+      wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> fa0[2], fa1[2];
+#pragma unroll
+      for (int i = 0; i < 2; ++i) {
+        wmma::load_matrix_sync(fa0[i], &smem.tile.W[warp_m * 32 + i * 16][0], kWmmaLD);
+        wmma::load_matrix_sync(fa1[i], &smem.tile.W[warp_m * 32 + i * 16][16], kWmmaLD);
+      }
+#pragma unroll
+      for (int i = 0; i < 2; ++i) {
+#pragma unroll
+        for (int j = 0; j < 2; ++j) {
+          wmma::mma_sync(acc_u[i][j], fa0[i], frag_b0[j], acc_u[i][j]);
+          wmma::mma_sync(acc_u[i][j], fa1[i], frag_b1[j], acc_u[i][j]);
+        }
+      }
+    }
+    __syncthreads();
+  }
+
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+      wmma::store_matrix_sync(
+          &smem.out.Cg[warp_m * 32 + i * 16][warp_n * 32 + j * 16], acc_g[i][j], kWmmaBN, wmma::mem_row_major);
+      wmma::store_matrix_sync(
+          &smem.out.Cu[warp_m * 32 + i * 16][warp_n * 32 + j * 16], acc_u[i][j], kWmmaBN, wmma::mem_row_major);
+    }
+  }
+  __syncthreads();
+
+  for (int idx = tid; idx < kWmmaBM * kWmmaBN; idx += 128) {
+    const int n_local = idx >> 6;
+    const int m_local = idx & 63;
+    const std::uint64_t b = b_base + static_cast<std::uint64_t>(n_local);
+    const std::uint64_t row = row_base + static_cast<std::uint64_t>(m_local);
+    if (b < batch_size && row < gate_mat.original_rows) {
+      const float g = smem.out.Cg[m_local][n_local];
+      const float u = smem.out.Cu[m_local][n_local];
+      const float silu_g = g / (1.0F + expf(-g));
+      output[b * gate_mat.original_rows + row] = __float2half(silu_g * u);
+    }
+  }
+#endif
+}
+
+template <int kPrefix>
 void DispatchSymmetricKernelF16(dim3 grid,
                                 cudaStream_t stream,
                                 const __half* prepared_input,
@@ -739,6 +1388,10 @@ bool ValidateMatrixPrefix(const SymmetricGemvDeviceView& matrix, std::size_t pre
       matrix.padded_columns < matrix.original_columns ||
       matrix.padded_rows < matrix.original_rows ||
       prefix > matrix.stage_count || matrix.stage_count > kMaximumStageCount) {
+    return false;
+  }
+  const std::uint32_t gs = (matrix.group_size == 0U) ? 128U : matrix.group_size;
+  if (gs != 32U && gs != 64U && gs != 128U) {
     return false;
   }
   if (prefix > 0 && matrix.stages[0].scale_fp16_bits == nullptr) {
@@ -784,13 +1437,14 @@ void DispatchSymmetricKernel(dim3 grid,
 
 }  // namespace
 
-cudaError_t LaunchRht128InputBatch(
+cudaError_t LaunchRhtBlockInputBatch(
     const float* input,
     const std::int8_t* signs,
     float* output,
     std::uint64_t batch_size,
     std::uint64_t original_columns,
     std::uint64_t padded_columns,
+    std::uint32_t block_size,
     bool rotated,
     cudaStream_t stream) noexcept {
   if (input == nullptr || output == nullptr || batch_size == 0 ||
@@ -801,11 +1455,41 @@ cudaError_t LaunchRht128InputBatch(
   if (rotated && signs == nullptr) {
     return cudaErrorInvalidValue;
   }
-  dim3 grid(static_cast<unsigned int>(padded_columns / 128ULL),
-            static_cast<unsigned int>(batch_size));
-  Rht128InputBatchKernel<<<grid, 128U, 0, stream>>>(
-      input, signs, output, original_columns, padded_columns, rotated);
-  return cudaGetLastError();
+  if (block_size == 128U) {
+    dim3 grid(static_cast<unsigned int>(padded_columns / 128ULL),
+              static_cast<unsigned int>(batch_size));
+    Rht128InputBatchKernel<<<grid, 128U, 0, stream>>>(
+        input, signs, output, original_columns, padded_columns, rotated);
+    return cudaGetLastError();
+  }
+  if (block_size == 64U) {
+    dim3 grid(static_cast<unsigned int>(padded_columns / 64ULL),
+              static_cast<unsigned int>(batch_size));
+    RhtBlockInputBatchKernel<64U><<<grid, 64U, 0, stream>>>(
+        input, signs, output, original_columns, padded_columns, rotated);
+    return cudaGetLastError();
+  }
+  if (block_size == 32U) {
+    dim3 grid(static_cast<unsigned int>((padded_columns / 32ULL + 3ULL) / 4ULL),
+              static_cast<unsigned int>(batch_size));
+    RhtBlockInputBatchKernel<32U><<<grid, 128U, 0, stream>>>(
+        input, signs, output, original_columns, padded_columns, rotated);
+    return cudaGetLastError();
+  }
+  return cudaErrorInvalidValue;
+}
+
+cudaError_t LaunchRht128InputBatch(
+    const float* input,
+    const std::int8_t* signs,
+    float* output,
+    std::uint64_t batch_size,
+    std::uint64_t original_columns,
+    std::uint64_t padded_columns,
+    bool rotated,
+    cudaStream_t stream) noexcept {
+  return LaunchRhtBlockInputBatch(
+      input, signs, output, batch_size, original_columns, padded_columns, 128U, rotated, stream);
 }
 
 cudaError_t LaunchSymmetricProgressiveGemvPreRotated(
@@ -822,6 +1506,10 @@ cudaError_t LaunchSymmetricProgressiveGemvPreRotated(
       matrix.padded_columns < matrix.original_columns ||
       matrix.padded_rows < matrix.original_rows ||
       prefix > matrix.stage_count || matrix.stage_count > kMaximumStageCount) {
+    return cudaErrorInvalidValue;
+  }
+  const std::uint32_t gs = (matrix.group_size == 0U) ? 128U : matrix.group_size;
+  if (gs != 32U && gs != 64U && gs != 128U) {
     return cudaErrorInvalidValue;
   }
   if (prefix > 0 && matrix.stages[0].scale_fp16_bits == nullptr) {
@@ -883,14 +1571,59 @@ cudaError_t LaunchSymmetricProgressiveGemv(
   const bool need_prep = matrix.rotated || (matrix.padded_columns != matrix.original_columns);
   const float* x_for_gemv = io.input;
   if (prefix > 0 && need_prep) {
-    const cudaError_t prep_err = LaunchRht128InputBatch(
+    const std::uint32_t blk_sz = (matrix.group_size == 32U || matrix.group_size == 64U) ? matrix.group_size : 128U;
+    const cudaError_t prep_err = LaunchRhtBlockInputBatch(
         io.input, matrix.rht_signs, io.rotated_scratch, 1ULL,
-        matrix.original_columns, matrix.padded_columns, matrix.rotated, stream);
+        matrix.original_columns, matrix.padded_columns, blk_sz, matrix.rotated, stream);
     if (prep_err != cudaSuccess) return prep_err;
     x_for_gemv = io.rotated_scratch;
   }
   return LaunchSymmetricProgressiveGemvPreRotated(
       x_for_gemv, io.bias, io.output, 1ULL, matrix, prefix, stream);
+}
+
+cudaError_t LaunchRhtBlockInputBatchF16(
+    const std::uint16_t* input_f16,
+    const std::int8_t* signs,
+    std::uint16_t* output_f16,
+    std::uint64_t batch_size,
+    std::uint64_t original_columns,
+    std::uint64_t padded_columns,
+    std::uint32_t block_size,
+    bool rotated,
+    cudaStream_t stream) noexcept {
+  if (input_f16 == nullptr || output_f16 == nullptr || batch_size == 0 ||
+      original_columns == 0 || padded_columns < original_columns ||
+      (padded_columns % 128ULL) != 0ULL) {
+    return cudaErrorInvalidValue;
+  }
+  if (rotated && signs == nullptr) {
+    return cudaErrorInvalidValue;
+  }
+  const auto* in_h = reinterpret_cast<const __half*>(input_f16);
+  auto* out_h = reinterpret_cast<__half*>(output_f16);
+  if (block_size == 128U) {
+    dim3 grid(static_cast<unsigned int>(padded_columns / 128ULL),
+              static_cast<unsigned int>(batch_size));
+    Rht128InputBatchF16Kernel<<<grid, 128U, 0, stream>>>(
+        in_h, signs, out_h, original_columns, padded_columns, rotated);
+    return cudaGetLastError();
+  }
+  if (block_size == 64U) {
+    dim3 grid(static_cast<unsigned int>(padded_columns / 64ULL),
+              static_cast<unsigned int>(batch_size));
+    RhtBlockInputBatchF16Kernel<64U><<<grid, 64U, 0, stream>>>(
+        in_h, signs, out_h, original_columns, padded_columns, rotated);
+    return cudaGetLastError();
+  }
+  if (block_size == 32U) {
+    dim3 grid(static_cast<unsigned int>((padded_columns / 32ULL + 3ULL) / 4ULL),
+              static_cast<unsigned int>(batch_size));
+    RhtBlockInputBatchF16Kernel<32U><<<grid, 128U, 0, stream>>>(
+        in_h, signs, out_h, original_columns, padded_columns, rotated);
+    return cudaGetLastError();
+  }
+  return cudaErrorInvalidValue;
 }
 
 cudaError_t LaunchRht128InputBatchF16(
@@ -902,24 +1635,8 @@ cudaError_t LaunchRht128InputBatchF16(
     std::uint64_t padded_columns,
     bool rotated,
     cudaStream_t stream) noexcept {
-  if (input_f16 == nullptr || output_f16 == nullptr || batch_size == 0 ||
-      original_columns == 0 || padded_columns < original_columns ||
-      (padded_columns % 128ULL) != 0ULL) {
-    return cudaErrorInvalidValue;
-  }
-  if (rotated && signs == nullptr) {
-    return cudaErrorInvalidValue;
-  }
-  dim3 grid(static_cast<unsigned int>(padded_columns / 128ULL),
-            static_cast<unsigned int>(batch_size));
-  Rht128InputBatchF16Kernel<<<grid, 128U, 0, stream>>>(
-      reinterpret_cast<const __half*>(input_f16),
-      signs,
-      reinterpret_cast<__half*>(output_f16),
-      original_columns,
-      padded_columns,
-      rotated);
-  return cudaGetLastError();
+  return LaunchRhtBlockInputBatchF16(
+      input_f16, signs, output_f16, batch_size, original_columns, padded_columns, 128U, rotated, stream);
 }
 
 cudaError_t LaunchSymmetricProgressiveGemvPreRotatedF16(
@@ -940,20 +1657,69 @@ cudaError_t LaunchSymmetricProgressiveGemvPreRotatedF16(
   }
   const bool x_aligned16 = ((reinterpret_cast<std::uintptr_t>(prepared_input_f16) & 15ULL) == 0ULL);
   const bool use_u32 = aligned_u32 && x_aligned16;
+  const auto* x_h = reinterpret_cast<const __half*>(prepared_input_f16);
+  const auto* b_h = reinterpret_cast<const __half*>(bias_f16);
+  auto* out_h = reinterpret_cast<__half*>(output_f16);
+
+  // Fast Tier 1: Ada sm_89 FP16 Tensor Core WMMA (64x64x32) for prefill & large batches (B >= 16).
+  if (nested && use_u32 && prefix >= 1 && batch_size >= 16ULL) {
+    dim3 wgrid(static_cast<unsigned int>((matrix.original_rows + kWmmaBM - 1ULL) / kWmmaBM),
+               static_cast<unsigned int>((batch_size + kWmmaBN - 1ULL) / kWmmaBN));
+    switch (prefix) {
+      case 1:
+        SymmetricProgressiveWmmaF16Kernel<1><<<wgrid, 128, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      case 2:
+        SymmetricProgressiveWmmaF16Kernel<2><<<wgrid, 128, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      case 3:
+        SymmetricProgressiveWmmaF16Kernel<3><<<wgrid, 128, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      case 4:
+        SymmetricProgressiveWmmaF16Kernel<4><<<wgrid, 128, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      default:
+        return cudaErrorInvalidValue;
+    }
+  }
+
+  // Fast Tier 2: Dequant-once register-reuse multi-token GEMM for speculative verification (2 <= B < 16).
+  if (nested && use_u32 && prefix >= 1 && batch_size >= 2ULL) {
+    auto launch_mt = [&](auto p_tag) -> cudaError_t {
+      constexpr int kP = decltype(p_tag)::value;
+      if (batch_size <= 4ULL) {
+        dim3 mgrid(static_cast<unsigned int>((matrix.original_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
+                   static_cast<unsigned int>((batch_size + 3ULL) / 4ULL));
+        SymmetricProgressiveGemmMultiTokenF16Kernel<kP, 4>
+            <<<mgrid, kThreadsPerBlock, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+      } else {
+        dim3 mgrid(static_cast<unsigned int>((matrix.original_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
+                   static_cast<unsigned int>((batch_size + 7ULL) / 8ULL));
+        SymmetricProgressiveGemmMultiTokenF16Kernel<kP, 8>
+            <<<mgrid, kThreadsPerBlock, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+      }
+      return cudaGetLastError();
+    };
+    switch (prefix) {
+      case 1: return launch_mt(std::integral_constant<int, 1>{});
+      case 2: return launch_mt(std::integral_constant<int, 2>{});
+      case 3: return launch_mt(std::integral_constant<int, 3>{});
+      case 4: return launch_mt(std::integral_constant<int, 4>{});
+      default: return cudaErrorInvalidValue;
+    }
+  }
+
   dim3 grid(static_cast<unsigned int>(
                 (matrix.original_rows + static_cast<std::uint64_t>(kWarpsPerBlock) - 1ULL) /
                 static_cast<std::uint64_t>(kWarpsPerBlock)),
             static_cast<unsigned int>(batch_size));
-  const auto* x_h = reinterpret_cast<const __half*>(prepared_input_f16);
-  const auto* b_h = reinterpret_cast<const __half*>(bias_f16);
-  auto* out_h = reinterpret_cast<__half*>(output_f16);
   switch (prefix) {
     case 0:
       SymmetricProgressiveGemvBatchF16Kernel<0, true, false>
           <<<grid, kThreadsPerBlock, 0, stream>>>(x_h, b_h, out_h, matrix);
       break;
     case 1:
-      DispatchSymmetricKernelF16<1>(grid, stream, x_h, b_h, out_h, matrix, nested, false);
+      DispatchSymmetricKernelF16<1>(grid, stream, x_h, b_h, out_h, matrix, nested, use_u32);
       break;
     case 2:
       DispatchSymmetricKernelF16<2>(grid, stream, x_h, b_h, out_h, matrix, nested, use_u32);
@@ -1000,11 +1766,28 @@ cudaError_t LaunchSymmetricProgressiveFusedGateUpSiluF16(
   const auto* x_h = reinterpret_cast<const __half*>(prepared_input_f16);
   auto* out_h = reinterpret_cast<__half*>(output_f16);
 
-  // Dispatch all (gate_prefix, up_prefix) in {1..4} x {1..4} cleanly!
+  // Dispatch all (gate_prefix, up_prefix) in {1..4} x {1..4} cleanly across B=1, B in [2,15], and B >= 16 WMMA!
   auto dispatch = [&](auto g_tag, auto u_tag) {
     constexpr int kGP = decltype(g_tag)::value;
     constexpr int kUP = decltype(u_tag)::value;
-    if (fast_nested) {
+    if (fast_nested && batch_size >= 16ULL) {
+      dim3 wgrid(static_cast<unsigned int>((gate_mat.original_rows + kWmmaBM - 1ULL) / kWmmaBM),
+                 static_cast<unsigned int>((batch_size + kWmmaBN - 1ULL) / kWmmaBN));
+      SymmetricFusedGateUpSiluWmmaF16Kernel<kGP, kUP>
+          <<<wgrid, 128, 0, stream>>>(x_h, out_h, batch_size, gate_mat, up_mat);
+    } else if (fast_nested && batch_size >= 2ULL) {
+      if (batch_size <= 4ULL) {
+        dim3 mgrid(static_cast<unsigned int>((gate_mat.original_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
+                   static_cast<unsigned int>((batch_size + 3ULL) / 4ULL));
+        SymmetricFusedGateUpSiluMultiTokenF16Kernel<kGP, kUP, 4>
+            <<<mgrid, kThreadsPerBlock, 0, stream>>>(x_h, out_h, batch_size, gate_mat, up_mat);
+      } else {
+        dim3 mgrid(static_cast<unsigned int>((gate_mat.original_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
+                   static_cast<unsigned int>((batch_size + 7ULL) / 8ULL));
+        SymmetricFusedGateUpSiluMultiTokenF16Kernel<kGP, kUP, 8>
+            <<<mgrid, kThreadsPerBlock, 0, stream>>>(x_h, out_h, batch_size, gate_mat, up_mat);
+      }
+    } else if (fast_nested) {
       SymmetricFusedGateUpSiluF16Kernel<kGP, kUP, true>
           <<<grid, kThreadsPerBlock, 0, stream>>>(x_h, out_h, gate_mat, up_mat);
     } else {
@@ -1059,15 +1842,54 @@ cudaError_t LaunchSymmetricProgressiveFusedQkvF16(
   }
   const bool x_aligned16 = ((reinterpret_cast<std::uintptr_t>(prepared_input_f16) & 15ULL) == 0ULL);
   const bool can_fuse = qn && kn && vn && qu && ku && vu && x_aligned16;
+
+  // For B >= 16 prefill, dispatch 3 Tensor Core WMMA GEMMs directly!
+  if (can_fuse && batch_size >= 16ULL) {
+    cudaError_t err = LaunchSymmetricProgressiveGemvPreRotatedF16(
+        prepared_input_f16, nullptr, out_q_f16, batch_size, q_mat, q_prefix, stream);
+    if (err != cudaSuccess) return err;
+    err = LaunchSymmetricProgressiveGemvPreRotatedF16(
+        prepared_input_f16, nullptr, out_k_f16, batch_size, k_mat, k_prefix, stream);
+    if (err != cudaSuccess) return err;
+    return LaunchSymmetricProgressiveGemvPreRotatedF16(
+        prepared_input_f16, nullptr, out_v_f16, batch_size, v_mat, v_prefix, stream);
+  }
+
   const std::uint64_t total_rows = q_mat.original_rows + k_mat.original_rows + v_mat.original_rows;
-  dim3 grid(static_cast<unsigned int>(
-                (total_rows + static_cast<std::uint64_t>(kWarpsPerBlock) - 1ULL) /
-                static_cast<std::uint64_t>(kWarpsPerBlock)),
-            static_cast<unsigned int>(batch_size));
   const auto* x_h = reinterpret_cast<const __half*>(prepared_input_f16);
   auto* oq = reinterpret_cast<__half*>(out_q_f16);
   auto* ok = reinterpret_cast<__half*>(out_k_f16);
   auto* ov = reinterpret_cast<__half*>(out_v_f16);
+
+  if (can_fuse && batch_size >= 2ULL) {
+    auto launch_qkv_mt = [&](auto qp, auto kp, auto vp) -> cudaError_t {
+      constexpr int kQ = decltype(qp)::value;
+      constexpr int kK = decltype(kp)::value;
+      constexpr int kV = decltype(vp)::value;
+      if (batch_size <= 4ULL) {
+        dim3 mgrid(static_cast<unsigned int>((total_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
+                   static_cast<unsigned int>((batch_size + 3ULL) / 4ULL));
+        SymmetricFusedQkvMultiTokenF16Kernel<kQ, kK, kV, 4>
+            <<<mgrid, kThreadsPerBlock, 0, stream>>>(x_h, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
+      } else {
+        dim3 mgrid(static_cast<unsigned int>((total_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
+                   static_cast<unsigned int>((batch_size + 7ULL) / 8ULL));
+        SymmetricFusedQkvMultiTokenF16Kernel<kQ, kK, kV, 8>
+            <<<mgrid, kThreadsPerBlock, 0, stream>>>(x_h, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
+      }
+      return cudaGetLastError();
+    };
+    if (q_prefix == 1 && k_prefix == 1 && v_prefix == 1) return launch_qkv_mt(std::integral_constant<int,1>{}, std::integral_constant<int,1>{}, std::integral_constant<int,1>{});
+    if (q_prefix == 2 && k_prefix == 2 && v_prefix == 2) return launch_qkv_mt(std::integral_constant<int,2>{}, std::integral_constant<int,2>{}, std::integral_constant<int,2>{});
+    if (q_prefix == 2 && k_prefix == 2 && v_prefix == 3) return launch_qkv_mt(std::integral_constant<int,2>{}, std::integral_constant<int,2>{}, std::integral_constant<int,3>{});
+    if (q_prefix == 3 && k_prefix == 3 && v_prefix == 3) return launch_qkv_mt(std::integral_constant<int,3>{}, std::integral_constant<int,3>{}, std::integral_constant<int,3>{});
+    if (q_prefix == 4 && k_prefix == 4 && v_prefix == 4) return launch_qkv_mt(std::integral_constant<int,4>{}, std::integral_constant<int,4>{}, std::integral_constant<int,4>{});
+  }
+
+  dim3 grid(static_cast<unsigned int>(
+                (total_rows + static_cast<std::uint64_t>(kWarpsPerBlock) - 1ULL) /
+                static_cast<std::uint64_t>(kWarpsPerBlock)),
+            static_cast<unsigned int>(batch_size));
 
   if (can_fuse) {
     if (q_prefix == 1 && k_prefix == 1 && v_prefix == 1) {
@@ -1172,6 +1994,7 @@ std::vector<float> SymmetricProgressiveGemvCuda(
     dev.original_columns = g.original_columns;
     dev.padded_rows = g.padded_rows;
     dev.padded_columns = g.padded_columns;
+    dev.group_size = static_cast<std::uint32_t>(g.group_size);
     dev.rotated = matrix.rotated;
     dev.rht_signs = d_signs;
     dev.stage_count = matrix.stages.size();

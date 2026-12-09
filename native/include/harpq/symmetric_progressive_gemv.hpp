@@ -23,6 +23,7 @@ struct SymmetricGemvDeviceView {
   std::uint64_t original_columns = 0;
   std::uint64_t padded_rows = 0;
   std::uint64_t padded_columns = 0;
+  std::uint32_t group_size = 128;  // 128 (HQSP0001), or 64 / 32 (HQSP0002)
   bool rotated = false;
   const std::int8_t* rht_signs = nullptr;  // device pointer of length padded_columns when rotated
   SymmetricGemvStageDeviceView stages[kMaximumStageCount]{};
@@ -35,6 +36,18 @@ struct SymmetricGemvIoDeviceView {
   const float* bias = nullptr;           // optional device pointer [original_rows]
   float* output = nullptr;               // device pointer [original_rows]
 };
+
+// Matched-block online RHT-B (block_size in {32, 64, 128}) for FP32 inputs.
+[[nodiscard]] cudaError_t LaunchRhtBlockInputBatch(
+    const float* input,
+    const std::int8_t* signs,
+    float* output,
+    std::uint64_t batch_size,
+    std::uint64_t original_columns,
+    std::uint64_t padded_columns,
+    std::uint32_t block_size,
+    bool rotated,
+    cudaStream_t stream) noexcept;
 
 // Rotate (or zero-pad) a batch of *batch_size* input vectors [batch_size, original_columns]
 // into [batch_size, padded_columns] once so q/k/v or gate/up share one RHT-128 launch.
@@ -65,6 +78,19 @@ struct SymmetricGemvIoDeviceView {
     const SymmetricGemvIoDeviceView& io,
     const SymmetricGemvDeviceView& matrix,
     std::size_t prefix,
+    cudaStream_t stream) noexcept;
+
+// Matched-block FP16 online RHT-B (block_size in {32, 64, 128}; block_size=32 uses
+// zero-SMEM register-only __shfl_xor_sync warp butterflies!).
+[[nodiscard]] cudaError_t LaunchRhtBlockInputBatchF16(
+    const std::uint16_t* input_f16,
+    const std::int8_t* signs,
+    std::uint16_t* output_f16,
+    std::uint64_t batch_size,
+    std::uint64_t original_columns,
+    std::uint64_t padded_columns,
+    std::uint32_t block_size,
+    bool rotated,
     cudaStream_t stream) noexcept;
 
 // FP16 (IEEE-754 binary16 stored as uint16_t) online RHT-128 batch input preparation with

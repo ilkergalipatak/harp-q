@@ -46,9 +46,32 @@ struct SymmetricProgressiveMatrix {
 [[nodiscard]] std::vector<std::int8_t> GenerateRht128Signs(
     std::size_t padded_columns, std::uint64_t seed);
 
+// In-place normalized block_size-point Walsh-Hadamard transform (H_B / sqrt(B))
+// for block_size in {32, 64, 128} applied independently to each contiguous block of *data*.
+void FwhtBlockInPlace(float* data, std::size_t count, std::size_t block_size);
+
 // In-place normalized 128-point Walsh-Hadamard transform (H_128 / sqrt(128))
 // applied independently to each contiguous 128-element block of *data*.
 void Fwht128InPlace(float* data, std::size_t count);
+
+// Apply matched-block forward RHT-B (B in {32, 64, 128}) along columns of a row-major (rows, cols)
+// matrix, zero-padding cols up to a multiple of 128 when required.
+[[nodiscard]] std::vector<float> RhtForward(
+    const float* data,
+    std::size_t rows,
+    std::size_t cols,
+    const std::int8_t* signs,
+    std::size_t padded_cols,
+    std::size_t block_size);
+
+// Apply exact inverse matched-block RHT-B (B in {32, 64, 128}) and crop back to (rows, original_cols).
+[[nodiscard]] std::vector<float> RhtInverse(
+    const float* data,
+    std::size_t rows,
+    std::size_t padded_cols,
+    std::size_t original_cols,
+    const std::int8_t* signs,
+    std::size_t block_size);
 
 // Apply forward RHT-128 along columns of a row-major (rows, cols) matrix,
 // zero-padding cols up to a multiple of 128 when required.

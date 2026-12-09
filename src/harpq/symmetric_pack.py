@@ -27,8 +27,12 @@ from .integrity import ChecksumMismatchError, IntegrityError, crc32c, sha256_byt
 from .symmetric_progressive import SymmetricProgressiveMatrix, SymmetricStage
 
 PACK_MAGIC = b"HQSP0001"
+PACK_MAGIC_V2 = b"HQSP0002"
 INDEX_MAGIC = b"HQSI0001"
+INDEX_MAGIC_V2 = b"HQSI0002"
 FORMAT_VERSION = 1
+FORMAT_VERSION_V2 = 2
+VALID_GROUP_SIZES = (32, 64, 128)
 ALIGNMENT = 4096
 HEADER_STRUCT = struct.Struct("<8sHHBBHIIIIQQQII")
 # Check exact header size: 8+2+2+1+1+2+16+8+8+8+4+4 = 64 bytes
@@ -150,6 +154,7 @@ class StagePacketRecord:
     mode: str
     rotated: bool
     seed: int
+    group_size: int = 128
 
 
 @dataclass(frozen=True)
@@ -186,16 +191,23 @@ def encode_packet_header(
     code_bytes: int,
     scale_bytes: int,
     payload_crc: int,
+    group_size: int = 128,
 ) -> bytes:
+    if group_size not in VALID_GROUP_SIZES:
+        raise ValueError(f"unsupported group_size={group_size}; expected one of {VALID_GROUP_SIZES}")
     mode_id = MODE_TO_ID[mode]
+    use_v2 = group_size != 128
+    magic = PACK_MAGIC_V2 if use_v2 else PACK_MAGIC
+    version = FORMAT_VERSION_V2 if use_v2 else FORMAT_VERSION
+    header_group_field = group_size if use_v2 else 0
     body_without_hcrc = struct.pack(
         "<8sHHBBHIIIIQQQI",
-        PACK_MAGIC,
-        FORMAT_VERSION,
+        magic,
+        version,
         stage_index,
         mode_id,
         1 if rotated else 0,
-        0,
+        header_group_field,
         orig_shape[0],
         orig_shape[1],
         padded_shape[0],
@@ -218,7 +230,7 @@ def decode_packet_header(raw: bytes | memoryview) -> dict:
         stage_index,
         mode_id,
         rotated_flag,
-        reserved,
+        group_field,
         orig_r,
         orig_c,
         pad_r,
@@ -229,10 +241,16 @@ def decode_packet_header(raw: bytes | memoryview) -> dict:
         payload_crc,
         header_crc,
     ) = HEADER_STRUCT.unpack(raw)
-    if magic != PACK_MAGIC:
+    if magic == PACK_MAGIC:
+        if version != FORMAT_VERSION or group_field != 0:
+            raise IntegrityError(f"unsupported packet version={version} reserved={group_field}")
+        group_size = 128
+    elif magic == PACK_MAGIC_V2:
+        if version != FORMAT_VERSION_V2 or group_field not in VALID_GROUP_SIZES:
+            raise IntegrityError(f"unsupported HQSP0002 version={version} group_size={group_field}")
+        group_size = int(group_field)
+    else:
         raise IntegrityError(f"invalid packet magic: {magic!r}")
-    if version != FORMAT_VERSION or reserved != 0:
-        raise IntegrityError(f"unsupported packet version={version} reserved={reserved}")
     expected_hcrc = crc32c(raw[:60])
     if header_crc != expected_hcrc:
         raise ChecksumMismatchError(
@@ -246,6 +264,7 @@ def decode_packet_header(raw: bytes | memoryview) -> dict:
         "stage_index": stage_index,
         "mode": ID_TO_MODE[mode_id],
         "rotated": bool(rotated_flag),
+        "group_size": group_size,
         "original_shape": (orig_r, orig_c),
         "padded_shape": (pad_r, pad_c),
         "seed": seed,
@@ -275,6 +294,7 @@ class SymmetricPackWriter:
         self._stage_offsets = [0] * max_stages
         self._records: list[dict] = []
         self._matrix_summaries: dict[str, dict] = {}
+        self._uses_v2 = False
         self._finalized = False
 
     def __enter__(self) -> "SymmetricPackWriter":
@@ -319,7 +339,10 @@ class SymmetricPackWriter:
                 code_bytes=len(stage.packed_codes),
                 scale_bytes=len(scale_raw),
                 payload_crc=p_crc,
+                group_size=mat.group_size,
             )
+            if mat.group_size != 128:
+                self._uses_v2 = True
             frame_len = HEADER_STRUCT.size + len(payload)
             aligned_len = _align_up(frame_len, ALIGNMENT)
             pad_len = aligned_len - frame_len
@@ -334,8 +357,7 @@ class SymmetricPackWriter:
             self._stage_offsets[s_idx] += aligned_len
             mat_stage_bytes.append(aligned_len)
 
-            self._records.append(
-                {
+            rec_dict = {
                     "matrix_name": name,
                     "stage_index": s_idx,
                     "file_name": STAGE_FILES[s_idx],
@@ -355,10 +377,12 @@ class SymmetricPackWriter:
                     "rotated": mat.rotated,
                     "seed": mat.seed,
                 }
-            )
+            if mat.group_size != 128:
+                rec_dict["group_size"] = mat.group_size
+            self._records.append(rec_dict)
             parent_sha = p_sha
 
-        self._matrix_summaries[name] = {
+        summary = {
             "original_shape": list(mat.original_shape),
             "padded_shape": list(mat.padded_shape),
             "mode": mat.mode,
@@ -367,6 +391,9 @@ class SymmetricPackWriter:
             "stage_count": mat.stage_count,
             "aligned_stage_bytes": mat_stage_bytes,
         }
+        if mat.group_size != 128:
+            summary["group_size"] = mat.group_size
+        self._matrix_summaries[name] = summary
 
     def finalize(self) -> dict:
         if self._finalized:
@@ -375,7 +402,10 @@ class SymmetricPackWriter:
             self._close_streams()
             raise ValueError("no matrices written to SymmetricPackWriter")
         self._close_streams()
-        index_parts = [struct.pack("<8sII", INDEX_MAGIC, FORMAT_VERSION, len(self._records))]
+        idx_magic = INDEX_MAGIC_V2 if self._uses_v2 else INDEX_MAGIC
+        pkt_magic = PACK_MAGIC_V2 if self._uses_v2 else PACK_MAGIC
+        fmt_ver = FORMAT_VERSION_V2 if self._uses_v2 else FORMAT_VERSION
+        index_parts = [struct.pack("<8sII", idx_magic, fmt_ver, len(self._records))]
         for rec in self._records:
             encoded = json.dumps(rec, sort_keys=True, separators=(",", ":")).encode("utf-8")
             index_parts.append(struct.pack("<I", len(encoded)))
@@ -386,8 +416,8 @@ class SymmetricPackWriter:
 
         stage_file_sizes = {STAGE_FILES[s]: self._stage_offsets[s] for s in range(self.max_stages)}
         manifest = {
-            "format": PACK_MAGIC.decode("ascii"),
-            "version": FORMAT_VERSION,
+            "format": pkt_magic.decode("ascii"),
+            "version": fmt_ver,
             "alignment": ALIGNMENT,
             "index_sha256": index_sha,
             "matrix_count": len(self._matrix_summaries),
@@ -467,10 +497,13 @@ class SymmetricPackReader:
         self.pack_dir = Path(pack_dir)
         self.use_odirect = use_odirect
         self.manifest = json.loads((self.pack_dir / "manifest.json").read_text())
-        if self.manifest.get("format") != PACK_MAGIC.decode("ascii"):
-            raise IntegrityError("manifest format mismatch")
-        if self.manifest.get("version") != FORMAT_VERSION:
-            raise IntegrityError("unsupported manifest version")
+        fmt = self.manifest.get("format")
+        ver = self.manifest.get("version")
+        if (fmt, ver) not in (
+            (PACK_MAGIC.decode("ascii"), FORMAT_VERSION),
+            (PACK_MAGIC_V2.decode("ascii"), FORMAT_VERSION_V2),
+        ):
+            raise IntegrityError(f"unsupported manifest format={fmt!r} version={ver!r}")
         if self.manifest.get("alignment") != ALIGNMENT:
             raise IntegrityError("unexpected pack alignment")
 
@@ -479,7 +512,10 @@ class SymmetricPackReader:
             raise ChecksumMismatchError("index.bin SHA-256 mismatch against manifest.json")
 
         magic, version, count = struct.unpack_from("<8sII", index_blob, 0)
-        if magic != INDEX_MAGIC or version != FORMAT_VERSION:
+        if (magic, version) not in (
+            (INDEX_MAGIC, FORMAT_VERSION),
+            (INDEX_MAGIC_V2, FORMAT_VERSION_V2),
+        ):
             raise IntegrityError("corrupt index.bin header")
         pos = 16
         self.records: dict[tuple[str, int], StagePacketRecord] = {}
@@ -533,6 +569,7 @@ class SymmetricPackReader:
             hdr["stage_index"] != stage_index
             or hdr["mode"] != base_rec.mode
             or hdr["rotated"] != base_rec.rotated
+            or hdr["group_size"] != base_rec.group_size
             or hdr["seed"] != base_rec.seed
             or hdr["original_shape"] != (base_rec.orig_rows, base_rec.orig_cols)
             or hdr["padded_shape"] != (base_rec.pad_rows, base_rec.pad_cols)
@@ -562,7 +599,7 @@ class SymmetricPackReader:
                 base_rec.pad_rows // 128,
                 base_rec.pad_cols // 128,
                 128,
-                1,
+                128 // base_rec.group_size,
             )
             scales = np.frombuffer(
                 bytes(payload[rec.code_bytes : rec.code_bytes + rec.scale_bytes]),
@@ -660,7 +697,7 @@ class SymmetricPackReader:
                         base_rec.pad_rows // 128,
                         base_rec.pad_cols // 128,
                         128,
-                        1,
+                        128 // base_rec.group_size,
                     )
                     scales = np.frombuffer(
                         bytes(payload[rec.code_bytes : rec.code_bytes + rec.scale_bytes]),
@@ -680,7 +717,7 @@ class SymmetricPackReader:
             original_shape=(base_rec.orig_rows, base_rec.orig_cols),
             padded_shape=(base_rec.pad_rows, base_rec.pad_cols),
             tile_shape=(128, 128),
-            group_size=128,
+            group_size=base_rec.group_size,
             mode=base_rec.mode,
             rotated=base_rec.rotated,
             seed=base_rec.seed,

@@ -151,18 +151,20 @@ static harpq::native_runtime::SymmetricGemvDeviceView MakeDeviceView(
     const std::uint16_t* s0,
     const std::uint16_t* s1,
     const std::uint16_t* s2,
-    const std::uint16_t* s3) noexcept {
+    const std::uint16_t* s3,
+    std::uint32_t group_size = 128U) noexcept {
   harpq::native_runtime::SymmetricGemvDeviceView mat{};
   mat.original_rows = rows;
   mat.original_columns = orig_cols;
   mat.padded_rows = pad_rows;
   mat.padded_columns = pad_cols;
+  mat.group_size = group_size;
   mat.rotated = true;
   mat.stage_count = static_cast<std::size_t>(prefix);
   const std::uint8_t* codes[4] = {c0, c1, c2, c3};
   const std::uint16_t* scales[4] = {s0, s1, s2, s3};
   const std::uint64_t code_bytes = (pad_rows * pad_cols) / 4ULL;
-  const std::uint64_t scale_count = (pad_rows * pad_cols) / 128ULL;
+  const std::uint64_t scale_count = (pad_rows * pad_cols) / static_cast<std::uint64_t>(group_size);
   for (std::size_t i = 0; i < 4; ++i) {
     mat.stages[i].packed_codes = codes[i];
     mat.stages[i].packed_code_bytes = (codes[i] != nullptr) ? code_bytes : 0ULL;
@@ -271,6 +273,81 @@ int harpq_sym_fused_qkv_f16_cuda(const std::uint16_t* d_x_f16,
       q_mat, static_cast<std::size_t>(q_prefix),
       k_mat, static_cast<std::size_t>(k_prefix),
       v_mat, static_cast<std::size_t>(v_prefix),
+      reinterpret_cast<cudaStream_t>(stream_ptr)));
+}
+
+int harpq_rht_block_batch_f16_cuda(const std::uint16_t* d_in_f16,
+                                   const std::int8_t* d_signs,
+                                   std::uint16_t* d_out_f16,
+                                   std::uint64_t batch_size,
+                                   std::uint64_t orig_cols,
+                                   std::uint64_t pad_cols,
+                                   std::uint64_t block_size,
+                                   int rotated,
+                                   void* stream_ptr) {
+  return static_cast<int>(harpq::native_runtime::LaunchRhtBlockInputBatchF16(
+      d_in_f16, d_signs, d_out_f16, batch_size, orig_cols, pad_cols,
+      static_cast<std::uint32_t>(block_size), rotated != 0,
+      reinterpret_cast<cudaStream_t>(stream_ptr)));
+}
+
+int harpq_sym_gemv_prerotated_batch_g_f16_cuda(const std::uint16_t* d_x_f16,
+                                               const std::uint16_t* d_bias_f16,
+                                               std::uint16_t* d_out_f16,
+                                               std::uint64_t batch_size,
+                                               std::uint64_t rows,
+                                               std::uint64_t orig_cols,
+                                               std::uint64_t pad_rows,
+                                               std::uint64_t pad_cols,
+                                               std::uint64_t group_size,
+                                               std::uint64_t prefix,
+                                               const std::uint8_t* c0,
+                                               const std::uint8_t* c1,
+                                               const std::uint8_t* c2,
+                                               const std::uint8_t* c3,
+                                               const std::uint16_t* s0,
+                                               const std::uint16_t* s1,
+                                               const std::uint16_t* s2,
+                                               const std::uint16_t* s3,
+                                               void* stream_ptr) {
+  auto mat = MakeDeviceView(rows, orig_cols, pad_rows, pad_cols, prefix,
+                            c0, c1, c2, c3, s0, s1, s2, s3,
+                            static_cast<std::uint32_t>(group_size));
+  return static_cast<int>(harpq::native_runtime::LaunchSymmetricProgressiveGemvPreRotatedF16(
+      d_x_f16, d_bias_f16, d_out_f16, batch_size, mat, static_cast<std::size_t>(prefix),
+      reinterpret_cast<cudaStream_t>(stream_ptr)));
+}
+
+int harpq_sym_fused_gate_up_silu_g_f16_cuda(const std::uint16_t* d_x_f16,
+                                            std::uint16_t* d_out_f16,
+                                            std::uint64_t batch_size,
+                                            std::uint64_t rows,
+                                            std::uint64_t orig_cols,
+                                            std::uint64_t pad_rows,
+                                            std::uint64_t pad_cols,
+                                            std::uint64_t group_size,
+                                            std::uint64_t gate_prefix,
+                                            const std::uint8_t* g_c0,
+                                            const std::uint8_t* g_c1,
+                                            const std::uint8_t* g_c2,
+                                            const std::uint8_t* g_c3,
+                                            const std::uint16_t* g_s0,
+                                            std::uint64_t up_prefix,
+                                            const std::uint8_t* u_c0,
+                                            const std::uint8_t* u_c1,
+                                            const std::uint8_t* u_c2,
+                                            const std::uint8_t* u_c3,
+                                            const std::uint16_t* u_s0,
+                                            void* stream_ptr) {
+  const auto gs = static_cast<std::uint32_t>(group_size);
+  auto g_mat = MakeDeviceView(rows, orig_cols, pad_rows, pad_cols, gate_prefix,
+                              g_c0, g_c1, g_c2, g_c3, g_s0, nullptr, nullptr, nullptr, gs);
+  auto u_mat = MakeDeviceView(rows, orig_cols, pad_rows, pad_cols, up_prefix,
+                              u_c0, u_c1, u_c2, u_c3, u_s0, nullptr, nullptr, nullptr, gs);
+  return static_cast<int>(harpq::native_runtime::LaunchSymmetricProgressiveFusedGateUpSiluF16(
+      d_x_f16, d_out_f16, batch_size,
+      g_mat, static_cast<std::size_t>(gate_prefix),
+      u_mat, static_cast<std::size_t>(up_prefix),
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 

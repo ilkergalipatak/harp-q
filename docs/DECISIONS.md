@@ -985,6 +985,34 @@ and first-argmax choices against the raw rows. Keep the two archives and
 their claims separate. See [clock](GRANITE_CONTEXT32.md) and
 [prompt-only gate](GRANITE_SELF_FEED.md).
 
+## D-058 — Version `HQSP0002` for matched-block `RHT-g` (`group_size in {32, 64, 128}`) while preserving `HQSP0001` v1 compatibility
+
+Status: accepted (versioned on-disk extension; strict backward compatibility).
+
+`HQSP0002` (format version `2`) extends the 4096-byte-aligned, SSE4.2 CRC32C-authenticated
+symmetric mid-riser `2+2+2+2` pack container (`HQSP0001`, version `1`) to support finer
+quantization group sizes `group_size ∈ {32, 64, 128}` paired with a **matched-block**
+Randomized Hadamard Transform (`RHT-g`, block size equal to `group_size`):
+
+- **Why matched-block `RHT-g`:** Empirical G65/G65-B sweeps on compact `<3B` models
+  (`Qwen3-1.7B`, `Qwen2.5-3B`) proved that shrinking quantization groups to `g=32` under
+  `RHT-128` smears outliers across four 32-element sub-groups (`26.96` PPL), while dropping
+  rotation (`unrot g=32 asym`) leaves outliers heavy-tailed (`28.80` PPL). Matching `RHT-32`
+  to `g=32` contains outliers inside each quantized group, beats `Colibri Q4_K_M` on live
+  `Qwen3-1.7B` (`down_v_p3`: `26.0431` vs `26.5705`, `-1.98%` PPL, `+17.8%` faster) and beats
+  `BF16` at `p3` (`25.3857` vs `25.5047`, `-0.47%`), AND runs on GPU via 5 register-only
+  `__shfl_xor_sync` warp instructions with zero shared memory.
+- **On-disk wire compatibility:** The existing 2-byte `uint16` `reserved` field inside the
+  64-byte `HQSP` packet header stores `group_size` for `HQSP0002` (`version == 2`), while
+  `group_size == 128` continues emitting exact `HQSP0001` (`version == 1`) headers unchanged.
+  Readers accept both `HQSP0001` (defaulting `group_size = 128`) and `HQSP0002`, reject
+  unknown magic/version/group sizes fail-closed, preserve 4096-byte alignment, CRC32C
+  integrity, and stage-0 executability, and never reinterpret one codec with another.
+- **Native & CUDA parity:** C++17 (`FwhtBlockInPlace`, `RhtForward`/`RhtInverse`) and Ada
+  `sm_89` CUDA (`LaunchSymmetricProgressiveGemvPreRotatedF16` + additive `*_g_f16_cuda` C ABI)
+  must match the NumPy reference at every supported prefix `p1..p4` and `group_size ∈ {32, 64, 128}`.
+  See [G64–G67 Result](G64_G67_SURPASSING_COLIBRI_RESULT.md).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

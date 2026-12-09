@@ -29,6 +29,7 @@ from .quantization import (
 )
 
 BLOCK_SIZE = 128
+VALID_RHT_BLOCK_SIZES = (32, 64, 128)
 INV_SQRT_128 = np.float64(1.0 / np.sqrt(128.0))
 DEFAULT_RHT_SEED = 20261207
 
@@ -47,36 +48,52 @@ def rht128_signs(padded_in_features: int, seed: int = DEFAULT_RHT_SEED) -> NDArr
     return (2 * bits - 1).astype(np.float64)
 
 
+def fwht_block(values: ArrayLike, block_size: int = BLOCK_SIZE) -> NDArray[np.float64]:
+    """Exact normalized *block_size*-point Walsh-Hadamard transform along the last axis.
+
+    Supported *block_size* values are 32, 64, and 128 (matched-block RHT-g for HQSP0002/HQSP0001).
+    """
+    if block_size not in VALID_RHT_BLOCK_SIZES:
+        raise ValueError(f"block_size must be one of {VALID_RHT_BLOCK_SIZES}, got {block_size}")
+    arr = np.asarray(values, dtype=np.float64)
+    if arr.ndim < 1 or arr.shape[-1] == 0 or arr.shape[-1] % block_size != 0:
+        raise ValueError(f"last axis must be a positive multiple of {block_size}")
+    if not np.isfinite(arr).all():
+        raise ValueError("input must be finite")
+    orig_shape = arr.shape
+    x = arr.reshape(-1, block_size).copy()
+    step = 1
+    while step < block_size:
+        x = x.reshape(-1, block_size // (2 * step), 2, step)
+        a = x[:, :, 0, :].copy()
+        b = x[:, :, 1, :]
+        x[:, :, 0, :] = a + b
+        x[:, :, 1, :] = a - b
+        step *= 2
+    inv_sqrt = INV_SQRT_128 if block_size == BLOCK_SIZE else np.float64(1.0 / np.sqrt(float(block_size)))
+    return x.reshape(orig_shape) * inv_sqrt
+
+
 def fwht128(values: ArrayLike) -> NDArray[np.float64]:
     """Exact normalized 128-point Walsh-Hadamard transform along the last axis.
 
     Input last dimension must be a positive multiple of 128. Computes the orthonormal
     self-inverse transform H_128 / sqrt(128) on each contiguous 128-element block.
     """
-    arr = np.asarray(values, dtype=np.float64)
-    if arr.ndim < 1 or arr.shape[-1] == 0 or arr.shape[-1] % BLOCK_SIZE != 0:
-        raise ValueError("last axis must be a positive multiple of 128")
-    if not np.isfinite(arr).all():
-        raise ValueError("input must be finite")
-    orig_shape = arr.shape
-    x = arr.reshape(-1, BLOCK_SIZE).copy()
-    step = 1
-    while step < BLOCK_SIZE:
-        x = x.reshape(-1, BLOCK_SIZE // (2 * step), 2, step)
-        a = x[:, :, 0, :].copy()
-        b = x[:, :, 1, :]
-        x[:, :, 0, :] = a + b
-        x[:, :, 1, :] = a - b
-        step *= 2
-    x = x.reshape(orig_shape) * INV_SQRT_128
-    return x
+    return fwht_block(values, block_size=BLOCK_SIZE)
 
 
-def rht128_forward(values: ArrayLike, seed: int = DEFAULT_RHT_SEED) -> NDArray[np.float64]:
-    """Apply y = (values * signs) @ (H_128 / sqrt(128)) along the last axis.
+def rht_forward(
+    values: ArrayLike,
+    block_size: int = BLOCK_SIZE,
+    seed: int = DEFAULT_RHT_SEED,
+) -> NDArray[np.float64]:
+    """Apply matched-block y = (values * signs) @ (H_B / sqrt(B)) along the last axis.
 
-    Zero-pads trailing columns up to a multiple of 128 when needed.
+    Zero-pads trailing columns up to a multiple of 128 (tile width) when needed.
     """
+    if block_size not in VALID_RHT_BLOCK_SIZES:
+        raise ValueError(f"block_size must be one of {VALID_RHT_BLOCK_SIZES}, got {block_size}")
     arr = np.asarray(values, dtype=np.float64)
     if arr.ndim < 1 or arr.shape[-1] == 0:
         raise ValueError("values must have a positive last dimension")
@@ -88,19 +105,39 @@ def rht128_forward(values: ArrayLike, seed: int = DEFAULT_RHT_SEED) -> NDArray[n
         pad_widths = [(0, 0)] * (arr.ndim - 1) + [(0, padded_dim - in_dim)]
         arr = np.pad(arr, pad_widths, mode="constant")
     signs = rht128_signs(padded_dim, seed)
-    return fwht128(arr * signs)
+    return fwht_block(arr * signs, block_size=block_size)
 
 
-def rht128_inverse(values: ArrayLike, original_in_features: int, seed: int = DEFAULT_RHT_SEED) -> NDArray[np.float64]:
-    """Exact inverse of :func:`rht128_forward` cropped back to *original_in_features*."""
+def rht_inverse(
+    values: ArrayLike,
+    original_in_features: int,
+    block_size: int = BLOCK_SIZE,
+    seed: int = DEFAULT_RHT_SEED,
+) -> NDArray[np.float64]:
+    """Exact inverse of :func:`rht_forward` cropped back to *original_in_features*."""
+    if block_size not in VALID_RHT_BLOCK_SIZES:
+        raise ValueError(f"block_size must be one of {VALID_RHT_BLOCK_SIZES}, got {block_size}")
     arr = np.asarray(values, dtype=np.float64)
     if arr.ndim < 1 or arr.shape[-1] == 0 or arr.shape[-1] % BLOCK_SIZE != 0:
         raise ValueError("rotated values must have last dimension divisible by 128")
     if not 1 <= original_in_features <= arr.shape[-1]:
         raise ValueError("invalid original_in_features")
     signs = rht128_signs(arr.shape[-1], seed)
-    restored = fwht128(arr) * signs
+    restored = fwht_block(arr, block_size=block_size) * signs
     return restored[..., :original_in_features]
+
+
+def rht128_forward(values: ArrayLike, seed: int = DEFAULT_RHT_SEED) -> NDArray[np.float64]:
+    """Apply y = (values * signs) @ (H_128 / sqrt(128)) along the last axis.
+
+    Zero-pads trailing columns up to a multiple of 128 when needed.
+    """
+    return rht_forward(values, block_size=BLOCK_SIZE, seed=seed)
+
+
+def rht128_inverse(values: ArrayLike, original_in_features: int, seed: int = DEFAULT_RHT_SEED) -> NDArray[np.float64]:
+    """Exact inverse of :func:`rht128_forward` cropped back to *original_in_features*."""
+    return rht_inverse(values, original_in_features, block_size=BLOCK_SIZE, seed=seed)
 
 
 @dataclass(frozen=True)

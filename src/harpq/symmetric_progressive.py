@@ -36,7 +36,13 @@ from math import ceil
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .hadamard_rotation import BLOCK_SIZE, DEFAULT_RHT_SEED, rht128_forward, rht128_inverse
+from .hadamard_rotation import (
+    BLOCK_SIZE,
+    DEFAULT_RHT_SEED,
+    VALID_RHT_BLOCK_SIZES,
+    rht_forward,
+    rht_inverse,
+)
 from .quantization import (
     DEFAULT_GROUP_SIZE,
     DEFAULT_STAGE_COUNT,
@@ -151,7 +157,12 @@ class SymmetricProgressiveMatrix:
 
         mat = _group_blocks_to_matrix(acc, self.padded_shape, self.tile_shape)
         if self.rotated:
-            mat = rht128_inverse(mat, self.original_shape[1], seed=self.seed).astype(np.float32)
+            mat = rht_inverse(
+                mat,
+                self.original_shape[1],
+                block_size=self.group_size,
+                seed=self.seed,
+            ).astype(np.float32)
             return mat[: self.original_shape[0], : self.original_shape[1]]
         return mat[: self.original_shape[0], : self.original_shape[1]]
 
@@ -236,15 +247,17 @@ def quantize_symmetric_progressive(
         raise ValueError(f"unsupported mode: {mode}")
     if not 1 <= stage_count <= DEFAULT_STAGE_COUNT:
         raise ValueError(f"stage_count must be in [1, {DEFAULT_STAGE_COUNT}]")
-    if tile_shape != DEFAULT_TILE_SHAPE or group_size != DEFAULT_GROUP_SIZE:
-        raise ValueError("symmetric progressive requires standard 128x128 tiles and group_size=128")
+    if tile_shape != DEFAULT_TILE_SHAPE or group_size not in VALID_RHT_BLOCK_SIZES:
+        raise ValueError(
+            f"symmetric progressive requires 128x128 tiles and group_size in {VALID_RHT_BLOCK_SIZES}"
+        )
 
     raw = np.asarray(weights, dtype=np.float32)
     if raw.ndim != 2 or not raw.size or not np.isfinite(raw).all():
         raise ValueError("weights must be a nonempty finite 2D array")
 
     orig_shape = (int(raw.shape[0]), int(raw.shape[1]))
-    work = rht128_forward(raw, seed=seed).astype(np.float32) if rotated else raw
+    work = rht_forward(raw, block_size=group_size, seed=seed).astype(np.float32) if rotated else raw
     pad_shape = _padded_shape(work.shape, tile_shape)
     padded = np.zeros(pad_shape, dtype=np.float32)
     padded[: work.shape[0], : work.shape[1]] = work
