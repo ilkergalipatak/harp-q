@@ -187,9 +187,16 @@ def main() -> None:
         else:
             rope_freqs = np.ones(head_dim // 2, dtype=np.float32)
 
-        # Detect layers whose norm weights have extreme dynamic range (e.g. Llama-3-70B L0/L33 anti-correlated channels)
-        fold_attn_layers = {l for l in range(n_layers) if float(np.min(np.abs(attn_norms_f32[l]))) < 1e-3 and n_layers >= 40}
-        fold_ffn_layers  = {l for l in range(n_layers) if float(np.min(np.abs(ffn_norms_f32[l]))) < 1e-3 and n_layers >= 40}
+        # Detect ONLY true anti-correlated outlier layers (max(|W|) > 1.0, e.g. Llama-3-70B L0 & L33!)
+        # Avoid folding normal layers whose small norm entries would push weights into FP16 subnormals.
+        fold_attn_layers: set[int] = set()
+        fold_ffn_layers: set[int] = set()
+        if n_layers >= 40:
+            for l in range(n_layers):
+                if float(read_2d_gpu(f"blk.{l}.attn_v.weight").abs().max().item()) > 1.0:
+                    fold_attn_layers.add(l)
+                if float(read_2d_gpu(f"blk.{l}.ffn_gate.weight").abs().max().item()) > 1.0:
+                    fold_ffn_layers.add(l)
         attn_norms = np.stack([
             np.ones(hidden, dtype=np.float16) if l in fold_attn_layers else attn_norms_f32[l].astype(np.float16)
             for l in range(n_layers)

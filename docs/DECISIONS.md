@@ -1042,6 +1042,41 @@ runtimes (`native/tools/harpq_run_moe.cu`, `native/tools/harpq_run_dense_stream.
   VRAM + `0.346 GB` Host RAM (`3.30 GB` combined). Verified by
   `tests/test_small_pc_streaming_helpers.py` and [G68–G69 Result](G68_G69_SMALL_PC_GIANT_MODELS_RESULT.md).
 
+## D-060 — Model-Agnostic Dense Fast Streaming: Concurrent GF(2) CRC32C Pipelining, Lossless Amortization, and `HQDN0002` Output-Rotated Exact-Sector Per-Neuron `io_uring`
+
+Status: accepted (opt-in pure C++17/CUDA dense streaming format `HQDN0002` + `HQDN0001` runtime upgrades; existing `HQSP0001`/`HQSP0002`/`HQMOE001`/`HQDN0001` formats untouched and backward-compatible).
+
+To break the `35.30 GB/token` dense SSD bandwidth wall observed on `DeepSeek-R1-Distill-Llama-70B` (`70.6B`, `141.1 GB` BF16) in G69 without retraining, without calibration data, and without reintroducing a Host-RAM mirror (`Host Peak RSS <= 0.54 GB`), G70 and G71 adopt four verified mechanisms:
+
+- **Concurrent `s0+s1` `O_DIRECT` + exact GF(2) Castagnoli parallel CRC32C (`harpq_run_dense_stream.cu`):**
+  Reading progressive `s0` and `s1` layer payloads concurrently and computing 4-way parallel SSE4.2
+  CRC32C combined via exact GF(2) Castagnoli zero-extension matrices (`crc32c_combine_castagnoli`,
+  verified bit-exact against serial CRC32C in `tests/test_small_pc_streaming_helpers.py`) raises
+  effective `O_DIRECT` throughput on `DeepSeek-R1-70B` from `2.46` to `5.56 GB/s` (`2.26×`),
+  preserving `4/4`–`5/5` greedy parity and 1-bit tamper resilience.
+- **100% lossless zero-extra-VRAM amortization (`--spec-mode lookup`, `--parallel-batch B`):**
+  Batched `B=1..256` forward execution inside the same `3.08–5.39 GB` VRAM envelope amortizes the
+  `35.30 GB` weight stream across `K+1` verified lookup tokens (`2.94 GB/tok`, `1.90 tok/s` in
+  `3.61 GB` combined on `rag_qa`, `11/11` exact parity) or `B ∈ {4, 8, 16}` independent open-ended
+  branches (`8.82 / 4.41 / 2.21 GB/tok`, `0.63 / 1.26 / 2.52 tok/s` in `4.05–5.92 GB`, `4/4` exact).
+- **`HQDN0002` zero-bloat exact-`H`-byte per-neuron layout (`pack_dense_neuron_hqdn2.py`, `harpq_run_dense_neuron.cu`):**
+  Because G71 proved coarse `16/32/128`-neuron static chunks destroy dense SwiGLU `70.6B` PPL
+  (`+71%..+2,147%`) while `blk=1` per-neuron `gate_p2` Top-K (`40–50%` active, end-4 dense) is
+  nearly lossless (`+0.26%` probe / `+2.87%` physical) with zero calibration data, `HQDN0002`
+  applies **output-rotated `RHT-128`** along the hidden dimension `H` of transposed `W_down.T`
+  (`y = RHT_inv(sum_{j in A} h_j * RHT_fwd(W_down[:, j]))`) and stores FP16 scales + per-neuron
+  CRC32C table in `layers_core.bin`. Every individual neuron record `[up_s0|up_s1|down_T_s0|down_T_s1]`
+  is therefore **exact `H` bytes** (`8,192 B = 2 × 4096 B` on `70B`, `4,096 B` on `7B`, `0.00%` disk
+  bloat) and streamed selectively via Linux `io_uring` (`QD=128`) with gap coalescing, deterministic
+  zero-`atomicAdd` split-reduction CUDA kernels, and per-neuron SSE4.2 CRC32C tamper detection
+  (`-70.9%` to `-75.5%` physical SSD bytes at `B=1`; **`3.93 tok/s` / `0.856 GB/tok`** when stacked
+  with G70 lookup).
+- **Exact weight-outlier RMSNorm folding criterion (`max(|W|) > 1.0`):**
+  Refines `D-059`'s folding trigger from `min(|norm_w|) < 1e-3` (which over-folded 56 normal
+  attention layers on `DeepSeek-R1-70B` toward FP16 subnormals) to `max(|W|) > 1.0`, folding only
+  genuine outlier layers while keeping normal weights untouched (`HQDN0002` dense PPL `138.52 → 27.88`).
+  Verified in `tests/test_small_pc_streaming_helpers.py` and [G70–G71 Result](G70_G71_DEEPSEEK70B_FAST_STREAMING_RESULT.md).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

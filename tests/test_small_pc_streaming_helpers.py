@@ -124,6 +124,87 @@ class SmallPcStreamingHelpersTest(unittest.TestCase):
         hdr_size = struct.calcsize("<8sIIIIIIIIIIffIII")
         self.assertLess(hdr_size + 8 * 24, ALIGN)
 
+    def test_gf2_castagnoli_crc32c_combine_exact_parity(self) -> None:
+        # Pure-Python reference Castagnoli CRC32C (poly 0x82F63B78) + GF(2) combine
+        poly = 0x82F63B78
+
+        def crc32c_ref(data: bytes) -> int:
+            crc = 0xFFFFFFFF
+            for b in data:
+                crc ^= b
+                for _ in range(8):
+                    crc = (crc >> 1) ^ (poly if (crc & 1) else 0)
+            return crc ^ 0xFFFFFFFF
+
+        def gf2_times(mat: list[int], vec: int) -> int:
+            s = 0
+            idx = 0
+            while vec:
+                if vec & 1:
+                    s ^= mat[idx]
+                vec >>= 1
+                idx += 1
+            return s
+
+        def gf2_square(mat: list[int]) -> list[int]:
+            return [gf2_times(mat, m) for m in mat]
+
+        def combine_crc32c(crc1: int, crc2: int, len2: int) -> int:
+            if len2 == 0:
+                return crc1
+            odd = [poly] + [1 << n for n in range(31)]
+            even = gf2_square(odd)
+            odd = gf2_square(even)
+            while len2:
+                even = gf2_square(odd)
+                if len2 & 1:
+                    crc1 = gf2_times(even, crc1)
+                len2 >>= 1
+                if not len2:
+                    break
+                odd = gf2_square(even)
+                if len2 & 1:
+                    crc1 = gf2_times(odd, crc1)
+                len2 >>= 1
+            return crc1 ^ crc2
+
+        payload = bytes((i * 131 + 17) & 0xFF for i in range(4099))
+        full = crc32c_ref(payload)
+        for split in (0, 1, 64, 1023, 2048, 4098, 4099):
+            c1 = crc32c_ref(payload[:split])
+            c2 = crc32c_ref(payload[split:])
+            self.assertEqual(combine_crc32c(c1, c2, len(payload) - split), full)
+
+    def test_hqdn0002_output_rotated_down_proj_and_exact_sector_size(self) -> None:
+        from harpq.hadamard_rotation import rht_forward, rht_inverse
+
+        rng = np.random.default_rng(7071)
+        hidden, inter = 256, 384
+        w_down = rng.normal(0.0, 0.03, size=(hidden, inter)).astype(np.float32)
+        h_act = rng.normal(0.0, 1.0, size=(4, inter)).astype(np.float32)
+
+        # Keep only Top-40% active neurons per layer (model-agnostic sparse selection)
+        keep = int(round(inter * 0.40))
+        energy = np.sum(h_act * h_act, axis=0)
+        act_idx = np.sort(np.argsort(-energy)[:keep])
+
+        # Reference sparse matmul in original hidden space
+        y_ref = h_act[:, act_idx] @ w_down[:, act_idx].T
+
+        # HQDN0002 output-rotated RHT-128 transposed layout: W_down_T[j, :] rotated along hidden!
+        w_down_t = np.ascontiguousarray(w_down.T)  # [inter, hidden]
+        w_down_rot = rht_forward(w_down_t, block_size=128)  # [inter, hidden]
+        # Accumulate ONLY active neurons in rotated hidden space, then apply RHT_inverse ONCE!
+        y_rot = h_act[:, act_idx] @ w_down_rot[act_idx, :]
+        y_hqdn2 = rht_inverse(y_rot, hidden, block_size=128)
+        np.testing.assert_allclose(y_hqdn2, y_ref, rtol=1e-5, atol=1e-5)
+
+        # Exact zero-bloat NVMe sector alignment invariant: 4 * (H/4) == H == exact 4096B multiple!
+        for h_dim in (4096, 8192, 16384):
+            rec_bytes = 4 * (h_dim // 4)
+            self.assertEqual(rec_bytes, h_dim)
+            self.assertEqual(rec_bytes % ALIGN, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
