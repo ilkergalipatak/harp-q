@@ -1170,6 +1170,36 @@ To scale HARP-Q's zero-Host-RAM-mirror streaming architecture into the `100B+` f
   See [G73 Result](G73_GPTOSS120B_SMALL_PC_MOE_RESULT.md) and
   [G73 SHA-256 Ledger](evidence/g73_gptoss120b_small_pc_moe.sha256).
 
+## D-064 — `HQGLM001` Absorbed-MLA + 19,200-Expert Zero-Host-RAM-Mirror Progressive Container & Standalone `harpq_run_glm5` Runtime for `744B` `GLM-5.3` (`G74`)
+
+Status: accepted (opt-in pure C++17/CUDA standalone format `HQGLM001` and `harpq_run_glm5` runtime; integrated into `harpq pack / model-inspect / model-verify / run / chat / serve`; all existing formats backward-compatible).
+
+To extend HARP-Q's zero-Host-RAM-mirror progressive execution to sub-trillion absorbed-MLA MoE models (`GLM-5.3`, `744B` params, `1,488 GB` BF16, `78` layers = `3` dense + `75` MoE × `256` routed + `1` shared = `19,200` experts, `Top-8` sigmoid routing with `exp_probs_b` and `routed_scale = 2.5`) inside `16 GB` and `24 GB` consumer GPUs:
+
+- **Matrix-absorbed FlashMLA with compressed 576-dim KV cache:** Packs per-head absorption weights
+  `k_b` and `v_b` natively in `HQSP0001` (`g=128`, `RHT-128`) and executes them via a fused
+  `BatchedHeadHqsp128GemvF16Kernel`, keeping the entire 78-layer × 2,048-token compressed FP16 KV
+  cache inside **`184 MB` VRAM**. Matched official HuggingFace `transformers 5.8.1`
+  `GlmMoeDsaForCausalLM` (`eager`) to `2.345e-05` max absolute error and FP32 reference CUDA
+  logits to `cos_sim = 0.998352` (`0.000e+00` paged vs resident diff, `5/5` bit-exact determinism).
+- **Multi-shard GGML `libggml-base.so` GPU packer & demand-read embeddings (`pack_glm5_moe_gguf_to_hqsp.py`):**
+  Dequantizes arbitrary multi-shard GGUF types (`IQ4_XS`, `IQ3_S`, `Q8_0`, `Q6_K`, `Q5_K`) via
+  multi-threaded `ggml_get_type_traits` and quantizes on GPU into 4096B-aligned `trunk_glm5.bin`
+  (`10.17 GB`), `token_embd_f16.bin` (`1.90 GB`, exact `12,288 B`/row demand-read via `O_DIRECT`
+  with `0 MB` VRAM/RAM), `experts_s0.bin` (`192.60 GB`), and `experts_s1.bin` (`181.27 GB`),
+  cleanly skipping optional MTP (`blk.78.*`) and DSA indexer (`*.indexer.*`) tensors. Prefill
+  `cudaEvent_t emb_done_ev` synchronizes `h_emb_row` DMA before reuse.
+- **Verified `744B` execution inside `15.49–23.24 GB` VRAM + `0.269–0.270 GB` Host RAM (`G74`):**
+  On exclusive `0 MiB` RTX 4090 GPU 0, `harpq_run_glm5` executes the full `744B` model in
+  **`15.49 GB` VRAM + `0.270 GB` Host RAM (`15.76 GB` combined — `94.4×` smaller than BF16)** at
+  `0.469` (`paged_p2`) / **`0.627` (`paged_prog_p1_p2`, `+33.7%`, `-27.4%` SSD)** / `0.883 tok/s`
+  (`paged_p1`), and at `23.24 GB` VRAM (`23.51 GB` combined) at `0.580 / 0.782 (+34.8%) / 1.143 tok/s`,
+  with `3/3` bit-exact parity across all VRAM tiers, `4/4` live 1-bit CRC32C tamper fallbacks,
+  better BOS-prefixed PPL for `paged_prog_p1_p2` (`108.14` vs `121.79` `p2`, `186.31` `p1`), and
+  clean live `--serve-stdio` English & Turkish answers (`"The capital of France is Paris."`,
+  `"Türkiye'nin başkenti Ankara'dır."`). See [G74 Result](G74_GLM53_744B_SMALL_PC_MOE_RESULT.md)
+  and [G74 SHA-256 Ledger](evidence/g74_glm53_744b_small_pc_moe.sha256).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

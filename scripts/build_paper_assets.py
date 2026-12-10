@@ -46,6 +46,7 @@ SEALED_LEDGERS = [
     "docs/evidence/g70_g71_deepseek70b_fast_streaming.sha256",
     "docs/evidence/g72_deepseek70b_open_speculative.sha256",
     "docs/evidence/g73_gptoss120b_small_pc_moe.sha256",
+    "docs/evidence/g74_glm53_744b_small_pc_moe.sha256",
 ]
 
 
@@ -822,14 +823,42 @@ DeepSeek-R1-Llama-70B (Dense) & \texttt{HQDN0001/2} & 70.6\,B & 141.1\,GB & 2.55
 OpenAI \texttt{gpt-oss:20b} (768 MoE) & \texttt{HQGOE001} & 21.0\,B & 42.0\,GB & 4.70\,GB & 0.241\,GB & 221.3\,tok/s & G73 \\
 OpenAI \texttt{gpt-oss:120b} (4.6k MoE) & \texttt{HQGOE001} & 116.8\,B & 234\,GB & 4.15\,GB & 0.241\,GB & 33.4\,tok/s & G73 \\
 \midrule
-GLM-5.3 (19.2k MoE + MLA)$^\dagger$ & \texttt{HQGLM001} & 744\,B & 1,488\,GB & $\sim$15.2\,GB & $<$0.45\,GB & \emph{G74 live$^\dagger$} & Parity verified \\
+GLM-5.3 (19.2k MoE + MLA) & \texttt{HQGLM001} & 744\,B & 1,488\,GB & \textbf{15.49\,GB} & \textbf{0.269\,GB} & 1.14\,tok/s$^\dagger$ & \textbf{G74} \\
 \bottomrule
 \end{tabular}
 \vspace{2pt}
-\footnotesize{*70.6\,B peak is stacked G70+G71 RAG lookup (3.93\,tok/s, 0.856\,GB/tok); open-ended lossless speculative reaches 1.27\,tok/s (G72) and 100\% resident \texttt{p1} reaches 29.48\,tok/s (G69). $^\dagger$GLM-5.3 \texttt{HQGLM001} engine, multi-shard \texttt{IQ4\_XS} packer, and official \texttt{GlmMoeDsaForCausalLM} CUDA parity ($\cos=0.998352$, $0.000$ paged diff, 5/5 determinism) are verified; full 365.3\,GB 9-shard live 16/24\,GB benchmark (G74) is queued post-download.}
+\footnotesize{*70.6\,B peak is stacked G70+G71 RAG lookup (3.93\,tok/s, 0.856\,GB/tok); open-ended lossless speculative reaches 1.27\,tok/s (G72) and 100\% resident \texttt{p1} reaches 29.48\,tok/s (G69). $^\dagger$744\,B \texttt{GLM-5.3} (\texttt{HQGLM001}) sealed live on exclusive 0\,MiB RTX~4090 (Table~\ref{tab:glm53}): 0.469 / 0.627 / 0.883\,tok/s inside 15.49\,GB VRAM + 0.270\,GB Host RSS (15.76\,GB combined, $94.4\times$ smaller than BF16) and 0.580 / 0.782 / 1.143\,tok/s at 23.24\,GB VRAM.}
 \end{table*}
 """
     (tables_dir / "tab_portfolio.tex").write_text(tab1, encoding="utf-8")
+
+    # Table 5: GLM-5.3 (744B) Live 15.5 / 16.2 / 23.2 GB VRAM Small-PC Sweep (G74)
+    tab5 = r"""\begin{table*}[t]
+\centering
+\caption{Live 744\,B \texttt{GLM-5.3} (19,200 routed experts + 576-dim absorbed MLA, 1,488\,GB BF16 / 365.3\,GB GGUF) executed on an exclusive 0\,MiB RTX~4090 inside strictly $<$16\,GB and 24\,GB VRAM with \textbf{0.269--0.270\,GB Host Peak RSS} (5,530$\times$ smaller than BF16, zero Host-RAM weight mirror). Progressive split-pool routing (\texttt{paged\_prog\_p1\_p2}, Top-4 \texttt{p2} + tail \texttt{p1}) strictly dominates uniform \texttt{paged\_p2} across all tiers (G74).}
+\label{tab:glm53}
+\small
+\setlength{\tabcolsep}{4.3pt}
+\begin{tabular}{llrrrrrrr}
+\toprule
+\textbf{GPU Tier (Pool)} & \textbf{Mode} & \textbf{VRAM} & \textbf{Host RSS} & \textbf{Slots ($s_0/s_1$)} & \textbf{Steady tok/s} & \textbf{p99 (ms)} & \textbf{SSD GB/tok} & \textbf{BOS PPL (64t)} \\
+\midrule
+$<$16\,GB (3.25\,GB) & \texttt{paged\_p2} (4.13\,bpw) & \textbf{15.50\,GB} & \textbf{0.269\,GB} & 179 / 0 & 0.469 & 2239.5 & 10.522 & 121.79 \\
+$<$16\,GB (3.25\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & \textbf{15.49\,GB} & \textbf{0.270\,GB} & 215 / 140 & \textbf{0.627} (+34\%) & 1800.4 & \textbf{7.636} (-27\%) & \textbf{108.14} \\
+$<$16\,GB (3.25\,GB) & \texttt{paged\_p1} (2.13\,bpw) & 15.50\,GB & 0.270\,GB & 348 / 0 & 0.883 (1.88$\times$) & 1327.0 & 5.127 (-51\%) & 186.31 \\
+\midrule
+16\,GB (4.00\,GB) & \texttt{paged\_p2} & 16.24\,GB & 0.270\,GB & 220 / 0 & 0.484 & 2208.3 & 10.272 & 121.79 \\
+16\,GB (4.00\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 16.24\,GB & 0.269\,GB & 265 / 172 & \textbf{0.647} (+34\%) & 1719.9 & \textbf{7.369} (-28\%) & \textbf{108.14} \\
+16\,GB (4.00\,GB) & \texttt{paged\_p1} & 16.25\,GB & 0.269\,GB & 428 / 0 & 0.917 (1.90$\times$) & 1240.0 & 4.952 (-52\%) & 186.31 \\
+\midrule
+24\,GB (11.0\,GB) & \texttt{paged\_p2} & 23.24\,GB & 0.269\,GB & 606 / 0 & 0.580 & 1931.8 & 8.340 & 121.79 \\
+24\,GB (11.0\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 23.24\,GB & 0.270\,GB & 730 / 475 & \textbf{0.782} (+35\%) & 1434.0 & \textbf{5.924} (-29\%) & \textbf{108.14} \\
+24\,GB (11.0\,GB) & \texttt{paged\_p1} & 23.24\,GB & 0.269\,GB & 1,177 / 0 & \textbf{1.143} (1.97$\times$) & 1012.9 & \textbf{3.816} (-54\%) & 186.31 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+"""
+    (tables_dir / "tab_glm53_744b.tex").write_text(tab5, encoding="utf-8")
 
     # Table 2: gpt-oss:120b (116.8B) Small-PC Sweep (G73)
     tab2 = r"""\begin{table*}[t]

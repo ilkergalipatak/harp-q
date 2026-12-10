@@ -19,9 +19,9 @@ DeepSeek-R1-Llama-70B (Dense) & \texttt{HQDN0001/2} & 70.6\,B & 141.1\,GB & 2.55
 OpenAI \texttt{gpt-oss:20b} (768 MoE) & \texttt{HQGOE001} & 21.0\,B & 42.0\,GB & 4.70\,GB & 0.241\,GB & 221.3\,tok/s & G73 \\
 OpenAI \texttt{gpt-oss:120b} (4.6k MoE) & \texttt{HQGOE001} & 116.8\,B & 234\,GB & 4.15\,GB & 0.241\,GB & 33.4\,tok/s & G73 \\
 \midrule
-GLM-5.3 (19.2k MoE + MLA)$^\dagger$ & \texttt{HQGLM001} & 744\,B & 1,488\,GB & $\sim$15.2\,GB & $<$0.45\,GB & \emph{G74 live$^\dagger$} & Parity verified \\
+GLM-5.3 (19.2k MoE + MLA) & \texttt{HQGLM001} & 744\,B & 1,488\,GB & \textbf{15.49\,GB} & \textbf{0.269\,GB} & 1.14\,tok/s$^\dagger$ & \textbf{G74} \\
 \bottomrule
 \end{tabular}
 \vspace{2pt}
-\footnotesize{*70.6\,B peak is stacked G70+G71 RAG lookup (3.93\,tok/s, 0.856\,GB/tok); open-ended lossless speculative reaches 1.27\,tok/s (G72) and 100\% resident \texttt{p1} reaches 29.48\,tok/s (G69). $^\dagger$GLM-5.3 \texttt{HQGLM001} engine, multi-shard \texttt{IQ4\_XS} packer, and official \texttt{GlmMoeDsaForCausalLM} CUDA parity ($\cos=0.998352$, $0.000$ paged diff, 5/5 determinism) are verified; full 365.3\,GB 9-shard live 16/24\,GB benchmark (G74) is queued post-download.}
+\footnotesize{*70.6\,B peak is stacked G70+G71 RAG lookup (3.93\,tok/s, 0.856\,GB/tok); open-ended lossless speculative reaches 1.27\,tok/s (G72) and 100\% resident \texttt{p1} reaches 29.48\,tok/s (G69). $^\dagger$744\,B \texttt{GLM-5.3} (\texttt{HQGLM001}) sealed live on exclusive 0\,MiB RTX~4090 (Table~\ref{tab:glm53}): 0.469 / 0.627 / 0.883\,tok/s inside 15.49\,GB VRAM + 0.270\,GB Host RSS (15.76\,GB combined, $94.4\times$ smaller than BF16) and 0.580 / 0.782 / 1.143\,tok/s at 23.24\,GB VRAM.}
 \end{table*}

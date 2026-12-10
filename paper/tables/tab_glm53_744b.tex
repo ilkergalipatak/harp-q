@@ -1,0 +1,24 @@
+\begin{table*}[t]
+\centering
+\caption{Live 744\,B \texttt{GLM-5.3} (19,200 routed experts + 576-dim absorbed MLA, 1,488\,GB BF16 / 365.3\,GB GGUF) executed on an exclusive 0\,MiB RTX~4090 inside strictly $<$16\,GB and 24\,GB VRAM with \textbf{0.269--0.270\,GB Host Peak RSS} (5,530$\times$ smaller than BF16, zero Host-RAM weight mirror). Progressive split-pool routing (\texttt{paged\_prog\_p1\_p2}, Top-4 \texttt{p2} + tail \texttt{p1}) strictly dominates uniform \texttt{paged\_p2} across all tiers (G74).}
+\label{tab:glm53}
+\small
+\setlength{\tabcolsep}{4.3pt}
+\begin{tabular}{llrrrrrrr}
+\toprule
+\textbf{GPU Tier (Pool)} & \textbf{Mode} & \textbf{VRAM} & \textbf{Host RSS} & \textbf{Slots ($s_0/s_1$)} & \textbf{Steady tok/s} & \textbf{p99 (ms)} & \textbf{SSD GB/tok} & \textbf{BOS PPL (64t)} \\
+\midrule
+$<$16\,GB (3.25\,GB) & \texttt{paged\_p2} (4.13\,bpw) & \textbf{15.50\,GB} & \textbf{0.269\,GB} & 179 / 0 & 0.469 & 2239.5 & 10.522 & 121.79 \\
+$<$16\,GB (3.25\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & \textbf{15.49\,GB} & \textbf{0.270\,GB} & 215 / 140 & \textbf{0.627} (+34\%) & 1800.4 & \textbf{7.636} (-27\%) & \textbf{108.14} \\
+$<$16\,GB (3.25\,GB) & \texttt{paged\_p1} (2.13\,bpw) & 15.50\,GB & 0.270\,GB & 348 / 0 & 0.883 (1.88$\times$) & 1327.0 & 5.127 (-51\%) & 186.31 \\
+\midrule
+16\,GB (4.00\,GB) & \texttt{paged\_p2} & 16.24\,GB & 0.270\,GB & 220 / 0 & 0.484 & 2208.3 & 10.272 & 121.79 \\
+16\,GB (4.00\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 16.24\,GB & 0.269\,GB & 265 / 172 & \textbf{0.647} (+34\%) & 1719.9 & \textbf{7.369} (-28\%) & \textbf{108.14} \\
+16\,GB (4.00\,GB) & \texttt{paged\_p1} & 16.25\,GB & 0.269\,GB & 428 / 0 & 0.917 (1.90$\times$) & 1240.0 & 4.952 (-52\%) & 186.31 \\
+\midrule
+24\,GB (11.0\,GB) & \texttt{paged\_p2} & 23.24\,GB & 0.269\,GB & 606 / 0 & 0.580 & 1931.8 & 8.340 & 121.79 \\
+24\,GB (11.0\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 23.24\,GB & 0.270\,GB & 730 / 475 & \textbf{0.782} (+35\%) & 1434.0 & \textbf{5.924} (-29\%) & \textbf{108.14} \\
+24\,GB (11.0\,GB) & \texttt{paged\_p1} & 23.24\,GB & 0.269\,GB & 1,177 / 0 & \textbf{1.143} (1.97$\times$) & 1012.9 & \textbf{3.816} (-54\%) & 186.31 \\
+\bottomrule
+\end{tabular}
+\end{table*}

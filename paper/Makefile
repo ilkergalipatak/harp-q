@@ -29,7 +29,8 @@ arxiv-tarball: assets
 		tables/tab_portfolio.tex \
 		tables/tab_gptoss120b.tex \
 		tables/tab_g72_spec.tex \
-		tables/tab_mistral.tex
+		tables/tab_mistral.tex \
+		tables/tab_glm53_744b.tex
 	@echo "Built arXiv upload archive: paper/$(TARBALL)"
 
 clean:

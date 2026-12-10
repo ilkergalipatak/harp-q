@@ -36,7 +36,7 @@ class TestPaperAssets(unittest.TestCase):
                 text=True,
             )
             summary = json.loads(res.stdout)
-            self.assertEqual(summary["sealed_ledgers_verified"], 6)
+            self.assertEqual(summary["sealed_ledgers_verified"], 7)
             expected_stems = [
                 "fig1_small_pc_memory_pareto",
                 "fig2_deepseek70b_ssd_wall",
@@ -59,6 +59,7 @@ class TestPaperAssets(unittest.TestCase):
                 "tab_gptoss120b.tex",
                 "tab_g72_spec.tex",
                 "tab_mistral.tex",
+                "tab_glm53_744b.tex",
             ]
             for tab in expected_tables:
                 tpath = out_dir / "tables" / tab
@@ -83,7 +84,7 @@ class TestPaperAssets(unittest.TestCase):
 
         # 2. Every \input table exists in paper/
         inputs = re.findall(r"\\input\{([^}]+)\}", tex)
-        self.assertEqual(len(inputs), 4)
+        self.assertEqual(len(inputs), 5)
         full_tex = tex
         for rel in inputs:
             p = PAPER_DIR / rel
@@ -147,7 +148,7 @@ class TestPaperAssets(unittest.TestCase):
 
         # Every sealed ledger mentioned in appendix exists in repo
         ledgers = re.findall(r"docs/evidence/[a-z0-9_\\]+\.sha256", tex)
-        self.assertEqual(len(ledgers), 6)
+        self.assertEqual(len(ledgers), 7)
         for l in ledgers:
             clean = l.replace("\\_", "_")
             self.assertTrue((REPO_ROOT / clean).is_file(), f"Missing sealed ledger: {clean}")
