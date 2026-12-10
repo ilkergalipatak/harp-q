@@ -31,9 +31,9 @@ _GGUF_SCALAR_FMT: dict[int, tuple[str, int]] = {
     12: ("<d", 8),  # FLOAT64
 }
 
-_MOE_ARCHS = frozenset({"qwen3moe", "qwen2moe", "mixtral", "deepseek2", "glm4moe", "gptoss"})
+_MOE_ARCHS = frozenset({"qwen3moe", "qwen2moe", "mixtral", "deepseek2", "glm4moe", "gptoss", "glm-dsa"})
 _SUPPORTED_DENSE_ARCHS = frozenset({"llama", "mistral", "qwen2", "qwen3"})
-_SUPPORTED_MOE_ARCHS = frozenset({"qwen3moe", "gptoss"})
+_SUPPORTED_MOE_ARCHS = frozenset({"qwen3moe", "gptoss", "glm-dsa"})
 
 _BYTE_TOKEN_RE = re.compile(r"^<0x([0-9A-Fa-f]{2})>$")
 # Pre-tokenizer closely matching Llama-3 / Qwen2 / Qwen3 Tiktoken regex using stdlib `re`
@@ -231,6 +231,10 @@ def inspect_gguf_header(gguf_path: Path | str) -> GgufHeaderInfo:
             rec_fmt = "HQGOE001"
             supported = True
             note = "Supported gpt-oss MoE architecture -> HQGOE001 zero-Host-RAM-mirror g=32 progressive pack"
+        elif arch == "glm-dsa":
+            rec_fmt = "HQGLM001"
+            supported = True
+            note = "Supported GLM-5.3 MoE+MLA architecture -> HQGLM001 zero-Host-RAM-mirror progressive pack (no MTP head)"
         elif arch in _SUPPORTED_MOE_ARCHS:
             rec_fmt = "HQMOE001"
             supported = True
@@ -658,6 +662,8 @@ class GgufTokenizer:
         name = self.model_name.lower()
         if "<|start|>" in t2i and "<|message|>" in t2i and "<|end|>" in t2i:
             return "harmony"
+        if "[gMASK]" in t2i and "<sop>" in t2i and "<|user|>" in t2i and "<|assistant|>" in t2i:
+            return "glm5"
         if "<｜User｜>" in t2i and "<｜Assistant｜>" in t2i:
             return "deepseek_r1"
         if "<|im_start|>" in t2i and "<|im_end|>" in t2i:
@@ -684,6 +690,23 @@ class GgufTokenizer:
                 else:
                     parts.append(f"<|start|>{role}<|message|>{content}<|end|>")
             parts.append("<|start|>assistant")
+            return "".join(parts)
+
+        if style == "glm5":
+            parts = ["[gMASK]<sop>"]
+            has_sys = any(str(m.get("role", "")).strip() == "system" for m in messages)
+            if not has_sys:
+                parts.append("<|system|>Reasoning Effort: Low")
+            for msg in messages:
+                role = str(msg.get("role", "user")).strip()
+                content = str(msg.get("content", ""))
+                if role == "system":
+                    parts.append(f"<|system|>{content}")
+                elif role == "user":
+                    parts.append(f"<|user|>{content}")
+                elif role == "assistant":
+                    parts.append(f"<|assistant|><think></think>{content}")
+            parts.append("<|assistant|><think>")
             return "".join(parts)
 
         if style == "chatml":

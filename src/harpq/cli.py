@@ -417,9 +417,16 @@ def _pack(arguments: argparse.Namespace) -> int:
     if fmt_req == "auto":
         target_fmt = hdr.recommended_format
     elif fmt_req == "moe":
-        target_fmt = "HQGOE001" if hdr.architecture == "gptoss" else "HQMOE001"
+        if hdr.architecture == "gptoss":
+            target_fmt = "HQGOE001"
+        elif hdr.architecture == "glm-dsa":
+            target_fmt = "HQGLM001"
+        else:
+            target_fmt = "HQMOE001"
     elif fmt_req == "gptoss":
         target_fmt = "HQGOE001"
+    elif fmt_req == "glm5":
+        target_fmt = "HQGLM001"
     elif fmt_req == "dense":
         target_fmt = "HQDN0001"
     elif fmt_req == "dense-neuron":
@@ -436,7 +443,7 @@ def _pack(arguments: argparse.Namespace) -> int:
         print(json.dumps({"error": f"Unknown format {fmt_req}"}), file=sys.stderr)
         return 2
 
-    if target_fmt in ("HQMOE001", "HQGOE001") and not hdr.is_moe:
+    if target_fmt in ("HQMOE001", "HQGOE001", "HQGLM001") and not hdr.is_moe:
         print(json.dumps({"error": f"{gguf_path} is a dense model ({hdr.architecture}), not MoE."}), file=sys.stderr)
         return 2
     if target_fmt in ("HQDN0001", "HQDN0002") and hdr.is_moe:
@@ -466,6 +473,7 @@ def _pack(arguments: argparse.Namespace) -> int:
     script_map = {
         "HQMOE001": repo_root / "scripts" / "pack_qwen3_moe_gguf_to_hqsp.py",
         "HQGOE001": repo_root / "scripts" / "pack_gptoss_moe_gguf_to_hqsp.py",
+        "HQGLM001": repo_root / "scripts" / "pack_glm5_moe_gguf_to_hqsp.py",
         "HQDN0001": repo_root / "scripts" / "pack_dense_llama_gguf_to_hqsp.py",
         "HQDN0002": repo_root / "scripts" / "pack_dense_neuron_hqdn2.py",
     }
@@ -938,7 +946,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pack_cmd.add_argument("gguf", help="path to source .gguf model file")
     pack_cmd.add_argument("--output", "-o", required=True, help="output HARP-Q pack directory")
-    pack_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "dense", "dense-neuron"), default="auto")
+    pack_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "glm5", "dense", "dense-neuron"), default="auto")
     pack_cmd.add_argument("--reuse-emb-from", type=Path, help="optional existing pack dir to reuse embeddings (HQDN0002)")
     pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GPU packing")
     pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for GPU packing")

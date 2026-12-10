@@ -152,6 +152,36 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_
     CUDA_RUNTIME_LIBRARY Shared
   )
 
+  add_executable(harpq_run_gptoss
+    ../src/symmetric_progressive.cpp
+    ../src/symmetric_progressive_gemv.cu
+    ../tools/harpq_run_gptoss.cu
+  )
+  target_include_directories(harpq_run_gptoss PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+  target_compile_features(harpq_run_gptoss PRIVATE cxx_std_17 cuda_std_17)
+  target_compile_options(harpq_run_gptoss PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-msse4.2>)
+  target_link_libraries(harpq_run_gptoss PRIVATE CUDA::cudart Threads::Threads)
+  set_target_properties(harpq_run_gptoss PROPERTIES
+    CXX_EXTENSIONS OFF
+    CUDA_EXTENSIONS OFF
+    CUDA_RUNTIME_LIBRARY Shared
+  )
+
+  add_executable(harpq_run_glm5
+    ../src/symmetric_progressive.cpp
+    ../src/symmetric_progressive_gemv.cu
+    ../tools/harpq_run_glm5.cu
+  )
+  target_include_directories(harpq_run_glm5 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+  target_compile_features(harpq_run_glm5 PRIVATE cxx_std_17 cuda_std_17)
+  target_compile_options(harpq_run_glm5 PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-msse4.2>)
+  target_link_libraries(harpq_run_glm5 PRIVATE CUDA::cudart Threads::Threads)
+  set_target_properties(harpq_run_glm5 PROPERTIES
+    CXX_EXTENSIONS OFF
+    CUDA_EXTENSIONS OFF
+    CUDA_RUNTIME_LIBRARY Shared
+  )
+
   add_executable(harpq_run_dense_stream
     ../src/symmetric_progressive.cpp
     ../src/symmetric_progressive_gemv.cu
