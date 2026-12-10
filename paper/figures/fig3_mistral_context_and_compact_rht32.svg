@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="380" viewBox="0 0 940.0 380.0">
+<style>text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }</style>
+<rect x="0.00" y="0.00" width="940.00" height="380.00" fill="#FFFFFF"/>
+<text x="470.00" y="24.00" font-size="13.2" fill="#111827" text-anchor="middle" font-weight="bold">Pure C++17/CUDA Decode Scaling (G67) &amp; Matched-Block RHT-32 Compact-Model Recovery (G65-C)</text>
+<rect x="66.00" y="62.00" width="390.00" height="245.00" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.00"/>
+<text x="261.00" y="52.00" font-size="10.5" fill="#111827" text-anchor="middle" font-weight="bold">(a) Mistral-7B Pure C++ harpq_run vs llama.cpp FA1 (d=16..2048)</text>
+<line x1="66.00" y1="281.21" x2="456.00" y2="281.21" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="285.21" font-size="9.2" fill="#6B7280" text-anchor="end">120</text>
+<line x1="66.00" y1="229.63" x2="456.00" y2="229.63" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="233.63" font-size="9.2" fill="#6B7280" text-anchor="end">160</text>
+<line x1="66.00" y1="178.05" x2="456.00" y2="178.05" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="182.05" font-size="9.2" fill="#6B7280" text-anchor="end">200</text>
+<line x1="66.00" y1="126.47" x2="456.00" y2="126.47" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="130.47" font-size="9.2" fill="#6B7280" text-anchor="end">240</text>
+<line x1="66.00" y1="74.89" x2="456.00" y2="74.89" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="78.89" font-size="9.2" fill="#6B7280" text-anchor="end">280</text>
+<line x1="90.00" y1="62.00" x2="90.00" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="90.00" y="322.00" font-size="9.2" fill="#111827" text-anchor="middle">16</text>
+<line x1="161.50" y1="62.00" x2="161.50" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="161.50" y="322.00" font-size="9.2" fill="#111827" text-anchor="middle">256</text>
+<line x1="233.00" y1="62.00" x2="233.00" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="233.00" y="322.00" font-size="9.2" fill="#111827" text-anchor="middle">512</text>
+<line x1="304.50" y1="62.00" x2="304.50" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="304.50" y="322.00" font-size="9.2" fill="#111827" text-anchor="middle">1024</text>
+<line x1="376.00" y1="62.00" x2="376.00" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="376.00" y="322.00" font-size="9.2" fill="#111827" text-anchor="middle">2048</text>
+<polyline fill="none" points="90.00,84.14 161.50,92.61 233.00,103.10 304.50,121.15 376.00,151.58" stroke="#E69F00" stroke-width="2.20" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90.00" cy="84.14" r="3.60" fill="#E69F00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="161.50" cy="92.61" r="3.60" fill="#E69F00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="233.00" cy="103.10" r="3.60" fill="#E69F00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="304.50" cy="121.15" r="3.60" fill="#E69F00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="376.00" cy="151.58" r="3.60" fill="#E69F00" stroke="#FFFFFF" stroke-width="1.20"/>
+<text x="382.00" y="154.58" font-size="7.8" fill="#E69F00" text-anchor="start" font-weight="bold">p1 (2.13b)</text>
+<polyline fill="none" points="90.00,172.95 161.50,177.78 233.00,183.46 304.50,193.95 376.00,212.28" stroke="#0072B2" stroke-width="2.20" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90.00" cy="172.95" r="3.60" fill="#0072B2" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="161.50" cy="177.78" r="3.60" fill="#0072B2" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="233.00" cy="183.46" r="3.60" fill="#0072B2" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="304.50" cy="193.95" r="3.60" fill="#0072B2" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="376.00" cy="212.28" r="3.60" fill="#0072B2" stroke="#FFFFFF" stroke-width="1.20"/>
+<text x="382.00" y="215.28" font-size="7.8" fill="#0072B2" text-anchor="start" font-weight="bold">p2 (4.13b)</text>
+<polyline fill="none" points="90.00,186.34 161.50,190.70 233.00,195.82 304.50,205.31 376.00,221.96" stroke="#009E73" stroke-width="2.20" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90.00" cy="186.34" r="3.60" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="161.50" cy="190.70" r="3.60" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="233.00" cy="195.82" r="3.60" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="304.50" cy="205.31" r="3.60" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="376.00" cy="221.96" r="3.60" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<text x="382.00" y="224.96" font-size="7.8" fill="#009E73" text-anchor="start" font-weight="bold">q4tier (-8% B)</text>
+<polyline fill="none" points="90.00,201.20 161.50,205.05 233.00,209.57 304.50,217.96 376.00,232.89" stroke="#56B4E9" stroke-width="2.20" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90.00" cy="201.20" r="3.60" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="161.50" cy="205.05" r="3.60" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="233.00" cy="209.57" r="3.60" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="304.50" cy="217.96" r="3.60" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="376.00" cy="232.89" r="3.60" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<text x="382.00" y="235.89" font-size="7.8" fill="#56B4E9" text-anchor="start" font-weight="bold">q4_eq_attn</text>
+<polyline fill="none" points="90.00,225.89 161.50,227.62 233.00,229.32 304.50,234.91 376.00,240.41" stroke="#D55E00" stroke-width="2.20" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5.0,3.0"/>
+<circle cx="90.00" cy="225.89" r="3.60" fill="#D55E00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="161.50" cy="227.62" r="3.60" fill="#D55E00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="233.00" cy="229.32" r="3.60" fill="#D55E00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="304.50" cy="234.91" r="3.60" fill="#D55E00" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="376.00" cy="240.41" r="3.60" fill="#D55E00" stroke="#FFFFFF" stroke-width="1.20"/>
+<text x="382.00" y="243.41" font-size="7.8" fill="#D55E00" text-anchor="start" font-weight="bold">llama.cpp FA1</text>
+<polyline fill="none" points="90.00,248.82 161.50,251.28 233.00,254.11 304.50,259.59 376.00,269.45" stroke="#CC79A7" stroke-width="2.20" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3.0,2.0"/>
+<circle cx="90.00" cy="248.82" r="3.60" fill="#CC79A7" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="161.50" cy="251.28" r="3.60" fill="#CC79A7" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="233.00" cy="254.11" r="3.60" fill="#CC79A7" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="304.50" cy="259.59" r="3.60" fill="#CC79A7" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="376.00" cy="269.45" r="3.60" fill="#CC79A7" stroke="#FFFFFF" stroke-width="1.20"/>
+<text x="382.00" y="272.45" font-size="7.8" fill="#CC79A7" text-anchor="start" font-weight="bold">p3 (6.13b)</text>
+<text x="261.00" y="341.00" font-size="10.0" fill="#111827" text-anchor="middle" font-weight="bold">KV Cache Context Depth d (tokens)</text>
+<text x="20.00" y="184.50" font-size="10.0" fill="#111827" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 20.00 184.50)">Decode Throughput (tok/s)</text>
+<rect x="535.00" y="62.00" width="380.00" height="245.00" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.00"/>
+<text x="725.00" y="52.00" font-size="10.5" fill="#111827" text-anchor="middle" font-weight="bold">(b) Qwen3-1.7B: HQSP0002 (g=32, RHT-32) vs Colibri Q4_K_M</text>
+<line x1="535.00" y1="290.67" x2="915.00" y2="290.67" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="528.00" y="294.67" font-size="9.2" fill="#6B7280" text-anchor="end">25</text>
+<line x1="535.00" y1="241.67" x2="915.00" y2="241.67" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="528.00" y="245.67" font-size="9.2" fill="#6B7280" text-anchor="end">28</text>
+<line x1="535.00" y1="192.67" x2="915.00" y2="192.67" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="528.00" y="196.67" font-size="9.2" fill="#6B7280" text-anchor="end">31</text>
+<line x1="535.00" y1="143.67" x2="915.00" y2="143.67" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="528.00" y="147.67" font-size="9.2" fill="#6B7280" text-anchor="end">34</text>
+<line x1="535.00" y1="94.67" x2="915.00" y2="94.67" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="528.00" y="98.67" font-size="9.2" fill="#6B7280" text-anchor="end">37</text>
+<line x1="566.67" y1="62.00" x2="566.67" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="566.67" y="322.00" font-size="9.2" fill="#6B7280" text-anchor="middle">190</text>
+<line x1="661.67" y1="62.00" x2="661.67" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="661.67" y="322.00" font-size="9.2" fill="#6B7280" text-anchor="middle">220</text>
+<line x1="756.67" y1="62.00" x2="756.67" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="756.67" y="322.00" font-size="9.2" fill="#6B7280" text-anchor="middle">250</text>
+<line x1="851.67" y1="62.00" x2="851.67" y2="307.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="851.67" y="322.00" font-size="9.2" fill="#6B7280" text-anchor="middle">280</text>
+<line x1="535.00" y1="282.42" x2="915.00" y2="282.42" stroke="#6B7280" stroke-width="1.30" stroke-dasharray="4.0,3.0"/>
+<text x="909.00" y="277.42" font-size="8.3" fill="#6B7280" text-anchor="end" font-weight="bold">BF16 ref = 25.50</text>
+<polyline fill="none" points="879.60,88.79 855.05,142.20 794.51,273.35" stroke="#56B4E9" stroke-width="2.00" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3.0,2.0"/>
+<circle cx="879.60" cy="88.79" r="4.30" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="855.05" cy="142.20" r="4.30" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="794.51" cy="273.35" r="4.30" fill="#56B4E9" stroke="#FFFFFF" stroke-width="1.20"/>
+<polyline fill="none" points="713.28,153.14 698.94,273.68 664.20,284.30" stroke="#009E73" stroke-width="2.40" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="713.28" cy="153.14" r="5.00" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="698.94" cy="273.68" r="5.00" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="664.20" cy="284.30" r="5.00" fill="#009E73" stroke="#FFFFFF" stroke-width="1.20"/>
+<circle cx="587.98" cy="265.02" r="5.50" fill="#D55E00" stroke="#FFFFFF" stroke-width="1.20"/>
+<line x1="587.98" y1="259.02" x2="589.98" y2="241.02" stroke="#D55E00" stroke-width="0.90" stroke-dasharray="2.0,2.0"/>
+<text x="543.00" y="227.02" font-size="8.4" fill="#D55E00" text-anchor="start" font-weight="bold">Colibri Q4_K_M</text>
+<text x="543.00" y="238.02" font-size="7.8" fill="#D55E00" text-anchor="start">26.57 / 196.7 t/s</text>
+<line x1="695.94" y1="269.68" x2="672.50" y2="184.87" stroke="#009E73" stroke-width="0.90" stroke-dasharray="2.0,2.0"/>
+<text x="544.50" y="177.87" font-size="8.4" fill="#009E73" text-anchor="start" font-weight="bold">HQSP0002 down_v_p3</text>
+<text x="544.50" y="188.87" font-size="7.6" fill="#009E73" text-anchor="start">26.04 (-2.0%) / 231.8 t/s (+18%)</text>
+<text x="662.20" y="299.30" font-size="8.1" fill="#009E73" text-anchor="middle" font-weight="bold">g=32 p3: 25.39 (beats BF16!)</text>
+<text x="721.28" y="156.14" font-size="7.9" fill="#009E73" text-anchor="start">g=32 p2 (33.4)</text>
+<text x="871.60" y="92.79" font-size="8.0" fill="#0072B2" text-anchor="end">g=128 p2 (37.4)</text>
+<text x="800.51" y="288.35" font-size="7.9" fill="#0072B2" text-anchor="middle">g=128 p3: 26.06</text>
+<text x="725.00" y="341.00" font-size="9.8" fill="#111827" text-anchor="middle" font-weight="bold">Live Decode Speed on RTX 4090 (tok/s, higher is better)</text>
+<text x="493.00" y="184.50" font-size="9.8" fill="#111827" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 493.00 184.50)">WikiText-2 TEST PPL (lower is better)</text>
+</svg>

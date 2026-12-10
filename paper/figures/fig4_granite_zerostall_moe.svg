@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="360" viewBox="0 0 940.0 360.0">
+<style>text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }</style>
+<rect x="0.00" y="0.00" width="940.00" height="360.00" fill="#FFFFFF"/>
+<text x="470.00" y="24.00" font-size="13.2" fill="#111827" text-anchor="middle" font-weight="bold">Vertical x Horizontal Progressive LFRU MoE vs Static-Slab Offload (Granite 1,536 Experts, G66)</text>
+<rect x="66.00" y="62.00" width="390.00" height="230.00" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.00"/>
+<text x="261.00" y="52.00" font-size="10.5" fill="#111827" text-anchor="middle" font-weight="bold">(a) Steady Decode Throughput (tok/s, higher is better)</text>
+<line x1="66.00" y1="292.00" x2="456.00" y2="292.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="296.00" font-size="9.2" fill="#6B7280" text-anchor="end">0</text>
+<line x1="66.00" y1="246.00" x2="456.00" y2="246.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="250.00" font-size="9.2" fill="#6B7280" text-anchor="end">40</text>
+<line x1="66.00" y1="200.00" x2="456.00" y2="200.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="204.00" font-size="9.2" fill="#6B7280" text-anchor="end">80</text>
+<line x1="66.00" y1="154.00" x2="456.00" y2="154.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="158.00" font-size="9.2" fill="#6B7280" text-anchor="end">120</text>
+<line x1="66.00" y1="108.00" x2="456.00" y2="108.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="112.00" font-size="9.2" fill="#6B7280" text-anchor="end">160</text>
+<line x1="66.00" y1="62.00" x2="456.00" y2="62.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="59.00" y="66.00" font-size="9.2" fill="#6B7280" text-anchor="end">200</text>
+<text x="138.00" y="306.00" font-size="9.0" fill="#111827" text-anchor="middle" font-weight="bold">460 MB</text>
+<text x="138.00" y="317.00" font-size="8.0" fill="#6B7280" text-anchor="middle">(74% of p2)</text>
+<rect x="94.50" y="268.76" width="26.00" height="23.24" fill="#D55E00"/>
+<text x="107.50" y="264.76" font-size="8.0" fill="#D55E00" text-anchor="middle" font-weight="bold">20.2</text>
+<rect x="123.50" y="221.39" width="26.00" height="70.61" fill="#E69F00"/>
+<text x="136.50" y="217.39" font-size="8.0" fill="#E69F00" text-anchor="middle" font-weight="bold">61.4</text>
+<rect x="152.50" y="110.96" width="26.00" height="181.04" fill="#009E73"/>
+<text x="165.50" y="106.96" font-size="8.0" fill="#009E73" text-anchor="middle" font-weight="bold">157.4</text>
+<text x="167.00" y="95.96" font-size="8.2" fill="#1B365D" text-anchor="middle" font-weight="bold">(7.8x)</text>
+<text x="262.00" y="306.00" font-size="9.0" fill="#111827" text-anchor="middle" font-weight="bold">700 MB</text>
+<text x="262.00" y="317.00" font-size="8.0" fill="#6B7280" text-anchor="middle">(76% of p3)</text>
+<rect x="218.50" y="278.44" width="26.00" height="13.56" fill="#D55E00"/>
+<text x="231.50" y="274.44" font-size="8.0" fill="#D55E00" text-anchor="middle" font-weight="bold">11.8</text>
+<rect x="247.50" y="203.16" width="26.00" height="88.84" fill="#E69F00"/>
+<text x="260.50" y="199.16" font-size="8.0" fill="#E69F00" text-anchor="middle" font-weight="bold">77.2</text>
+<rect x="276.50" y="93.67" width="26.00" height="198.33" fill="#009E73"/>
+<text x="289.50" y="89.67" font-size="8.0" fill="#009E73" text-anchor="middle" font-weight="bold">172.5</text>
+<text x="291.00" y="78.67" font-size="8.2" fill="#1B365D" text-anchor="middle" font-weight="bold">(14.6x)</text>
+<text x="386.00" y="306.00" font-size="9.0" fill="#111827" text-anchor="middle" font-weight="bold">820 MB</text>
+<text x="386.00" y="317.00" font-size="8.0" fill="#6B7280" text-anchor="middle">(89% of p3)</text>
+<rect x="342.50" y="252.75" width="26.00" height="39.25" fill="#D55E00"/>
+<text x="355.50" y="248.75" font-size="8.0" fill="#D55E00" text-anchor="middle" font-weight="bold">34.1</text>
+<rect x="371.50" y="192.25" width="26.00" height="99.75" fill="#E69F00"/>
+<text x="384.50" y="188.25" font-size="8.0" fill="#E69F00" text-anchor="middle" font-weight="bold">86.7</text>
+<rect x="400.50" y="95.79" width="26.00" height="196.21" fill="#009E73"/>
+<text x="413.50" y="91.79" font-size="8.0" fill="#009E73" text-anchor="middle" font-weight="bold">170.6</text>
+<text x="415.00" y="80.79" font-size="8.2" fill="#1B365D" text-anchor="middle" font-weight="bold">(5.0x)</text>
+<text x="20.00" y="177.00" font-size="10.0" fill="#111827" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 20.00 177.00)">Steady Decode (tok/s)</text>
+<rect x="530.00" y="62.00" width="385.00" height="230.00" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.00"/>
+<text x="722.50" y="52.00" font-size="10.5" fill="#111827" text-anchor="middle" font-weight="bold">(b) Real O_DIRECT SSD I/O Across 256 Steps (MB, lower is better)</text>
+<line x1="530.00" y1="292.00" x2="915.00" y2="292.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="523.00" y="296.00" font-size="9.0" fill="#6B7280" text-anchor="end">0</text>
+<line x1="530.00" y1="249.41" x2="915.00" y2="249.41" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="523.00" y="253.41" font-size="9.0" fill="#6B7280" text-anchor="end">1000</text>
+<line x1="530.00" y1="206.81" x2="915.00" y2="206.81" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="523.00" y="210.81" font-size="9.0" fill="#6B7280" text-anchor="end">2000</text>
+<line x1="530.00" y1="164.22" x2="915.00" y2="164.22" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="523.00" y="168.22" font-size="9.0" fill="#6B7280" text-anchor="end">3000</text>
+<line x1="530.00" y1="121.63" x2="915.00" y2="121.63" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="523.00" y="125.63" font-size="9.0" fill="#6B7280" text-anchor="end">4000</text>
+<line x1="530.00" y1="79.04" x2="915.00" y2="79.04" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="523.00" y="83.04" font-size="9.0" fill="#6B7280" text-anchor="end">5000</text>
+<text x="602.00" y="306.00" font-size="9.0" fill="#111827" text-anchor="middle" font-weight="bold">460 MB</text>
+<text x="602.00" y="317.00" font-size="8.0" fill="#6B7280" text-anchor="middle">(74% of p2)</text>
+<rect x="558.50" y="138.00" width="26.00" height="154.00" fill="#D55E00"/>
+<text x="571.50" y="134.00" font-size="7.8" fill="#D55E00" text-anchor="middle" font-weight="bold">3616</text>
+<rect x="587.50" y="255.92" width="26.00" height="36.08" fill="#E69F00"/>
+<text x="600.50" y="251.92" font-size="7.8" fill="#E69F00" text-anchor="middle" font-weight="bold">847</text>
+<rect x="616.50" y="275.76" width="26.00" height="16.24" fill="#009E73"/>
+<text x="629.50" y="271.76" font-size="7.8" fill="#009E73" text-anchor="middle" font-weight="bold">381</text>
+<text x="726.00" y="306.00" font-size="9.0" fill="#111827" text-anchor="middle" font-weight="bold">700 MB</text>
+<text x="726.00" y="317.00" font-size="8.0" fill="#6B7280" text-anchor="middle">(76% of p3)</text>
+<rect x="682.50" y="84.53" width="26.00" height="207.47" fill="#D55E00"/>
+<text x="695.50" y="80.53" font-size="7.8" fill="#D55E00" text-anchor="middle" font-weight="bold">4871</text>
+<rect x="711.50" y="256.27" width="26.00" height="35.73" fill="#E69F00"/>
+<text x="724.50" y="252.27" font-size="7.8" fill="#E69F00" text-anchor="middle" font-weight="bold">839</text>
+<rect x="740.50" y="276.53" width="26.00" height="15.47" fill="#009E73"/>
+<text x="753.50" y="272.53" font-size="7.8" fill="#009E73" text-anchor="middle" font-weight="bold">363</text>
+<text x="850.00" y="306.00" font-size="9.0" fill="#111827" text-anchor="middle" font-weight="bold">820 MB</text>
+<text x="850.00" y="317.00" font-size="8.0" fill="#6B7280" text-anchor="middle">(89% of p3)</text>
+<rect x="806.50" y="202.13" width="26.00" height="89.87" fill="#D55E00"/>
+<text x="819.50" y="198.13" font-size="7.8" fill="#D55E00" text-anchor="middle" font-weight="bold">2110</text>
+<rect x="835.50" y="261.89" width="26.00" height="30.11" fill="#E69F00"/>
+<text x="848.50" y="257.89" font-size="7.8" fill="#E69F00" text-anchor="middle" font-weight="bold">707</text>
+<rect x="864.50" y="275.33" width="26.00" height="16.67" fill="#009E73"/>
+<text x="877.50" y="271.33" font-size="7.8" fill="#009E73" text-anchor="middle" font-weight="bold">391</text>
+<text x="485.00" y="177.00" font-size="10.0" fill="#111827" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 485.00 177.00)">O_DIRECT Read Volume (MB)</text>
+<rect x="112.00" y="326.00" width="716.00" height="24.00" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.00"/>
+<rect x="124.00" y="334.00" width="9.00" height="9.00" fill="#D55E00"/>
+<text x="137.00" y="342.00" font-size="8.4" fill="#111827" text-anchor="start">static_slab (Colibri-style, 1.7k-4.4k stalls)</text>
+<rect x="366.00" y="334.00" width="9.00" height="9.00" fill="#E69F00"/>
+<text x="379.00" y="342.00" font-size="8.4" fill="#111827" text-anchor="start">harpq_prog_delta_sync</text>
+<rect x="518.00" y="334.00" width="9.00" height="9.00" fill="#009E73"/>
+<text x="531.00" y="342.00" font-size="8.4" fill="#111827" text-anchor="start">harpq_prog_delta_zerostall (0 stalls, +1.1%..+4.3% PPL)</text>
+</svg>

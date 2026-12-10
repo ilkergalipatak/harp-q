@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="390" viewBox="0 0 940.0 390.0">
+<style>text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }</style>
+<rect x="0.00" y="0.00" width="940.00" height="390.00" fill="#FFFFFF"/>
+<text x="470.00" y="24.00" font-size="13.5" fill="#111827" text-anchor="middle" font-weight="bold">Breaking the Dense 70.6B (35.3 GB/tok) NVMe SSD Wall Without Retraining (Sealed G69-G72)</text>
+<rect x="195.00" y="62.00" width="280.00" height="255.00" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.00"/>
+<text x="335.00" y="52.00" font-size="10.5" fill="#111827" text-anchor="middle" font-weight="bold">(a) Streamed SSD Traffic per Token (GB/tok, lower is better)</text>
+<line x1="195.00" y1="62.00" x2="195.00" y2="317.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="195.00" y="332.00" font-size="9.0" fill="#6B7280" text-anchor="middle">0</text>
+<line x1="268.68" y1="62.00" x2="268.68" y2="317.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="268.68" y="332.00" font-size="9.0" fill="#6B7280" text-anchor="middle">10</text>
+<line x1="342.37" y1="62.00" x2="342.37" y2="317.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="342.37" y="332.00" font-size="9.0" fill="#6B7280" text-anchor="middle">20</text>
+<line x1="416.05" y1="62.00" x2="416.05" y2="317.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="416.05" y="332.00" font-size="9.0" fill="#6B7280" text-anchor="middle">30</text>
+<line x1="452.89" y1="62.00" x2="452.89" y2="317.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="452.89" y="332.00" font-size="9.0" fill="#6B7280" text-anchor="middle">35</text>
+<rect x="195.00" y="66.84" width="260.11" height="15.81" fill="#6B7280"/>
+<text x="189.00" y="78.25" font-size="8.6" fill="#111827" text-anchor="end">G69 Serial res0 (3.4G)</text>
+<text x="450.11" y="78.25" font-size="7.8" fill="#FFFFFF" text-anchor="end" font-weight="bold">35.30 GB (0.07 t/s)</text>
+<rect x="195.00" y="92.34" width="169.03" height="15.81" fill="#56B4E9"/>
+<text x="189.00" y="103.75" font-size="8.6" fill="#111827" text-anchor="end">G70 Pipelined res28 (15G)</text>
+<text x="369.03" y="103.75" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">22.94 GB (0.24 t/s)</text>
+<rect x="195.00" y="117.84" width="82.67" height="15.81" fill="#0072B2"/>
+<text x="189.00" y="129.25" font-size="8.6" fill="#111827" text-anchor="end">G72 1B-&gt;70B res0 (6.1G)</text>
+<text x="282.67" y="129.25" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">11.22 GB (0.53 t/s)</text>
+<rect x="195.00" y="143.34" width="75.67" height="15.81" fill="#CC79A7"/>
+<text x="189.00" y="154.75" font-size="8.6" fill="#111827" text-anchor="end">G71 HQDN2 40% gap&lt;=1</text>
+<text x="275.67" y="154.75" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">10.27 GB (0.24 t/s)</text>
+<rect x="195.00" y="168.84" width="63.66" height="15.81" fill="#CC79A7"/>
+<text x="189.00" y="180.25" font-size="8.6" fill="#111827" text-anchor="end">G71 HQDN2 40% gap=0</text>
+<text x="263.66" y="180.25" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">8.64 GB (0.18 t/s)</text>
+<rect x="195.00" y="194.34" width="45.09" height="15.81" fill="#0072B2"/>
+<text x="189.00" y="205.75" font-size="8.6" fill="#111827" text-anchor="end">G72 8B-&gt;70B res20 (17G)</text>
+<text x="245.09" y="205.75" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">6.12 GB (1.03 t/s)</text>
+<rect x="195.00" y="219.84" width="33.45" height="15.81" fill="#009E73"/>
+<text x="189.00" y="231.25" font-size="8.6" fill="#111827" text-anchor="end">G72+G71 8B-&gt;HQDN2 40%</text>
+<text x="233.45" y="231.25" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">4.54 GB (0.94 t/s)</text>
+<rect x="195.00" y="245.34" width="16.28" height="15.81" fill="#E69F00"/>
+<text x="189.00" y="256.75" font-size="8.6" fill="#111827" text-anchor="end">G70-C parB=16 open (5.9G)</text>
+<text x="216.28" y="256.75" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">2.21 GB (2.52 t/s)</text>
+<rect x="195.00" y="270.85" width="14.07" height="15.81" fill="#009E73"/>
+<text x="189.00" y="282.25" font-size="8.6" fill="#111827" text-anchor="end">G70-B RAG lookup (15G)</text>
+<text x="214.07" y="282.25" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">1.91 GB (2.94 t/s)</text>
+<rect x="195.00" y="296.35" width="6.31" height="15.81" fill="#1B365D"/>
+<text x="189.00" y="307.75" font-size="8.6" fill="#111827" text-anchor="end">G70+G71 RAG stacked</text>
+<text x="206.31" y="307.75" font-size="7.8" fill="#111827" text-anchor="start" font-weight="bold">0.856 GB (3.93 t/s)</text>
+<text x="335.00" y="351.00" font-size="9.8" fill="#111827" text-anchor="middle" font-weight="bold">Physical O_DIRECT / io_uring NVMe Bytes Read per Token (GB/tok)</text>
+<rect x="550.00" y="62.00" width="365.00" height="255.00" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.00"/>
+<text x="732.50" y="52.00" font-size="10.5" fill="#111827" text-anchor="middle" font-weight="bold">(b) G71 Granularity Law: Why Coarse Static Blocks Fail SwiGLU</text>
+<line x1="550.00" y1="317.00" x2="915.00" y2="317.00" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="543.00" y="321.00" font-size="9.0" fill="#6B7280" text-anchor="end">0</text>
+<line x1="550.00" y1="259.05" x2="915.00" y2="259.05" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="543.00" y="263.05" font-size="9.0" fill="#6B7280" text-anchor="end">20</text>
+<line x1="550.00" y1="201.09" x2="915.00" y2="201.09" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="543.00" y="205.09" font-size="9.0" fill="#6B7280" text-anchor="end">40</text>
+<line x1="550.00" y1="143.14" x2="915.00" y2="143.14" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="543.00" y="147.14" font-size="9.0" fill="#6B7280" text-anchor="end">60</text>
+<line x1="550.00" y1="85.18" x2="915.00" y2="85.18" stroke="#E5E7EB" stroke-width="0.80"/>
+<text x="543.00" y="89.18" font-size="9.0" fill="#6B7280" text-anchor="end">80</text>
+<line x1="550.00" y1="240.96" x2="915.00" y2="240.96" stroke="#009E73" stroke-width="1.20" stroke-dasharray="4.0,3.0"/>
+<rect x="569.36" y="240.96" width="34.00" height="76.04" fill="#6B7280"/>
+<text x="586.36" y="228.96" font-size="8.2" fill="#6B7280" text-anchor="middle" font-weight="bold">26.2</text>
+<text x="586.36" y="237.96" font-size="7.5" fill="#111827" text-anchor="middle">0.0%</text>
+<text x="586.36" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">Dense</text>
+<text x="586.36" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">100%</text>
+<rect x="618.07" y="242.62" width="34.00" height="74.38" fill="#009E73"/>
+<text x="635.07" y="230.62" font-size="8.2" fill="#009E73" text-anchor="middle" font-weight="bold">25.7</text>
+<text x="635.07" y="239.62" font-size="7.5" fill="#111827" text-anchor="middle">-2.2%</text>
+<text x="635.07" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">blk=1</text>
+<text x="635.07" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">50% e4</text>
+<rect x="666.79" y="240.76" width="34.00" height="76.24" fill="#009E73"/>
+<text x="683.79" y="228.76" font-size="8.2" fill="#009E73" text-anchor="middle" font-weight="bold">26.3</text>
+<text x="683.79" y="237.76" font-size="7.5" fill="#111827" text-anchor="middle">+0.3%</text>
+<text x="683.79" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">blk=1</text>
+<text x="683.79" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">40% e4</text>
+<rect x="715.50" y="210.51" width="34.00" height="106.49" fill="#E69F00"/>
+<text x="732.50" y="198.51" font-size="8.2" fill="#E69F00" text-anchor="middle" font-weight="bold">36.8</text>
+<text x="732.50" y="207.51" font-size="7.5" fill="#111827" text-anchor="middle">+40%</text>
+<text x="732.50" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">blk=1</text>
+<text x="732.50" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">30% e4</text>
+<rect x="764.21" y="186.98" width="34.00" height="130.02" fill="#D55E00"/>
+<text x="781.21" y="174.98" font-size="8.2" fill="#D55E00" text-anchor="middle" font-weight="bold">44.9</text>
+<text x="781.21" y="183.98" font-size="7.5" fill="#111827" text-anchor="middle">+71%</text>
+<text x="781.21" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">blk=16</text>
+<text x="781.21" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">coact</text>
+<rect x="812.93" y="167.88" width="34.00" height="149.12" fill="#D55E00"/>
+<text x="829.93" y="155.88" font-size="8.2" fill="#D55E00" text-anchor="middle" font-weight="bold">51.5</text>
+<text x="829.93" y="164.88" font-size="7.5" fill="#111827" text-anchor="middle">+96%</text>
+<text x="829.93" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">blk=32</text>
+<text x="829.93" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">coact</text>
+<rect x="861.64" y="95.58" width="34.00" height="221.42" fill="#D55E00"/>
+<text x="878.64" y="83.58" font-size="8.2" fill="#D55E00" text-anchor="middle" font-weight="bold">76.4</text>
+<text x="878.64" y="92.58" font-size="7.5" fill="#111827" text-anchor="middle">+191%</text>
+<text x="878.64" y="330.00" font-size="8.0" fill="#111827" text-anchor="middle" font-weight="bold">blk=128</text>
+<text x="878.64" y="340.00" font-size="7.6" fill="#6B7280" text-anchor="middle">coact</text>
+<text x="564.00" y="79.00" font-size="8.3" fill="#1B365D" text-anchor="start" font-weight="bold">WikiText-2 TEST (127t, zero calibration for blk=1)</text>
+<text x="564.00" y="92.00" font-size="8.1" fill="#009E73" text-anchor="start">HQDN0002 physical io_uring 40%: PPL 28.68 (+2.87%)</text>
+<text x="508.00" y="189.50" font-size="9.8" fill="#111827" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 508.00 189.50)">Held-Out Perplexity (lower is better)</text>
+</svg>

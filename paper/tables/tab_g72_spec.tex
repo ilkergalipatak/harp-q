@@ -1,0 +1,19 @@
+\begin{table*}[t]
+\centering
+\caption{Open-ended single-user \texttt{DeepSeek-R1-Distill-Llama-70B} (70.6\,B dense, 141.1\,GB BF16) streaming with small resident HARP-Q draft packs (G72). Both GPU VRAM and Host RSS report \emph{true combined} target + draft allocations across 4 open-ended prompts (96 generated tokens/config).}
+\label{tab:g72_spec}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrrl}
+\toprule
+\textbf{Configuration (4-bit \texttt{p2})} & \textbf{Comb.\ VRAM} & \textbf{Comb.\ RSS} & \textbf{tok/pass} & \textbf{Mean tok/s} & \textbf{Code / Math} & \textbf{SSD GB/tok} & \textbf{Parity vs $B=1$} \\
+\midrule
+\texttt{HQDN0001} $B=1$ (\texttt{res=0}) & 3.92\,GB & 0.532\,GB & 1.00 & 0.161 & 0.161 / 0.161 & 34.41 & reference \\
+\texttt{HQDN0001} $B=1$ (\texttt{res=28}) & 15.04\,GB & 0.533\,GB & 1.00 & 0.248 & 0.247 / 0.248 & 22.50 & reference \\
+\texttt{Llama-3.2-1B} $\rightarrow$ 70B \texttt{res=0} ($k=8$) & \textbf{6.14\,GB} & \textbf{0.698\,GB} & 3.27 & 0.532 & 0.535 / 0.375 & 11.22 & \textbf{96/96 (100\%)} \\
+\texttt{DS-R1-8B} $\rightarrow$ 70B \texttt{res=0} ($k=12$) & 9.20\,GB & 0.759\,GB & 4.66 & 0.757 & 0.935 / 0.931 & 8.23 & \textbf{96/96 (100\%)} \\
+\textbf{\texttt{DS-R1-8B} $\rightarrow$ 70B \texttt{res=20} ($k=12$)} & 17.44\,GB & 0.759\,GB & \textbf{4.66} & \textbf{1.026} & \textbf{1.266 / 1.260} & 6.12 & \textbf{96/96 (100\%)} \\
+\texttt{DS-R1-8B} $\rightarrow$ \texttt{HQDN0002} 40\% ($k=12$) & 19.59\,GB & 0.765\,GB & 3.74 & 0.943 & \textbf{1.462} / 1.149 & \textbf{4.54} & sparse-approx \\
+\bottomrule
+\end{tabular}
+\end{table*}

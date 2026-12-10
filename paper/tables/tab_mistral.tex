@@ -1,0 +1,20 @@
+\begin{table*}[t]
+\centering
+\caption{Single-file progressive precision scaling on \texttt{Mistral-7B-v0.1}: 800-question zero-shot reasoning (ARC-E/C, BoolQ, HellaSwag, G61), 20-trial passkey retrieval (512--4096 ctx, G61), and pure C++17/CUDA \texttt{harpq\_run} decode throughput vs upstream \texttt{llama.cpp Q4\_K\_M -fa 1} across all 5 context depths (G67).}
+\label{tab:mistral}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+\textbf{Tier / Engine} & \textbf{Disk vs Q4KM} & \textbf{800-Q Acc.} & \textbf{Passkey} & \textbf{$d=16$} & \textbf{$d=256$} & \textbf{$d=512$} & \textbf{$d=1024$} & \textbf{$d=2048$} \\
+\midrule
+\texttt{BF16} Reference & +234\% & 69.50\% & 20/20 & --- & --- & --- & --- & --- \\
+\texttt{llama.cpp Q4\_K\_M FA1} & 0.00\% & 69.50\% & 20/20 & 162.90 & 161.56 & 160.24 & 155.91 & 151.64 \\
+\texttt{harpq\_run p1} (2.125\,bpw) & -56.0\% & --- & --- & \textbf{272.83} & \textbf{266.26} & \textbf{258.13} & \textbf{244.13} & \textbf{220.53} \\
+\texttt{harpq\_run p2} (4.125\,bpw) & -14.3\% & 67.63\% & 20/20 & \textbf{203.96} & \textbf{200.21} & \textbf{195.81} & \textbf{187.67} & \textbf{173.46} \\
+\texttt{harpq\_run q4tier} (4.413\,bpw) & \textbf{-7.95\%} & 69.00\% & 20/20 & \textbf{193.57} & \textbf{190.19} & \textbf{186.22} & \textbf{178.86} & \textbf{165.95} \\
+\textbf{\texttt{harpq\_run q4\_equal\_attn}} & \textbf{-0.32\%} & \textbf{69.75\%} & \textbf{20/20} & \textbf{182.05} & \textbf{179.06} & \textbf{175.56} & \textbf{169.05} & \textbf{157.47} \\
+\texttt{harpq\_run p3} (6.125\,bpw) & +27.7\% & \textbf{69.75\%} & \textbf{20/20} & 145.12 & 143.21 & 141.02 & 136.77 & 129.12 \\
+\bottomrule
+\end{tabular}
+\end{table*}
