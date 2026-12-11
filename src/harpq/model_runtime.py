@@ -168,28 +168,53 @@ def query_host_resources(disk_path: Path | str | None = None) -> HostResources:
     )
 
 
-def find_native_binary(binary_name: str, native_build: Path | str | None = None) -> Path | None:
-    """Locate a compiled HARP-Q native CUDA binary across explicit/env/standard build paths."""
-    candidates: list[Path] = []
+def _candidate_dirs(native_build: Path | str | None = None) -> list[Path]:
+    dirs: list[Path] = []
     if native_build is not None:
         nb = Path(native_build)
-        candidates.extend([nb / binary_name, nb / "native" / "cuda" / binary_name, nb / "cuda" / binary_name])
+        dirs.extend([nb, nb / "bin", nb / "lib", nb / "native", nb / "native" / "engines", nb / "native" / "cuda", nb / "cuda"])
     env_dir = os.environ.get("HARPQ_NATIVE_BUILD")
     if env_dir:
         eb = Path(env_dir)
-        candidates.extend([eb / binary_name, eb / "native" / "cuda" / binary_name, eb / "cuda" / binary_name])
+        dirs.extend([eb, eb / "bin", eb / "lib", eb / "native", eb / "native" / "engines", eb / "native" / "cuda", eb / "cuda"])
 
     repo_root = Path(__file__).resolve().parents[2]
-    for rel in (
-        "build/native-cuda/native/cuda",
-        "build/cuda/native/cuda",
-        "build/native/cuda",
-        "build/release/native/cuda",
-    ):
-        candidates.append(repo_root / rel / binary_name)
-    candidates.append(Path("/tmp/harpq-build/native/cuda") / binary_name)
+    for base in (Path.cwd(), repo_root):
+        for rel in (
+            "build/bin",
+            "build/lib",
+            "build/native",
+            "build/native/cuda",
+            "build/native-cuda/bin",
+            "build/native-cuda/lib",
+            "build/native-cuda/native",
+            "build/native-cuda/native/cuda",
+            "build/cuda/native/cuda",
+            "build/release/bin",
+            "build/release/native/cuda",
+            "build",
+        ):
+            dirs.append(base / rel)
 
-    for cand in candidates:
+    home = Path.home()
+    dirs.extend(
+        [
+            home / ".local" / "bin",
+            home / ".local" / "lib",
+            home / ".local" / "share" / "harpq" / "bin",
+            home / ".local" / "share" / "harpq" / "lib",
+            Path("/usr/local/bin"),
+            Path("/usr/local/lib"),
+            Path("/tmp/harpq-build/native/cuda"),
+        ]
+    )
+    return dirs
+
+
+def find_native_binary(binary_name: str, native_build: Path | str | None = None) -> Path | None:
+    """Locate a compiled HARP-Q native CUDA binary across explicit/env/standard build & install paths."""
+    for d in _candidate_dirs(native_build):
+        cand = d / binary_name
         if cand.is_file() and os.access(cand, os.X_OK):
             return cand
     found = shutil.which(binary_name)
@@ -198,19 +223,8 @@ def find_native_binary(binary_name: str, native_build: Path | str | None = None)
 
 def find_native_library(lib_name: str, native_build: Path | str | None = None) -> Path | None:
     """Locate a compiled HARP-Q shared library (e.g. libharpq_sym_gemv.so)."""
-    candidates: list[Path] = []
-    if native_build is not None:
-        nb = Path(native_build)
-        candidates.extend([nb / lib_name, nb / "native" / "cuda" / lib_name, nb / "cuda" / lib_name])
-    env_dir = os.environ.get("HARPQ_NATIVE_BUILD")
-    if env_dir:
-        eb = Path(env_dir)
-        candidates.extend([eb / lib_name, eb / "native" / "cuda" / lib_name, eb / "cuda" / lib_name])
-    repo_root = Path(__file__).resolve().parents[2]
-    for rel in ("build/native-cuda/native/cuda", "build/cuda/native/cuda", "build/native/cuda", "build"):
-        candidates.append(repo_root / rel / lib_name)
-    candidates.append(Path("/tmp/harpq-build/native/cuda") / lib_name)
-    for cand in candidates:
+    for d in _candidate_dirs(native_build):
+        cand = d / lib_name
         if cand.is_file():
             return cand
     return None

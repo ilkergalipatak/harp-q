@@ -1,0 +1,154 @@
+# HARP-Q Quickstart Guide
+
+This guide walks through installing HARP-Q, compiling the native CUDA engines, converting any supported `.gguf` checkpoint into a 4096-byte aligned HARP-Q pack, and serving it via CLI, Python, or OpenAI HTTP/SSE.
+
+---
+
+## 1. Prerequisites
+
+| Capability | Requirements |
+|---|---|
+| **Python Runtime / CLI / OpenAI Server** | Python 3.11+ (zero third-party pip packages required) |
+| **Native CUDA Engines (Linux / WSL2)** | NVIDIA GPU (Ampere `sm_80`/`86`, Ada `sm_89`, Hopper `sm_90`), CUDA Toolkit 11.8+, C++17 compiler (GCC 12+); CMake 3.24+ optional (`make build` falls back cleanly to direct `nvcc`) |
+| **GGUF Packing (`harpq pack`)** | `pip install -e ".[pack]"` (`numpy`, `torch`) + compiled `libharpq_sym_gemv.so` (and `libggml-base.so` from `llama.cpp` for non-MXFP4 GGUF quants) |
+
+---
+
+## 2. Install & Build
+
+```bash
+# 1. Install Python package & `harpq` command
+pip install -e .
+# Or with optional GGUF packing dependencies:
+pip install -e ".[pack]"
+
+# 2. Build all native CUDA engines + libharpq_sym_gemv.so
+# Set CUDA_ARCH to match your GPU (e.g. 80, 86, 89, 90)
+make build CUDA_ARCH=89
+
+# 3. (Optional) Install compiled binaries into ~/.local/bin & ~/.local/lib
+make install-native
+
+# 4. Verify installation and engine discovery
+harpq doctor
+```
+
+> **Note:** `harpq` automatically discovers compiled engines in `./build/bin`, `~/.local/bin`, `/usr/local/bin`, `PATH`, or via the `HARPQ_NATIVE_BUILD` environment variable (or `--native-build <dir>`).
+
+To run the CUDA kernel parity self-test on Linux:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+---
+
+## 3. Convert a GGUF Model (`harpq pack`)
+
+`harpq pack` inspects the GGUF header, selects the matching HARP-Q format, packs weights into 4096-byte aligned progressive bit-planes with SSE4.2 CRC32C checksums, and saves a portable `tokenizer.hqtok.json` inside the pack directory.
+
+```bash
+# Preview architecture detection, recommended format, and estimated disk size:
+harpq pack /path/to/model.gguf -o ./model.hq --dry-run
+
+# Auto-pack (supports Llama/Mistral/DeepSeek dense, Qwen3 MoE, gpt-oss MoE, GLM-5.3 MoE+MLA):
+harpq pack /path/to/model.gguf -o ./model.hq
+
+# Dense per-neuron Linux io_uring sparse format (requires hidden % 4096 == 0, e.g. 7B / 70B):
+harpq pack /path/to/deepseek-70b.gguf -o ./deepseek-70b.hqdn2 --format dense-neuron
+
+# Export only tokenizer.hqtok.json into an existing pack directory (<1s):
+harpq pack /path/to/model.gguf -o ./existing-pack --export-tokenizer-only
+```
+
+---
+
+## 4. Inspect & Verify Integrity
+
+```bash
+# Inspect pack geometry, memory envelope, and preview auto-tuned execution plan:
+harpq inspect ./model.hq --vram 12G --max-seq 2048
+
+# Fast sampled SSE4.2 CRC32C + 4096B sector-alignment check (<2s):
+harpq verify ./model.hq
+
+# Exhaustive byte-for-byte CRC32C verification of every packet on disk:
+harpq verify ./model.hq --deep
+```
+
+---
+
+## 5. Run, Chat, and Serve
+
+### Single Prompt & Warm Terminal Chat
+
+```bash
+# Single prompt (chat-formatted):
+harpq run ./qwen3-coder-30b.hqsp --vram 12G --chat \
+  -p "Write a concise Python function is_prime(n) and state its complexity."
+
+# Interactive persistent terminal chat (boots GPU once; supports /stats, /clear, /exit):
+harpq chat ./qwen3-coder-30b.hqsp --vram 12G
+```
+
+### OpenAI-Compatible HTTP / SSE Server
+
+```bash
+harpq serve ./qwen3-coder-30b.hqsp --vram 12G --host 127.0.0.1 --port 8080
+```
+
+Test with `curl`:
+
+```bash
+# Health & live VRAM / Host RAM / SSD telemetry:
+curl -s http://127.0.0.1:8080/health
+curl -s http://127.0.0.1:8080/v1/harpq/telemetry
+
+# Streaming SSE chat completion (UTF-8 safe):
+curl -N http://127.0.0.1:8080/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "default",
+    "messages": [{"role": "user", "content": "What is progressive quantization? Explain in 2 sentences."}],
+    "max_tokens": 96,
+    "stream": true
+  }'
+```
+
+---
+
+## 6. Model-Specific Recipes
+
+### DeepSeek-R1-70B (`70.6B` Dense, `141 GB` BF16)
+
+```bash
+# Ultra-small-PC mode (~3.8 GB VRAM + 0.53 GB Host RAM):
+harpq run ./deepseek-r1-70b.hqdn --vram 4G -p "The capital of France is" -n 24
+
+# 100% lossless open-ended speculative decoding with a small resident draft pack:
+harpq serve ./deepseek-r1-70b.hqdn --vram 13G \
+  --draft-pack ./deepseek-r1-8b.hqdn --draft-vram 8G --draft-k 12 --port 8080
+```
+
+### OpenAI `gpt-oss:120b` (`116.8B` MoE, `234 GB` BF16)
+
+```bash
+# Progressive Top-2 p2 + cold tail p1 inside 4-12 GB VRAM + 0.24 GB Host RAM:
+harpq serve ./gpt-oss-120b.hqgoe --vram 8G --mode paged_prog_p1_p2 --port 8080
+```
+
+### `GLM-5.3` (`744B` MoE + Absorbed MLA, `1,488 GB` BF16)
+
+```bash
+# Single GPU (<16 GB VRAM + 0.27 GB Host RAM, automatic --batch-prefill):
+harpq serve ./glm-5.3-744b.hqglm --vram 16G --mode paged_prog_p1_p2 --port 8080
+
+# Optional: Pack native blk.78 MTP speculative sidecar (~5.1 GB additive):
+harpq pack-mtp --gguf-dir /path/to/glm53_gguf --pack-dir ./glm-5.3-744b.hqglm
+
+# Optional: 4x GPU full layer-pipeline with native MTP sidecar:
+./build/bin/harpq_run_glm5 \
+  --pack-dir ./glm-5.3-744b.hqglm --mode paged_p1 --batch-prefill \
+  --peer-gpus 1,2,3 --vram-expert-mb 14336 --peer-vram-mb 18944 \
+  --mtp-k 1 --mtp-mode resident_p1 --prompt-ids "154822,..." --gen 32
+```

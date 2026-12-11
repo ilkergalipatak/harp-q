@@ -1,9 +1,0 @@
-# G48-G50: Live full 32-layer Mistral-7B RTX 4090 sm_89 CUDA progressive engine proof
-# WSL2 remote archive: /home/ps-a/harpq-wsl-preflight.LPsJWC/protected-rate.ssFVOD/live-cuda-mistral.G50/
-
-1709c4e5335e6d65771e6450c1a71bc6fc676b028ff91e104f28c50f8032a193  live-cuda-mistral.G50/build/libharpq_sym_gemv.so
-1e6c5f717828d7aacb44b1a43096dffd03559720119ddcdff8b4ede55da24383  live-cuda-mistral.G50/out/loss_gpu_p1.npy
-46d91408365d8fb73f141965095ba7b4dd3c99dc34b11688090937aa08c5b004  live-cuda-mistral.G50/out/loss_gpu_p2.npy
-08a0719c1aff348f3affba81eaf8fdb867d6503b982a5379ba0ec12ee491f7dd  live-cuda-mistral.G50/out/loss_gpu_p3.npy
-df30b8fffb7f822d6b2094b1f85e680e564d8fafb0b2b7efa37fef7b71769022  live-cuda-mistral.G50/out/loss_gpu_q4tier.npy
-538d9ac2fec0e25393d96eb1840f950ce6a1b68400c25a355b4fe958ad21be09  live-cuda-mistral.G50/out/receipt.json

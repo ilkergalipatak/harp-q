@@ -1,4 +1,4 @@
-name: CPU reference
+name: CI
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  unittest:
+  python-and-cpu-build:
     strategy:
       fail-fast: false
       matrix:
@@ -21,14 +21,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: requirements/runtime.lock
-      - if: runner.os == 'Linux'
+      - name: Install package with optional quant deps
+        run: python -m pip install --upgrade pip setuptools wheel && python -m pip install ".[quant]"
+      - name: Run core library unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Verify CLI doctor
+        run: harpq doctor --json
+      - name: Build C++17 CPU core library
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes liburing-dev
-      - run: python -m pip install --requirement requirements/build.lock --requirement requirements/runtime.lock
-      - run: make check PYTHON=python NATIVE_CUDA=OFF NATIVE_IO_URING="$NATIVE_IO_URING"
-        env:
-          NATIVE_IO_URING: ${{ runner.os == 'Linux' && 'AUTO' || 'OFF' }}
-      - run: python -m pip wheel . --no-deps --no-build-isolation --wheel-dir /tmp/harpq-wheel
+          cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DHARPQ_ENABLE_CUDA=OFF
+          cmake --build build-cpu --parallel
+      - name: Build wheel
+        run: python -m pip wheel . --no-deps --no-build-isolation --wheel-dir /tmp/harpq-wheel

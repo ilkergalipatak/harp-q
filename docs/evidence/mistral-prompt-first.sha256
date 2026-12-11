@@ -1,8 +1,0 @@
-# WSL qconfirm.935ocF/prompt-choice-first-v1; four fresh HARP-Q GPU workers, archived external Q4 logits.
-b3f9abbd7c7faf2acd271fc572ce92e0084933addb12698fc6f316bf1ee389e9  source.tgz
-16b44c686cb9b589c2567574f1c7f7e3382aea8c89c460309a17e0d61654eb39  prefixes.sha256
-820fd11350eb457344d0f81e01f4ade3ba6c43d45102902908a9ff9a788de196  receipts.sha256
-1e91a8f39b1ede68aef64735175a323834a4d6dd7ff65231bd9116f458983204  verified.json
-1bb5e8db74e02d3e7708f2327da99bdaf440451129c3b655249390c572da9a13  result.sha256
-2b142e317f0e5df996343a182590e965b71b699bd74bb3d02208d979fa490e08  archive-files.sha256
-4c35528b4f11f2ea6be83f99f7b1e7129a20bb25b9109dcd493888ebeab4f43d  replay.tgz

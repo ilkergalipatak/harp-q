@@ -306,18 +306,18 @@ class Glm5SmallPcTest(unittest.TestCase):
         mtp_hdr_fmt = "<8sIIIIIIIIIIIIIIIIffffIIIIIIIIIII"
         self.assertEqual(struct.calcsize(mtp_hdr_fmt), 132)
 
-        packer_src = (Path(__file__).resolve().parents[1] / "scripts" / "pack_glm5_mtp_sidecar.py").read_text(
-            encoding="utf-8"
-        )
+        packer_src = (
+            Path(__file__).resolve().parents[1] / "src" / "harpq" / "packers" / "glm5_mtp.py"
+        ).read_text(encoding="utf-8")
         self.assertIn(mtp_hdr_fmt, packer_src)
         self.assertIn('b"HQMTP001"', packer_src)
         self.assertIn("n_sections = 19", packer_src)
         self.assertIn('"<4sIIIIII"', packer_src)
         self.assertNotIn('"<4sIIIIQI"', packer_src)
 
-        cu_src = (Path(__file__).resolve().parents[1] / "native" / "tools" / "harpq_run_glm5.cu").read_text(
-            encoding="utf-8"
-        )
+        cu_src = (
+            Path(__file__).resolve().parents[1] / "native" / "engines" / "harpq_run_glm5.cu"
+        ).read_text(encoding="utf-8")
         self.assertIn("static_assert(sizeof(MtpHeader) == 132", cu_src)
         self.assertIn("MtpNormCatKernel", cu_src)
         self.assertIn("MoeSingleExpertMultiTokGateUpSiluG128Kernel", cu_src)
@@ -331,7 +331,9 @@ class Glm5SmallPcTest(unittest.TestCase):
 
         # Ensure emb_done_ev prefill DMA hardening is present in MoE & gpt-oss engines
         for fname in ("harpq_run_moe.cu", "harpq_run_gptoss.cu"):
-            src = (Path(__file__).resolve().parents[1] / "native" / "tools" / fname).read_text(encoding="utf-8")
+            src = (
+                Path(__file__).resolve().parents[1] / "native" / "engines" / fname
+            ).read_text(encoding="utf-8")
             self.assertIn("cudaEventSynchronize(emb_done_ev)", src, fname)
             self.assertIn("cudaEventRecord(emb_done_ev, stream)", src, fname)
 

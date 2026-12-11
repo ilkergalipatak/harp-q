@@ -5,12 +5,30 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "harpq"
 version = "0.1.0"
-description = "Mac-first reference implementation for hierarchy-aware residual progressive quantization"
+description = "Hierarchy-Aware Residual Progressive Quantization (HARP-Q) & zero-Host-RAM-mirror small-PC LLM runtime (7B-744B)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [{ name = "HARP-Q contributors" }]
-dependencies = ["numpy>=2.0,<3"]
+keywords = ["llm", "quantization", "cuda", "moe", "progressive-quantization", "openai-server", "inference"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Runtime (CLI, tokenizer, pack verifier, warm CUDA session, OpenAI HTTP/SSE server)
+# requires ZERO third-party Python packages (pure Python 3.11+ stdlib).
+dependencies = []
+
+[project.optional-dependencies]
+quant = ["numpy>=2.0,<3"]
+pack = ["numpy>=2.0,<3", "torch>=2.3"]
 
 [project.scripts]
 harpq = "harpq.cli:main"

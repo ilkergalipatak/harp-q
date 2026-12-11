@@ -1,8 +1,0 @@
-# Relative to WSL classic-marian.wPmFHU/wmt-study/unpack-v1, unless noted.
-c24854d50198540f674d703685dc9268220dbf1c788d98cc5c93f417bbc86b70  receipts.sha256
-5c4578f75854a5d20cd5fa3495d65f21ef4bb135cda07e782a8bb65beb1d86aa  result.json
-427362f37fc47f894b07fe4a46d6d7e7037d1cd90f00f5629fee7b730f00434b  replay.tgz
-ea758824092f3ffa978f7571452a6f42fec6589219920cf27f8eaaf43091f41b  linux-regression.log
-dd0d968a4c367412fbbef81014495e8f70e65797c37a8de798167e657e4271aa  build/native/cuda/libharpq_marian_unpack.so
-# Same bytes on WSL and Mac (Mac local name: tiers.json).
-92e33a75737b04001f0ed3123d99f3f7a4e5a8e1ddddc663560d8a0bf1c594e1  tier-audit/tiers.json

@@ -8,22 +8,21 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 build/
+build-*/
 dist/
 
-# Generated HARP-Q artifacts and benchmark output
-artifacts/
-benchmarks/results/
-*.pack
-*.harpq
-*.safetensors
+# Model weights, packs, and secrets (never commit)
 *.gguf
-*.bin.weights
+*.safetensors
 *.pt
 *.pth
-
-# Secrets and local host configuration
+*.hq/
+*.hqsp/
+*.hqdn/
+*.hqdn2/
+*.hqgoe/
+*.hqglm/
 .env
 .env.*
 !.env.example
 secrets/
-local-config.toml

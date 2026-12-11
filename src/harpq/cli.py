@@ -1,10 +1,9 @@
-"""Command-line entry points for the portable HARP-Q reference workflow."""
+"""Command-line interface for HARP-Q: pack, inspect, verify, run, chat, and serve LLMs."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,51 +12,30 @@ from typing import Sequence
 from . import __version__
 from .engine_session import NativeEngineSession, SpeculativeEngineSession
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer, inspect_gguf_header
-from .hardware import (
-    basic_profile,
-    collect_active_linux_report,
-    collect_hardware_report,
-    write_hardware_report,
-)
+from .hardware import basic_profile
 from .integrity import ChecksumMismatchError, IntegrityError
 from .model_runtime import (
     PreflightError,
+    find_native_binary,
+    find_native_library,
     inspect_model_pack,
     plan_execution,
     query_host_resources,
     verify_model_pack,
 )
+from .packers import PACKER_MODULES
 from .server import create_server
 
 _DEFAULT_RHT_SEED = 20261207
 
-
-def _write_json(path: Path, value: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    temporary.replace(path)
-
-
-def _gpu_bench_status(profile, build: Path | None) -> tuple[str, str]:
-    if profile.platform.split()[0] != "Linux":
-        return "non-linux", "the native NVIDIA benchmarks target Linux"
-    if not profile.cuda_available:
-        return "no-cuda-device", "the CUDA driver probe did not enumerate a device in this process"
-    if build is None:
-        return "build-not-inspected", "CUDA device visible; pass --native-build DIR to inspect the benchmark build"
-    cache = build / "CMakeCache.txt"
-    try:
-        flags = set(cache.read_text(encoding="utf-8").splitlines())
-    except (OSError, UnicodeError):
-        return "build-not-ready", "cannot read CMakeCache.txt in the supplied native build"
-    if not {"HARPQ_ENABLE_CUDA:STRING=ON", "CMAKE_BUILD_TYPE:STRING=Release"} <= flags:
-        return "build-not-ready", "the supplied build must specify CUDA=ON and Release"
-    for name in ("harpq_gemv_benchmark", "harpq_h2d_benchmark"):
-        program = build / "native" / "cuda" / name
-        if not program.is_file() or not os.access(program, os.X_OK):
-            return "build-not-ready", f"benchmark missing or not executable: {name}"
-    return "ready-to-run", "device visible and Release GEMV/H2D executables present; no benchmark was run"
+_NATIVE_ENGINES = (
+    "harpq_run",
+    "harpq_run_dense_stream",
+    "harpq_run_dense_neuron",
+    "harpq_run_moe",
+    "harpq_run_gptoss",
+    "harpq_run_glm5",
+)
 
 
 def _doctor(arguments: argparse.Namespace) -> int:
@@ -66,172 +44,38 @@ def _doctor(arguments: argparse.Namespace) -> int:
 
         numpy_version = np.__version__
     except ImportError:
-        numpy_version = "not-installed"
+        numpy_version = "not-installed (optional; only needed for packing/quant)"
+
     profile = basic_profile()
-    status, reason = _gpu_bench_status(profile, arguments.native_build)
+    engines = {
+        name: (str(p) if (p := find_native_binary(name, native_build=arguments.native_build)) else None)
+        for name in _NATIVE_ENGINES
+    }
+    sym_lib = find_native_library("libharpq_sym_gemv.so", native_build=arguments.native_build)
+    engines_found = sum(1 for v in engines.values() if v is not None)
     report = {
         "harpq_version": __version__,
         "profile": profile.to_dict(),
         "numpy": numpy_version,
-        "reference_tests_supported": True,
-        "cuda_driver_device_available": profile.cuda_available,
-        "nvidia_performance_tests_supported": status == "ready-to-run",
-        "nvidia_performance_tests_reason": reason,
-        "native_gpu_bench_status": status,
-        "benchmarks_executed": False,
+        "cuda_available": profile.cuda_available,
+        "io_uring_available": profile.io_uring_available,
+        "native_engines": engines,
+        "native_engines_ready": engines_found,
+        "native_shared_lib": str(sym_lib) if sym_lib else None,
     }
     if arguments.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
-        profile = report["profile"]
+        p = report["profile"]
         print(f"HARP-Q {report['harpq_version']}")
-        print(f"Host: {profile['platform']} ({profile['machine']})")
-        print(f"Python/NumPy: {profile['python']} / {report['numpy']}")
-        print(f"CUDA visible: {profile['cuda_available']}")
-        print(f"io_uring visible: {profile['io_uring_available']}")
-        print(f"Native GPU microbenchmarks: {status} ({reason})")
-    return 0
-
-
-def _profile(arguments: argparse.Namespace) -> int:
-    if arguments.active and not arguments.scratch:
-        raise ValueError("--active requires an explicit --scratch directory")
-    if arguments.output:
-        destination = write_hardware_report(
-            arguments.output,
-            active_scratch=arguments.scratch if arguments.active else None,
-        )
-        print(destination)
-    else:
-        report = (
-            collect_active_linux_report(arguments.scratch)
-            if arguments.active
-            else collect_hardware_report()
-        )
-        print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
-
-
-def _demo(arguments: argparse.Namespace) -> int:
-    import numpy as np
-
-    from .synthetic import SyntheticConfig, SyntheticTransformer, prefix_error_curve
-
-    output = Path(arguments.output)
-    config = SyntheticConfig(seed=arguments.seed)
-    dense = SyntheticTransformer.random(config)
-    quantized = dense.quantize()
-    tokens = np.array([1, 5, 2, 9, 4, 3], dtype=np.int64)
-    errors = prefix_error_curve(dense, quantized, tokens)
-    for prefix in range(1, quantized.stage_count + 1):
-        logits = quantized.forward(tokens, prefix=prefix)
-        if not np.all(np.isfinite(logits)):
-            raise RuntimeError(f"non-finite output at prefix {prefix}")
-
-    summary = {
-        "schema_version": 1,
-        "purpose": "functional reference only; not an NVIDIA performance result",
-        "seed": arguments.seed,
-        "tile_shape": [128, 128],
-        "group_size": 128,
-        "stage_bits": [2, 2, 2, 2],
-        "payload_bytes": quantized.payload_bytes,
-        "prefix_logits_mse": list(errors),
-        "all_prefixes_finite": True,
-    }
-    _write_json(output / "demo-summary.json", summary)
-    _write_json(output / "hardware.json", collect_hardware_report())
-    print(output / "demo-summary.json")
-    return 0
-
-
-def _quantize(arguments: argparse.Namespace) -> int:
-    import numpy as np
-
-    from .pipeline import calibrate_matrix, write_calibrated_container
-
-    weights = np.load(arguments.weights, allow_pickle=False)
-    activations = np.load(arguments.activations, allow_pickle=False)
-    calibrated = calibrate_matrix(
-        arguments.matrix_id,
-        weights,
-        activations,
-        tile_shape=(arguments.tile_rows, arguments.tile_columns),
-        group_size=arguments.group_size,
-        stage_count=arguments.stages,
-        include_output_kl=arguments.output_kl,
-    )
-    manifest = write_calibrated_container(
-        arguments.output,
-        [calibrated],
-        metadata={"source": "harpq quantize"},
-    )
-    result = {
-        "container": str(Path(arguments.output)),
-        "manifest": manifest.to_dict(),
-        "distortion": calibrated.distortion.as_dict(),
-        "payload_bytes": calibrated.quantized.payload_bytes,
-    }
-    if arguments.report:
-        _write_json(Path(arguments.report), result)
-    print(json.dumps(result, indent=2, sort_keys=True))
-    return 0
-
-
-def _inspect(arguments: argparse.Namespace) -> int:
-    from .container import open_container
-
-    with open_container(arguments.container, verify=not arguments.skip_sha256) as reader:
-        result = {
-            "manifest": reader.manifest.to_dict(),
-            "available_packet_ids": list(reader.available_packet_ids),
-            "unavailable_packet_ids": list(reader.unavailable_packet_ids),
-            "records": [record.to_dict() for record in reader],
-        }
-        if arguments.verify_payloads:
-            reader.verify_all_payloads()
-            result["payload_crc32c"] = "verified"
-    print(json.dumps(result, indent=2, sort_keys=True))
-    return 0
-
-
-def _simulate(arguments: argparse.Namespace) -> int:
-    from .scheduler import SchedulerConfig
-    from .simulation import simulate_container, write_scheduler_trace
-
-    config = SchedulerConfig(
-        capacity_bytes=arguments.capacity_bytes,
-        bandwidth_bytes_per_us=arguments.bandwidth_bytes_per_us,
-        fixed_read_latency_us=arguments.fixed_read_latency_us,
-        min_residency_tokens=arguments.min_residency_tokens,
-        hysteresis=arguments.hysteresis,
-    )
-    trace = simulate_container(
-        arguments.container,
-        config,
-        token_count=arguments.tokens,
-        deadline_us=arguments.deadline_us,
-        metric=arguments.metric,
-    )
-    if arguments.output:
-        print(write_scheduler_trace(arguments.output, trace))
-    else:
-        print(trace.to_json(indent=2))
-    return 0
-
-
-def _replay(arguments: argparse.Namespace) -> int:
-    from .scheduler import replay_trace
-    from .simulation import load_scheduler_trace
-
-    trace = load_scheduler_trace(arguments.trace)
-    decisions = replay_trace(trace, verify=True)
-    result = {
-        "verified": True,
-        "events": len(decisions),
-        "final_decision": decisions[-1].to_dict() if decisions else None,
-    }
-    print(json.dumps(result, indent=2, sort_keys=True))
+        print(f"Host:           {p['platform']} ({p['machine']})")
+        print(f"Python / NumPy: {p['python']} / {report['numpy']}")
+        print(f"CUDA visible:   {p['cuda_available']}")
+        print(f"io_uring:       {p['io_uring_available']}")
+        print(f"Shared lib:     {report['native_shared_lib'] or 'NOT FOUND (libharpq_sym_gemv.so)'}")
+        print(f"CUDA engines:   {engines_found}/{len(_NATIVE_ENGINES)} ready")
+        for name, path in engines.items():
+            print(f"  - {name:<24} {path or 'not built'}")
     return 0
 
 
@@ -469,22 +313,14 @@ def _pack(arguments: argparse.Namespace) -> int:
         )
         return 2
 
-    repo_root = Path(__file__).resolve().parents[2]
-    script_map = {
-        "HQMOE001": repo_root / "scripts" / "pack_qwen3_moe_gguf_to_hqsp.py",
-        "HQGOE001": repo_root / "scripts" / "pack_gptoss_moe_gguf_to_hqsp.py",
-        "HQGLM001": repo_root / "scripts" / "pack_glm5_moe_gguf_to_hqsp.py",
-        "HQDN0001": repo_root / "scripts" / "pack_dense_llama_gguf_to_hqsp.py",
-        "HQDN0002": repo_root / "scripts" / "pack_dense_neuron_hqdn2.py",
-    }
-    packer_script = script_map[target_fmt]
+    packer_module = PACKER_MODULES[target_fmt]
 
     plan_report = {
         "action": "pack_plan" if arguments.dry_run else "pack",
         "gguf": hdr.to_dict(),
         "target_format": target_fmt,
         "output_dir": str(out_dir),
-        "packer_script": str(packer_script),
+        "packer_module": packer_module,
         "estimated_pack_gb": round(est_pack_gb, 2),
         "free_disk_gb": round(host.free_disk_gb, 2),
     }
@@ -492,23 +328,19 @@ def _pack(arguments: argparse.Namespace) -> int:
         print(json.dumps(plan_report, indent=2, sort_keys=True))
         return 0
 
-    if not packer_script.is_file():
-        print(json.dumps({"error": f"Packer script not found: {packer_script}"}), file=sys.stderr)
-        return 2
-
+    repo_root = Path(__file__).resolve().parents[2]
     libggml = Path(arguments.libggml) if arguments.libggml else _find_optional_artifact(
         [
+            Path.cwd() / "build/llama.cpp/build/bin/libggml-base.so",
             repo_root / "build/llama.cpp/build/bin/libggml-base.so",
             Path("/work/llama.cpp/build/bin/libggml-base.so"),
             Path("/usr/local/lib/libggml-base.so"),
         ]
     )
-    so_path = Path(arguments.so_path) if arguments.so_path else _find_optional_artifact(
-        [
-            repo_root / "build/native-cuda/native/cuda/libharpq_sym_gemv.so",
-            repo_root / "build/cuda/native/cuda/libharpq_sym_gemv.so",
-            Path("/tmp/harpq-build/native/cuda/libharpq_sym_gemv.so"),
-        ]
+    so_path = (
+        Path(arguments.so_path)
+        if arguments.so_path
+        else find_native_library("libharpq_sym_gemv.so", native_build=arguments.native_build)
     )
     need_libggml = target_fmt != "HQGOE001"
     if (need_libggml and libggml is None) or so_path is None:
@@ -531,7 +363,8 @@ def _pack(arguments: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = [
         sys.executable,
-        str(packer_script),
+        "-m",
+        packer_module,
         "--gguf",
         str(gguf_path),
         "--so-path",
@@ -555,6 +388,28 @@ def _pack(arguments: argparse.Namespace) -> int:
     else:
         print(f"HARP-Q pack ready: {out_dir} ({target_fmt}, tokenizer saved -> {tok_path.name})")
     return 0
+
+
+def _pack_mtp(arguments: argparse.Namespace) -> int:
+    so_path = (
+        Path(arguments.so_path)
+        if arguments.so_path
+        else find_native_library("libharpq_sym_gemv.so", native_build=arguments.native_build)
+    )
+    cmd = [
+        sys.executable,
+        "-m",
+        PACKER_MODULES["HQMTP001"],
+        "--gguf-dir",
+        str(arguments.gguf_dir),
+        "--pack-dir",
+        str(arguments.pack_dir),
+    ]
+    if so_path is not None:
+        cmd.extend(["--so-path", str(so_path)])
+    if arguments.libggml:
+        cmd.extend(["--libggml", str(arguments.libggml)])
+    return int(subprocess.call(cmd))
 
 
 def _model_inspect(arguments: argparse.Namespace) -> int:
@@ -835,114 +690,19 @@ def _serve_model(arguments: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="harpq",
-        description="HARP-Q deterministic CPU reference tools",
+        description="HARP-Q: progressive quantization & small-PC LLM runtime (7B-744B)",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    doctor = subparsers.add_parser("doctor", help="show host capabilities")
+    doctor = subparsers.add_parser("doctor", help="check host capabilities and compiled native CUDA engines")
     doctor.add_argument("--json", action="store_true", help="emit machine-readable output")
-    doctor.add_argument("--native-build", type=Path, help="inspect an explicit Release CUDA build without running it")
+    doctor.add_argument("--native-build", type=Path, help="explicit directory containing compiled native binaries")
     doctor.set_defaults(handler=_doctor)
 
-    profile = subparsers.add_parser("profile-host", help="capture a handoff hardware profile")
-    profile.add_argument("--output", help="write JSON to this path")
-    profile.add_argument(
-        "--active",
-        action="store_true",
-        help="run bounded RAM, fio/O_DIRECT, and CUDA sample probes (Linux only)",
-    )
-    profile.add_argument(
-        "--scratch",
-        help="existing filesystem directory for the temporary 256 MiB fio probe",
-    )
-    profile.set_defaults(handler=_profile)
-
-    demo = subparsers.add_parser("demo", help="run a small progressive-prefix correctness demo")
-    demo.add_argument("--output", default="artifacts/demo", help="artifact directory")
-    demo.add_argument("--seed", type=int, default=7)
-    demo.set_defaults(handler=_demo)
-
-    quantize = subparsers.add_parser(
-        "quantize",
-        help="quantize one .npy linear weight matrix and write a HARP-Q container",
-    )
-    quantize.add_argument("--weights", required=True, help="2-D .npy weight matrix")
-    quantize.add_argument("--activations", required=True, help="calibration .npy array")
-    quantize.add_argument("--output", required=True, help="new container directory")
-    quantize.add_argument("--matrix-id", default="linear.weight")
-    quantize.add_argument("--tile-rows", type=int, default=128)
-    quantize.add_argument("--tile-columns", type=int, default=128)
-    quantize.add_argument("--group-size", type=int, default=128)
-    quantize.add_argument("--stages", type=int, default=4)
-    quantize.add_argument("--output-kl", action="store_true")
-    quantize.add_argument("--report", help="optional JSON report path")
-    quantize.set_defaults(handler=_quantize)
-
-    inspect = subparsers.add_parser("inspect", help="inspect and verify a HARP-Q container")
-    inspect.add_argument("container")
-    inspect.add_argument("--skip-sha256", action="store_true")
-    inspect.add_argument("--verify-payloads", action="store_true")
-    inspect.set_defaults(handler=_inspect)
-
-    simulate = subparsers.add_parser(
-        "simulate",
-        help="run cache/deadline scheduling against a calibrated container",
-    )
-    simulate.add_argument("container")
-    simulate.add_argument("--capacity-bytes", type=int, required=True)
-    simulate.add_argument("--tokens", type=int, default=8)
-    simulate.add_argument("--deadline-us", type=float, default=5000.0)
-    simulate.add_argument("--bandwidth-bytes-per-us", type=float, default=7000.0)
-    simulate.add_argument("--fixed-read-latency-us", type=float, default=0.0)
-    simulate.add_argument("--min-residency-tokens", type=int, default=8)
-    simulate.add_argument("--hysteresis", type=float, default=0.15)
-    simulate.add_argument("--metric", default="activation_mse")
-    simulate.add_argument("--output", help="write the deterministic trace JSON")
-    simulate.set_defaults(handler=_simulate)
-
-    replay = subparsers.add_parser("replay", help="verify a deterministic scheduler trace")
-    replay.add_argument("trace")
-    replay.set_defaults(handler=_replay)
-
-    sym_pack = subparsers.add_parser(
-        "sym-pack",
-        help="quantize one or more .npy weight matrices into an HQSP0001 aligned progressive pack",
-    )
-    sym_pack.add_argument("--weights", required=True, help="2-D .npy weight matrix file")
-    sym_pack.add_argument("--matrix-id", default="linear.weight", help="logical tensor name")
-    sym_pack.add_argument("--output", required=True, help="output HQSP0001 pack directory")
-    sym_pack.add_argument("--mode", choices=("nested", "clipped_nested", "adaptive"), default="nested")
-    sym_pack.add_argument("--no-rotate", action="store_true", help="disable RHT-128 input rotation")
-    sym_pack.add_argument("--seed", type=int, default=_DEFAULT_RHT_SEED)
-    sym_pack.add_argument("--stages", type=int, default=4, choices=(1, 2, 3, 4))
-    sym_pack.set_defaults(handler=_sym_pack)
-
-    sym_inspect = subparsers.add_parser(
-        "sym-inspect",
-        help="inspect an HQSP0001 symmetric progressive pack and report stage footprints",
-    )
-    sym_inspect.add_argument("pack_dir")
-    sym_inspect.set_defaults(handler=_sym_inspect)
-
-    sym_verify = subparsers.add_parser(
-        "sym-verify",
-        help="verify index SHA-256, 4096B alignment, CRC32C, and parent bindings in an HQSP0001 pack",
-    )
-    sym_verify.add_argument("pack_dir")
-    sym_verify.add_argument("--prefix", type=int, default=4, choices=(1, 2, 3, 4))
-    sym_verify.add_argument("--odirect", action="store_true", help="use Linux O_DIRECT aligned preadv")
-    sym_verify.add_argument(
-        "--resilient",
-        action="store_true",
-        help="fall back cleanly when optional residual stages are absent or corrupt",
-    )
-    sym_verify.set_defaults(handler=_sym_verify)
-
-    # --- Unified Small-PC Product Workflow (S7) ---
     pack_cmd = subparsers.add_parser(
         "pack",
-        help="pack a GGUF model into a 4096B-aligned HARP-Q small-PC streaming pack + portable tokenizer",
+        help="pack a GGUF model into a 4096B-aligned HARP-Q streaming pack + portable tokenizer",
     )
     pack_cmd.add_argument("gguf", help="path to source .gguf model file")
     pack_cmd.add_argument("--output", "-o", required=True, help="output HARP-Q pack directory")
@@ -950,6 +710,7 @@ def build_parser() -> argparse.ArgumentParser:
     pack_cmd.add_argument("--reuse-emb-from", type=Path, help="optional existing pack dir to reuse embeddings (HQDN0002)")
     pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GPU packing")
     pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for GPU packing")
+    pack_cmd.add_argument("--native-build", type=Path, help="directory containing libharpq_sym_gemv.so")
     pack_cmd.add_argument(
         "--export-tokenizer-only",
         action="store_true",
@@ -959,14 +720,26 @@ def build_parser() -> argparse.ArgumentParser:
     pack_cmd.add_argument("--json", action="store_true", help="emit JSON output")
     pack_cmd.set_defaults(handler=_pack)
 
+    pack_mtp = subparsers.add_parser(
+        "pack-mtp",
+        help="pack optional GLM-5.3 blk.78 native MTP speculative sidecar (HQMTP001) into an existing HQGLM001 pack",
+    )
+    pack_mtp.add_argument("--gguf-dir", type=Path, required=True, help="directory containing GLM-5.3 GGUF shards")
+    pack_mtp.add_argument("--pack-dir", type=Path, required=True, help="existing HQGLM001 pack directory")
+    pack_mtp.add_argument("--libggml", type=Path, help="path to libggml-base.so")
+    pack_mtp.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so")
+    pack_mtp.add_argument("--native-build", type=Path, help="directory containing libharpq_sym_gemv.so")
+    pack_mtp.set_defaults(handler=_pack_mtp)
+
     minspect = subparsers.add_parser(
-        "model-inspect",
-        help="inspect a HARP-Q streaming model pack (HQMOE001/HQDN0001/HQDN0002) and preview VRAM/RAM plan",
+        "inspect",
+        aliases=["model-inspect"],
+        help="inspect a HARP-Q model pack and preview its VRAM/RAM/SSD execution plan",
     )
     minspect.add_argument("pack_dir", help="HARP-Q model pack directory")
     minspect.add_argument("--vram", default="auto", help="VRAM budget (e.g. 4G, 8G, 12G, 16G, auto)")
     minspect.add_argument("--max-seq", type=int, default=2048, help="context length for KV cache budget")
-    minspect.add_argument("--mode", default="auto", help="engine mode override (e.g. resident_p2, prog_p1_hot_p2, paged_p2)")
+    minspect.add_argument("--mode", default="auto", help="engine mode override (e.g. resident_p2, prog_p1_hot_p2, paged_prog_p1_p2)")
     minspect.add_argument("--prefix", type=int, choices=(1, 2), default=None, help="dense prefix override (1 or 2)")
     minspect.add_argument("--spec-mode", choices=("none", "lookup"), default="none")
     minspect.add_argument("--active-frac", type=float, default=0.4, help="HQDN0002 active neuron fraction")
@@ -975,8 +748,9 @@ def build_parser() -> argparse.ArgumentParser:
     minspect.set_defaults(handler=_model_inspect)
 
     mverify = subparsers.add_parser(
-        "model-verify",
-        help="verify magic headers, 4096B sector alignment, and CRC32C integrity of a HARP-Q model pack",
+        "verify",
+        aliases=["model-verify"],
+        help="verify magic headers, 4096B sector alignment, and SSE4.2 CRC32C integrity of a HARP-Q pack",
     )
     mverify.add_argument("pack_dir", help="HARP-Q model pack directory")
     mverify.add_argument("--deep", action="store_true", help="exhaustively verify every packet and neuron on disk")
@@ -998,12 +772,12 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--max-gap", type=int, default=1, help="HQDN0002 io_uring coalescing gap")
         p.add_argument("--gguf", type=Path, help="optional GGUF path to extract tokenizer if missing from pack")
         p.add_argument("--native-build", type=Path, help="directory containing compiled HARP-Q CUDA binaries")
-        p.add_argument("--draft-pack", type=Path, default=None, help="optional small resident HQDN0001 draft pack for 100%% lossless open-ended speculative decoding")
+        p.add_argument("--draft-pack", type=Path, default=None, help="optional small resident HQDN0001 draft pack for lossless speculative decoding")
         p.add_argument("--draft-k", type=int, default=8, help="tokens drafted per target verification pass (with --draft-pack)")
         p.add_argument("--draft-vram", default="auto", help="VRAM budget for draft pack (e.g. 2G, 5G, auto)")
         p.add_argument("--draft-prefix", type=int, choices=(1, 2), default=None, help="draft precision prefix override (1=2-bit, 2=4-bit)")
 
-    run_cmd = subparsers.add_parser("run", help="run a single prompt against a HARP-Q small-PC model pack")
+    run_cmd = subparsers.add_parser("run", help="run a single prompt against a HARP-Q model pack")
     _add_runtime_args(run_cmd)
     run_cmd.add_argument("--prompt", "-p", required=True, help="input prompt text")
     run_cmd.add_argument("--max-tokens", "-n", type=int, default=128, help="maximum generated tokens")
@@ -1026,6 +800,30 @@ def build_parser() -> argparse.ArgumentParser:
     serve_cmd.add_argument("--host", default="127.0.0.1", help="bind host address")
     serve_cmd.add_argument("--port", type=int, default=8080, help="bind TCP port")
     serve_cmd.set_defaults(handler=_serve_model)
+
+    sym_pack = subparsers.add_parser(
+        "sym-pack",
+        help="quantize a 2-D .npy weight matrix into an HQSP0001 aligned progressive pack",
+    )
+    sym_pack.add_argument("--weights", required=True, help="2-D .npy weight matrix file")
+    sym_pack.add_argument("--matrix-id", default="linear.weight", help="logical tensor name")
+    sym_pack.add_argument("--output", required=True, help="output HQSP0001 pack directory")
+    sym_pack.add_argument("--mode", choices=("nested", "clipped_nested", "adaptive"), default="nested")
+    sym_pack.add_argument("--no-rotate", action="store_true", help="disable RHT-128 input rotation")
+    sym_pack.add_argument("--seed", type=int, default=_DEFAULT_RHT_SEED)
+    sym_pack.add_argument("--stages", type=int, default=4, choices=(1, 2, 3, 4))
+    sym_pack.set_defaults(handler=_sym_pack)
+
+    sym_inspect = subparsers.add_parser("sym-inspect", help="inspect an HQSP0001 matrix pack")
+    sym_inspect.add_argument("pack_dir")
+    sym_inspect.set_defaults(handler=_sym_inspect)
+
+    sym_verify = subparsers.add_parser("sym-verify", help="verify integrity of an HQSP0001 matrix pack")
+    sym_verify.add_argument("pack_dir")
+    sym_verify.add_argument("--prefix", type=int, default=4, choices=(1, 2, 3, 4))
+    sym_verify.add_argument("--odirect", action="store_true", help="use Linux O_DIRECT aligned preadv")
+    sym_verify.add_argument("--resilient", action="store_true", help="fall back cleanly if optional residuals fail")
+    sym_verify.set_defaults(handler=_sym_verify)
 
     return parser
 

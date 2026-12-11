@@ -647,20 +647,22 @@ class ProductCliAndServerTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(buf.getvalue())["target_format"], "HQDN0001")
 
-            # `harpq model-inspect --json` and `harpq model-verify --deep --json`
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc = cli.main(["model-inspect", str(pack_dir), "--vram", "4G", "--json"])
-            self.assertEqual(rc, 0)
-            insp = json.loads(buf.getvalue())
-            self.assertEqual(insp["pack"]["format"], "HQDN0001")
-            self.assertTrue(insp["pack"]["has_tokenizer"])
+            # `harpq inspect` / `model-inspect` and `harpq verify` / `model-verify`
+            for cmd_name in ("inspect", "model-inspect"):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main([cmd_name, str(pack_dir), "--vram", "4G", "--json"])
+                self.assertEqual(rc, 0)
+                insp = json.loads(buf.getvalue())
+                self.assertEqual(insp["pack"]["format"], "HQDN0001")
+                self.assertTrue(insp["pack"]["has_tokenizer"])
 
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc = cli.main(["model-verify", str(pack_dir), "--deep", "--json"])
-            self.assertEqual(rc, 0)
-            self.assertTrue(json.loads(buf.getvalue())["verified"])
+            for cmd_name in ("verify", "model-verify"):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main([cmd_name, str(pack_dir), "--deep", "--json"])
+                self.assertEqual(rc, 0)
+                self.assertTrue(json.loads(buf.getvalue())["verified"])
 
             # Create stub native binary emitting Turkish UTF-8 text + EOS stop token
             expected_reply = "Hello world! İstanbul güzel."
@@ -668,6 +670,16 @@ class ProductCliAndServerTests(unittest.TestCase):
             bin_dir = root / "native_bin"
             bin_dir.mkdir()
             _write_stub_worker(bin_dir / "harpq_run_dense_stream", emit_ids)
+
+            # High-level Python SDK (`HarpqModel`) sync + streaming
+            from harpq import HarpqModel
+
+            with HarpqModel(pack_dir, vram="4G", native_build=bin_dir) as model:
+                sdk_res = model.chat("Merhaba", max_tokens=64)
+                self.assertEqual(sdk_res.text, expected_reply)
+                streamed = "".join(model.stream_chat("Merhaba", max_tokens=64))
+                self.assertEqual(streamed, expected_reply)
+                self.assertGreaterEqual(model.telemetry()["total_requests"], 2)
 
             # 1. `harpq run --chat --json` end-to-end
             buf = io.StringIO()
