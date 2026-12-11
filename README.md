@@ -10,7 +10,7 @@ HARP-Q (*Hierarchy-Aware Residual Progressive Quantization*) stores model weight
 
 - **Zero Host-RAM Weight Mirror:** Stream `DeepSeek-R1-70B` (`141 GB` BF16) in `3.8 GB` VRAM + `0.53 GB` RAM, `gpt-oss:120b` (`234 GB` BF16) in `4.2–12.4 GB` VRAM + `0.24 GB` RAM, and **`GLM-5.3` (`744B`, `1,488 GB` BF16)** in **`15.7 GB` VRAM + `0.27 GB` RAM**.
 - **Single-Pack Progressive Precision (`2+2+2+2`):** Base 2-bit stage (`p1`) is always executable; residual stages (`p2`–`p4`) refine quality in place and fall back safely on corrupt or missing optional packets without crashing.
-- **Ada `sm_89` Pipelined Tensor Core Engines:** Custom `cp.async` + `mma.f16→fp32` prefill (`182.9 TFLOP/s`), warp-split zero-spill `Gate+Up+SiLU`, in-register FlashAttention-2, Split-K FlashGQA, and resident/paged MoE + absorbed-MLA runtimes.
+- **Ada `sm_89` Pipelined Tensor Core Engines:** Custom 2-stage `cp.async` FP16 & INT8 (`mma.m16n8k32.s8`) + fused `RHT-128→Q8_128` prefill (**`285.1 TFLOP/s`** warp-split zero-spill `Gate+Up+SiLU`, `244.7 TFLOP/s` GEMM), in-register FlashAttention-2 (`1.13 ms`), Split-K FlashGQA, and resident/paged MoE + absorbed-MLA runtimes.
 - **Zero-Dependency Runtime & OpenAI Server:** `harpq run`, `harpq chat`, `harpq serve`, GGUF BPE/SentencePiece tokenization, and SSE streaming run on bare Python 3.11+ stdlib (no PyTorch, no `transformers`, no FastAPI needed at runtime).
 - **100% Lossless Speculative Decoding:** Pair a small resident draft pack (`--draft-pack`) with a large streamed dense model, or attach GLM-5.3's native `blk.78` MTP sidecar (`HQMTP001`).
 
@@ -20,8 +20,8 @@ HARP-Q (*Hierarchy-Aware Residual Progressive Quantization*) stores model weight
 
 | Model | Params (BF16) | Pack Format | VRAM + Host RAM | Verified Performance |
 |---|---:|---|---:|---|
-| **Mistral-7B** (`d=16..2048` decode) | `7.24B` (`14.5 GB`) | `HQSP0001` | `4.4 GB` + `0.44 GB` | **`194.0 tok/s`** (`q4tier`, `+18.9%` vs `llama.cpp Q4_K_M`) |
-| **Mistral-7B** (`pp=512` prefill) | `7.24B` (`14.5 GB`) | `HQSP0001` | `4.4 GB` + `0.44 GB` | **`10,459–11,567 tok/s`** (`84%–93%` of `llama.cpp FA1`) |
+| **Mistral-7B** (`d=16..2048` decode) | `7.24B` (`14.5 GB`) | `HQSP0001` | `4.4 GB` + `0.44 GB` | **`194.5 tok/s`** (`q4tier`, `+18.4%` vs `llama.cpp Q4_K_M`) |
+| **Mistral-7B** (`pp=512` prefill, ABBA) | `7.24B` (`14.5 GB`) | `HQSP0001` | `4.4 GB` + `0.44 GB` | **`13,868–17,362 tok/s`** (**`+10% to +38%`** vs `llama.cpp FA1`, `≤ 0.026%` PPL Δ) |
 | **Qwen3-Coder-30B-A3B** (MoE) | `30.5B` (`61.1 GB`) | `HQMOE001` | `11.9 GB` + `0.20 GB` | **`142.9 tok/s`** (`prog_p1_hot_p2`, `3.71×` vs Colibri `12G`) |
 | **DeepSeek-R1-70B** (Dense) | `70.6B` (`141 GB`) | `HQDN0001` | `3.8 GB` + `0.53 GB` | `0.16 tok/s` (`4G` standalone) · **`1.27 tok/s`** (`--draft-pack 8B`) |
 | **OpenAI gpt-oss:120b** (MoE) | `116.8B` (`234 GB`) | `HQGOE001` | `4.2–19.6 GB` + `0.24 GB` | **`3.59–10.81 tok/s`** (`paged_prog`) · **`33.36 tok/s`** (`p1`) |

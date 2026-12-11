@@ -13,7 +13,7 @@ Every HARP-Q pack format obeys four strict invariants:
 
 | Format Magic | Target Models | Native CUDA Engine | Key Design |
 |---|---|---|---|
-| **`HQSP0001` / `HQSP0002`** | Standalone progressive linear/dense models (`Mistral-7B`, `Qwen2.5`, `Qwen3`) | `harpq_run` | 4-stage progressive (`g=128` `RHT-128` or `g=32/64` `RHT-32/64`), Ada `sm_89` pipelined `cp.async` MMA prefill & FlashAttention-2, live mid-generation tier switching (`p1`–`p4`). |
+| **`HQSP0001` / `HQSP0002`** | Standalone progressive linear/dense models (`Mistral-7B`, `Qwen2.5`, `Qwen3`) | `harpq_run` | 4-stage progressive (`g=128` `RHT-128` or `g=32/64` `RHT-32/64`), Ada `sm_89` pipelined `cp.async` INT8 (`Q8_128`) & FP16 MMA prefill (`+10%–+38%` vs `llama.cpp`), in-register FlashAttention-2, live mid-generation tier switching (`p1`–`p4`). |
 | **`HQDN0001`** | Dense Transformers (`Llama-3`, `Mistral`, `DeepSeek-R1-70B`) | `harpq_run_dense_stream` | Double-buffered `O_DIRECT` layer streaming with concurrent `s0+s1` fetch + parallel GF(2) CRC32C, zero-byte RMSNorm outlier folding, and `DRAFT`/`VERIFY` primitives for lossless speculative decoding. |
 | **`HQDN0002`** | Dense Transformers (`hidden % 4096 == 0`) | `harpq_run_dense_neuron` | Exact `8,192 B` (`2×4096 B`) per-neuron packets fetched dynamically via raw Linux `io_uring` (`QD=128`, gap-coalesced) after `gate_p2` Top-K neuron selection. |
 | **`HQMOE001`** | Standard Sparse MoE (`Qwen3-MoE`, `Mixtral`) | `harpq_run_moe` | Resident shared trunk + VRAM L1 expert cache with progressive `prog_p1_hot_p2` / `paged_p2` / `paged_p1` tiers and demand-read `token_embd_f16.bin`. |
