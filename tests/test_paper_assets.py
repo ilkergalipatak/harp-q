@@ -36,7 +36,7 @@ class TestPaperAssets(unittest.TestCase):
                 text=True,
             )
             summary = json.loads(res.stdout)
-            self.assertEqual(summary["sealed_ledgers_verified"], 7)
+            self.assertEqual(summary["sealed_ledgers_verified"], 8)
             expected_stems = [
                 "fig1_small_pc_memory_pareto",
                 "fig2_deepseek70b_ssd_wall",

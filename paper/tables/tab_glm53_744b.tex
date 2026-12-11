@@ -1,24 +1,28 @@
 \begin{table*}[t]
 \centering
-\caption{Live 744\,B \texttt{GLM-5.3} (19,200 routed experts + 576-dim absorbed MLA, 1,488\,GB BF16 / 365.3\,GB GGUF) executed on an exclusive 0\,MiB RTX~4090 inside strictly $<$16\,GB and 24\,GB VRAM with \textbf{0.269--0.270\,GB Host Peak RSS} (5,530$\times$ smaller than BF16, zero Host-RAM weight mirror). Progressive split-pool routing (\texttt{paged\_prog\_p1\_p2}, Top-4 \texttt{p2} + tail \texttt{p1}) strictly dominates uniform \texttt{paged\_p2} across all tiers (G74).}
+\caption{Live 744\,B \texttt{GLM-5.3} (19,200 experts + 576-dim absorbed MLA + native \texttt{blk.78} MTP, 1,488\,GB BF16 / 365.3\,GB GGUF) executed with zero Host-RAM weight mirroring (0.267--0.555\,GB Host RSS). Gates~G74--G75: progressive split-pool routing dominates uniform \texttt{paged\_p2} at $<$16/24\,GB, batched prefill cuts TTFT up to 2.80$\times$, and 4$\times$RTX~4090 Full Layer-Pipeline + native \texttt{blk.78} MTP reaches 1.790\,tok/s (72.2\% code accept on \texttt{p2}, 35/35 bit-exact).}
 \label{tab:glm53}
 \small
-\setlength{\tabcolsep}{4.3pt}
+\setlength{\tabcolsep}{3.9pt}
 \begin{tabular}{llrrrrrrr}
 \toprule
-\textbf{GPU Tier (Pool)} & \textbf{Mode} & \textbf{VRAM} & \textbf{Host RSS} & \textbf{Slots ($s_0/s_1$)} & \textbf{Steady tok/s} & \textbf{p99 (ms)} & \textbf{SSD GB/tok} & \textbf{BOS PPL (64t)} \\
+\textbf{Tier / Config} & \textbf{Mode (MTP)} & \textbf{VRAM (+Peer)} & \textbf{Host RSS} & \textbf{TTFT (40t)} & \textbf{Steady tok/s} & \textbf{p50 (ms)} & \textbf{SSD GB/tok} & \textbf{L1 Hit / PPL} \\
 \midrule
-$<$16\,GB (3.25\,GB) & \texttt{paged\_p2} (4.13\,bpw) & \textbf{15.50\,GB} & \textbf{0.269\,GB} & 179 / 0 & 0.469 & 2239.5 & 10.522 & 121.79 \\
-$<$16\,GB (3.25\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & \textbf{15.49\,GB} & \textbf{0.270\,GB} & 215 / 140 & \textbf{0.627} (+34\%) & 1800.4 & \textbf{7.636} (-27\%) & \textbf{108.14} \\
-$<$16\,GB (3.25\,GB) & \texttt{paged\_p1} (2.13\,bpw) & 15.50\,GB & 0.270\,GB & 348 / 0 & 0.883 (1.88$\times$) & 1327.0 & 5.127 (-51\%) & 186.31 \\
+1-GPU $<$16\,GB (G74/75A) & \texttt{paged\_p2} (4.13\,bpw) & \textbf{15.50\,GB} & \textbf{0.269\,GB} & 88.7 $\rightarrow$ \textbf{31.7\,s} & 0.469 & 2201 & 10.52 & 4.3\% / 121.79 \\
+1-GPU $<$16\,GB (G74/75A) & \textbf{\texttt{paged\_prog\_p1\_p2}} & \textbf{15.49\,GB} & \textbf{0.270\,GB} & 66.9 $\rightarrow$ \textbf{26.5\,s} & \textbf{0.627} (+34\%) & 1665 & \textbf{7.64} (-27\%) & 5.7\% / \textbf{108.14} \\
+1-GPU $<$16\,GB (G74/75A) & \texttt{paged\_p1} (2.13\,bpw) & 15.50\,GB & 0.270\,GB & 43.6 $\rightarrow$ \textbf{18.6\,s} & 0.883 (1.88$\times$) & 1126 & 5.13 (-51\%) & 16.2\% / 186.31 \\
 \midrule
-16\,GB (4.00\,GB) & \texttt{paged\_p2} & 16.24\,GB & 0.270\,GB & 220 / 0 & 0.484 & 2208.3 & 10.272 & 121.79 \\
-16\,GB (4.00\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 16.24\,GB & 0.269\,GB & 265 / 172 & \textbf{0.647} (+34\%) & 1719.9 & \textbf{7.369} (-28\%) & \textbf{108.14} \\
-16\,GB (4.00\,GB) & \texttt{paged\_p1} & 16.25\,GB & 0.269\,GB & 428 / 0 & 0.917 (1.90$\times$) & 1240.0 & 4.952 (-52\%) & 186.31 \\
+1-GPU 24\,GB (G74) & \texttt{paged\_p2} & 23.24\,GB & 0.269\,GB & 75.5\,s & 0.580 & 1711 & 8.34 & 21.0\% / 121.79 \\
+1-GPU 24\,GB (G74) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 23.24\,GB & 0.270\,GB & 56.1\,s & \textbf{0.782} (+35\%) & 1270 & \textbf{5.92} (-29\%) & 24.4\% / \textbf{108.14} \\
+1-GPU 24\,GB (G74) & \texttt{paged\_p1} & 23.24\,GB & 0.269\,GB & 36.2\,s & 1.143 (1.97$\times$) & 875 & 3.82 (-54\%) & 36.6\% / 186.31 \\
 \midrule
-24\,GB (11.0\,GB) & \texttt{paged\_p2} & 23.24\,GB & 0.269\,GB & 606 / 0 & 0.580 & 1931.8 & 8.340 & 121.79 \\
-24\,GB (11.0\,GB) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 23.24\,GB & 0.270\,GB & 730 / 475 & \textbf{0.782} (+35\%) & 1434.0 & \textbf{5.924} (-29\%) & \textbf{108.14} \\
-24\,GB (11.0\,GB) & \texttt{paged\_p1} & 23.24\,GB & 0.269\,GB & 1,177 / 0 & \textbf{1.143} (1.97$\times$) & 1012.9 & \textbf{3.816} (-54\%) & 186.31 \\
+4-GPU Pipe (G75-C) & \texttt{paged\_p2} (Prose) & 22.10 (+61.84) & 0.519\,GB & 33.5\,s & \textbf{0.728} & 1376 & 3.67 & 68.6\% (19/19 eq) \\
+4-GPU Pipe (G75-C) & \textbf{\texttt{paged\_prog\_p1\_p2}} & 22.10 (+61.84) & 0.519\,GB & 27.7\,s & \textbf{0.918} & 1160 & 2.36 & 69.5\% \\
+4-GPU Pipe (G75-C) & \texttt{paged\_p1} (Prose / Code) & 22.10 (+61.87) & 0.518\,GB & 19.4\,s & 1.566 / 1.595 & 618 & \textbf{0.95} & \textbf{84.2\%} \\
+\midrule
+4-GPU + \texttt{blk.78} (G75-B) & \texttt{p2} Code (\texttt{k=1}, 72.2\%) & 21.30 (+62.18) & 0.555\,GB & 33.6\,s & 0.609 & \textbf{1503} & 4.63 & 1.68\,t/p (\textbf{35/35 eq}) \\
+4-GPU + \texttt{blk.78} (G75-B) & \textbf{\texttt{p1} Prose (\texttt{k=1}, 40.9\%)} & 21.31 (+62.20) & 0.555\,GB & 19.6\,s & \textbf{1.768 (+12.9\%)} & \textbf{542} & 1.26 & 82.1\% (1.39\,t/p) \\
+4-GPU + \texttt{blk.78} (G75-B) & \textbf{\texttt{p1} Code (\texttt{k=1}, 55.0\%)} & 21.31 (+62.20) & 0.555\,GB & 20.0\,s & \textbf{1.790 (+12.2\%)} & \textbf{512} & 1.29 & 80.4\% (1.52\,t/p) \\
 \bottomrule
 \end{tabular}
 \end{table*}

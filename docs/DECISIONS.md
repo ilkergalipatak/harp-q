@@ -1200,6 +1200,43 @@ To extend HARP-Q's zero-Host-RAM-mirror progressive execution to sub-trillion ab
   `"Türkiye'nin başkenti Ankara'dır."`). See [G74 Result](G74_GLM53_744B_SMALL_PC_MOE_RESULT.md)
   and [G74 SHA-256 Ledger](evidence/g74_glm53_744b_small_pc_moe.sha256).
 
+## D-065 — `G75` GLM-5.3 (744B) Batched MoE Prefill, Native `blk.78` MTP Sidecar (`HQMTP001`), and 4× RTX 4090 Full Layer-Pipeline
+
+Status: accepted and sealed on exclusive 4× RTX 4090 (`G75`, 2026-12-11).
+
+- **Additive `HQMTP001` v1 MTP Sidecar (`scripts/pack_glm5_mtp_sidecar.py`):**
+  Packs Shard 9's native `blk.78.*` NextN Multi-Token Prediction layer into 4096B-aligned,
+  CRC32C-verified sidecar files (`mtp_trunk.bin` `175.25 MB`, 132-byte `MtpHeader`, 19 sections;
+  `mtp_experts_s0.bin` `2.57 GB`; `mtp_experts_s1.bin` `2.42 GB`; `mtp_manifest.json`) inside an
+  existing `HQGLM001` pack directory in `27.0 s` on RTX 4090 without modifying the `385.94 GB` base
+  pack. Uses exact 64-byte `ExpertPktHeader` (`<4sIIIIII`) matching `HQGLM001`. Base `HQGLM001`
+  remains fully executable without `HQMTP001`.
+- **Layer-by-Layer Batched MoE Prefill & Verification (`step_batch`, `--batch-prefill`):**
+  Groups all `B × top_k` routed pairs per MoE layer by unique `expert_id` and streams each unique
+  expert from NVMe once per chunk via race-free multi-token CUDA kernels
+  (`MoeSingleExpertMultiTokGateUpSiluG128Kernel`, `MoeSingleExpertMultiTokDownAddResidualF32Kernel`).
+  On strict `<16 GB` VRAM (`15.75–15.77 GB` VRAM, `0.267 GB` Host RSS), cuts 40-token `GLM-5.3`
+  TTFT from `88.71 → 31.72 s` (`2.80×`, `paged_p2`), `66.85 → 26.47 s` (`2.53×`, `paged_prog`), and
+  `43.62 → 18.60 s` (`2.35×`, `paged_p1`).
+- **Full Layer-Pipeline Multi-GPU Sharding (`DevStageCtx`, `--peer-gpus 1,2,3`):**
+  Replaces high-overhead WDDM weight-shuttling (`0.290 tok/s`) and per-layer activation-shipping
+  (`128` switches/tok, `0.409 tok/s`) with contiguous 4-stage pipeline sharding of trunk + MLA +
+  KV + MoE across 4× RTX 4090 (`4` handoffs of `24 KB`/tok, `~72–75 GB` combined L1 expert VRAM,
+  shared pinned staging keeping `Host Peak RSS = 0.518–0.555 GB`, zero Host-RAM weight mirror).
+  Reaches `0.728` (`paged_p2`, `68.6%` L1, `3.67 GB/tok`), `0.918` (`paged_prog`, `69.5%` L1,
+  `2.36 GB/tok`), and `1.566–1.595 tok/s` (`paged_p1`, `84.2%` L1, `0.95 GB/tok`), with `19/19`
+  bit-exact parity against single-GPU `<16 GB` `paged_p2`.
+- **Native `blk.78` Self-Speculative Decoding (`--mtp-k 1`, `eh` order) & SSD-Paged MoE Break-Even Law:**
+  Verified `[enorm(emb), hnorm(h)]` fusion achieves `40.9–55.0%` (`p1`) and `72.2%` (`p2` code,
+  `1.68 tok/pass`, `35/35` bit-exact parity) real top-1 greedy acceptance over `154,880` vocab.
+  On high-L1-hit (`80–84%`) 4× RTX 4090 `paged_p1`, `--mtp-k 1 --mtp-mode resident_p1` yields net
+  lossless speedup on both prose (`1.566 → 1.768 tok/s`, `+12.9%`) and code (`1.595 → 1.790 tok/s`,
+  `+12.2%`, `p50 = 511.7 ms`, `3.82×` vs `<16 GB` `paged_p2`); on low-L1-hit `<16 GB` single GPU
+  (`15.66 GB` VRAM + `0.306 GB` RAM fit verified), unique-expert miss expansion `U(2)/U(1) ≈ 1.78`
+  exceeds `1.5–1.68` tok/pass so `--mtp-k 0` remains default at low L1 hit rates. See
+  [G75 Result](G75_GLM53_744B_MTP_PIPE_RESULT.md) and
+  [G75 SHA-256 Ledger](evidence/g75_glm53_744b_mtp_pipe_speedup.sha256).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).

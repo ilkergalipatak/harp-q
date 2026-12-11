@@ -299,6 +299,30 @@ class Glm5SmallPcTest(unittest.TestCase):
             with self.assertRaises(PreflightError):
                 plan_execution(pdir, vram_budget="16G", mode="prog_p2_hot_p3", host=host, require_binary=False)
 
+    def test_hqmtp001_sidecar_header_and_runtime_contract(self) -> None:
+        """Verify HQMTP001 binary header size (132 B) matches C++ MtpHeader and G75 flags exist."""
+        mtp_hdr_fmt = "<8sIIIIIIIIIIIIIIIIffffIIIIIIIIIII"
+        self.assertEqual(struct.calcsize(mtp_hdr_fmt), 132)
+
+        packer_src = (Path(__file__).resolve().parents[1] / "scripts" / "pack_glm5_mtp_sidecar.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(mtp_hdr_fmt, packer_src)
+        self.assertIn('b"HQMTP001"', packer_src)
+        self.assertIn("n_sections = 19", packer_src)
+        self.assertIn('"<4sIIIIII"', packer_src)
+        self.assertNotIn('"<4sIIIIQI"', packer_src)
+
+        cu_src = (Path(__file__).resolve().parents[1] / "native" / "tools" / "harpq_run_glm5.cu").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("static_assert(sizeof(MtpHeader) == 132", cu_src)
+        self.assertIn("MtpNormCatKernel", cu_src)
+        self.assertIn("MoeSingleExpertMultiTokGateUpSiluG128Kernel", cu_src)
+        self.assertIn("DevStageCtx", cu_src)
+        for flag in ("--batch-prefill", "--peer-gpus", "--mtp-k", "--mtp-mode", "--mtp-pos-shift"):
+            self.assertIn(flag, cu_src)
+
 
 if __name__ == "__main__":
     unittest.main()
