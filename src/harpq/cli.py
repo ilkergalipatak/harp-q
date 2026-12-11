@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -670,17 +671,33 @@ def _serve_model(arguments: argparse.Namespace) -> int:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 2
 
+    preset_ports = {"default": 8080, "vllm": 8000, "ollama": 11434}
+    port = arguments.port if arguments.port is not None else preset_ports.get(arguments.api_preset, 8080)
+    api_key = arguments.api_key or os.environ.get("HARPQ_API_KEY") or None
+
     with session:
         tel = session.telemetry()
-        httpd = create_server(arguments.host, arguments.port, session)
+        httpd = create_server(
+            arguments.host,
+            port,
+            session,
+            served_model_name=arguments.served_model_name,
+            api_key=api_key,
+        )
         actual_host, actual_port = httpd.server_address[:2]
+        base_url = f"http://{actual_host}:{actual_port}"
+        auth_note = "enabled (Bearer / X-API-Key)" if api_key else "disabled (local open)"
         print(
-            f"HARP-Q OpenAI-compatible server listening on http://{actual_host}:{actual_port}\n"
-            f"  Model:     {tel['model_name']} ({tel['format']}, mode={tel['engine_mode']})\n"
-            f"  Memory:    VRAM {tel['gpu_vram_used_gb']:.2f} GB | Host RAM {tel['host_peak_rss_gb']:.3f} GB "
+            f"HARP-Q OpenAI/vLLM + Ollama-compatible server listening on {base_url}\n"
+            f"  Model:       {httpd.model_id} (Ollama tag: {httpd.ollama_model_name()}) | "
+            f"{tel['format']}, mode={tel['engine_mode']}\n"
+            f"  Memory:      VRAM {tel['gpu_vram_used_gb']:.2f} GB | Host RAM {tel['host_peak_rss_gb']:.3f} GB "
             f"(combined {tel['combined_vram_plus_ram_gb']:.2f} GB)\n"
-            f"  Endpoints: GET /health | GET /v1/models | GET /v1/harpq/telemetry | "
-            f"POST /v1/chat/completions | POST /v1/completions",
+            f"  Auth:        {auth_note}\n"
+            f"  OpenAI/vLLM: {base_url}/v1  (GET /health, /version, /metrics, /v1/models | "
+            f"POST /v1/chat/completions, /v1/completions, /tokenize, /detokenize)\n"
+            f"  Ollama API:  {base_url}     (GET /, /api/tags, /api/ps, /api/version | "
+            f"POST /api/chat, /api/generate, /api/show)",
             flush=True,
         )
         try:
@@ -799,11 +816,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve_cmd = subparsers.add_parser(
         "serve",
-        help="start an OpenAI-compatible HTTP/SSE API server backed by a warm HARP-Q CUDA engine",
+        help="start an OpenAI/vLLM + Ollama-compatible HTTP/SSE/NDJSON API server backed by a warm HARP-Q CUDA engine",
     )
     _add_runtime_args(serve_cmd)
     serve_cmd.add_argument("--host", default="127.0.0.1", help="bind host address")
-    serve_cmd.add_argument("--port", type=int, default=8080, help="bind TCP port")
+    serve_cmd.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="bind TCP port (defaults to 8080, or 8000 for --api-preset vllm, 11434 for --api-preset ollama)",
+    )
+    serve_cmd.add_argument(
+        "--api-preset",
+        choices=("default", "vllm", "ollama"),
+        default="default",
+        help="default port preset: default=8080, vllm=8000, ollama=11434 (all endpoints are always active)",
+    )
+    serve_cmd.add_argument(
+        "--served-model-name",
+        default=None,
+        help="custom model ID / Ollama name exposed by the API (same as vLLM --served-model-name)",
+    )
+    serve_cmd.add_argument(
+        "--api-key",
+        default=None,
+        help="optional Bearer / X-API-Key required for /v1/* and /api/* requests (or set HARPQ_API_KEY)",
+    )
     serve_cmd.set_defaults(handler=_serve_model)
 
     sym_pack = subparsers.add_parser(

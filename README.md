@@ -11,7 +11,7 @@ HARP-Q (*Hierarchy-Aware Residual Progressive Quantization*) stores model weight
 - **Zero Host-RAM Weight Mirror:** Stream `DeepSeek-R1-70B` (`141 GB` BF16) in `3.8 GB` VRAM + `0.53 GB` RAM, `gpt-oss:120b` (`234 GB` BF16) in `4.2–12.4 GB` VRAM + `0.24 GB` RAM, and **`GLM-5.3` (`744B`, `1,488 GB` BF16)** in **`15.7 GB` VRAM + `0.27 GB` RAM**.
 - **Single-Pack Progressive Precision (`2+2+2+2`):** Base 2-bit stage (`p1`) is always executable; residual stages (`p2`–`p4`) refine quality in place and fall back safely on corrupt or missing optional packets without crashing.
 - **Ada `sm_89` Pipelined Tensor Core Engines:** Custom 2-stage `cp.async` FP16 & INT8 (`mma.m16n8k32.s8`) + fused `RHT-128→Q8_128` prefill (**`285.1 TFLOP/s`** warp-split zero-spill `Gate+Up+SiLU`, `244.7 TFLOP/s` GEMM), in-register FlashAttention-2 (`1.13 ms`), Split-K FlashGQA, and resident/paged MoE + absorbed-MLA runtimes.
-- **Zero-Dependency Runtime & OpenAI Server:** `harpq run`, `harpq chat`, `harpq serve`, GGUF BPE/SentencePiece tokenization, and SSE streaming run on bare Python 3.11+ stdlib (no PyTorch, no `transformers`, no FastAPI needed at runtime).
+- **Zero-Dependency Runtime & vLLM/OpenAI + Ollama Server:** `harpq run`, `harpq chat`, `harpq serve` (simultaneous OpenAI/vLLM `/v1/*`, `/tokenize`, `/metrics` and Ollama `/api/chat`, `/api/generate`, `/api/tags`, `/api/ps` endpoints), GGUF BPE/SentencePiece tokenization, and SSE/NDJSON streaming run on bare Python 3.11+ stdlib (no PyTorch, no `transformers`, no FastAPI needed at runtime).
 - **100% Lossless Speculative Decoding:** Pair a small resident draft pack (`--draft-pack`) with a large streamed dense model, or attach GLM-5.3's native `blk.78` MTP sidecar (`HQMTP001`).
 
 ---
@@ -97,8 +97,9 @@ harpq run ./my-model.hq --vram 12G --chat -p "Write a concise Python is_prime(n)
 # Persistent warm terminal chat (/stats, /clear, /exit):
 harpq chat ./my-model.hq --vram 12G
 
-# OpenAI-compatible HTTP/SSE API server (compatible with curl, OpenAI Python SDK, Open WebUI):
-harpq serve ./my-model.hq --vram 12G --host 127.0.0.1 --port 8080
+# Unified OpenAI/vLLM + Ollama HTTP server (works with openai SDK, ollama-python, Open WebUI, Continue.dev):
+harpq serve ./my-model.hq --vram 12G --api-preset vllm --served-model-name my-model   # port 8000 (/v1/* + /api/*)
+harpq serve ./my-model.hq --vram 12G --api-preset ollama --served-model-name my-model # port 11434 (/api/* + /v1/*)
 ```
 
 ### Python SDK
@@ -112,7 +113,7 @@ with HarpqModel("./qwen3-coder-30b.hqsp", vram="12G") as model:
     print(f"{res.steady_tok_s:.1f} tok/s | VRAM {res.gpu_vram_used_gb:.2f} GB | RAM {res.host_peak_rss_gb:.3f} GB")
 ```
 
-See [examples/python_api.py](examples/python_api.py) and [examples/openai_client.py](examples/openai_client.py) for streaming and OpenAI client examples.
+See [examples/python_api.py](examples/python_api.py), [examples/openai_client.py](examples/openai_client.py), and [examples/ollama_client.py](examples/ollama_client.py) for SDK, OpenAI/vLLM, and Ollama streaming clients.
 
 ---
 
@@ -126,10 +127,11 @@ See [examples/python_api.py](examples/python_api.py) and [examples/openai_client
 ├── docs/
 │   ├── QUICKSTART.md        # Complete build, pack, serve, speculative, and 744B guide
 │   ├── FORMATS.md           # On-disk binary format specification (4096B aligned + CRC32C)
-│   └── PYTHON_API.md        # Python SDK & OpenAI HTTP/SSE endpoint reference
+│   └── PYTHON_API.md        # Python SDK, vLLM/OpenAI & Ollama HTTP API reference
 ├── examples/
 │   ├── python_api.py        # Direct Python SDK (sync & streaming)
-│   └── openai_client.py     # Calling `harpq serve` via stdlib HTTP / OpenAI SDK
+│   ├── openai_client.py     # Calling `harpq serve` via OpenAI/vLLM SSE endpoint
+│   └── ollama_client.py     # Calling `harpq serve` via Ollama `/api/chat` NDJSON endpoint
 ├── native/
 │   ├── CMakeLists.txt       # Native library & engine targets
 │   ├── include/harpq/       # Public C++17 / CUDA headers
@@ -154,7 +156,7 @@ See [examples/python_api.py](examples/python_api.py) and [examples/openai_client
 
 - [Quickstart & Deployment Guide](docs/QUICKSTART.md)
 - [On-Disk Pack Formats (`HQSP`, `HQDN`, `HQMOE`, `HQGOE`, `HQGLM`, `HQMTP`)](docs/FORMATS.md)
-- [Python SDK & OpenAI HTTP/SSE API](docs/PYTHON_API.md)
+- [Python SDK, vLLM/OpenAI & Ollama API](docs/PYTHON_API.md)
 
 ## License
 

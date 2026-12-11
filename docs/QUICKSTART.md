@@ -109,27 +109,44 @@ harpq run ./qwen3-coder-30b.hqsp --vram 12G --chat \
 harpq chat ./qwen3-coder-30b.hqsp --vram 12G
 ```
 
-### OpenAI-Compatible HTTP / SSE Server
+### Unified vLLM / OpenAI + Ollama HTTP Server
+
+Every `harpq serve` instance exposes both OpenAI/vLLM (`/v1/*`, `/tokenize`, `/metrics`) and Ollama (`/api/*`) APIs on the same port:
 
 ```bash
-harpq serve ./qwen3-coder-30b.hqsp --vram 12G --host 127.0.0.1 --port 8080
+# vLLM / OpenAI drop-in (port 8000):
+harpq serve ./qwen3-coder-30b.hqsp --vram 12G --api-preset vllm --served-model-name qwen3-coder-30b
+
+# Ollama drop-in (port 11434 — works with Open WebUI, ollama-python, Continue.dev, LangChain):
+harpq serve ./qwen3-coder-30b.hqsp --vram 12G --api-preset ollama --served-model-name qwen3-coder:30b
 ```
 
 Test with `curl`:
 
 ```bash
-# Health & live VRAM / Host RAM / SSD telemetry:
-curl -s http://127.0.0.1:8080/health
-curl -s http://127.0.0.1:8080/v1/harpq/telemetry
+# Health, Prometheus metrics & live VRAM / Host RAM / SSD telemetry:
+curl -s http://127.0.0.1:8000/health
+curl -s http://127.0.0.1:8000/metrics
+curl -s http://127.0.0.1:8000/v1/harpq/telemetry
 
-# Streaming SSE chat completion (UTF-8 safe):
-curl -N http://127.0.0.1:8080/v1/chat/completions \
+# OpenAI / vLLM streaming SSE chat completion (UTF-8 safe):
+curl -N http://127.0.0.1:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "default",
+    "model": "qwen3-coder-30b",
     "messages": [{"role": "user", "content": "What is progressive quantization? Explain in 2 sentences."}],
-    "max_tokens": 96,
+    "max_completion_tokens": 96,
     "stream": true
+  }'
+
+# Ollama /api/tags & NDJSON streaming /api/chat:
+curl -s http://127.0.0.1:11434/api/tags
+curl -N http://127.0.0.1:11434/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-coder:30b",
+    "messages": [{"role": "user", "content": "Explain progressive quantization in 2 sentences."}],
+    "options": {"num_predict": 96}
   }'
 ```
 

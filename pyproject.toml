@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [{ name = "HARP-Q contributors" }]
-keywords = ["llm", "quantization", "cuda", "moe", "progressive-quantization", "openai-server", "inference"]
+keywords = ["llm", "quantization", "cuda", "moe", "progressive-quantization", "openai-server", "vllm", "ollama", "inference"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

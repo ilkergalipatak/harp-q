@@ -1,6 +1,8 @@
-# Python SDK & OpenAI HTTP/SSE Reference
+# Python SDK, vLLM/OpenAI & Ollama API Reference
 
-HARP-Q provides both a zero-dependency Python SDK and an OpenAI-compatible HTTP/SSE server powered by Python's stdlib `ThreadingHTTPServer`.
+HARP-Q provides a zero-dependency Python SDK and a unified **OpenAI/vLLM + Ollama-compatible HTTP server** powered by Python's stdlib `ThreadingHTTPServer` (zero FastAPI/uvicorn overhead, keeping Host RAM flat).
+
+Every `harpq serve` instance exposes **both** OpenAI/vLLM (`/v1/*`, `/tokenize`, `/metrics`) and Ollama (`/api/*`, `/`) endpoints simultaneously on the same port.
 
 ---
 
@@ -63,34 +65,66 @@ print(plan.binary_name, plan.engine_args)
 
 ---
 
-## 2. OpenAI-Compatible HTTP / SSE Server (`harpq serve`)
+## 2. Unified vLLM / OpenAI + Ollama Server (`harpq serve`)
 
-Start the server:
+Start the server with your preferred port preset (all endpoints are active regardless of preset):
 
 ```bash
-harpq serve ./my-model.hq --vram 12G --host 127.0.0.1 --port 8080
+# Default port 8080:
+harpq serve ./my-model.hq --vram 12G
+
+# Drop-in vLLM / OpenAI preset (port 8000, custom model alias, optional API key):
+harpq serve ./my-model.hq --vram 12G --api-preset vllm --served-model-name qwen3-coder-30b --api-key secret
+
+# Drop-in Ollama preset (port 11434, works with Open WebUI / ollama-python / Continue.dev / LangChain):
+harpq serve ./my-model.hq --vram 12G --api-preset ollama --served-model-name qwen3-coder:30b
 ```
 
-### Endpoints
+### Endpoint Reference
+
+#### OpenAI / vLLM Endpoints
 
 | Method & Path | Description |
 |---|---|
-| `GET /health` | Readiness status, model ID, format, active VRAM & Host RSS. |
-| `GET /v1/models` | OpenAI-compatible model list with HARP-Q memory metadata. |
-| `GET /v1/harpq/telemetry` | Cold boot latency, live VRAM, Host Peak RSS, cumulative request/token counts, and last request metrics. |
-| `POST /v1/chat/completions` | Chat completions (`messages`, `max_tokens`, `stream`, `stop`). Includes `usage` and `harpq_metrics`. |
-| `POST /v1/completions` | Raw text completions (`prompt`, `max_tokens`, `stream`, `stop`). |
+| `GET/HEAD /health` | Readiness status, model ID, format, active VRAM & Host RSS. |
+| `GET /version` | Server version (`{"version": "0.1.0", "backend": "harpq"}`). |
+| `GET /metrics` | Prometheus text exposition metrics (VRAM, Host RSS, requests, tokens, TTFT, tok/s). |
+| `GET /v1/models` | OpenAI/vLLM model list with `max_model_len` and HARP-Q memory metadata. |
+| `GET /v1/models/{id}` | Retrieve a specific model object (accepts model ID, Ollama tag, or `default`). |
+| `GET /v1/harpq/telemetry` | Cold boot latency, live VRAM, Host Peak RSS, cumulative counts, and last request metrics. |
+| `POST /v1/chat/completions` | Chat completions (`messages` string or multimodal content parts, `max_tokens` / `max_completion_tokens`, `stream`, `stop`). |
+| `POST /v1/completions` | Text completions (`prompt` string or single-element list, `max_tokens`, `stream`, `stop`). |
+| `POST /tokenize` | vLLM-compatible tokenizer endpoint (`prompt` or `messages` → `tokens`, `count`, `max_model_len`). |
+| `POST /detokenize` | vLLM-compatible detokenizer endpoint (`tokens` → `prompt`). |
 
-### Using the Official `openai` Python SDK
+#### Ollama REST Endpoints
+
+| Method & Path | Description |
+|---|---|
+| `GET/HEAD /` | Ollama liveness probe (`"Ollama is running"`). |
+| `GET /api/version` | Ollama-format version (`{"version": "0.1.0-harpq"}`). |
+| `GET /api/tags` | List available model with size, digest, family, parameter estimate, and quantization level. |
+| `GET /api/ps` | List active loaded model with live `size_vram` in bytes. |
+| `POST /api/show` | Model metadata (`modelfile`, `parameters`, `template`, `details`, `model_info`). |
+| `POST /api/chat` | Ollama chat completion (**NDJSON `stream: true` default**, or `stream: false`; supports `options.num_predict`, `options.stop`). |
+| `POST /api/generate` | Ollama text generation (**NDJSON `stream: true` default**, or `stream: false`; supports `system`, `raw`, `options`). |
+
+> **Authentication:** Pass `--api-key <secret>` (or set `HARPQ_API_KEY`) to require `Authorization: Bearer <secret>` (or `X-API-Key: <secret>`) on `/v1/*`, `/api/*`, `/tokenize`, `/detokenize`, and `/metrics`. Liveness probes (`/`, `/health`, `/version`, `/api/version`) remain open.
+
+---
+
+## 3. Client Examples
+
+### Official `openai` Python SDK (vLLM / OpenAI Mode)
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key="not-needed")
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="not-needed")
 stream = client.chat.completions.create(
-    model="default",
+    model="qwen3-coder-30b",
     messages=[{"role": "user", "content": "Hello from HARP-Q!"}],
-    max_tokens=128,
+    max_completion_tokens=128,
     stream=True,
 )
 for chunk in stream:
@@ -99,3 +133,33 @@ for chunk in stream:
         print(delta, end="", flush=True)
 print()
 ```
+
+### Official `ollama` Python SDK / `curl` (Ollama Mode)
+
+```python
+import ollama
+
+client = ollama.Client(host="http://127.0.0.1:11434")
+for part in client.chat(
+    model="qwen3-coder:30b",
+    messages=[{"role": "user", "content": "Explain progressive quantization in two sentences."}],
+    stream=True,
+    options={"num_predict": 96},
+):
+    print(part["message"]["content"], end="", flush=True)
+print()
+```
+
+```bash
+# Direct curl against Ollama /api/chat (NDJSON streaming):
+curl -N http://127.0.0.1:11434/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen3-coder:30b","messages":[{"role":"user","content":"Merhaba!"}],"options":{"num_predict":64}}'
+
+# Direct curl against vLLM /tokenize:
+curl -s http://127.0.0.1:8000/tokenize \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Hello HARP-Q!"}'
+```
+
+See also [examples/openai_client.py](../examples/openai_client.py) and [examples/ollama_client.py](../examples/ollama_client.py) for zero-dependency stdlib clients.

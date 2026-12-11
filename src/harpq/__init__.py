@@ -127,6 +127,23 @@ class HarpqModel:
     def telemetry(self) -> dict[str, Any]:
         return self._session.telemetry()
 
+    def create_http_server(
+        self,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 8080,
+        served_model_name: str | None = None,
+        api_key: str | None = None,
+    ) -> HarpqHttpServer:
+        """Create a ready-to-serve OpenAI/vLLM + Ollama-compatible HTTP server for this model."""
+        return create_server(
+            host,
+            port,
+            self._session,
+            served_model_name=served_model_name,
+            api_key=api_key,
+        )
+
     def generate(
         self,
         prompt: str,

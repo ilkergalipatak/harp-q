@@ -943,6 +943,218 @@ for line in sys.stdin:
             self.assertEqual(cli_out["result"]["text"], "HelloWorldSpec70B!")
             self.assertGreater(cli_out["result"]["avg_tokens_per_pass"], 3.0)
 
+    def test_ollama_and_vllm_endpoints_and_bearer_auth(self) -> None:
+        """Verify drop-in Ollama (/api/*), vLLM (/tokenize, /detokenize, /metrics, /v1/models/{id}), and Bearer auth."""
+        tok = _build_gpt2_turkish_tokenizer()
+        expected_reply = "Merhaba İstanbul"
+        reply_ids = tok.encode(expected_reply, add_bos=False)
+        eos_id = tok.token_to_id["<|im_end|>"]
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pack_dir = root / "dense_pack"
+            _write_synthetic_hqdn0001(pack_dir, include_s1=True)
+            tok.save(pack_dir / TOKENIZER_FILENAME)
+
+            stub_code = f"""#!{sys.executable}
+import json, sys
+print(json.dumps({{
+    "event": "ready", "runtime": "stub_dense", "cold_boot_ms": 12.0,
+    "gpu_vram_used_gb": 4.25, "host_peak_rss_gb": 0.24, "max_seq": 512
+}}), flush=True)
+for line in sys.stdin:
+    line = line.strip()
+    if not line: continue
+    if line == "QUIT": break
+    parts = line.split()
+    if parts[0] == "REQ":
+        req_id = parts[1]
+        max_gen = int(parts[2])
+        prompt_ids = [int(x) for x in parts[6].split(",") if x]
+        emitted = 0
+        for tid in {reply_ids!r}:
+            if emitted >= max_gen: break
+            print(json.dumps({{"event": "token", "id": req_id, "step": emitted, "token_id": tid}}), flush=True)
+            emitted += 1
+        finish = "stop" if emitted < max_gen else "length"
+        print(json.dumps({{
+            "event": "done", "id": req_id, "prompt_tokens": len(prompt_ids),
+            "gen_tokens": emitted, "finish_reason": finish,
+            "ttft_ms": 18.0, "steady_tok_s": 95.0, "steady_odirect_gb_per_tok": 0.0,
+            "gpu_vram_used_gb": 4.25, "host_peak_rss_gb": 0.24, "vram_hit_pct": 100.0
+        }}), flush=True)
+"""
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            _write_executable_python_stub(bin_dir / "harpq_run_dense_stream", stub_code)
+
+            plan = plan_execution(pack_dir, vram_budget="4G", max_seq=512, native_build=bin_dir, require_binary=True)
+            session = NativeEngineSession(plan, tok)
+            with session:
+                httpd = create_server(
+                    "127.0.0.1",
+                    0,
+                    session,
+                    served_model_name="harpq-demo:4b",
+                    api_key="test-secret-key",
+                )
+                port = httpd.server_address[1]
+                srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+                srv_thread.start()
+                base = f"http://127.0.0.1:{port}"
+                auth_hdrs = {"Authorization": "Bearer test-secret-key", "Content-Type": "application/json"}
+                try:
+                    # 1. Open liveness probes succeed without auth
+                    with urllib.request.urlopen(f"{base}/") as r:
+                        self.assertEqual(r.read().decode("utf-8"), "Ollama is running")
+                    head_req = urllib.request.Request(f"{base}/", method="HEAD")
+                    with urllib.request.urlopen(head_req) as r:
+                        self.assertEqual(r.status, 200)
+                    with urllib.request.urlopen(f"{base}/version") as r:
+                        self.assertEqual(json.loads(r.read().decode("utf-8"))["backend"], "harpq")
+                    with urllib.request.urlopen(f"{base}/api/version") as r:
+                        self.assertIn("harpq", json.loads(r.read().decode("utf-8"))["version"])
+
+                    # 2. Auth enforcement on protected endpoints (401 without key, 200 with Bearer / X-API-Key)
+                    with self.assertRaises(urllib.error.HTTPError) as ctx401:
+                        urllib.request.urlopen(f"{base}/v1/models")
+                    self.assertEqual(ctx401.exception.code, 401)
+                    with self.assertRaises(urllib.error.HTTPError) as ctx401_ol:
+                        urllib.request.urlopen(f"{base}/api/tags")
+                    self.assertEqual(ctx401_ol.exception.code, 401)
+
+                    req_xkey = urllib.request.Request(f"{base}/v1/models/harpq-demo:4b", headers={"X-API-Key": "test-secret-key"})
+                    with urllib.request.urlopen(req_xkey) as r:
+                        mobj = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(mobj["id"], "harpq-demo:4b")
+                        self.assertEqual(mobj["max_model_len"], 512)
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_m404:
+                        urllib.request.urlopen(urllib.request.Request(f"{base}/v1/models/nonexistent", headers=auth_hdrs))
+                    self.assertEqual(ctx_m404.exception.code, 404)
+
+                    # 3. Ollama /api/tags, /api/ps, /api/show
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}/api/tags", headers=auth_hdrs)) as r:
+                        tags = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(tags["models"][0]["name"], "harpq-demo:4b")
+                        self.assertEqual(tags["models"][0]["details"]["format"], "harpq")
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}/api/ps", headers=auth_hdrs)) as r:
+                        ps = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(len(ps["models"]), 1)
+                        self.assertGreater(ps["models"][0]["size_vram"], 0)
+                    req_show = urllib.request.Request(f"{base}/api/show", data=b"{}", headers=auth_hdrs, method="POST")
+                    with urllib.request.urlopen(req_show) as r:
+                        show = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(show["model_info"]["harpq.format"], "HQDN0001")
+
+                    # 4. Ollama /api/chat default NDJSON stream + warm load ping + non-stream
+                    req_load = urllib.request.Request(
+                        f"{base}/api/chat",
+                        data=json.dumps({"model": "harpq-demo:4b", "messages": []}).encode("utf-8"),
+                        headers=auth_hdrs,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_load) as r:
+                        self.assertEqual(json.loads(r.read().decode("utf-8"))["done_reason"], "load")
+
+                    req_ochat = urllib.request.Request(
+                        f"{base}/api/chat",
+                        data=json.dumps({
+                            "model": "harpq-demo:4b",
+                            "messages": [{"role": "user", "content": [{"type": "text", "text": "Merhaba"}]}],
+                            "options": {"num_predict": 64},
+                        }).encode("utf-8"),
+                        headers=auth_hdrs,
+                        method="POST",
+                    )
+                    ol_chunks: list[str] = []
+                    ol_final = None
+                    with urllib.request.urlopen(req_ochat) as r:
+                        self.assertIn("application/x-ndjson", r.headers.get("Content-Type", ""))
+                        for raw_ln in r:
+                            ev = json.loads(raw_ln.decode("utf-8"))
+                            if ev.get("done"):
+                                ol_final = ev
+                            else:
+                                ol_chunks.append(ev["message"]["content"])
+                    self.assertEqual("".join(ol_chunks), expected_reply)
+                    self.assertIsNotNone(ol_final)
+                    assert ol_final is not None
+                    self.assertEqual(ol_final["done_reason"], "stop")
+                    self.assertGreater(ol_final["total_duration"], 0)
+
+                    # 5. Ollama /api/generate non-streaming with stop string
+                    req_ogen = urllib.request.Request(
+                        f"{base}/api/generate",
+                        data=json.dumps({
+                            "model": "harpq-demo:4b",
+                            "prompt": "Selam",
+                            "stream": False,
+                            "options": {"num_predict": 64, "stop": ["İstanbul"]},
+                        }).encode("utf-8"),
+                        headers=auth_hdrs,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_ogen) as r:
+                        gen_obj = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(gen_obj["response"], "Merhaba ")
+                        self.assertTrue(gen_obj["done"])
+                        self.assertEqual(gen_obj["done_reason"], "stop")
+
+                    # 6. vLLM /tokenize & /detokenize + OpenAI max_completion_tokens & structured content + /metrics
+                    req_tok = urllib.request.Request(
+                        f"{base}/tokenize",
+                        data=json.dumps({"prompt": "Hello world"}).encode("utf-8"),
+                        headers=auth_hdrs,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_tok) as r:
+                        tok_resp = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(tok_resp["count"], len(tok_resp["tokens"]))
+                        self.assertEqual(tok_resp["max_model_len"], 512)
+                    req_detok = urllib.request.Request(
+                        f"{base}/detokenize",
+                        data=json.dumps({"tokens": tok_resp["tokens"]}).encode("utf-8"),
+                        headers=auth_hdrs,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_detok) as r:
+                        self.assertEqual(json.loads(r.read().decode("utf-8"))["prompt"], "Hello world")
+
+                    req_oai = urllib.request.Request(
+                        f"{base}/v1/chat/completions",
+                        data=json.dumps({
+                            "model": "harpq-demo:4b",
+                            "messages": [{"role": "user", "content": [{"type": "text", "text": "Selam"}]}],
+                            "max_completion_tokens": 64,
+                        }).encode("utf-8"),
+                        headers=auth_hdrs,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_oai) as r:
+                        oai_resp = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(oai_resp["model"], "harpq-demo:4b")
+                        self.assertEqual(oai_resp["choices"][0]["message"]["content"], expected_reply)
+                        self.assertIsNone(oai_resp["choices"][0]["logprobs"])
+                        self.assertIn("system_fingerprint", oai_resp)
+
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}/metrics", headers=auth_hdrs)) as r:
+                        prom = r.read().decode("utf-8")
+                        self.assertIn("harpq_gpu_vram_used_bytes", prom)
+                        self.assertIn("harpq_requests_total", prom)
+                        self.assertIn("harpq_last_decode_tokens_per_second", prom)
+
+                    # 7. CLI parser accepts new serve presets & flags cleanly
+                    parsed = cli.build_parser().parse_args(
+                        ["serve", str(pack_dir), "--api-preset", "ollama", "--served-model-name", "qwen:30b", "--api-key", "k"]
+                    )
+                    self.assertEqual(parsed.api_preset, "ollama")
+                    self.assertEqual(parsed.served_model_name, "qwen:30b")
+                    self.assertEqual(parsed.api_key, "k")
+                    self.assertIsNone(parsed.port)
+                finally:
+                    httpd.shutdown()
+                    httpd.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
