@@ -8,7 +8,7 @@ HARP-Q runs frontier dense and Mixture-of-Experts (MoE) LLMs from **`1.24B` up t
 - **Small-PC Quickstart (`S7`, CLI + OpenAI Server):** [`docs/QUICKSTART_SMALL_PC.md`](docs/QUICKSTART_SMALL_PC.md)
 - **Technical Paper (`arXiv` LaTeX source & reproducible figure/table builder):** [`paper/harpq_arxiv.tex`](paper/harpq_arxiv.tex) · [`scripts/build_paper_assets.py`](scripts/build_paper_assets.py)
 - **744B Frontier Milestones (`GLM-5.3`):** [`G74` (`<16 GB` Single-GPU 744B)](docs/G74_GLM53_744B_SMALL_PC_MOE_RESULT.md) · [`G75` (2.80× Batched Prefill, Native `blk.78` MTP & 4× RTX 4090 Full Layer-Pipeline)](docs/G75_GLM53_744B_MTP_PIPE_RESULT.md)
-- **70B–120B Milestones:** [`G72` (Lossless Open-Ended Speculative 70.6B)](docs/G72_DEEPSEEK70B_OPEN_SPECULATIVE_RESULT.md) · [`G73` (`gpt-oss:120b` in 4.15 GB VRAM)](docs/G73_GPTOSS120B_SMALL_PC_MOE_RESULT.md)
+- **70B–120B & `sm_89` Prefill Milestones:** [`G72` (Lossless Open-Ended Speculative 70.6B)](docs/G72_DEEPSEEK70B_OPEN_SPECULATIVE_RESULT.md) · [`G73` (`gpt-oss:120b` in 4.15 GB VRAM)](docs/G73_GPTOSS120B_SMALL_PC_MOE_RESULT.md) · [`G76` (`sm_89` Pipelined MMA + FlashAttention-2 Prefill: `9,788–11,567 tok/s`, `78.5–92.8%` of `llama.cpp`)](docs/G76_SM89_PIPELINED_MMA_PREFILL_RESULT.md)
 - **Live Engineering Log & ADRs:** [`docs/PROJE_GUNLUGU.md`](docs/PROJE_GUNLUGU.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) · [`docs/RTX_PROTOTYPE_MILESTONE.md`](docs/RTX_PROTOTYPE_MILESTONE.md)
 
 ### Sealed RTX 4090 (`sm_89`) Multi-Architecture Portfolio (`G61–G75`)
@@ -20,7 +20,7 @@ All entries below were measured on exclusively idle NVIDIA RTX 4090 GPU(s) (`0 M
 | Llama-3.2-1B-Instruct (Dense) | `HQDN0001` | 1.24B | 2.5 GB | 2.22 GB | 0.165 GB | 464.9 tok/s | `G72` |
 | Qwen3-1.7B (Dense, QK-Norm) | `HQSP0002` | 1.72B | 3.4 GB | 1.83 GB | 0.22 GB | 236.3 tok/s | `G63`, `G65-C` |
 | Qwen2.5-3B (Dense, QKV-Bias) | `HQSP0001` | 3.09B | 6.2 GB | 4.34 GB | 0.44 GB | 233.1 tok/s | `G62` |
-| Mistral-7B-v0.1 (Dense, GQA-4) | `HQDN0001/2` | 7.24B | 14.5 GB | 1.75 GB | 0.172 GB | 272.8 tok/s | `G61`, `G67`, `G69` |
+| Mistral-7B-v0.1 (Dense, GQA-4) | `HQDN0001/2` | 7.24B | 14.5 GB | 1.75 GB | 0.172 GB | 273.6 / 11.6k\* tok/s | `G61, G67, G69, G76` |
 | DeepSeek-R1-8B (Dense, GQA-4) | `HQDN0001` | 8.03B | 16.1 GB | 5.28 GB | 0.226 GB | 154.4 tok/s | `G72` |
 | Granite-3.1-1B-A400M (1.5k MoE) | `HQSP0001` | 1.3B | 2.6 GB | 0.46 GB | 0.22 GB | 172.5 tok/s | `G66` |
 | Qwen3-Coder-30B-A3B (6.1k MoE) | `HQMOE001` | 30.5B | 61.1 GB | 4.44 GB | 0.195 GB | 154.1 tok/s | `G68` |

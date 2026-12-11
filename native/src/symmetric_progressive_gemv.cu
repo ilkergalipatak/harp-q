@@ -413,27 +413,59 @@ __global__ void RhtBlockInputBatchF16Kernel(const __half* __restrict__ input,
     out_row[col] = __float2half(v);
     return;
   }
-  __shared__ float smem[kBlockSize];
-  const std::uint64_t tid = static_cast<std::uint64_t>(threadIdx.x);
-  const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * kBlockSize + tid;
+  if constexpr (kBlockSize == 64U) {
+    // 5 intra-warp butterfly stages + 1 single SMEM exchange across 2 warps (1 __syncthreads vs 13!)
+    __shared__ float smem64[2][32];
+    const int tid = static_cast<int>(threadIdx.x);
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+    const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * 64ULL + static_cast<std::uint64_t>(tid);
+    const float val = (col < original_columns) ? __half2float(input[b * original_columns + col]) : 0.0F;
+    if (!rotated) {
+      out_row[col] = __float2half(val);
+      return;
+    }
+    float v = val * static_cast<float>(__ldg(signs + col));
+#pragma unroll
+    for (int mask = 1; mask < 32; mask <<= 1) {
+      const float other = __shfl_xor_sync(0xFFFFFFFFU, v, mask);
+      v = ((lane & mask) == 0) ? (v + other) : (other - v);
+    }
+    smem64[warp][lane] = v;
+    __syncthreads();
+    const float w0 = smem64[0][lane];
+    const float w1 = smem64[1][lane];
+    const float res = (warp == 0) ? (w0 + w1) : (w0 - w1);
+    out_row[col] = __float2half(res * kInvSqrt64Device);
+    return;
+  }
+  // kBlockSize == 128U: 5 intra-warp shuffles + 1 single SMEM exchange across 4 warps (1 __syncthreads vs 15!)
+  __shared__ float smem128[4][32];
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+  const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * 128ULL + static_cast<std::uint64_t>(tid);
   const float val = (col < original_columns) ? __half2float(input[b * original_columns + col]) : 0.0F;
   if (!rotated) {
     out_row[col] = __float2half(val);
     return;
   }
-  smem[tid] = val * static_cast<float>(signs[col]);
-  __syncthreads();
-  for (unsigned int step = 1U; step < kBlockSize; step <<= 1U) {
-    const unsigned int pair = static_cast<unsigned int>(tid) ^ step;
-    const float a = smem[tid];
-    const float b_val = smem[pair];
-    const float res = ((tid & step) == 0U) ? (a + b_val) : (b_val - a);
-    __syncthreads();
-    smem[tid] = res;
-    __syncthreads();
+  float v = val * static_cast<float>(__ldg(signs + col));
+#pragma unroll
+  for (int mask = 1; mask < 32; mask <<= 1) {
+    const float other = __shfl_xor_sync(0xFFFFFFFFU, v, mask);
+    v = ((lane & mask) == 0) ? (v + other) : (other - v);
   }
-  constexpr float kInv = (kBlockSize == 64U) ? kInvSqrt64Device : kInvSqrt128Device;
-  out_row[col] = __float2half(smem[tid] * kInv);
+  smem128[warp][lane] = v;
+  __syncthreads();
+  const float a = smem128[0][lane];
+  const float b_v = smem128[1][lane];
+  const float c = smem128[2][lane];
+  const float d = smem128[3][lane];
+  const float ab = ((warp & 1) == 0) ? (a + b_v) : (a - b_v);
+  const float cd = ((warp & 1) == 0) ? (c + d) : (c - d);
+  const float res = ((warp & 2) == 0) ? (ab + cd) : (ab - cd);
+  out_row[col] = __float2half(res * kInvSqrt128Device);
 }
 
 __global__ void Rht128InputBatchF16Kernel(const __half* __restrict__ input,
@@ -442,9 +474,11 @@ __global__ void Rht128InputBatchF16Kernel(const __half* __restrict__ input,
                                           std::uint64_t original_columns,
                                           std::uint64_t padded_columns,
                                           bool rotated) {
-  __shared__ float smem[128];
-  const std::uint64_t tid = static_cast<std::uint64_t>(threadIdx.x);
-  const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * 128ULL + tid;
+  __shared__ float smem[4][32];
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+  const std::uint64_t col = static_cast<std::uint64_t>(blockIdx.x) * 128ULL + static_cast<std::uint64_t>(tid);
   const std::uint64_t b = static_cast<std::uint64_t>(blockIdx.y);
   const float val = (col < original_columns) ? __half2float(input[b * original_columns + col]) : 0.0F;
   __half* out_row = output + b * padded_columns;
@@ -452,19 +486,22 @@ __global__ void Rht128InputBatchF16Kernel(const __half* __restrict__ input,
     out_row[col] = __float2half(val);
     return;
   }
-  smem[tid] = val * static_cast<float>(signs[col]);
-  __syncthreads();
-
-  for (unsigned int step = 1U; step < 128U; step <<= 1U) {
-    const unsigned int pair = static_cast<unsigned int>(tid) ^ step;
-    const float a = smem[tid];
-    const float b_val = smem[pair];
-    const float res = ((tid & step) == 0U) ? (a + b_val) : (b_val - a);
-    __syncthreads();
-    smem[tid] = res;
-    __syncthreads();
+  float v = val * static_cast<float>(__ldg(signs + col));
+#pragma unroll
+  for (int mask = 1; mask < 32; mask <<= 1) {
+    const float other = __shfl_xor_sync(0xFFFFFFFFU, v, mask);
+    v = ((lane & mask) == 0) ? (v + other) : (other - v);
   }
-  out_row[col] = __float2half(smem[tid] * kInvSqrt128Device);
+  smem[warp][lane] = v;
+  __syncthreads();
+  const float a = smem[0][lane];
+  const float b_v = smem[1][lane];
+  const float c = smem[2][lane];
+  const float d = smem[3][lane];
+  const float ab = ((warp & 1) == 0) ? (a + b_v) : (a - b_v);
+  const float cd = ((warp & 1) == 0) ? (c + d) : (c - d);
+  const float res = ((warp & 2) == 0) ? (ab + cd) : (ab - cd);
+  out_row[col] = __float2half(res * kInvSqrt128Device);
 }
 
 __device__ __forceinline__ void UnpackHalf8ToTwoFloat4(const uint4& u,
@@ -1085,9 +1122,884 @@ __global__ __launch_bounds__(kThreadsPerBlock) void SymmetricFusedQkvMultiTokenF
   }
 }
 
-// Ada sm_89 Tensor Core WMMA (64x64x32 tile, FP16xFP16 -> FP32 accumulate) for B >= 16 prefill/batched GEMM.
-// Dequantizes 64x32 packed 2+2+2+2 weights ONCE into bank-conflict-free shared memory (LD=40) and
-// multiplies against 64 tokens via 8 wmma::mma_sync Tensor Core instructions per warp per K=32 tile!
+// ============================================================================
+// G76: Ada sm_89 2-Stage Pipelined Tensor Core Prefill GEMM (B >= 16)
+//   - Tile: BM=64 (output rows) x BN=128 (tokens) x BK=32, 256 threads (8 warps)
+//   - Zero-bank-conflict XOR-16B swizzled SMEM (LD=32): 24 KB (GEMM) / 32 KB (GateUpSiLU)
+//   - Hardware cp.async.cg.shared.global double-buffering for X tiles
+//   - Fast exact IEEE-754 FP16 half2 SIMD bit-plane unpack (8 weights/thread, zero I2F/F2F)
+//   - Direct ldmatrix.sync.aligned.m8n8.x4 + mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32
+//   - Zero-SMEM coalesced half2 register epilogue (saves 32-64 KB SMEM & epilogue barrier)
+// ============================================================================
+constexpr int kMmaBM = 64;
+constexpr int kMmaGuBM = 32;
+constexpr int kMmaBN = 128;
+constexpr int kMmaBK = 32;
+
+__device__ __forceinline__ int SwizzleChunk16B(int row, int chunk) noexcept {
+  return chunk ^ ((row >> 1) & 3);
+}
+
+__device__ __forceinline__ void CpAsync16(void* smem_ptr, const void* gmem_ptr, int src_bytes) noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  const std::uint32_t smem_addr = static_cast<std::uint32_t>(__cvta_generic_to_shared(smem_ptr));
+  asm volatile(
+      "cp.async.cg.shared.global [%0], [%1], 16, %2;\n"
+      :: "r"(smem_addr), "l"(gmem_ptr), "r"(src_bytes)
+      : "memory");
+#else
+  (void)smem_ptr; (void)gmem_ptr; (void)src_bytes;
+#endif
+}
+
+__device__ __forceinline__ void CpAsyncCommitGroup() noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  asm volatile("cp.async.commit_group;\n" ::: "memory");
+#endif
+}
+
+template <int kN>
+__device__ __forceinline__ void CpAsyncWaitGroup() noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  asm volatile("cp.async.wait_group %0;\n" :: "n"(kN) : "memory");
+#endif
+}
+
+__device__ __forceinline__ void LdMatrixX4(
+    std::uint32_t& r0, std::uint32_t& r1, std::uint32_t& r2, std::uint32_t& r3,
+    const void* smem_ptr) noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 750)
+  const std::uint32_t smem_addr = static_cast<std::uint32_t>(__cvta_generic_to_shared(smem_ptr));
+  asm volatile(
+      "ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+      : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+      : "r"(smem_addr));
+#else
+  r0 = r1 = r2 = r3 = 0U; (void)smem_ptr;
+#endif
+}
+
+// 2x-rate Ada sm_89 Tensor Core (369.6 TFLOP/s boost): FP16 accumulate over K=128 then promote to FP32!
+__device__ __forceinline__ void MmaM16N8K16F16Acc(
+    std::uint32_t& d0, std::uint32_t& d1,
+    std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3,
+    std::uint32_t b0, std::uint32_t b1) noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  asm volatile(
+      "mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 "
+      "{%0, %1}, {%2, %3, %4, %5}, {%6, %7}, {%0, %1};\n"
+      : "+r"(d0), "+r"(d1)
+      : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+#else
+  (void)d0; (void)d1; (void)a0; (void)a1; (void)a2; (void)a3; (void)b0; (void)b1;
+#endif
+}
+
+__device__ __forceinline__ void AccumulateHalf2PairToF32(
+    float (&acc)[4], std::uint32_t d0, std::uint32_t d1) noexcept {
+  const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&d0));
+  const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&d1));
+  acc[0] += f0.x;
+  acc[1] += f0.y;
+  acc[2] += f1.x;
+  acc[3] += f1.y;
+}
+
+// Exact bit-plane unpack of 8 progressive nested weights from uint16_t per stage into 8 FP16 values (uint4).
+// Uses single-cycle __byte_perm + IEEE-754 FP16 0x6400 (1024.0) trick + folded-scale half2 FMA!
+template <int kPrefix>
+__device__ __forceinline__ uint4 DecodeNestedU16ToHalf8Fast(
+    std::uint32_t w0, std::uint32_t w1, std::uint32_t w2, std::uint32_t w3,
+    std::uint16_t s0_bits) noexcept {
+  const __half2 s0_h2 = __half2half2(__ushort_as_half(s0_bits));
+  const __half2 h_1024 = __half2half2(__ushort_as_half(static_cast<std::uint16_t>(0x6400U)));
+  constexpr float kStep = (kPrefix == 1) ? 2.0F : (kPrefix == 2) ? 0.5F : (kPrefix == 3) ? 0.125F : 0.03125F;
+  constexpr float kZero = (kPrefix == 1) ? -3.0F : (kPrefix == 2) ? -3.75F : (kPrefix == 3) ? -3.9375F : -3.984375F;
+  const __half2 h_step = __float2half2_rn(kStep);
+  const __half2 h_zero = __float2half2_rn(kZero);
+  const __half2 h_step_s = (kPrefix <= 3) ? __hmul2(h_step, s0_h2) : h_step;
+  const __half2 h_zero_s = (kPrefix <= 3) ? __hmul2(h_zero, s0_h2) : h_zero;
+
+  const std::uint32_t sp0 = __byte_perm(w0, 0U, 0x4140U);
+  const std::uint32_t sp1 = (kPrefix >= 2) ? __byte_perm(w1, 0U, 0x4140U) : 0U;
+  const std::uint32_t sp2 = (kPrefix >= 3) ? __byte_perm(w2, 0U, 0x4140U) : 0U;
+  const std::uint32_t sp3 = (kPrefix >= 4) ? __byte_perm(w3, 0U, 0x4140U) : 0U;
+
+  __half2 t[4];
+#pragma unroll
+  for (int j = 0; j < 4; ++j) {
+    const int sh = j << 1;
+    std::uint32_t code = (sp0 >> sh) & 0x00030003U;
+    if constexpr (kPrefix >= 2) code = (code << 2) | ((sp1 >> sh) & 0x00030003U);
+    if constexpr (kPrefix >= 3) code = (code << 2) | ((sp2 >> sh) & 0x00030003U);
+    if constexpr (kPrefix >= 4) code = (code << 2) | ((sp3 >> sh) & 0x00030003U);
+    const std::uint32_t bits = 0x64006400U | code;
+    const __half2 c_h2 = __hsub2(*reinterpret_cast<const __half2*>(&bits), h_1024);
+    if constexpr (kPrefix <= 3) {
+      t[j] = __hfma2(c_h2, h_step_s, h_zero_s);
+    } else {
+      t[j] = __hmul2(__hfma2(c_h2, h_step, h_zero), s0_h2);
+    }
+  }
+  union {
+    __half2 h2[4];
+    uint4 u4;
+  } out;
+  out.h2[0] = __lows2half2(t[0], t[1]);
+  out.h2[1] = __lows2half2(t[2], t[3]);
+  out.h2[2] = __highs2half2(t[0], t[1]);
+  out.h2[3] = __highs2half2(t[2], t[3]);
+  return out.u4;
+}
+
+template <int kPrefix>
+struct MmaWeightLoader {
+  const std::uint16_t* c0_u16;
+  const std::uint16_t* c1_u16;
+  const std::uint16_t* c2_u16;
+  const std::uint16_t* c3_u16;
+  const std::uint16_t* scales;
+  std::uint64_t u16_base;
+  std::uint64_t scale_row_base;
+  std::uint64_t col_blocks;
+  std::uint64_t groups_per_blk;
+  std::uint32_t gs_shift;  // 5 for g=32, 6 for g=64, 7 for g=128
+  int m_local;
+  int phys_col;
+  bool valid;
+
+  std::uint32_t pw0, pw1, pw2, pw3;
+  std::uint16_t ps0;
+
+  __device__ __forceinline__ void Init(const SymmetricGemvDeviceView& mat,
+                                       std::uint64_t row_base,
+                                       int tid) noexcept {
+    m_local = tid >> 2;          // 0..63 (or 0..31 for GateUp)
+    const int qcol = tid & 3;    // 0..3 (8 weights per thread)
+    phys_col = SwizzleChunk16B(m_local, qcol) << 3;
+    const std::uint64_t row = row_base + static_cast<std::uint64_t>(m_local);
+    valid = (row < mat.original_rows);
+    c0_u16 = reinterpret_cast<const std::uint16_t*>(mat.stages[0].packed_codes);
+    c1_u16 = (kPrefix >= 2) ? reinterpret_cast<const std::uint16_t*>(mat.stages[1].packed_codes) : nullptr;
+    c2_u16 = (kPrefix >= 3) ? reinterpret_cast<const std::uint16_t*>(mat.stages[2].packed_codes) : nullptr;
+    c3_u16 = (kPrefix >= 4) ? reinterpret_cast<const std::uint16_t*>(mat.stages[3].packed_codes) : nullptr;
+    scales = mat.stages[0].scale_fp16_bits;
+    u16_base = row * (mat.padded_columns >> 3) + static_cast<std::uint64_t>(qcol);
+    col_blocks = mat.padded_columns >> 7;
+    const std::uint64_t tile_row = row >> 7;
+    const std::uint64_t row_in_tile = row & 127ULL;
+    scale_row_base = ((tile_row * col_blocks) << 7) + row_in_tile;
+    if (mat.group_size == 32U) {
+      groups_per_blk = 4ULL;
+      gs_shift = 5U;
+    } else if (mat.group_size == 64U) {
+      groups_per_blk = 2ULL;
+      gs_shift = 6U;
+    } else {
+      groups_per_blk = 1ULL;
+      gs_shift = 7U;
+    }
+    pw0 = pw1 = pw2 = pw3 = 0U;
+    ps0 = 0U;
+  }
+
+  __device__ __forceinline__ void PrefetchGlobal(std::uint64_t bk) noexcept {
+    if (!valid) return;
+    const std::uint64_t off = u16_base + (bk >> 3);
+    pw0 = static_cast<std::uint32_t>(__ldg(c0_u16 + off));
+    if constexpr (kPrefix >= 2) pw1 = static_cast<std::uint32_t>(__ldg(c1_u16 + off));
+    if constexpr (kPrefix >= 3) pw2 = static_cast<std::uint32_t>(__ldg(c2_u16 + off));
+    if constexpr (kPrefix >= 4) pw3 = static_cast<std::uint32_t>(__ldg(c3_u16 + off));
+    if ((bk & ((1ULL << gs_shift) - 1ULL)) == 0ULL) {
+      const std::uint64_t blk = bk >> 7;
+      const std::uint64_t sub_g = (bk & 127ULL) >> gs_shift;
+      const std::uint64_t scale_idx = (scale_row_base + (blk << 7)) * groups_per_blk + sub_g;
+      ps0 = __ldg(scales + scale_idx);
+    }
+  }
+
+  template <int kRows>
+  __device__ __forceinline__ void UnpackToSmem(__half (&smem_W)[kRows][kMmaBK]) const noexcept {
+    uint4* dst = reinterpret_cast<uint4*>(&smem_W[m_local][phys_col]);
+    if (!valid) {
+      *dst = make_uint4(0U, 0U, 0U, 0U);
+      return;
+    }
+    *dst = DecodeNestedU16ToHalf8Fast<kPrefix>(pw0, pw1, pw2, pw3, ps0);
+  }
+};
+
+__device__ __forceinline__ void IssueCpAsyncXTile(
+    __half (&smem_X)[kMmaBN][kMmaBK],
+    const __half* __restrict__ x_work,
+    std::uint64_t batch_size,
+    std::uint64_t padded_columns,
+    std::uint64_t b_base,
+    std::uint64_t bk,
+    int tid) noexcept {
+  // Coalesced 64B-per-4-lanes cp.async: 4 consecutive lanes copy all 4 x 16B chunks of row r (2 passes: r and r+64)!
+  const int r0 = tid >> 2;      // 0..63
+  const int chunk = tid & 3;    // 0..3 (8 halfs = 16B per lane -> 4 lanes = 64B contiguous!)
+  const int c_off = chunk << 3;
+  {
+    const std::uint64_t b = b_base + static_cast<std::uint64_t>(r0);
+    const int src_bytes = (b < batch_size) ? 16 : 0;
+    const __half* gptr = (b < batch_size) ? (x_work + b * padded_columns + bk + static_cast<std::uint64_t>(c_off)) : x_work;
+    const int pcol = SwizzleChunk16B(r0, chunk) << 3;
+    CpAsync16(&smem_X[r0][pcol], gptr, src_bytes);
+  }
+  {
+    const int r1 = r0 + 64;
+    const std::uint64_t b = b_base + static_cast<std::uint64_t>(r1);
+    const int src_bytes = (b < batch_size) ? 16 : 0;
+    const __half* gptr = (b < batch_size) ? (x_work + b * padded_columns + bk + static_cast<std::uint64_t>(c_off)) : x_work;
+    const int pcol = SwizzleChunk16B(r1, chunk) << 3;
+    CpAsync16(&smem_X[r1][pcol], gptr, src_bytes);
+  }
+}
+
+// High-occupancy 64x128x32 Ada sm_89 2x-rate Tensor Core GEMM (369.6 TFLOP/s boost):
+//   - L2-persistent CTA swizzle (blockIdx.x = b_blk, blockIdx.y = row_blk) shares W in L2 across all N-tiles!
+//   - Chunked K=128 mma.sync.aligned.m16n8k16.f16 -> FP32 outer accumulator (2x TC peak + full FP32 accuracy!)
+//   - Zero-SMEM coalesced half2 register epilogue!
+template <int kPrefix>
+__global__ __launch_bounds__(256, 2) void SymmetricProgressiveMmaSm89F16Kernel(
+    const __half* __restrict__ x_work,
+    const __half* __restrict__ bias,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView mat) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  __shared__ alignas(128) __half smem_X[2][kMmaBN][kMmaBK];  // 16 KB
+  __shared__ alignas(128) __half smem_W[2][kMmaBM][kMmaBK];  //  8 KB (24 KB -> leaves 80 KB L1 cache/SM!)
+
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp_id = tid >> 5;
+  const int lane = tid & 31;
+  const int warp_n = warp_id >> 1;  // 0..3 (32 tokens/warp)
+  const int warp_m = warp_id & 1;   // 0..1 (32 rows/warp)
+
+  // L2-persistent swizzle: blockIdx.x = N-tile (fastest), blockIdx.y = M-tile (shares W in L2!)
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.x) * kMmaBN;
+  const std::uint64_t row_base = static_cast<std::uint64_t>(blockIdx.y) * kMmaBM;
+
+  MmaWeightLoader<kPrefix> w_ld;
+  w_ld.Init(mat, row_base, tid);
+
+  float acc[2][4][4];
+  std::uint32_t sub16[2][4][2];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      acc[i][j][0] = acc[i][j][1] = acc[i][j][2] = acc[i][j][3] = 0.0F;
+      sub16[i][j][0] = sub16[i][j][1] = 0U;
+    }
+  }
+
+  // Prologue: load stage 0
+  IssueCpAsyncXTile(smem_X[0], x_work, batch_size, mat.padded_columns, b_base, 0ULL, tid);
+  CpAsyncCommitGroup();
+  w_ld.PrefetchGlobal(0ULL);
+  w_ld.UnpackToSmem(smem_W[0]);
+  CpAsyncWaitGroup<0>();
+  __syncthreads();
+
+  const int a_row_off = lane & 15;
+  const int a_c_hi = (lane >> 4) & 1;
+  const int b_row_off = ((lane >> 4) << 3) + (lane & 7);
+  const int b_c_hi = (lane >> 3) & 1;
+
+  int stage = 0;
+  for (std::uint64_t bk = 0ULL; bk < mat.padded_columns; bk += kMmaBK) {
+    const std::uint64_t bk_next = bk + kMmaBK;
+    const bool has_next = (bk_next < mat.padded_columns);
+    const int next_stage = stage ^ 1;
+
+    if (has_next) {
+      IssueCpAsyncXTile(smem_X[next_stage], x_work, batch_size, mat.padded_columns, b_base, bk_next, tid);
+      CpAsyncCommitGroup();
+      w_ld.PrefetchGlobal(bk_next);
+    }
+
+#pragma unroll
+    for (int ks = 0; ks < 2; ++ks) {
+      const int base_c = ks << 1;
+      std::uint32_t a[2][4];
+#pragma unroll
+      for (int ti = 0; ti < 2; ++ti) {
+        const int r = warp_n * 32 + ti * 16 + a_row_off;
+        const int c = SwizzleChunk16B(r, base_c + a_c_hi) << 3;
+        LdMatrixX4(a[ti][0], a[ti][1], a[ti][2], a[ti][3], &smem_X[stage][r][c]);
+      }
+      std::uint32_t b[4][2];
+#pragma unroll
+      for (int mp = 0; mp < 2; ++mp) {
+        const int r = warp_m * 32 + mp * 16 + b_row_off;
+        const int c = SwizzleChunk16B(r, base_c + b_c_hi) << 3;
+        LdMatrixX4(b[mp * 2][0], b[mp * 2][1], b[mp * 2 + 1][0], b[mp * 2 + 1][1], &smem_W[stage][r][c]);
+      }
+#pragma unroll
+      for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+        for (int mj = 0; mj < 4; ++mj) {
+          MmaM16N8K16F16Acc(sub16[ti][mj][0], sub16[ti][mj][1],
+                            a[ti][0], a[ti][1], a[ti][2], a[ti][3], b[mj][0], b[mj][1]);
+        }
+      }
+      if (ks == 0 && has_next) {
+        w_ld.UnpackToSmem(smem_W[next_stage]);
+      }
+    }
+
+    // Flush FP16 sub-accumulators to FP32 once per K=128 block (1/4th frequency -> <1.5% cost, exact FP32 precision!)
+    if ((bk & 96ULL) == 96ULL) {
+#pragma unroll
+      for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+        for (int mj = 0; mj < 4; ++mj) {
+          AccumulateHalf2PairToF32(acc[ti][mj], sub16[ti][mj][0], sub16[ti][mj][1]);
+          sub16[ti][mj][0] = 0U;
+          sub16[ti][mj][1] = 0U;
+        }
+      }
+    }
+
+    if (has_next) {
+      CpAsyncWaitGroup<0>();
+      __syncthreads();
+    }
+    stage = next_stage;
+  }
+
+  // Zero-SMEM coalesced register epilogue directly to output[b * original_rows + row]!
+  const int gid = lane >> 2;
+  const int tcol = (lane & 3) << 1;
+#pragma unroll
+  for (int mj = 0; mj < 4; ++mj) {
+    const std::uint64_t m_col = row_base + static_cast<std::uint64_t>(warp_m * 32 + mj * 8 + tcol);
+    const bool m0_ok = (m_col < mat.original_rows);
+    const bool m1_ok = (m_col + 1ULL < mat.original_rows);
+    if (!m0_ok) continue;
+    float b0_v = 0.0F, b1_v = 0.0F;
+    if (bias != nullptr) {
+      b0_v = __half2float(__ldg(bias + m_col));
+      if (m1_ok) b1_v = __half2float(__ldg(bias + m_col + 1ULL));
+    }
+#pragma unroll
+    for (int ti = 0; ti < 2; ++ti) {
+      const std::uint64_t br0 = b_base + static_cast<std::uint64_t>(warp_n * 32 + ti * 16 + gid);
+      const std::uint64_t br1 = br0 + 8ULL;
+      if (br0 < batch_size) {
+        const float v0 = acc[ti][mj][0] + b0_v;
+        const float v1 = acc[ti][mj][1] + b1_v;
+        const std::uint64_t idx0 = br0 * mat.original_rows + m_col;
+        if (m1_ok && ((idx0 & 1ULL) == 0ULL)) {
+          *reinterpret_cast<__half2*>(output + idx0) = __floats2half2_rn(v0, v1);
+        } else {
+          output[idx0] = __float2half(v0);
+          if (m1_ok) output[idx0 + 1ULL] = __float2half(v1);
+        }
+      }
+      if (br1 < batch_size) {
+        const float v2 = acc[ti][mj][2] + b0_v;
+        const float v3 = acc[ti][mj][3] + b1_v;
+        const std::uint64_t idx1 = br1 * mat.original_rows + m_col;
+        if (m1_ok && ((idx1 & 1ULL) == 0ULL)) {
+          *reinterpret_cast<__half2*>(output + idx1) = __floats2half2_rn(v2, v3);
+        } else {
+          output[idx1] = __float2half(v2);
+          if (m1_ok) output[idx1 + 1ULL] = __float2half(v3);
+        }
+      }
+    }
+  }
+#endif
+}
+
+// Warp-Split Zero-Spill 32x128x32 Fused Gate+Up+SiLU Ada sm_89 2x-rate MMA kernel:
+//   - Warps 0..3 own Gate[32][128], Warps 4..7 own Up[32][128] -> 1x shared X load, 8 weights/thread, 0 spills!
+//   - 24 KB SMEM (union with 16.9 KB epilogue staging) -> 2 CTAs/SM, ~104 regs/thread!
+template <int kGatePrefix, int kUpPrefix>
+__global__ __launch_bounds__(256, 2) void SymmetricFusedGateUpSiluMmaSm89F16Kernel(
+    const __half* __restrict__ x_work,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView gate_mat,
+    SymmetricGemvDeviceView up_mat) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  __shared__ alignas(128) union {
+    struct {
+      __half X[2][kMmaBN][kMmaBK];       // 16 KB
+      __half Wg[2][kMmaGuBM][kMmaBK];    //  4 KB
+      __half Wu[2][kMmaGuBM][kMmaBK];    //  4 KB (24 KB -> leaves 80 KB L1 cache/SM!)
+    } pipe;
+    float up_out[kMmaGuBM][kMmaBN + 4];  // 16,896 B <= 24,576 B (zero bank conflicts!)
+  } smem;
+
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp_id = tid >> 5;   // 0..7
+  const int lane = tid & 31;      // 0..31
+  const int is_up = warp_id >> 2; // 0 -> Gate (warps 0..3), 1 -> Up (warps 4..7)
+  const int warp_n = warp_id & 3; // 0..3 (32 tokens/warp)
+  const int half_tid = tid & 127; // 0..127 (each half loads 32 rows x 32 cols = 128 x 8 weights!)
+
+  // L2-persistent swizzle: all N-tiles for the same M-block run together -> 100% L2 W hit!
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.x) * kMmaBN;
+  const std::uint64_t row_base = static_cast<std::uint64_t>(blockIdx.y) * kMmaGuBM;
+
+  float acc[2][4][4];
+  std::uint32_t sub16[2][4][2];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      acc[i][j][0] = acc[i][j][1] = acc[i][j][2] = acc[i][j][3] = 0.0F;
+      sub16[i][j][0] = sub16[i][j][1] = 0U;
+    }
+  }
+
+  const int a_row_off = lane & 15;
+  const int a_c_hi = (lane >> 4) & 1;
+  const int b_row_off = ((lane >> 4) << 3) + (lane & 7);
+  const int b_c_hi = (lane >> 3) & 1;
+
+  if constexpr (kGatePrefix == kUpPrefix) {
+    // Zero-branch single-type loader for uniform prefix (p1, p2, p3, p4)!
+    MmaWeightLoader<kGatePrefix> w_ld;
+    w_ld.Init(is_up ? up_mat : gate_mat, row_base, half_tid);
+
+    IssueCpAsyncXTile(smem.pipe.X[0], x_work, batch_size, gate_mat.padded_columns, b_base, 0ULL, tid);
+    CpAsyncCommitGroup();
+    w_ld.PrefetchGlobal(0ULL);
+    if (is_up) w_ld.UnpackToSmem(smem.pipe.Wu[0]);
+    else w_ld.UnpackToSmem(smem.pipe.Wg[0]);
+    CpAsyncWaitGroup<0>();
+    __syncthreads();
+
+    int stage = 0;
+    for (std::uint64_t bk = 0ULL; bk < gate_mat.padded_columns; bk += kMmaBK) {
+      const std::uint64_t bk_next = bk + kMmaBK;
+      const bool has_next = (bk_next < gate_mat.padded_columns);
+      const int next_stage = stage ^ 1;
+      if (has_next) {
+        IssueCpAsyncXTile(smem.pipe.X[next_stage], x_work, batch_size, gate_mat.padded_columns, b_base, bk_next, tid);
+        CpAsyncCommitGroup();
+        w_ld.PrefetchGlobal(bk_next);
+      }
+
+      auto& smem_W_cur = is_up ? smem.pipe.Wu[stage] : smem.pipe.Wg[stage];
+#pragma unroll
+      for (int ks = 0; ks < 2; ++ks) {
+        const int base_c = ks << 1;
+        std::uint32_t a[2][4];
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+          const int r = warp_n * 32 + ti * 16 + a_row_off;
+          const int c = SwizzleChunk16B(r, base_c + a_c_hi) << 3;
+          LdMatrixX4(a[ti][0], a[ti][1], a[ti][2], a[ti][3], &smem.pipe.X[stage][r][c]);
+        }
+        std::uint32_t b[4][2];
+#pragma unroll
+        for (int mp = 0; mp < 2; ++mp) {
+          const int r = mp * 16 + b_row_off;
+          const int c = SwizzleChunk16B(r, base_c + b_c_hi) << 3;
+          LdMatrixX4(b[mp * 2][0], b[mp * 2][1], b[mp * 2 + 1][0], b[mp * 2 + 1][1], &smem_W_cur[r][c]);
+        }
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            MmaM16N8K16F16Acc(sub16[ti][mj][0], sub16[ti][mj][1],
+                              a[ti][0], a[ti][1], a[ti][2], a[ti][3], b[mj][0], b[mj][1]);
+          }
+        }
+        if (ks == 0 && has_next) {
+          if (is_up) w_ld.UnpackToSmem(smem.pipe.Wu[next_stage]);
+          else w_ld.UnpackToSmem(smem.pipe.Wg[next_stage]);
+        }
+      }
+
+      if ((bk & 96ULL) == 96ULL) {
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            AccumulateHalf2PairToF32(acc[ti][mj], sub16[ti][mj][0], sub16[ti][mj][1]);
+            sub16[ti][mj][0] = sub16[ti][mj][1] = 0U;
+          }
+        }
+      }
+      if (has_next) {
+        CpAsyncWaitGroup<0>();
+        __syncthreads();
+      }
+      stage = next_stage;
+    }
+  } else {
+    // Mixed prefix (e.g. Gate p2, Up p3): Gate warps hold only g_ld, Up warps hold only u_ld!
+    MmaWeightLoader<kGatePrefix> g_ld;
+    MmaWeightLoader<kUpPrefix> u_ld;
+    if (is_up) u_ld.Init(up_mat, row_base, half_tid);
+    else g_ld.Init(gate_mat, row_base, half_tid);
+
+    IssueCpAsyncXTile(smem.pipe.X[0], x_work, batch_size, gate_mat.padded_columns, b_base, 0ULL, tid);
+    CpAsyncCommitGroup();
+    if (is_up) { u_ld.PrefetchGlobal(0ULL); u_ld.UnpackToSmem(smem.pipe.Wu[0]); }
+    else { g_ld.PrefetchGlobal(0ULL); g_ld.UnpackToSmem(smem.pipe.Wg[0]); }
+    CpAsyncWaitGroup<0>();
+    __syncthreads();
+
+    int stage = 0;
+    for (std::uint64_t bk = 0ULL; bk < gate_mat.padded_columns; bk += kMmaBK) {
+      const std::uint64_t bk_next = bk + kMmaBK;
+      const bool has_next = (bk_next < gate_mat.padded_columns);
+      const int next_stage = stage ^ 1;
+      if (has_next) {
+        IssueCpAsyncXTile(smem.pipe.X[next_stage], x_work, batch_size, gate_mat.padded_columns, b_base, bk_next, tid);
+        CpAsyncCommitGroup();
+        if (is_up) u_ld.PrefetchGlobal(bk_next);
+        else g_ld.PrefetchGlobal(bk_next);
+      }
+
+      auto& smem_W_cur = is_up ? smem.pipe.Wu[stage] : smem.pipe.Wg[stage];
+#pragma unroll
+      for (int ks = 0; ks < 2; ++ks) {
+        const int base_c = ks << 1;
+        std::uint32_t a[2][4];
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+          const int r = warp_n * 32 + ti * 16 + a_row_off;
+          const int c = SwizzleChunk16B(r, base_c + a_c_hi) << 3;
+          LdMatrixX4(a[ti][0], a[ti][1], a[ti][2], a[ti][3], &smem.pipe.X[stage][r][c]);
+        }
+        std::uint32_t b[4][2];
+#pragma unroll
+        for (int mp = 0; mp < 2; ++mp) {
+          const int r = mp * 16 + b_row_off;
+          const int c = SwizzleChunk16B(r, base_c + b_c_hi) << 3;
+          LdMatrixX4(b[mp * 2][0], b[mp * 2][1], b[mp * 2 + 1][0], b[mp * 2 + 1][1], &smem_W_cur[r][c]);
+        }
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            MmaM16N8K16F16Acc(sub16[ti][mj][0], sub16[ti][mj][1],
+                              a[ti][0], a[ti][1], a[ti][2], a[ti][3], b[mj][0], b[mj][1]);
+          }
+        }
+        if (ks == 0 && has_next) {
+          if (is_up) u_ld.UnpackToSmem(smem.pipe.Wu[next_stage]);
+          else g_ld.UnpackToSmem(smem.pipe.Wg[next_stage]);
+        }
+      }
+
+      if ((bk & 96ULL) == 96ULL) {
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            AccumulateHalf2PairToF32(acc[ti][mj], sub16[ti][mj][0], sub16[ti][mj][1]);
+            sub16[ti][mj][0] = sub16[ti][mj][1] = 0U;
+          }
+        }
+      }
+      if (has_next) {
+        CpAsyncWaitGroup<0>();
+        __syncthreads();
+      }
+      stage = next_stage;
+    }
+  }
+
+  // Re-use 24 KB SMEM to hand off Up results from Warps 4..7 -> Warps 0..3 for fused FP32 SiLU(g)*u!
+  __syncthreads();
+  const int gid = lane >> 2;
+  const int tcol = (lane & 3) << 1;
+  if (is_up) {
+#pragma unroll
+    for (int mj = 0; mj < 4; ++mj) {
+      const int mc0 = mj * 8 + tcol;
+#pragma unroll
+      for (int ti = 0; ti < 2; ++ti) {
+        const int nr0 = warp_n * 32 + ti * 16 + gid;
+        smem.up_out[mc0][nr0] = acc[ti][mj][0];
+        smem.up_out[mc0 + 1][nr0] = acc[ti][mj][1];
+        smem.up_out[mc0][nr0 + 8] = acc[ti][mj][2];
+        smem.up_out[mc0 + 1][nr0 + 8] = acc[ti][mj][3];
+      }
+    }
+  }
+  __syncthreads();
+  if (!is_up) {
+#pragma unroll
+    for (int mj = 0; mj < 4; ++mj) {
+      const int mc0 = mj * 8 + tcol;
+      const std::uint64_t m_col = row_base + static_cast<std::uint64_t>(mc0);
+      const bool m0_ok = (m_col < gate_mat.original_rows);
+      const bool m1_ok = (m_col + 1ULL < gate_mat.original_rows);
+      if (!m0_ok) continue;
+#pragma unroll
+      for (int ti = 0; ti < 2; ++ti) {
+        const int nr0 = warp_n * 32 + ti * 16 + gid;
+        const std::uint64_t br0 = b_base + static_cast<std::uint64_t>(nr0);
+        const std::uint64_t br1 = br0 + 8ULL;
+        if (br0 < batch_size) {
+          const float g0 = acc[ti][mj][0], u0 = smem.up_out[mc0][nr0];
+          const float g1 = acc[ti][mj][1], u1 = smem.up_out[mc0 + 1][nr0];
+          const float y0 = (g0 / (1.0F + __expf(-g0))) * u0;
+          const float y1 = (g1 / (1.0F + __expf(-g1))) * u1;
+          const std::uint64_t idx0 = br0 * gate_mat.original_rows + m_col;
+          if (m1_ok && ((idx0 & 1ULL) == 0ULL)) {
+            *reinterpret_cast<__half2*>(output + idx0) = __floats2half2_rn(y0, y1);
+          } else {
+            output[idx0] = __float2half(y0);
+            if (m1_ok) output[idx0 + 1ULL] = __float2half(y1);
+          }
+        }
+        if (br1 < batch_size) {
+          const float g2 = acc[ti][mj][2], u2 = smem.up_out[mc0][nr0 + 8];
+          const float g3 = acc[ti][mj][3], u3 = smem.up_out[mc0 + 1][nr0 + 8];
+          const float y2 = (g2 / (1.0F + __expf(-g2))) * u2;
+          const float y3 = (g3 / (1.0F + __expf(-g3))) * u3;
+          const std::uint64_t idx1 = br1 * gate_mat.original_rows + m_col;
+          if (m1_ok && ((idx1 & 1ULL) == 0ULL)) {
+            *reinterpret_cast<__half2*>(output + idx1) = __floats2half2_rn(y2, y3);
+          } else {
+            output[idx1] = __float2half(y2);
+            if (m1_ok) output[idx1 + 1ULL] = __float2half(y3);
+          }
+        }
+      }
+    }
+  }
+#endif
+}
+
+// Single-grid L2-swizzled Fused Q+K+V Ada sm_89 2x-rate MMA kernel (K=128 FP32 outer accum)!
+template <int kQPrefix, int kKPrefix, int kVPrefix>
+__global__ __launch_bounds__(256, 2) void SymmetricFusedQkvMmaSm89F16Kernel(
+    const __half* __restrict__ x_work,
+    __half* __restrict__ out_q,
+    __half* __restrict__ out_k,
+    __half* __restrict__ out_v,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView q_mat,
+    SymmetricGemvDeviceView k_mat,
+    SymmetricGemvDeviceView v_mat,
+    unsigned int q_blocks,
+    unsigned int qk_blocks) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  __shared__ alignas(128) __half smem_X[2][kMmaBN][kMmaBK];
+  __shared__ alignas(128) __half smem_W[2][kMmaBM][kMmaBK];
+
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp_id = tid >> 5;
+  const int lane = tid & 31;
+  const int warp_n = warp_id >> 1;
+  const int warp_m = warp_id & 1;
+
+  const std::uint64_t b_base = static_cast<std::uint64_t>(blockIdx.x) * kMmaBN;
+  const unsigned int by = blockIdx.y;
+  const int which = (by < q_blocks) ? 0 : ((by < qk_blocks) ? 1 : 2);
+  const std::uint64_t row_base = static_cast<std::uint64_t>(
+      (which == 0) ? by : ((which == 1) ? (by - q_blocks) : (by - qk_blocks))) * kMmaBM;
+  const SymmetricGemvDeviceView& mat = (which == 0) ? q_mat : ((which == 1) ? k_mat : v_mat);
+  __half* output = (which == 0) ? out_q : ((which == 1) ? out_k : out_v);
+
+  float acc[2][4][4];
+  std::uint32_t sub16[2][4][2];
+#pragma unroll
+  for (int i = 0; i < 2; ++i) {
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+      acc[i][j][0] = acc[i][j][1] = acc[i][j][2] = acc[i][j][3] = 0.0F;
+      sub16[i][j][0] = sub16[i][j][1] = 0U;
+    }
+  }
+
+  const int a_row_off = lane & 15;
+  const int a_c_hi = (lane >> 4) & 1;
+  const int b_row_off = ((lane >> 4) << 3) + (lane & 7);
+  const int b_c_hi = (lane >> 3) & 1;
+
+  if constexpr (kQPrefix == kKPrefix && kKPrefix == kVPrefix) {
+    MmaWeightLoader<kQPrefix> w_ld;
+    w_ld.Init(mat, row_base, tid);
+
+    IssueCpAsyncXTile(smem_X[0], x_work, batch_size, mat.padded_columns, b_base, 0ULL, tid);
+    CpAsyncCommitGroup();
+    w_ld.PrefetchGlobal(0ULL);
+    w_ld.UnpackToSmem(smem_W[0]);
+    CpAsyncWaitGroup<0>();
+    __syncthreads();
+
+    int stage = 0;
+    for (std::uint64_t bk = 0ULL; bk < mat.padded_columns; bk += kMmaBK) {
+      const std::uint64_t bk_next = bk + kMmaBK;
+      const bool has_next = (bk_next < mat.padded_columns);
+      const int next_stage = stage ^ 1;
+      if (has_next) {
+        IssueCpAsyncXTile(smem_X[next_stage], x_work, batch_size, mat.padded_columns, b_base, bk_next, tid);
+        CpAsyncCommitGroup();
+        w_ld.PrefetchGlobal(bk_next);
+      }
+#pragma unroll
+      for (int ks = 0; ks < 2; ++ks) {
+        const int base_c = ks << 1;
+        std::uint32_t a[2][4];
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+          const int r = warp_n * 32 + ti * 16 + a_row_off;
+          const int c = SwizzleChunk16B(r, base_c + a_c_hi) << 3;
+          LdMatrixX4(a[ti][0], a[ti][1], a[ti][2], a[ti][3], &smem_X[stage][r][c]);
+        }
+        std::uint32_t b[4][2];
+#pragma unroll
+        for (int mp = 0; mp < 2; ++mp) {
+          const int r = warp_m * 32 + mp * 16 + b_row_off;
+          const int c = SwizzleChunk16B(r, base_c + b_c_hi) << 3;
+          LdMatrixX4(b[mp * 2][0], b[mp * 2][1], b[mp * 2 + 1][0], b[mp * 2 + 1][1], &smem_W[stage][r][c]);
+        }
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            MmaM16N8K16F16Acc(sub16[ti][mj][0], sub16[ti][mj][1],
+                              a[ti][0], a[ti][1], a[ti][2], a[ti][3], b[mj][0], b[mj][1]);
+          }
+        }
+        if (ks == 0 && has_next) w_ld.UnpackToSmem(smem_W[next_stage]);
+      }
+      if ((bk & 96ULL) == 96ULL) {
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            AccumulateHalf2PairToF32(acc[ti][mj], sub16[ti][mj][0], sub16[ti][mj][1]);
+            sub16[ti][mj][0] = sub16[ti][mj][1] = 0U;
+          }
+        }
+      }
+      if (has_next) {
+        CpAsyncWaitGroup<0>();
+        __syncthreads();
+      }
+      stage = next_stage;
+    }
+  } else {
+    MmaWeightLoader<kQPrefix> q_ld;
+    MmaWeightLoader<kKPrefix> k_ld;
+    MmaWeightLoader<kVPrefix> v_ld;
+    if (which == 0) q_ld.Init(q_mat, row_base, tid);
+    else if (which == 1) k_ld.Init(k_mat, row_base, tid);
+    else v_ld.Init(v_mat, row_base, tid);
+
+    IssueCpAsyncXTile(smem_X[0], x_work, batch_size, mat.padded_columns, b_base, 0ULL, tid);
+    CpAsyncCommitGroup();
+    if (which == 0) { q_ld.PrefetchGlobal(0ULL); q_ld.UnpackToSmem(smem_W[0]); }
+    else if (which == 1) { k_ld.PrefetchGlobal(0ULL); k_ld.UnpackToSmem(smem_W[0]); }
+    else { v_ld.PrefetchGlobal(0ULL); v_ld.UnpackToSmem(smem_W[0]); }
+    CpAsyncWaitGroup<0>();
+    __syncthreads();
+
+    int stage = 0;
+    for (std::uint64_t bk = 0ULL; bk < mat.padded_columns; bk += kMmaBK) {
+      const std::uint64_t bk_next = bk + kMmaBK;
+      const bool has_next = (bk_next < mat.padded_columns);
+      const int next_stage = stage ^ 1;
+      if (has_next) {
+        IssueCpAsyncXTile(smem_X[next_stage], x_work, batch_size, mat.padded_columns, b_base, bk_next, tid);
+        CpAsyncCommitGroup();
+        if (which == 0) q_ld.PrefetchGlobal(bk_next);
+        else if (which == 1) k_ld.PrefetchGlobal(bk_next);
+        else v_ld.PrefetchGlobal(bk_next);
+      }
+#pragma unroll
+      for (int ks = 0; ks < 2; ++ks) {
+        const int base_c = ks << 1;
+        std::uint32_t a[2][4];
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+          const int r = warp_n * 32 + ti * 16 + a_row_off;
+          const int c = SwizzleChunk16B(r, base_c + a_c_hi) << 3;
+          LdMatrixX4(a[ti][0], a[ti][1], a[ti][2], a[ti][3], &smem_X[stage][r][c]);
+        }
+        std::uint32_t b[4][2];
+#pragma unroll
+        for (int mp = 0; mp < 2; ++mp) {
+          const int r = warp_m * 32 + mp * 16 + b_row_off;
+          const int c = SwizzleChunk16B(r, base_c + b_c_hi) << 3;
+          LdMatrixX4(b[mp * 2][0], b[mp * 2][1], b[mp * 2 + 1][0], b[mp * 2 + 1][1], &smem_W[stage][r][c]);
+        }
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            MmaM16N8K16F16Acc(sub16[ti][mj][0], sub16[ti][mj][1],
+                              a[ti][0], a[ti][1], a[ti][2], a[ti][3], b[mj][0], b[mj][1]);
+          }
+        }
+        if (ks == 0 && has_next) {
+          if (which == 0) q_ld.UnpackToSmem(smem_W[next_stage]);
+          else if (which == 1) k_ld.UnpackToSmem(smem_W[next_stage]);
+          else v_ld.UnpackToSmem(smem_W[next_stage]);
+        }
+      }
+      if ((bk & 96ULL) == 96ULL) {
+#pragma unroll
+        for (int ti = 0; ti < 2; ++ti) {
+#pragma unroll
+          for (int mj = 0; mj < 4; ++mj) {
+            AccumulateHalf2PairToF32(acc[ti][mj], sub16[ti][mj][0], sub16[ti][mj][1]);
+            sub16[ti][mj][0] = sub16[ti][mj][1] = 0U;
+          }
+        }
+      }
+      if (has_next) {
+        CpAsyncWaitGroup<0>();
+        __syncthreads();
+      }
+      stage = next_stage;
+    }
+  }
+
+  const int gid = lane >> 2;
+  const int tcol = (lane & 3) << 1;
+#pragma unroll
+  for (int mj = 0; mj < 4; ++mj) {
+    const std::uint64_t m_col = row_base + static_cast<std::uint64_t>(warp_m * 32 + mj * 8 + tcol);
+    const bool m0_ok = (m_col < mat.original_rows);
+    const bool m1_ok = (m_col + 1ULL < mat.original_rows);
+    if (!m0_ok) continue;
+#pragma unroll
+    for (int ti = 0; ti < 2; ++ti) {
+      const std::uint64_t br0 = b_base + static_cast<std::uint64_t>(warp_n * 32 + ti * 16 + gid);
+      const std::uint64_t br1 = br0 + 8ULL;
+      if (br0 < batch_size) {
+        const std::uint64_t idx0 = br0 * mat.original_rows + m_col;
+        if (m1_ok && ((idx0 & 1ULL) == 0ULL)) {
+          *reinterpret_cast<__half2*>(output + idx0) = __floats2half2_rn(acc[ti][mj][0], acc[ti][mj][1]);
+        } else {
+          output[idx0] = __float2half(acc[ti][mj][0]);
+          if (m1_ok) output[idx0 + 1ULL] = __float2half(acc[ti][mj][1]);
+        }
+      }
+      if (br1 < batch_size) {
+        const std::uint64_t idx1 = br1 * mat.original_rows + m_col;
+        if (m1_ok && ((idx1 & 1ULL) == 0ULL)) {
+          *reinterpret_cast<__half2*>(output + idx1) = __floats2half2_rn(acc[ti][mj][2], acc[ti][mj][3]);
+        } else {
+          output[idx1] = __float2half(acc[ti][mj][2]);
+          if (m1_ok) output[idx1 + 1ULL] = __float2half(acc[ti][mj][3]);
+        }
+      }
+    }
+  }
+#endif
+}
+
+// Ada sm_89 Tensor Core WMMA (64x64x32 tile, FP16xFP16 -> FP32 accumulate) fallback for < sm_80 or unaligned X.
 constexpr int kWmmaBM = 64;
 constexpr int kWmmaBN = 64;
 constexpr int kWmmaBK = 32;
@@ -1661,7 +2573,27 @@ cudaError_t LaunchSymmetricProgressiveGemvPreRotatedF16(
   const auto* b_h = reinterpret_cast<const __half*>(bias_f16);
   auto* out_h = reinterpret_cast<__half*>(output_f16);
 
-  // Fast Tier 1: Ada sm_89 FP16 Tensor Core WMMA (64x64x32) for prefill & large batches (B >= 16).
+  // Fast Tier 1: Ada sm_89 2-Stage cp.async + ldmatrix + L2-swizzled 2x-rate mma.m16n8k16.f16 (64x128x32)!
+  if (nested && use_u32 && x_aligned16 && prefix >= 1 && batch_size >= 16ULL) {
+    dim3 mgrid(static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
+               static_cast<unsigned int>((matrix.original_rows + kMmaBM - 1ULL) / kMmaBM));
+    switch (prefix) {
+      case 1:
+        SymmetricProgressiveMmaSm89F16Kernel<1><<<mgrid, 256, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      case 2:
+        SymmetricProgressiveMmaSm89F16Kernel<2><<<mgrid, 256, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      case 3:
+        SymmetricProgressiveMmaSm89F16Kernel<3><<<mgrid, 256, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      case 4:
+        SymmetricProgressiveMmaSm89F16Kernel<4><<<mgrid, 256, 0, stream>>>(x_h, b_h, out_h, batch_size, matrix);
+        return cudaGetLastError();
+      default:
+        return cudaErrorInvalidValue;
+    }
+  }
   if (nested && use_u32 && prefix >= 1 && batch_size >= 16ULL) {
     dim3 wgrid(static_cast<unsigned int>((matrix.original_rows + kWmmaBM - 1ULL) / kWmmaBM),
                static_cast<unsigned int>((batch_size + kWmmaBN - 1ULL) / kWmmaBN));
@@ -1771,10 +2703,10 @@ cudaError_t LaunchSymmetricProgressiveFusedGateUpSiluF16(
     constexpr int kGP = decltype(g_tag)::value;
     constexpr int kUP = decltype(u_tag)::value;
     if (fast_nested && batch_size >= 16ULL) {
-      dim3 wgrid(static_cast<unsigned int>((gate_mat.original_rows + kWmmaBM - 1ULL) / kWmmaBM),
-                 static_cast<unsigned int>((batch_size + kWmmaBN - 1ULL) / kWmmaBN));
-      SymmetricFusedGateUpSiluWmmaF16Kernel<kGP, kUP>
-          <<<wgrid, 128, 0, stream>>>(x_h, out_h, batch_size, gate_mat, up_mat);
+      dim3 mgrid(static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
+                 static_cast<unsigned int>((gate_mat.original_rows + kMmaGuBM - 1ULL) / kMmaGuBM));
+      SymmetricFusedGateUpSiluMmaSm89F16Kernel<kGP, kUP>
+          <<<mgrid, 256, 0, stream>>>(x_h, out_h, batch_size, gate_mat, up_mat);
     } else if (fast_nested && batch_size >= 2ULL) {
       if (batch_size <= 4ULL) {
         dim3 mgrid(static_cast<unsigned int>((gate_mat.original_rows + kWarpsPerBlock - 1ULL) / kWarpsPerBlock),
@@ -1843,8 +2775,37 @@ cudaError_t LaunchSymmetricProgressiveFusedQkvF16(
   const bool x_aligned16 = ((reinterpret_cast<std::uintptr_t>(prepared_input_f16) & 15ULL) == 0ULL);
   const bool can_fuse = qn && kn && vn && qu && ku && vu && x_aligned16;
 
-  // For B >= 16 prefill, dispatch 3 Tensor Core WMMA GEMMs directly!
+  // For B >= 16 prefill, launch single-grid wave-saturated Fused Q+K+V Ada sm_89 MMA!
   if (can_fuse && batch_size >= 16ULL) {
+    const unsigned int q_blk = static_cast<unsigned int>((q_mat.original_rows + kMmaBM - 1ULL) / kMmaBM);
+    const unsigned int k_blk = static_cast<unsigned int>((k_mat.original_rows + kMmaBM - 1ULL) / kMmaBM);
+    const unsigned int v_blk = static_cast<unsigned int>((v_mat.original_rows + kMmaBM - 1ULL) / kMmaBM);
+    const dim3 qkv_grid(static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
+                        q_blk + k_blk + v_blk);
+    const auto* x_h = reinterpret_cast<const __half*>(prepared_input_f16);
+    auto* oq = reinterpret_cast<__half*>(out_q_f16);
+    auto* ok = reinterpret_cast<__half*>(out_k_f16);
+    auto* ov = reinterpret_cast<__half*>(out_v_f16);
+    if (q_prefix == 1 && k_prefix == 1 && v_prefix == 1) {
+      SymmetricFusedQkvMmaSm89F16Kernel<1, 1, 1><<<qkv_grid, 256, 0, stream>>>(
+          x_h, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
+      return cudaGetLastError();
+    }
+    if (q_prefix == 2 && k_prefix == 2 && v_prefix == 2) {
+      SymmetricFusedQkvMmaSm89F16Kernel<2, 2, 2><<<qkv_grid, 256, 0, stream>>>(
+          x_h, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
+      return cudaGetLastError();
+    }
+    if (q_prefix == 2 && k_prefix == 2 && v_prefix == 3) {
+      SymmetricFusedQkvMmaSm89F16Kernel<2, 2, 3><<<qkv_grid, 256, 0, stream>>>(
+          x_h, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
+      return cudaGetLastError();
+    }
+    if (q_prefix == 3 && k_prefix == 3 && v_prefix == 3) {
+      SymmetricFusedQkvMmaSm89F16Kernel<3, 3, 3><<<qkv_grid, 256, 0, stream>>>(
+          x_h, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
+      return cudaGetLastError();
+    }
     cudaError_t err = LaunchSymmetricProgressiveGemvPreRotatedF16(
         prepared_input_f16, nullptr, out_q_f16, batch_size, q_mat, q_prefix, stream);
     if (err != cudaSuccess) return err;

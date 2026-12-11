@@ -578,7 +578,275 @@ __global__ void FlashGqaSplitKReduceF16Kernel(const float* __restrict__ partial_
   out_ao[qh * 128 + c] = __float2half(acc * s_inv_l);
 }
 
-// Causal Flash-GQA Attention for multi-token prefill (e.g., pp=512)!
+// G76: Ada sm_89 In-Register Tensor Core FlashAttention-2 Prefill Kernel (Br=64, Bc=32, D=128)!
+// Uses mma.sync.aligned.m16n8k16 + ldmatrix.x4(.trans) + zero-SMEM in-register online softmax!
+// Grid = (n_heads, (B + 63) / 64), Block = 128 threads (4 warps; each warp owns 16 query tokens).
+__device__ __forceinline__ void FaLdMatrixX4(
+    std::uint32_t& r0, std::uint32_t& r1, std::uint32_t& r2, std::uint32_t& r3,
+    const void* smem_ptr) noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 750)
+  const std::uint32_t addr = static_cast<std::uint32_t>(__cvta_generic_to_shared(smem_ptr));
+  asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+               : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
+#else
+  r0 = r1 = r2 = r3 = 0U; (void)smem_ptr;
+#endif
+}
+
+__device__ __forceinline__ void FaLdMatrixX4Trans(
+    std::uint32_t& r0, std::uint32_t& r1, std::uint32_t& r2, std::uint32_t& r3,
+    const void* smem_ptr) noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 750)
+  const std::uint32_t addr = static_cast<std::uint32_t>(__cvta_generic_to_shared(smem_ptr));
+  asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+               : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
+#else
+  r0 = r1 = r2 = r3 = 0U; (void)smem_ptr;
+#endif
+}
+
+__device__ __forceinline__ void FaMmaM16N8K16F32(
+    float& d0, float& d1, float& d2, float& d3,
+    std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3,
+    std::uint32_t b0, std::uint32_t b1) noexcept {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  asm volatile(
+      "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 "
+      "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};\n"
+      : "+f"(d0), "+f"(d1), "+f"(d2), "+f"(d3)
+      : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+#else
+  (void)d0; (void)d1; (void)d2; (void)d3; (void)a0; (void)a1; (void)a2; (void)a3; (void)b0; (void)b1;
+#endif
+}
+
+__global__ __launch_bounds__(128, 2) void FlashGqaPrefillAttentionMmaSm89F16Kernel(
+    const __half* __restrict__ q,
+    const __half* __restrict__ k_cache,
+    const __half* __restrict__ v_cache,
+    __half* __restrict__ out_ao,
+    const int* __restrict__ d_pos,
+    int B,
+    int n_heads,
+    int n_kv,
+    int max_seq) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  constexpr int kBr = 64;
+  constexpr int kBc = 32;
+  constexpr int kLd = 136;
+
+  __shared__ alignas(128) __half sQ[kBr][kLd];
+  __shared__ alignas(128) __half sK[kBc][kLd];
+  __shared__ alignas(128) __half sV[kBc][kLd];
+  __shared__ int s_qpos[kBr];
+  __shared__ int s_max_qpos;
+
+  const int qh = blockIdx.x;
+  const int b_base = static_cast<int>(blockIdx.y) * kBr;
+  const int kvh = qh / (n_heads / n_kv);
+  const int tid = static_cast<int>(threadIdx.x);
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+
+  if (tid < kBr) {
+    const int b = b_base + tid;
+    s_qpos[tid] = (b < B) ? d_pos[b] : -1;
+  }
+  __syncthreads();
+
+  if (tid == 0) {
+    int mx = -1;
+    for (int i = 0; i < kBr; ++i) {
+      if (s_qpos[i] > mx) mx = s_qpos[i];
+    }
+    s_max_qpos = mx;
+  }
+
+  for (int idx = tid; idx < kBr * 16; idx += 128) {
+    const int r = idx >> 4;
+    const int c8 = (idx & 15) << 3;
+    const int b = b_base + r;
+    if (b < B) {
+      *reinterpret_cast<uint4*>(&sQ[r][c8]) =
+          __ldg(reinterpret_cast<const uint4*>(q + (static_cast<std::size_t>(b) * n_heads + qh) * 128 + c8));
+    } else {
+      *reinterpret_cast<uint4*>(&sQ[r][c8]) = make_uint4(0U, 0U, 0U, 0U);
+    }
+  }
+  __syncthreads();
+
+  const int max_qpos = s_max_qpos;
+  if (max_qpos < 0) return;
+
+  const __half* kc = k_cache + static_cast<std::size_t>(kvh) * max_seq * 128;
+  const __half* vc = v_cache + static_cast<std::size_t>(kvh) * max_seq * 128;
+
+  const int gid = lane >> 2;
+  const int tcol = (lane & 3) << 1;
+  const int q_r0_local = warp * 16 + gid;
+  const int q_r1_local = q_r0_local + 8;
+  const int qpos0 = s_qpos[q_r0_local];
+  const int qpos1 = s_qpos[q_r1_local];
+
+  float m0 = -1.0e30F, l0 = 0.0F;
+  float m1 = -1.0e30F, l1 = 0.0F;
+  float acc_o[16][4];
+#pragma unroll
+  for (int dj = 0; dj < 16; ++dj) {
+    acc_o[dj][0] = acc_o[dj][1] = acc_o[dj][2] = acc_o[dj][3] = 0.0F;
+  }
+
+  const int a_row_off = lane & 15;
+  const int a_c_hi = (lane >> 4) << 3;
+  const int bk_row_off = ((lane >> 4) << 3) + (lane & 7);
+  const int bk_c_hi = ((lane >> 3) & 1) << 3;
+  const int bv_row_off = (((lane >> 3) & 1) << 3) + (lane & 7);
+  const int bv_c_hi = (lane >> 4) << 3;
+
+  for (int kv0 = 0; kv0 <= max_qpos; kv0 += kBc) {
+    const int kv_lim = max_qpos + 1 - kv0;
+    const int n_kv_valid = (kv_lim < kBc) ? kv_lim : kBc;
+
+    for (int idx = tid; idx < kBc * 16; idx += 128) {
+      const int r = idx >> 4;
+      const int c8 = (idx & 15) << 3;
+      if (r < n_kv_valid) {
+        const std::size_t src = static_cast<std::size_t>(kv0 + r) * 128 + c8;
+        *reinterpret_cast<uint4*>(&sK[r][c8]) = __ldg(reinterpret_cast<const uint4*>(kc + src));
+        *reinterpret_cast<uint4*>(&sV[r][c8]) = __ldg(reinterpret_cast<const uint4*>(vc + src));
+      } else {
+        *reinterpret_cast<uint4*>(&sK[r][c8]) = make_uint4(0U, 0U, 0U, 0U);
+        *reinterpret_cast<uint4*>(&sV[r][c8]) = make_uint4(0U, 0U, 0U, 0U);
+      }
+    }
+    __syncthreads();
+
+    float s_acc[4][4];
+#pragma unroll
+    for (int kj = 0; kj < 4; ++kj) {
+      s_acc[kj][0] = s_acc[kj][1] = s_acc[kj][2] = s_acc[kj][3] = 0.0F;
+    }
+#pragma unroll
+    for (int kd = 0; kd < 128; kd += 16) {
+      std::uint32_t qa0, qa1, qa2, qa3;
+      FaLdMatrixX4(qa0, qa1, qa2, qa3, &sQ[warp * 16 + a_row_off][kd + a_c_hi]);
+#pragma unroll
+      for (int kp = 0; kp < 2; ++kp) {
+        std::uint32_t kb0, kb1, kb2, kb3;
+        FaLdMatrixX4(kb0, kb1, kb2, kb3, &sK[kp * 16 + bk_row_off][kd + bk_c_hi]);
+        FaMmaM16N8K16F32(s_acc[kp * 2][0], s_acc[kp * 2][1], s_acc[kp * 2][2], s_acc[kp * 2][3],
+                         qa0, qa1, qa2, qa3, kb0, kb1);
+        FaMmaM16N8K16F32(s_acc[kp * 2 + 1][0], s_acc[kp * 2 + 1][1], s_acc[kp * 2 + 1][2], s_acc[kp * 2 + 1][3],
+                         qa0, qa1, qa2, qa3, kb2, kb3);
+      }
+    }
+
+    float rmax0 = -1.0e30F;
+    float rmax1 = -1.0e30F;
+#pragma unroll
+    for (int kj = 0; kj < 4; ++kj) {
+      const int k_c0 = kv0 + kj * 8 + tcol;
+      const int k_c1 = k_c0 + 1;
+      s_acc[kj][0] = (k_c0 <= qpos0) ? (s_acc[kj][0] * kInvSqrt128) : -1.0e30F;
+      s_acc[kj][1] = (k_c1 <= qpos0) ? (s_acc[kj][1] * kInvSqrt128) : -1.0e30F;
+      s_acc[kj][2] = (k_c0 <= qpos1) ? (s_acc[kj][2] * kInvSqrt128) : -1.0e30F;
+      s_acc[kj][3] = (k_c1 <= qpos1) ? (s_acc[kj][3] * kInvSqrt128) : -1.0e30F;
+      rmax0 = fmaxf(rmax0, fmaxf(s_acc[kj][0], s_acc[kj][1]));
+      rmax1 = fmaxf(rmax1, fmaxf(s_acc[kj][2], s_acc[kj][3]));
+    }
+    rmax0 = fmaxf(rmax0, __shfl_xor_sync(0xFFFFFFFFU, rmax0, 1));
+    rmax0 = fmaxf(rmax0, __shfl_xor_sync(0xFFFFFFFFU, rmax0, 2));
+    rmax1 = fmaxf(rmax1, __shfl_xor_sync(0xFFFFFFFFU, rmax1, 1));
+    rmax1 = fmaxf(rmax1, __shfl_xor_sync(0xFFFFFFFFU, rmax1, 2));
+
+    const float m0_new = (rmax0 > -1.0e20F) ? fmaxf(m0, rmax0) : m0;
+    const float m1_new = (rmax1 > -1.0e20F) ? fmaxf(m1, rmax1) : m1;
+    const float alpha0 = (l0 > 0.0F && rmax0 > -1.0e20F) ? __expf(m0 - m0_new) : ((l0 > 0.0F) ? 1.0F : 0.0F);
+    const float alpha1 = (l1 > 0.0F && rmax1 > -1.0e20F) ? __expf(m1 - m1_new) : ((l1 > 0.0F) ? 1.0F : 0.0F);
+
+    float rsum0 = 0.0F;
+    float rsum1 = 0.0F;
+    std::uint32_t p_reg[2][4];
+#pragma unroll
+    for (int kp = 0; kp < 2; ++kp) {
+      const int j0 = kp * 2;
+      const int j1 = j0 + 1;
+      const float p00 = (s_acc[j0][0] > -1.0e20F) ? __expf(s_acc[j0][0] - m0_new) : 0.0F;
+      const float p01 = (s_acc[j0][1] > -1.0e20F) ? __expf(s_acc[j0][1] - m0_new) : 0.0F;
+      const float p02 = (s_acc[j0][2] > -1.0e20F) ? __expf(s_acc[j0][2] - m1_new) : 0.0F;
+      const float p03 = (s_acc[j0][3] > -1.0e20F) ? __expf(s_acc[j0][3] - m1_new) : 0.0F;
+      const float p10 = (s_acc[j1][0] > -1.0e20F) ? __expf(s_acc[j1][0] - m0_new) : 0.0F;
+      const float p11 = (s_acc[j1][1] > -1.0e20F) ? __expf(s_acc[j1][1] - m0_new) : 0.0F;
+      const float p12 = (s_acc[j1][2] > -1.0e20F) ? __expf(s_acc[j1][2] - m1_new) : 0.0F;
+      const float p13 = (s_acc[j1][3] > -1.0e20F) ? __expf(s_acc[j1][3] - m1_new) : 0.0F;
+      rsum0 += (p00 + p01 + p10 + p11);
+      rsum1 += (p02 + p03 + p12 + p13);
+      const __half2 h0 = __floats2half2_rn(p00, p01);
+      const __half2 h1 = __floats2half2_rn(p02, p03);
+      const __half2 h2 = __floats2half2_rn(p10, p11);
+      const __half2 h3 = __floats2half2_rn(p12, p13);
+      p_reg[kp][0] = *reinterpret_cast<const std::uint32_t*>(&h0);
+      p_reg[kp][1] = *reinterpret_cast<const std::uint32_t*>(&h1);
+      p_reg[kp][2] = *reinterpret_cast<const std::uint32_t*>(&h2);
+      p_reg[kp][3] = *reinterpret_cast<const std::uint32_t*>(&h3);
+    }
+    rsum0 += __shfl_xor_sync(0xFFFFFFFFU, rsum0, 1);
+    rsum0 += __shfl_xor_sync(0xFFFFFFFFU, rsum0, 2);
+    rsum1 += __shfl_xor_sync(0xFFFFFFFFU, rsum1, 1);
+    rsum1 += __shfl_xor_sync(0xFFFFFFFFU, rsum1, 2);
+
+    l0 = l0 * alpha0 + rsum0;
+    l1 = l1 * alpha1 + rsum1;
+    m0 = m0_new;
+    m1 = m1_new;
+
+#pragma unroll
+    for (int dj = 0; dj < 16; ++dj) {
+      acc_o[dj][0] *= alpha0;
+      acc_o[dj][1] *= alpha0;
+      acc_o[dj][2] *= alpha1;
+      acc_o[dj][3] *= alpha1;
+    }
+#pragma unroll
+    for (int kp = 0; kp < 2; ++kp) {
+      const int kv_sub = kp * 16;
+#pragma unroll
+      for (int dp = 0; dp < 8; ++dp) {
+        std::uint32_t vb0, vb1, vb2, vb3;
+        FaLdMatrixX4Trans(vb0, vb1, vb2, vb3, &sV[kv_sub + bv_row_off][dp * 16 + bv_c_hi]);
+        FaMmaM16N8K16F32(acc_o[dp * 2][0], acc_o[dp * 2][1], acc_o[dp * 2][2], acc_o[dp * 2][3],
+                         p_reg[kp][0], p_reg[kp][1], p_reg[kp][2], p_reg[kp][3], vb0, vb1);
+        FaMmaM16N8K16F32(acc_o[dp * 2 + 1][0], acc_o[dp * 2 + 1][1], acc_o[dp * 2 + 1][2], acc_o[dp * 2 + 1][3],
+                         p_reg[kp][0], p_reg[kp][1], p_reg[kp][2], p_reg[kp][3], vb2, vb3);
+      }
+    }
+    __syncthreads();
+  }
+
+  const float inv_l0 = (l0 > 0.0F) ? (1.0F / l0) : 0.0F;
+  const float inv_l1 = (l1 > 0.0F) ? (1.0F / l1) : 0.0F;
+  const int b0 = b_base + q_r0_local;
+  const int b1 = b_base + q_r1_local;
+  if (b0 < B) {
+    __half* dst0 = out_ao + (static_cast<std::size_t>(b0) * n_heads + qh) * 128;
+#pragma unroll
+    for (int dj = 0; dj < 16; ++dj) {
+      *reinterpret_cast<__half2*>(dst0 + dj * 8 + tcol) =
+          __floats2half2_rn(acc_o[dj][0] * inv_l0, acc_o[dj][1] * inv_l0);
+    }
+  }
+  if (b1 < B) {
+    __half* dst1 = out_ao + (static_cast<std::size_t>(b1) * n_heads + qh) * 128;
+#pragma unroll
+    for (int dj = 0; dj < 16; ++dj) {
+      *reinterpret_cast<__half2*>(dst1 + dj * 8 + tcol) =
+          __floats2half2_rn(acc_o[dj][2] * inv_l1, acc_o[dj][3] * inv_l1);
+    }
+  }
+#endif
+}
+
+// Causal Flash-GQA Attention fallback for small B (< 16) or < sm_80.
 // Grid = (n_heads, B), Block = 128 threads (4 warps per (qh, b)).
 __global__ void FlashGqaPrefillAttentionF16Kernel(const __half* __restrict__ q,
                                                   const __half* __restrict__ k_cache,
@@ -1130,6 +1398,10 @@ class NativeHarpqEngine {
             d_pos, cfg.num_heads, cfg.num_kv_heads, max_seq);
         FlashGqaSplitKReduceF16Kernel<<<cfg.num_heads, 128, 0, stream>>>(
             d_attn_m, d_attn_l, d_attn_o, d_ao);
+      } else if (B >= 16) {
+        const dim3 attn_grid(cfg.num_heads, (B + 63) / 64);
+        FlashGqaPrefillAttentionMmaSm89F16Kernel<<<attn_grid, 128, 0, stream>>>(
+            d_q, d_k_cache[l], d_v_cache[l], d_ao, d_pos, B, cfg.num_heads, cfg.num_kv_heads, max_seq);
       } else {
         const dim3 attn_grid(cfg.num_heads, B);
         FlashGqaPrefillAttentionF16Kernel<<<attn_grid, 128, 0, stream>>>(
@@ -1200,6 +1472,115 @@ class NativeHarpqEngine {
       CUDA_CHECK(cudaGraphDestroy(graph));
       decode_graphs[m] = exec;
     }
+  }
+
+  void ProfilePrefill512(OperatingMode mode) {
+    std::vector<int> ids(512), pos(512);
+    for (int i = 0; i < 512; ++i) { ids[i] = 100 + (i * 37) % 19000; pos[i] = i; }
+    CUDA_CHECK(cudaMemcpy(d_tok, ids.data(), 512 * sizeof(int), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_pos, pos.data(), 512 * sizeof(int), cudaMemcpyHostToDevice));
+    for (int w = 0; w < 3; ++w) EnqueueStep(mode, 512, true, false);
+    CUDA_CHECK(cudaStreamSynchronize(stream));
+
+    cudaEvent_t ev[12];
+    for (int i = 0; i < 12; ++i) CUDA_CHECK(cudaEventCreate(&ev[i]));
+    double acc_ms[11] = {0};
+    const int B = 512;
+    const int reps = 5;
+    for (int r = 0; r < reps; ++r) {
+      const dim3 emb_grid((cfg.hidden_size / 8 + 255) / 256, B);
+      CUDA_CHECK(cudaEventRecord(ev[0], stream));
+      EmbedLookupF16Kernel<<<emb_grid, 256, 0, stream>>>(d_embed, d_tok, d_h, B, cfg.hidden_size);
+      CUDA_CHECK(cudaEventRecord(ev[1], stream));
+      CUDA_CHECK(cudaEventSynchronize(ev[1]));
+      float dt = 0;
+      CUDA_CHECK(cudaEventElapsedTime(&dt, ev[0], ev[1]));
+      acc_ms[0] += dt;
+
+      for (std::uint32_t l = 0; l < cfg.num_layers; ++l) {
+        const auto& ly = layers[l];
+        const __half* in_w = d_in_norms + static_cast<std::size_t>(l) * cfg.hidden_size;
+        const __half* post_w = d_post_norms + static_cast<std::size_t>(l) * cfg.hidden_size;
+        CUDA_CHECK(cudaEventRecord(ev[0], stream));
+        if (l == 0) {
+          FusedAddRmsNormRht128F16Kernel<false, true><<<B, 512, 0, stream>>>(
+              d_h, nullptr, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        } else {
+          FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
+              d_h, d_down, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        }
+        CUDA_CHECK(cudaEventRecord(ev[1], stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_h),
+            reinterpret_cast<std::uint16_t*>(d_q),
+            reinterpret_cast<std::uint16_t*>(d_k),
+            reinterpret_cast<std::uint16_t*>(d_v),
+            B, ly.q, PrefixFor(mode, true, ly.q_is_q6),
+            ly.k, PrefixFor(mode, true, ly.k_is_q6),
+            ly.v, PrefixFor(mode, true, ly.v_is_q6), stream));
+        CUDA_CHECK(cudaEventRecord(ev[2], stream));
+        const dim3 rope_grid(cfg.num_heads + cfg.num_kv_heads, B);
+        FusedRopeKvWriteF16Kernel<<<rope_grid, 64, 0, stream>>>(
+            d_q, d_k, d_v, d_k_cache[l], d_v_cache[l], d_cos, d_sin, d_pos,
+            cfg.num_heads, cfg.num_kv_heads, max_seq);
+        CUDA_CHECK(cudaEventRecord(ev[3], stream));
+        const dim3 attn_grid(cfg.num_heads, (B + 63) / 64);
+        FlashGqaPrefillAttentionMmaSm89F16Kernel<<<attn_grid, 128, 0, stream>>>(
+            d_q, d_k_cache[l], d_v_cache[l], d_ao, d_pos, B, cfg.num_heads, cfg.num_kv_heads, max_seq);
+        CUDA_CHECK(cudaEventRecord(ev[4], stream));
+        CUDA_CHECK(LaunchRht128InputBatchF16(
+            reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
+            reinterpret_cast<std::uint16_t*>(d_rot_h), B, cfg.hidden_size, cfg.hidden_size, true, stream));
+        CUDA_CHECK(cudaEventRecord(ev[5], stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_h), nullptr,
+            reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
+        CUDA_CHECK(cudaEventRecord(ev[6], stream));
+        FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
+            d_h, d_o, post_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        CUDA_CHECK(cudaEventRecord(ev[7], stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_h),
+            reinterpret_cast<std::uint16_t*>(d_mid), B,
+            ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
+            ly.up, PrefixFor(mode, false, ly.up_is_q6), stream));
+        CUDA_CHECK(cudaEventRecord(ev[8], stream));
+        CUDA_CHECK(LaunchRht128InputBatchF16(
+            reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
+            reinterpret_cast<std::uint16_t*>(d_rot_i), B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
+        CUDA_CHECK(cudaEventRecord(ev[9], stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_i), nullptr,
+            reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+        CUDA_CHECK(cudaEventRecord(ev[10], stream));
+        CUDA_CHECK(cudaEventSynchronize(ev[10]));
+        for (int k = 0; k < 10; ++k) {
+          CUDA_CHECK(cudaEventElapsedTime(&dt, ev[k], ev[k + 1]));
+          acc_ms[k + 1] += dt;
+        }
+      }
+    }
+    const char* names[11] = {
+        "embed", "in_norm_rht", "qkv_gemm", "rope_kv", "flash_attn",
+        "rht_o", "o_gemm", "post_norm_rht", "gate_up_silu", "rht_down", "down_gemm"};
+    double tot = 0.0;
+    for (int k = 0; k < 11; ++k) { acc_ms[k] /= reps; tot += acc_ms[k]; }
+    std::printf("\n=== PROFILE pp=512 [%s] (sum=%.2f ms -> %.1f tok/s) ===\n",
+                ModeName(mode), tot, 512000.0 / tot);
+    const double qkv_tf = (2.0 * 6144.0 * 4096.0 * 512.0 * 32.0) / (acc_ms[2] * 1e9);
+    const double o_tf = (2.0 * 4096.0 * 4096.0 * 512.0 * 32.0) / (acc_ms[6] * 1e9);
+    const double gu_tf = (2.0 * 28672.0 * 4096.0 * 512.0 * 32.0) / (acc_ms[8] * 1e9);
+    const double dn_tf = (2.0 * 4096.0 * 14336.0 * 512.0 * 32.0) / (acc_ms[10] * 1e9);
+    for (int k = 0; k < 11; ++k) {
+      std::printf("  %-14s: %6.2f ms (%5.1f%%)", names[k], acc_ms[k], 100.0 * acc_ms[k] / tot);
+      if (k == 2) std::printf("  [%.1f TFLOP/s]", qkv_tf);
+      if (k == 6) std::printf("  [%.1f TFLOP/s]", o_tf);
+      if (k == 8) std::printf("  [%.1f TFLOP/s]", gu_tf);
+      if (k == 10) std::printf("  [%.1f TFLOP/s]", dn_tf);
+      std::printf("\n");
+    }
+    std::fflush(stdout);
+    for (int i = 0; i < 12; ++i) CUDA_CHECK(cudaEventDestroy(ev[i]));
   }
 
   double BenchPrefill512(OperatingMode mode, std::vector<double>& samples_ts) {
@@ -1288,6 +1669,8 @@ int main(int argc, char** argv) {
   std::string shared_path;
   std::string out_json;
   int io_threads = 4;
+  bool profile_pp512 = false;
+  bool pp512_only = false;
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -1295,6 +1678,8 @@ int main(int argc, char** argv) {
     else if (arg == "--shared" && i + 1 < argc) shared_path = argv[++i];
     else if (arg == "--out" && i + 1 < argc) out_json = argv[++i];
     else if (arg == "--io-threads" && i + 1 < argc) io_threads = std::atoi(argv[++i]);
+    else if (arg == "--profile-pp512") profile_pp512 = true;
+    else if (arg == "--pp512-only") pp512_only = true;
   }
   if (pack_dir.empty() || shared_path.empty() || out_json.empty()) {
     std::fprintf(stderr, "Usage: harpq_run --pack-dir DIR --shared FILE --out JSON [--io-threads 4]\n");
@@ -1325,6 +1710,14 @@ int main(int argc, char** argv) {
       static_cast<unsigned long long>(bs.crc_verified_packets),
       post_capture_rss_gb, post_capture_vram_gb);
   std::fflush(stdout);
+
+  if (profile_pp512) {
+    eng.ProfilePrefill512(OperatingMode::kP1);
+    eng.ProfilePrefill512(OperatingMode::kP2);
+    eng.ProfilePrefill512(OperatingMode::kQ4Tier);
+    eng.ProfilePrefill512(OperatingMode::kP3);
+    return 0;
+  }
 
   // 1. Native C++ Tensor Core WMMA pp=512 prefill across all 5 progressive operating points
   std::map<std::string, std::pair<double, std::vector<double>>> pp512_res;
@@ -1358,6 +1751,7 @@ int main(int argc, char** argv) {
   };
   std::vector<DepthRec> decode_recs;
 
+  if (!pp512_only) {
   for (int depth : {16, 256, 512, 1024, 2048}) {
     std::vector<int> pids(depth);
     for (int i = 0; i < depth; ++i) pids[i] = base_prompt[i % base_prompt.size()];
@@ -1392,6 +1786,7 @@ int main(int argc, char** argv) {
       std::fflush(stdout);
     }
   }
+  }  // !pp512_only
 
   // Write clean JSON receipt
   std::ofstream jf(out_json);

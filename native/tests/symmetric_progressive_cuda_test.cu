@@ -216,9 +216,10 @@ int main() {
         }
       }
 
-      // G64: Verify Multi-Token Register-Reuse GEMM (B=4, 5) and Ada sm_89 Tensor Core WMMA GEMM (B=17, 64)
+      // G64/G76: Verify Multi-Token Register-Reuse GEMM (B=4, 5) and Ada sm_89 Pipelined MMA GEMM
+      // (B=17, 64, 131, 256 -> covers sub-tile, single BN=128 tile, non-multiple tail, and multi-tile!)
       // across GemvPreRotatedF16 (+ non-null bias_f16), FusedQkvF16 (incl. (2,2,3)), and FusedGateUpSiluF16!
-      const std::size_t test_batches[4] = {4, 5, 17, 64};
+      const std::size_t test_batches[6] = {4, 5, 17, 64, 131, 256};
       std::vector<float> q_bias_f32(q_rows);
       std::vector<std::uint16_t> q_bias_f16(q_rows);
       for (std::size_t r = 0; r < q_rows; ++r) {
@@ -321,9 +322,9 @@ int main() {
         cudaFree(d_bmlp);
       }
 
-      // Edge-padding non-multiple row count (130 x 256) with WMMA (B=19) & Multi-Token (B=5)
+      // Edge-padding non-multiple & odd row counts (131 x 256) with MMA (B=19, 133) & Multi-Token (B=5)
       {
-        auto em = MakeMatrix(130, 256, true, true, 777ULL);
+        auto em = MakeMatrix(131, 256, true, true, 777ULL);
         auto esigns = GenerateRht128Signs(256, 777ULL);
         std::vector<void*> eallocs;
         auto de = upload_mat(em, eallocs);
@@ -331,7 +332,7 @@ int main() {
         Require(cudaMalloc(&d_es, 256) == cudaSuccess, "malloc d_es");
         Require(cudaMemcpy(d_es, esigns.data(), 256, cudaMemcpyHostToDevice) == cudaSuccess, "h2d es");
         eallocs.push_back(d_es);
-        for (std::size_t B : {std::size_t{5}, std::size_t{19}}) {
+        for (std::size_t B : {std::size_t{5}, std::size_t{19}, std::size_t{133}}) {
           std::vector<float> xf(B * 256);
           std::vector<std::uint16_t> xh(B * 256);
           for (std::size_t i = 0; i < B * 256; ++i) {
@@ -342,17 +343,17 @@ int main() {
           std::uint16_t *dx = nullptr, *dxr = nullptr, *dout = nullptr;
           Require(cudaMalloc(&dx, B * 256 * 2) == cudaSuccess, "dx");
           Require(cudaMalloc(&dxr, B * 256 * 2) == cudaSuccess, "dxr");
-          Require(cudaMalloc(&dout, B * 130 * 2) == cudaSuccess, "dout");
+          Require(cudaMalloc(&dout, B * 131 * 2) == cudaSuccess, "dout");
           cudaMemcpy(dx, xh.data(), B * 256 * 2, cudaMemcpyHostToDevice);
           Require(LaunchRht128InputBatchF16(dx, d_es, dxr, B, 256, 256, true, nullptr) == cudaSuccess, "rht edge");
           Require(LaunchSymmetricProgressiveGemvPreRotatedF16(dxr, nullptr, dout, B, de, 3, nullptr) == cudaSuccess,
                   "edge gemm B");
           Require(cudaDeviceSynchronize() == cudaSuccess, "sync edge");
-          std::vector<std::uint16_t> hout(B * 130);
-          cudaMemcpy(hout.data(), dout, B * 130 * 2, cudaMemcpyDeviceToHost);
+          std::vector<std::uint16_t> hout(B * 131);
+          cudaMemcpy(hout.data(), dout, B * 131 * 2, cudaMemcpyDeviceToHost);
           auto ref = SymmetricLinearFused(xf.data(), B, em, 3, esigns.data());
-          for (std::size_t i = 0; i < B * 130; ++i) {
-            Require(std::fabs(Fp16BitsToFloat(hout[i]) - ref[i]) < 3.5e-2F, "edge 130x256 batched parity");
+          for (std::size_t i = 0; i < B * 131; ++i) {
+            Require(std::fabs(Fp16BitsToFloat(hout[i]) - ref[i]) < 3.5e-2F, "edge 131x256 batched parity");
           }
           cudaFree(dx);
           cudaFree(dxr);

@@ -1237,6 +1237,40 @@ Status: accepted and sealed on exclusive 4× RTX 4090 (`G75`, 2026-12-11).
   [G75 Result](G75_GLM53_744B_MTP_PIPE_RESULT.md) and
   [G75 SHA-256 Ledger](evidence/g75_glm53_744b_mtp_pipe_speedup.sha256).
 
+## D-066 — `G76` Ada `sm_89` 2-Stage L1-Optimal `cp.async` + `K=128` Chunked `mma.f16→fp32` + Warp-Split `GateUpSiLU` & In-Register FlashAttention-2 Prefill
+
+Status: accepted and sealed on exclusive RTX 4090 GPU 0 (`G76`, 2026-12-11).
+
+- **2-Stage L1-Optimal `cp.async` + XOR-16B Swizzled `ldmatrix.x4` (`64×128×32`, `24 KB` SMEM):**
+  Replaces the single-buffered `64×64×32` WMMA prefill kernels in
+  `native/src/symmetric_progressive_gemv.cu` with coalesced 64B `cp.async.cg.shared.global`,
+  L2-persistent CTA swizzling (`blockIdx.x = N-tile`, `blockIdx.y = M-tile`), single-cycle
+  `__byte_perm` + IEEE-754 `0x6400` FP16 SIMD weight unpack, and single-barrier warp-shuffle
+  `RHT-128`. Empirically proved that keeping SMEM at `24 KB` (`2` stages, leaving `80 KB` L1 data
+  cache per SM on Ada's `128 KB` unified SRAM) beats a `36 KB` 3-stage pipeline by `10.9 ms` on
+  `p3` because 32-byte packed weight sectors stay L1-resident across `K=128` groups.
+- **`2×`-Rate `mma.sync.aligned.m16n8k16.f16` with `K=128` Chunked FP32 Outer Accumulation:**
+  Uses Ada `sm_89`'s `2×`-throughput FP16 Tensor Core instruction (`369.6` vs `184.8 TFLOP/s`
+  boost) inside each `K=128` block and flushes to FP32 accumulators once per `K=128` (`<1.5%`
+  cost), eliminating the `0.047` pure-FP16 rounding drift on `SiLU(g)*u` caught by
+  `symmetric_progressive_cuda_test` while preserving `0.0002–0.0014` G42 `32×64` PPL parity
+  (`9.2978 / 9.0331 / 8.9768`) and `32/32` bit-exact greedy token parity vs G67.
+- **Warp-Split Zero-Spill `32×128×32` Fused `Gate+Up+SiLU`:**
+  Splits warps `0..3` (Gate) and `4..7` (Up) sharing `X` in `24 KB` SMEM (`8` weights/thread,
+  `111–112` regs, **`0 B` local-memory spills** vs `244 B` spills in dual-accumulator warps),
+  raising `14,336×4,096 B=512` `Gate+Up+SiLU` to `179.8 / 171.2 / 158.9 / 134.8 TFLOP/s` (`+37%`
+  to `2.38×` vs G64) and GEMM to `182.9 / 169.7 / 163.8 / 136.6 TFLOP/s`.
+- **In-Register Tensor Core FlashAttention-2 Prefill (`native/tools/harpq_run.cu`):**
+  Replaces scalar prefill attention (`14.95 ms`) with `Br=64 × Bc=32`, `D=128` `ldmatrix.x4(.trans)`
+  + `mma.m16n8k16` and zero-SMEM warp-register online softmax (`1.17 ms`, `12.8×` faster).
+- **Exclusive ABBA `Mistral-7B` `pp=512` Result (`0 MiB / 0%` GPU 0):**
+  Pure C++ `harpq_run` jumped `1.76×–2.27×` vs G67 to **`11,567 / 10,336 / 10,459 / 10,098 / 9,788 tok/s`**
+  (`p1 / p2 / q4tier / q4_equal_attn / p3`), reaching **`78.5%–92.8%` of `llama.cpp Q4_K_M FA1`
+  (`12,470.6 tok/s`)** while beating PyTorch SDPA+MMA by `+8.4%..+13.6%` and maintaining `+11.8%..+67.6%`
+  decode superiority across all 5 context depths (`d=16..2048`). See
+  [G76 Result](G76_SM89_PIPELINED_MMA_PREFILL_RESULT.md) and
+  [G76 SHA-256 Ledger](evidence/g76_sm89_prefill_speedup.sha256).
+
 ## Open decisions for Linux evidence
 
 HQBF0001 is an opt-in [Mistral development codec](MISTRAL_W2_FIRST.md).
