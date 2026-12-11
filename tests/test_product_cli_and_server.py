@@ -389,6 +389,17 @@ def _build_gpt2_turkish_tokenizer() -> GgufTokenizer:
     )
 
 
+def _write_executable_python_stub(binary_path: Path, script: str) -> None:
+    if os.name == "nt":
+        py_path = binary_path.with_suffix(".py")
+        py_path.write_text(script, encoding="utf-8")
+        cmd_path = binary_path.with_suffix(".cmd")
+        cmd_path.write_text(f'@"{sys.executable}" "{py_path}" %*\r\n', encoding="utf-8")
+    else:
+        binary_path.write_text(script, encoding="utf-8")
+        binary_path.chmod(binary_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
 def _write_stub_worker(binary_path: Path, emit_token_ids: list[int]) -> None:
     script = f"""#!{sys.executable}
 import json, sys
@@ -438,8 +449,7 @@ for line in sys.stdin:
         "vram_hit_pct": 98.5
     }}), flush=True)
 """
-    binary_path.write_text(script, encoding="utf-8")
-    binary_path.chmod(binary_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    _write_executable_python_stub(binary_path, script)
 
 
 class ProductCliAndServerTests(unittest.TestCase):
@@ -900,8 +910,7 @@ for line in sys.stdin:
             bin_dir = root / "bin"
             bin_dir.mkdir()
             stub_bin = bin_dir / "harpq_run_dense_stream"
-            stub_bin.write_text(stub_code, encoding="utf-8")
-            stub_bin.chmod(stub_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            _write_executable_python_stub(stub_bin, stub_code)
 
             t_plan = plan_execution(target_dir, vram_budget="4G", native_build=bin_dir, require_binary=True)
             d_plan = plan_execution(draft_dir, vram_budget="4G", native_build=bin_dir, require_binary=True)

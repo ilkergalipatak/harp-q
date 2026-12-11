@@ -93,6 +93,30 @@ class HostResources:
 
 
 def _query_host_ram_gb() -> tuple[float, float]:
+    if os.name == "nt":
+        try:
+            class _MemoryStatusEx(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MemoryStatusEx()
+            stat.dwLength = ctypes.sizeof(_MemoryStatusEx)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):  # type: ignore[attr-defined]
+                gb = 1024.0 ** 3
+                return stat.ullTotalPhys / gb, stat.ullAvailPhys / gb
+        except (OSError, AttributeError):
+            pass
+        return 0.0, 0.0
+
     meminfo = Path("/proc/meminfo")
     if meminfo.is_file():
         total_kb = avail_kb = 0
@@ -170,22 +194,42 @@ def query_host_resources(disk_path: Path | str | None = None) -> HostResources:
 
 def _candidate_dirs(native_build: Path | str | None = None) -> list[Path]:
     dirs: list[Path] = []
+    subpaths = (
+        "",
+        "Release",
+        "bin",
+        "bin/Release",
+        "lib",
+        "lib/Release",
+        "native",
+        "native/Release",
+        "native/engines",
+        "native/cuda",
+        "cuda",
+    )
     if native_build is not None:
         nb = Path(native_build)
-        dirs.extend([nb, nb / "bin", nb / "lib", nb / "native", nb / "native" / "engines", nb / "native" / "cuda", nb / "cuda"])
+        for sub in subpaths:
+            dirs.append(nb / sub if sub else nb)
     env_dir = os.environ.get("HARPQ_NATIVE_BUILD")
     if env_dir:
         eb = Path(env_dir)
-        dirs.extend([eb, eb / "bin", eb / "lib", eb / "native", eb / "native" / "engines", eb / "native" / "cuda", eb / "cuda"])
+        for sub in subpaths:
+            dirs.append(eb / sub if sub else eb)
 
     repo_root = Path(__file__).resolve().parents[2]
     for base in (Path.cwd(), repo_root):
         for rel in (
             "build/bin",
+            "build/bin/Release",
             "build/lib",
+            "build/lib/Release",
+            "build/Release",
             "build/native",
+            "build/native/Release",
             "build/native/cuda",
             "build/native-cuda/bin",
+            "build/native-cuda/bin/Release",
             "build/native-cuda/lib",
             "build/native-cuda/native",
             "build/native-cuda/native/cuda",
@@ -213,20 +257,41 @@ def _candidate_dirs(native_build: Path | str | None = None) -> list[Path]:
 
 def find_native_binary(binary_name: str, native_build: Path | str | None = None) -> Path | None:
     """Locate a compiled HARP-Q native CUDA binary across explicit/env/standard build & install paths."""
+    is_win = os.name == "nt"
+    names = [f"{binary_name}.exe", f"{binary_name}.bat", f"{binary_name}.cmd", binary_name] if is_win else [binary_name]
     for d in _candidate_dirs(native_build):
-        cand = d / binary_name
-        if cand.is_file() and os.access(cand, os.X_OK):
-            return cand
-    found = shutil.which(binary_name)
-    return Path(found) if found else None
+        for name in names:
+            cand = d / name
+            if cand.is_file() and (is_win or os.access(cand, os.X_OK)):
+                return cand
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return None
 
 
 def find_native_library(lib_name: str, native_build: Path | str | None = None) -> Path | None:
-    """Locate a compiled HARP-Q shared library (e.g. libharpq_sym_gemv.so)."""
+    """Locate a compiled HARP-Q shared library (.so on Linux, .dll on Windows, .dylib on macOS)."""
+    stem = lib_name
+    if stem.startswith("lib"):
+        stem = stem[3:]
+    for ext in (".so", ".dll", ".dylib"):
+        if stem.endswith(ext):
+            stem = stem[: -len(ext)]
+            break
+    if os.name == "nt":
+        names = [f"{stem}.dll", f"lib{stem}.dll", lib_name]
+    elif platform.system() == "Darwin":
+        names = [f"lib{stem}.dylib", lib_name]
+    else:
+        names = [lib_name, f"lib{stem}.so"]
+
     for d in _candidate_dirs(native_build):
-        cand = d / lib_name
-        if cand.is_file():
-            return cand
+        for name in names:
+            cand = d / name
+            if cand.is_file():
+                return cand
     return None
 
 

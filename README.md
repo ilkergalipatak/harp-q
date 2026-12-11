@@ -48,14 +48,21 @@ If you also plan to convert `.gguf` models into HARP-Q packs on this machine, in
 pip install -e ".[pack]"
 ```
 
-### 2. Build Native CUDA Engines (Linux / WSL2 with NVIDIA GPU)
+### 2. Build Native CUDA Engines (Linux / WSL2 / Native Windows)
 
-Requires CUDA Toolkit 11.8+ and a C++17 compiler (CMake 3.24+ is used if installed; otherwise `make build` compiles directly with `nvcc`). Adjust `CUDA_ARCH` to your GPU (`80`=A100, `86`=RTX 3090, `89`=RTX 4090, `90`=H100):
+**Linux / WSL2** (requires CUDA Toolkit 11.8+ and GCC 12+; CMake 3.24+ is used if installed, otherwise `make build` compiles directly with `nvcc`). Adjust `CUDA_ARCH` to your GPU (`80`=A100, `86`=RTX 3090, `89`=RTX 4090, `90`=H100):
 
 ```bash
 make build CUDA_ARCH=89
 # Optional: install binaries into ~/.local/bin and libharpq_sym_gemv.so into ~/.local/lib
 make install-native
+```
+
+**Native Windows (PowerShell)** — builds all 5 cross-platform CUDA engines (`harpq_run`, `dense_stream`, `moe`, `gptoss`, `glm5`) with `FILE_FLAG_NO_BUFFERING` direct NVMe I/O + `harpq_sym_gemv.dll` (requires Visual Studio Build Tools C++, CUDA Toolkit 11.8+, and CMake 3.24+; only `harpq_run_dense_neuron` is Linux `io_uring`-only):
+
+```powershell
+cmake -S . -B build -DHARPQ_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build --config Release --parallel
 ```
 
 Verify your environment and discovered CUDA engines:

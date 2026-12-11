@@ -9,12 +9,14 @@ This guide walks through installing HARP-Q, compiling the native CUDA engines, c
 | Capability | Requirements |
 |---|---|
 | **Python Runtime / CLI / OpenAI Server** | Python 3.11+ (zero third-party pip packages required) |
-| **Native CUDA Engines (Linux / WSL2)** | NVIDIA GPU (Ampere `sm_80`/`86`, Ada `sm_89`, Hopper `sm_90`), CUDA Toolkit 11.8+, C++17 compiler (GCC 12+); CMake 3.24+ optional (`make build` falls back cleanly to direct `nvcc`) |
-| **GGUF Packing (`harpq pack`)** | `pip install -e ".[pack]"` (`numpy`, `torch`) + compiled `libharpq_sym_gemv.so` (and `libggml-base.so` from `llama.cpp` for non-MXFP4 GGUF quants) |
+| **Native CUDA Engines (Linux / WSL2 / Windows)** | NVIDIA GPU (Ampere `sm_80`/`86`, Ada `sm_89`, Hopper `sm_90`), CUDA Toolkit 11.8+, C++17 compiler (Linux: GCC 12+, CMake optional; Native Windows: Visual Studio 2022 C++ Build Tools + CMake 3.24+) |
+| **GGUF Packing (`harpq pack`)** | `pip install -e ".[pack]"` (`numpy`, `torch`) + compiled `libharpq_sym_gemv.so` / `harpq_sym_gemv.dll` (and `libggml-base.so` / `ggml-base.dll` from `llama.cpp` for non-MXFP4 GGUF quants) |
 
 ---
 
 ## 2. Install & Build
+
+### Linux / WSL2
 
 ```bash
 # 1. Install Python package & `harpq` command
@@ -33,7 +35,23 @@ make install-native
 harpq doctor
 ```
 
-> **Note:** `harpq` automatically discovers compiled engines in `./build/bin`, `~/.local/bin`, `/usr/local/bin`, `PATH`, or via the `HARPQ_NATIVE_BUILD` environment variable (or `--native-build <dir>`).
+### Native Windows (PowerShell, no WSL2 required)
+
+All 5 core engines (`harpq_run`, `harpq_run_dense_stream`, `harpq_run_moe`, `harpq_run_gptoss`, `harpq_run_glm5`) plus `harpq_sym_gemv.dll` build natively on Windows using `CreateFileA(FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED)` for zero-Host-RAM-mirror NVMe streaming. *(Only `harpq_run_dense_neuron` uses Linux `io_uring` and is automatically skipped on Windows.)*
+
+```powershell
+# 1. Install Python package & `harpq` command (zero mandatory deps)
+pip install -e .
+
+# 2. Configure & build Release CUDA engines (set CUDA architecture for your GPU)
+cmake -S . -B build -DHARPQ_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build --config Release --parallel
+
+# 3. Verify GPU driver (nvcuda.dll) & auto-discovered .exe/.dll binaries
+harpq doctor
+```
+
+> **Note:** `harpq` automatically discovers compiled engines in `./build/bin`, `./build/bin/Release`, `~/.local/bin`, `/usr/local/bin`, `PATH`, or via the `HARPQ_NATIVE_BUILD` environment variable (or `--native-build <dir>`).
 
 To run the CUDA kernel parity self-test on Linux:
 

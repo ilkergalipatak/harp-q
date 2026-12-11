@@ -9,8 +9,17 @@
 #include <cstring>
 #include <cuda_runtime_api.h>
 
-#if (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+#if defined(_WIN32)
+#define HARPQ_API __declspec(dllexport)
+#else
+#define HARPQ_API __attribute__((visibility("default")))
+#endif
+
+#if defined(__x86_64__) || defined(_M_X64)
 #define HARPQ_CAPI_CRC32C_X86 1
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #include <nmmintrin.h>
 #endif
 
@@ -31,7 +40,9 @@ std::array<std::uint32_t, 256> BuildCrc32cTable() noexcept {
 }
 
 #if defined(HARPQ_CAPI_CRC32C_X86)
+#if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("sse4.2")))
+#endif
 std::uint32_t Crc32cSse42Host(const std::uint8_t* data, std::size_t size, std::uint32_t crc) noexcept {
   std::uint64_t val = static_cast<std::uint64_t>(crc ^ 0xFFFFFFFFU);
   while (size >= 8U) {
@@ -54,10 +65,18 @@ std::uint32_t Crc32cSse42Host(const std::uint8_t* data, std::size_t size, std::u
 
 extern "C" {
 
-std::uint32_t harpq_crc32c(const std::uint8_t* data, std::size_t size, std::uint32_t crc) {
+HARPQ_API std::uint32_t harpq_crc32c(const std::uint8_t* data, std::size_t size, std::uint32_t crc) {
   if (data == nullptr || size == 0U) return crc;
 #if defined(HARPQ_CAPI_CRC32C_X86)
-  static const bool has_sse42 = __builtin_cpu_supports("sse4.2");
+  static const bool has_sse42 = []() noexcept -> bool {
+#if defined(_MSC_VER)
+    int regs[4] = {0, 0, 0, 0};
+    __cpuid(regs, 1);
+    return (regs[2] & (1 << 20)) != 0;
+#else
+    return __builtin_cpu_supports("sse4.2") != 0;
+#endif
+  }();
   if (has_sse42) {
     return Crc32cSse42Host(data, size, crc);
   }
@@ -70,7 +89,7 @@ std::uint32_t harpq_crc32c(const std::uint8_t* data, std::size_t size, std::uint
   return v ^ 0xFFFFFFFFU;
 }
 
-int harpq_rht128_batch_cuda(const float* d_in,
+HARPQ_API int harpq_rht128_batch_cuda(const float* d_in,
                             const std::int8_t* d_signs,
                             float* d_out,
                             std::uint64_t batch_size,
@@ -84,7 +103,7 @@ int harpq_rht128_batch_cuda(const float* d_in,
   return static_cast<int>(err);
 }
 
-int harpq_sym_gemv_prerotated_batch_cuda(const float* d_x_prepared,
+HARPQ_API int harpq_sym_gemv_prerotated_batch_cuda(const float* d_x_prepared,
                                          const float* d_bias,
                                          float* d_out,
                                          std::uint64_t batch_size,
@@ -125,7 +144,7 @@ int harpq_sym_gemv_prerotated_batch_cuda(const float* d_x_prepared,
   return static_cast<int>(err);
 }
 
-int harpq_rht128_batch_f16_cuda(const std::uint16_t* d_in_f16,
+HARPQ_API int harpq_rht128_batch_f16_cuda(const std::uint16_t* d_in_f16,
                                 const std::int8_t* d_signs,
                                 std::uint16_t* d_out_f16,
                                 std::uint64_t batch_size,
@@ -174,7 +193,7 @@ static harpq::native_runtime::SymmetricGemvDeviceView MakeDeviceView(
   return mat;
 }
 
-int harpq_sym_gemv_prerotated_batch_f16_cuda(const std::uint16_t* d_x_f16,
+HARPQ_API int harpq_sym_gemv_prerotated_batch_f16_cuda(const std::uint16_t* d_x_f16,
                                              const std::uint16_t* d_bias_f16,
                                              std::uint16_t* d_out_f16,
                                              std::uint64_t batch_size,
@@ -199,7 +218,7 @@ int harpq_sym_gemv_prerotated_batch_f16_cuda(const std::uint16_t* d_x_f16,
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 
-int harpq_sym_fused_gate_up_silu_f16_cuda(const std::uint16_t* d_x_f16,
+HARPQ_API int harpq_sym_fused_gate_up_silu_f16_cuda(const std::uint16_t* d_x_f16,
                                           std::uint16_t* d_out_f16,
                                           std::uint64_t batch_size,
                                           std::uint64_t rows,
@@ -230,7 +249,7 @@ int harpq_sym_fused_gate_up_silu_f16_cuda(const std::uint16_t* d_x_f16,
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 
-int harpq_sym_fused_qkv_f16_cuda(const std::uint16_t* d_x_f16,
+HARPQ_API int harpq_sym_fused_qkv_f16_cuda(const std::uint16_t* d_x_f16,
                                  std::uint16_t* d_out_q_f16,
                                  std::uint16_t* d_out_k_f16,
                                  std::uint16_t* d_out_v_f16,
@@ -276,7 +295,7 @@ int harpq_sym_fused_qkv_f16_cuda(const std::uint16_t* d_x_f16,
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 
-int harpq_rht_block_batch_f16_cuda(const std::uint16_t* d_in_f16,
+HARPQ_API int harpq_rht_block_batch_f16_cuda(const std::uint16_t* d_in_f16,
                                    const std::int8_t* d_signs,
                                    std::uint16_t* d_out_f16,
                                    std::uint64_t batch_size,
@@ -291,7 +310,7 @@ int harpq_rht_block_batch_f16_cuda(const std::uint16_t* d_in_f16,
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 
-int harpq_sym_gemv_prerotated_batch_g_f16_cuda(const std::uint16_t* d_x_f16,
+HARPQ_API int harpq_sym_gemv_prerotated_batch_g_f16_cuda(const std::uint16_t* d_x_f16,
                                                const std::uint16_t* d_bias_f16,
                                                std::uint16_t* d_out_f16,
                                                std::uint64_t batch_size,
@@ -318,7 +337,7 @@ int harpq_sym_gemv_prerotated_batch_g_f16_cuda(const std::uint16_t* d_x_f16,
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 
-int harpq_sym_fused_gate_up_silu_g_f16_cuda(const std::uint16_t* d_x_f16,
+HARPQ_API int harpq_sym_fused_gate_up_silu_g_f16_cuda(const std::uint16_t* d_x_f16,
                                             std::uint16_t* d_out_f16,
                                             std::uint64_t batch_size,
                                             std::uint64_t rows,

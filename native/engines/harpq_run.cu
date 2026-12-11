@@ -11,10 +11,8 @@
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-#include <fcntl.h>
-#include <nmmintrin.h>
-#include <sys/stat.h>
-#include <unistd.h>
+
+#include "harpq/platform_io.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -83,17 +81,7 @@ std::uint32_t Crc32cHardware(const void* data, std::size_t len, std::uint32_t in
 }
 
 double PeakRssGb() {
-  std::ifstream f("/proc/self/status");
-  std::string line;
-  while (std::getline(f, line)) {
-    if (line.rfind("VmHWM:", 0) == 0) {
-      std::istringstream iss(line.substr(6));
-      double kb = 0.0;
-      iss >> kb;
-      return kb / (1024.0 * 1024.0);
-    }
-  }
-  return 0.0;
+  return harpq::platform::ReadPeakRssGb();
 }
 
 double ElapsedMs(std::chrono::steady_clock::time_point t0,
@@ -254,16 +242,8 @@ std::set<std::string> ParseQ6kTierMatrices(const std::string& manifest_path) {
   return out;
 }
 
-void PreadExact(int fd, void* buf, std::size_t n, std::uint64_t offset) {
-  auto* dst = static_cast<std::uint8_t*>(buf);
-  std::size_t done = 0;
-  while (done < n) {
-    const ssize_t got = ::pread(fd, dst + done, n - done, static_cast<off_t>(offset + done));
-    if (got <= 0) {
-      throw std::runtime_error("pread failed or short O_DIRECT read");
-    }
-    done += static_cast<std::size_t>(got);
-  }
+void PreadExact(harpq::platform::DirectFile fd, void* buf, std::size_t n, std::uint64_t offset) {
+  harpq::platform::PreadExactOrThrow(fd, buf, n, offset);
 }
 
 // ============================================================================
@@ -1092,21 +1072,19 @@ class NativeHarpqEngine {
     const auto t_boot0 = std::chrono::steady_clock::now();
     CUDA_CHECK(cudaStreamCreate(&stream));
 
-    // 1. Load HQSH0001 shared FP16 + p3 lm_head via Linux O_DIRECT + SSE4.2 CRC32C!
+    // 1. Load HQSH0001 shared FP16 + p3 lm_head via Direct I/O + SSE4.2 CRC32C!
     {
       const auto t0 = std::chrono::steady_clock::now();
-      struct stat st{};
-      if (::stat(shared_path.c_str(), &st) != 0) throw std::runtime_error("missing shared_f16.bin");
-      const std::size_t file_bytes = static_cast<std::size_t>(st.st_size);
+      const std::size_t file_bytes = static_cast<std::size_t>(harpq::platform::FileSizeBytes(shared_path));
       if (file_bytes < kAlignment || (file_bytes % kAlignment) != 0) {
         throw std::runtime_error("shared_f16.bin is not 4096B aligned");
       }
-      int fd = ::open(shared_path.c_str(), O_RDONLY | O_DIRECT);
-      if (fd < 0) throw std::runtime_error("O_DIRECT open failed on shared_f16.bin");
+      harpq::platform::DirectFile fd = harpq::platform::OpenDirectReadOnly(shared_path);
+      if (!harpq::platform::IsValidDirectFile(fd)) throw std::runtime_error("Direct open failed on shared_f16.bin");
       void* pinned = nullptr;
       CUDA_CHECK(cudaHostAlloc(&pinned, file_bytes, cudaHostAllocDefault));
       PreadExact(fd, pinned, file_bytes, 0);
-      ::close(fd);
+      harpq::platform::CloseDirectFile(fd);
 
       const auto* base_p = static_cast<const std::uint8_t*>(pinned);
       std::memcpy(&cfg, base_p, sizeof(HqshHeader));
@@ -1214,13 +1192,13 @@ class NativeHarpqEngine {
         plans.push_back({&r, dc, ds});
       }
 
-      // Open the 3 stage files once with O_DIRECT
-      std::map<std::string, int> fds;
+      // Open the 3 stage files once with Direct I/O
+      std::map<std::string, harpq::platform::DirectFile> fds;
       for (const auto& r : records) {
         if (fds.find(r.file_name) == fds.end()) {
           const std::string p = pack_dir + "/" + r.file_name;
-          int fd = ::open(p.c_str(), O_RDONLY | O_DIRECT);
-          if (fd < 0) throw std::runtime_error("O_DIRECT open failed: " + p);
+          harpq::platform::DirectFile fd = harpq::platform::OpenDirectReadOnly(p);
+          if (!harpq::platform::IsValidDirectFile(fd)) throw std::runtime_error("Direct open failed: " + p);
           fds[r.file_name] = fd;
         }
       }
@@ -1244,7 +1222,7 @@ class NativeHarpqEngine {
             if (idx >= plans.size()) break;
             const auto& pl = plans[idx];
             const auto& rec = *pl.rec;
-            const int fd = fds.at(rec.file_name);
+            const harpq::platform::DirectFile fd = fds.at(rec.file_name);
             PreadExact(fd, buf, rec.aligned_bytes, rec.offset);
 
             const auto* raw = static_cast<const std::uint8_t*>(buf);
@@ -1276,7 +1254,7 @@ class NativeHarpqEngine {
         });
       }
       for (auto& th : workers) th.join();
-      for (auto& kv : fds) ::close(kv.second);
+      for (auto& kv : fds) harpq::platform::CloseDirectFile(kv.second);
 
       // Wire layer views in Mistral-7B naming convention
       layers.resize(cfg.num_layers);

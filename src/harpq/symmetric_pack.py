@@ -458,7 +458,16 @@ def _read_aligned_extent(
 ) -> tuple[bytes, bool]:
     if offset % ALIGNMENT != 0 or aligned_bytes % ALIGNMENT != 0:
         raise IntegrityError("extent offset and length must be 4096-byte aligned")
-    flags = os.O_RDONLY
+    if not hasattr(os, "pread"):
+        with file_path.open("rb") as f:
+            f.seek(offset)
+            raw = f.read(aligned_bytes)
+        if len(raw) != aligned_bytes:
+            raise IntegrityError(
+                f"short read on {file_path.name}: expected {aligned_bytes}, got {len(raw)}"
+            )
+        return raw, False
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     odirect_flag = getattr(os, "O_DIRECT", 0)
     did_odirect = False
     if use_odirect and odirect_flag:

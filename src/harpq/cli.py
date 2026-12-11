@@ -329,14 +329,19 @@ def _pack(arguments: argparse.Namespace) -> int:
         return 0
 
     repo_root = Path(__file__).resolve().parents[2]
-    libggml = Path(arguments.libggml) if arguments.libggml else _find_optional_artifact(
-        [
-            Path.cwd() / "build/llama.cpp/build/bin/libggml-base.so",
-            repo_root / "build/llama.cpp/build/bin/libggml-base.so",
-            Path("/work/llama.cpp/build/bin/libggml-base.so"),
-            Path("/usr/local/lib/libggml-base.so"),
-        ]
-    )
+    ggml_names = ("ggml-base.dll", "libggml-base.dll", "libggml-base.so") if sys.platform == "win32" else ("libggml-base.so",)
+    ggml_cands: list[Path] = []
+    for gname in ggml_names:
+        ggml_cands.extend(
+            [
+                Path.cwd() / "build/llama.cpp/build/bin" / gname,
+                Path.cwd() / "build/llama.cpp/build/bin/Release" / gname,
+                repo_root / "build/llama.cpp/build/bin" / gname,
+                Path("/work/llama.cpp/build/bin") / gname,
+                Path("/usr/local/lib") / gname,
+            ]
+        )
+    libggml = Path(arguments.libggml) if arguments.libggml else _find_optional_artifact(ggml_cands)
     so_path = (
         Path(arguments.so_path)
         if arguments.so_path

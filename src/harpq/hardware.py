@@ -137,10 +137,15 @@ def _io_uring_available() -> bool:
 def _cuda_driver_available() -> bool:
     """Verify that the current user can initialize the CUDA driver and see a device."""
 
-    if platform.system() != "Linux":
+    system = platform.system()
+    if system == "Linux":
+        lib_loader = lambda: ctypes.CDLL("libcuda.so.1")
+    elif system == "Windows":
+        lib_loader = lambda: ctypes.WinDLL("nvcuda.dll")
+    else:
         return False
     try:
-        driver = ctypes.CDLL("libcuda.so.1")
+        driver = lib_loader()
         driver.cuInit.argtypes = [ctypes.c_uint]
         driver.cuInit.restype = ctypes.c_int
         driver.cuDeviceGetCount.argtypes = [ctypes.POINTER(ctypes.c_int)]

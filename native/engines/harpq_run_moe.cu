@@ -22,11 +22,9 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-#include <fcntl.h>
-#include <nmmintrin.h>
+#include "harpq/platform_io.hpp"
+
 #include <stdlib.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -93,45 +91,15 @@ uint32_t ComputeCrc32c(const void* data, size_t len) {
 }
 
 double ReadPeakRssGb() {
-  std::ifstream f("/proc/self/status");
-  std::string line;
-  while (std::getline(f, line)) {
-    if (line.rfind("VmHWM:", 0) == 0) {
-      std::istringstream iss(line.substr(6));
-      double kb = 0.0;
-      iss >> kb;
-      return kb / (1024.0 * 1024.0);
-    }
-  }
-  return 0.0;
+  return harpq::platform::ReadPeakRssGb();
 }
 
 double ReadCurrentRssGb() {
-  std::ifstream f("/proc/self/status");
-  std::string line;
-  while (std::getline(f, line)) {
-    if (line.rfind("VmRSS:", 0) == 0) {
-      std::istringstream iss(line.substr(6));
-      double kb = 0.0;
-      iss >> kb;
-      return kb / (1024.0 * 1024.0);
-    }
-  }
-  return 0.0;
+  return harpq::platform::ReadCurrentRssGb();
 }
 
-void PreadAllAligned(int fd, void* dst, size_t nbytes, off_t offset) {
-  uint8_t* p = static_cast<uint8_t*>(dst);
-  size_t done = 0;
-  while (done < nbytes) {
-    ssize_t r = pread(fd, p + done, nbytes - done, offset + static_cast<off_t>(done));
-    if (r <= 0) {
-      std::fprintf(stderr, "O_DIRECT pread failed (off=%lld, rem=%zu, errno=%d)\n",
-                   static_cast<long long>(offset + done), nbytes - done, errno);
-      std::exit(1);
-    }
-    done += static_cast<size_t>(r);
-  }
+void PreadAllAligned(harpq::platform::DirectFile fd, void* dst, size_t nbytes, uint64_t offset) {
+  harpq::platform::PreadExactOrExit(fd, dst, nbytes, offset);
 }
 
 #pragma pack(push, 1)
@@ -737,7 +705,9 @@ class SmallPcExpertManager {
   int total_experts = 6144;
   size_t s0_pkt = 0, s1_pkt = 0, s2_pkt = 0;
   size_t s0_pay = 0, s1_pay = 0, s2_pay = 0;
-  int fd_s0 = -1, fd_s1 = -1, fd_s2 = -1;
+  harpq::platform::DirectFile fd_s0 = harpq::platform::InvalidDirectFile();
+  harpq::platform::DirectFile fd_s1 = harpq::platform::InvalidDirectFile();
+  harpq::platform::DirectFile fd_s2 = harpq::platform::InvalidDirectFile();
 
   uint8_t* d_base_s0 = nullptr;
   uint8_t* d_base_s1 = nullptr;
@@ -800,9 +770,9 @@ class SmallPcExpertManager {
     return best_s;
   }
 
-  bool ReadVerifyExpertPacket(int fd, int stage, int gid, size_t pkt_bytes, size_t pay_bytes,
+  bool ReadVerifyExpertPacket(harpq::platform::DirectFile fd, int stage, int gid, size_t pkt_bytes, size_t pay_bytes,
                               uint8_t* aligned_buf) {
-    off_t off = static_cast<off_t>(gid) * static_cast<off_t>(pkt_bytes);
+    uint64_t off = static_cast<uint64_t>(gid) * static_cast<uint64_t>(pkt_bytes);
     PreadAllAligned(fd, aligned_buf, pkt_bytes, off);
     stats.odirect_reads.fetch_add(1, std::memory_order_relaxed);
     stats.odirect_bytes.fetch_add(pkt_bytes, std::memory_order_relaxed);
@@ -832,19 +802,20 @@ class SmallPcExpertManager {
     s0_pkt = pkt0; s1_pkt = pkt1; s2_pkt = pkt2;
     s0_pay = pay0; s1_pay = pay1; s2_pay = pay2;
 
-    fd_s0 = open((pack_dir + "/experts_s0.bin").c_str(), O_RDONLY | O_DIRECT);
-    fd_s1 = open((pack_dir + "/experts_s1.bin").c_str(), O_RDONLY | O_DIRECT);
-    fd_s2 = open((pack_dir + "/experts_s2.bin").c_str(), O_RDONLY | O_DIRECT);
-    if (fd_s0 < 0 || fd_s1 < 0 || fd_s2 < 0) {
-      std::fprintf(stderr, "Failed to open O_DIRECT expert stage files in %s (errno=%d)\n",
-                   pack_dir.c_str(), errno);
+    fd_s0 = harpq::platform::OpenDirectReadOnly(pack_dir + "/experts_s0.bin");
+    fd_s1 = harpq::platform::OpenDirectReadOnly(pack_dir + "/experts_s1.bin");
+    fd_s2 = harpq::platform::OpenDirectReadOnly(pack_dir + "/experts_s2.bin");
+    if (!harpq::platform::IsValidDirectFile(fd_s0) || !harpq::platform::IsValidDirectFile(fd_s1) ||
+        !harpq::platform::IsValidDirectFile(fd_s2)) {
+      std::fprintf(stderr, "Failed to open Direct I/O expert stage files in %s (err=%d)\n",
+                   pack_dir.c_str(), harpq::platform::LastIoErrorCode());
       std::exit(1);
     }
 
     stage_cap = AlignUp(std::max({s0_pkt, s1_pkt, s2_pkt}) * 2, kAlign);
     for (int w = 0; w < kWorkers; ++w) {
-      void* p = nullptr;
-      if (posix_memalign(&p, kAlign, stage_cap) != 0) std::exit(1);
+      void* p = harpq::platform::AlignedAlloc(kAlign, stage_cap);
+      if (!p) std::exit(1);
       CUDA_CHECK(cudaHostRegister(p, stage_cap, cudaHostRegisterDefault));
       stage_buf[w] = static_cast<uint8_t*>(p);
     }
@@ -858,7 +829,7 @@ class SmallPcExpertManager {
     freq.assign(total_experts, 0);
     last_seen.assign(total_experts, 0);
 
-    auto load_all_stage_parallel = [&](int fd, int stage, size_t pkt, size_t pay, uint8_t* d_dst) {
+    auto load_all_stage_parallel = [&](harpq::platform::DirectFile fd, int stage, size_t pkt, size_t pay, uint8_t* d_dst) {
       std::atomic<int> next_gid{0};
       std::vector<std::thread> ths;
       for (int w = 0; w < kWorkers; ++w) {
@@ -957,7 +928,7 @@ class SmallPcExpertManager {
 
   void BgPromoteLoop() {
     int stage = (mode == "prog_p1_hot_p2") ? 1 : 2;
-    int fd = (stage == 1) ? fd_s1 : fd_s2;
+    harpq::platform::DirectFile fd = (stage == 1) ? fd_s1 : fd_s2;
     size_t pkt = (stage == 1) ? s1_pkt : s2_pkt;
     size_t pay = (stage == 1) ? s1_pay : s2_pay;
     uint8_t* buf = stage_buf[kWorkers - 1];
@@ -1188,12 +1159,12 @@ class SmallPcExpertManager {
     for (int w = 0; w < kWorkers; ++w) {
       if (stage_buf[w]) {
         cudaHostUnregister(stage_buf[w]);
-        free(stage_buf[w]);
+        harpq::platform::AlignedFree(stage_buf[w]);
       }
     }
-    if (fd_s0 >= 0) close(fd_s0);
-    if (fd_s1 >= 0) close(fd_s1);
-    if (fd_s2 >= 0) close(fd_s2);
+    harpq::platform::CloseDirectFile(fd_s0);
+    harpq::platform::CloseDirectFile(fd_s1);
+    harpq::platform::CloseDirectFile(fd_s2);
   }
 };
 
@@ -1279,16 +1250,17 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpy(d_signs, h_signs.data(), 4096, cudaMemcpyHostToDevice));
   }
 
-  // 1. Open trunk_moe.bin & token_embd_f16.bin via Linux O_DIRECT
-  int fd_trunk = open((pack_dir + "/trunk_moe.bin").c_str(), O_RDONLY | O_DIRECT);
-  int fd_emb   = open((pack_dir + "/token_embd_f16.bin").c_str(), O_RDONLY | O_DIRECT);
-  if (fd_trunk < 0 || fd_emb < 0) {
-    std::fprintf(stderr, "Failed to open trunk_moe.bin / token_embd_f16.bin (errno=%d)\n", errno);
+  // 1. Open trunk_moe.bin & token_embd_f16.bin via Direct I/O
+  harpq::platform::DirectFile fd_trunk = harpq::platform::OpenDirectReadOnly(pack_dir + "/trunk_moe.bin");
+  harpq::platform::DirectFile fd_emb   = harpq::platform::OpenDirectReadOnly(pack_dir + "/token_embd_f16.bin");
+  if (!harpq::platform::IsValidDirectFile(fd_trunk) || !harpq::platform::IsValidDirectFile(fd_emb)) {
+    std::fprintf(stderr, "Failed to open trunk_moe.bin / token_embd_f16.bin (err=%d)\n",
+                 harpq::platform::LastIoErrorCode());
     return 1;
   }
 
-  void* hdr_raw = nullptr;
-  if (posix_memalign(&hdr_raw, kAlign, kAlign) != 0) return 1;
+  void* hdr_raw = harpq::platform::AlignedAlloc(kAlign, kAlign);
+  if (!hdr_raw) return 1;
   PreadAllAligned(fd_trunk, hdr_raw, kAlign, 0);
   TrunkHeader th;
   std::memcpy(&th, hdr_raw, sizeof(th));
@@ -1298,7 +1270,7 @@ int main(int argc, char** argv) {
   }
   std::vector<SectionEntry> secs(th.n_sections);
   std::memcpy(secs.data(), static_cast<uint8_t*>(hdr_raw) + 128, sizeof(SectionEntry) * th.n_sections);
-  free(hdr_raw);
+  harpq::platform::AlignedFree(hdr_raw);
 
   std::vector<void*> d_secs(th.n_sections, nullptr);
   size_t trunk_vram_bytes = 0;
@@ -1308,12 +1280,12 @@ int main(int argc, char** argv) {
     if (s == 9 || s == 13 || s == 21) continue;  // skip attn q/k/o s2 for q4tier attention
     max_sec_bytes = std::max(max_sec_bytes, AlignUp(secs[s].nbytes, kAlign));
   }
-  void* tmp_sec = nullptr;
-  if (posix_memalign(&tmp_sec, kAlign, max_sec_bytes) != 0) return 1;
+  void* tmp_sec = harpq::platform::AlignedAlloc(kAlign, max_sec_bytes);
+  if (!tmp_sec) return 1;
   for (uint32_t s = 0; s < th.n_sections; ++s) {
     if (s == 9 || s == 13 || s == 21) continue;
     size_t read_sz = AlignUp(secs[s].nbytes, kAlign);
-    PreadAllAligned(fd_trunk, tmp_sec, read_sz, static_cast<off_t>(secs[s].offset));
+    PreadAllAligned(fd_trunk, tmp_sec, read_sz, static_cast<uint64_t>(secs[s].offset));
     uint32_t crc = ComputeCrc32c(tmp_sec, secs[s].nbytes);
     if (crc != secs[s].crc32c) {
       std::fprintf(stderr, "Trunk section %u CRC32C mismatch!\n", s);
@@ -1324,8 +1296,8 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpy(d_secs[s], tmp_sec, secs[s].nbytes, cudaMemcpyHostToDevice));
     trunk_vram_bytes += secs[s].nbytes;
   }
-  free(tmp_sec);
-  close(fd_trunk);
+  harpq::platform::AlignedFree(tmp_sec);
+  harpq::platform::CloseDirectFile(fd_trunk);
 
   const int L = th.n_layers;
   const int H = th.hidden;
@@ -1380,8 +1352,8 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaMalloc(&d_all_top8, L * kTopK * sizeof(int)));
   CUDA_CHECK(cudaMalloc(&d_next_tok, sizeof(int)));
 
-  void* h_emb_row = nullptr;
-  if (posix_memalign(&h_emb_row, kAlign, kAlign) != 0) return 1;
+  void* h_emb_row = harpq::platform::AlignedAlloc(kAlign, kAlign);
+  if (!h_emb_row) return 1;
   CUDA_CHECK(cudaHostRegister(h_emb_row, kAlign, cudaHostRegisterDefault));
 
   int* h_top8_pinned = nullptr;
@@ -1447,7 +1419,7 @@ int main(int argc, char** argv) {
     if (emb_in_flight) {
       CUDA_CHECK(cudaEventSynchronize(emb_done_ev));
     }
-    PreadAllAligned(fd_emb, h_emb_row, kAlign, static_cast<off_t>(tok_id) * static_cast<off_t>(kAlign));
+    PreadAllAligned(fd_emb, h_emb_row, kAlign, static_cast<uint64_t>(tok_id) * static_cast<uint64_t>(kAlign));
     CUDA_CHECK(cudaMemcpyAsync(d_hidden, h_emb_row, H * sizeof(__half), cudaMemcpyHostToDevice, stream));
     CUDA_CHECK(cudaEventRecord(emb_done_ev, stream));
     emb_in_flight = true;
@@ -1631,8 +1603,8 @@ int main(int argc, char** argv) {
       std::fflush(stdout);
     }
     mgr.Shutdown();
-    close(fd_emb);
-    cudaHostUnregister(h_emb_row); free(h_emb_row);
+    harpq::platform::CloseDirectFile(fd_emb);
+    cudaHostUnregister(h_emb_row); harpq::platform::AlignedFree(h_emb_row);
     cudaFreeHost(h_top8_pinned); cudaFreeHost(h_all_top8_pinned); cudaFreeHost(h_next_tok_pinned);
     cudaFree(d_signs);
     for (void* p : d_secs) if (p) cudaFree(p);
@@ -1811,9 +1783,9 @@ int main(int argc, char** argv) {
   }
 
   mgr.Shutdown();
-  close(fd_emb);
+  harpq::platform::CloseDirectFile(fd_emb);
   cudaHostUnregister(h_emb_row);
-  free(h_emb_row);
+  harpq::platform::AlignedFree(h_emb_row);
   cudaFreeHost(h_top8_pinned);
   cudaFreeHost(h_all_top8_pinned);
   cudaFreeHost(h_next_tok_pinned);

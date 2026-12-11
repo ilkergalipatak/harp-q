@@ -7,7 +7,10 @@
 #include <limits>
 #include <string>
 
-#if defined(__x86_64__) && defined(__GNUC__) && !defined(HARPQ_FORCE_PORTABLE_CRC32C)
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(HARPQ_FORCE_PORTABLE_CRC32C)
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #include <nmmintrin.h>
 #define HARPQ_CRC32C_X86 1
 #endif
@@ -163,7 +166,9 @@ void ValidateMatrix(const ProgressiveMatrix& matrix) {
 
 #if defined(HARPQ_CRC32C_X86)
 // Keep the ISA requirement local: the dispatcher and portable path remain baseline x86-64.
+#if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("sse4.2")))
+#endif
 std::uint32_t Crc32cSse42(
     const std::uint8_t* data, std::size_t size, std::uint32_t crc) noexcept {
   std::uint64_t value = crc ^ 0xFFFFFFFFU;
@@ -375,7 +380,16 @@ std::uint32_t Crc32c(
     throw std::invalid_argument("CRC32C data cannot be null when size is non-zero");
   }
 #if defined(HARPQ_CRC32C_X86)
-  if (__builtin_cpu_supports("sse4.2")) {
+  static const bool has_sse42 = []() noexcept -> bool {
+#if defined(_MSC_VER)
+    int regs[4] = {0, 0, 0, 0};
+    __cpuid(regs, 1);
+    return (regs[2] & (1 << 20)) != 0;
+#else
+    return __builtin_cpu_supports("sse4.2") != 0;
+#endif
+  }();
+  if (has_sse42) {
     return Crc32cSse42(data, size, crc);
   }
 #endif
