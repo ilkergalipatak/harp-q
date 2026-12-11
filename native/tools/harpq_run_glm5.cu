@@ -2993,22 +2993,57 @@ int main(int argc, char** argv) {
     std::string line;
     while (std::getline(std::cin, line)) {
       if (line.empty()) continue;
+      if (line == "QUIT") break;
       if (line.find("\"cmd\"") != std::string::npos && line.find("\"shutdown\"") != std::string::npos) {
         std::printf("{\"event\":\"shutdown\"}\n");
         std::fflush(stdout);
         break;
       }
-      std::string req_id = ParseJsonStringField(line, "id", "req");
+      std::string req_id = "req";
       std::vector<int> req_prompt;
-      if (!ParseJsonIntArrayField(line, "prompt_ids", req_prompt) || req_prompt.empty()) {
-        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"message\":\"missing prompt_ids\"}\n", req_id.c_str());
+      int req_max_tokens = 64;
+      std::unordered_set<int> stop_set;
+      if (line.rfind("REQ ", 0) == 0) {
+        std::istringstream iss(line);
+        std::string cmd, req_spec_mode, stop_csv, req_prompt_csv;
+        int req_spec_k = 0;
+        iss >> cmd >> req_id >> req_max_tokens >> req_spec_mode >> req_spec_k >> stop_csv >> req_prompt_csv;
+        if (cmd != "REQ" || req_id.empty() || req_prompt_csv.empty()) {
+          std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"invalid REQ line\"}\n", req_id.c_str());
+          std::fflush(stdout);
+          continue;
+        }
+        {
+          std::stringstream ss(req_prompt_csv);
+          std::string item;
+          while (std::getline(ss, item, ',')) {
+            if (!item.empty()) req_prompt.push_back(std::stoi(item));
+          }
+        }
+        if (stop_csv != "none" && !stop_csv.empty()) {
+          std::stringstream ss(stop_csv);
+          std::string item;
+          while (std::getline(ss, item, ',')) {
+            if (!item.empty()) stop_set.insert(std::stoi(item));
+          }
+        }
+      } else {
+        req_id = ParseJsonStringField(line, "id", "req");
+        if (!ParseJsonIntArrayField(line, "prompt_ids", req_prompt) || req_prompt.empty()) {
+          std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"missing prompt_ids\"}\n", req_id.c_str());
+          std::fflush(stdout);
+          continue;
+        }
+        req_max_tokens = ParseJsonIntField(line, "max_tokens", 64);
+        std::vector<int> req_stops;
+        ParseJsonIntArrayField(line, "stop_ids", req_stops);
+        stop_set.insert(req_stops.begin(), req_stops.end());
+      }
+      if (req_prompt.empty()) {
+        std::printf("{\"event\":\"error\",\"id\":\"%s\",\"error\":\"empty prompt_ids\"}\n", req_id.c_str());
         std::fflush(stdout);
         continue;
       }
-      int req_max_tokens = ParseJsonIntField(line, "max_tokens", 64);
-      std::vector<int> req_stops;
-      ParseJsonIntArrayField(line, "stop_ids", req_stops);
-      std::unordered_set<int> stop_set(req_stops.begin(), req_stops.end());
 
       if (static_cast<int>(req_prompt.size()) >= max_seq) {
         req_prompt.resize(max_seq - 1);

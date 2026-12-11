@@ -139,7 +139,7 @@ class NativeEngineSession:
                     return dict(ev)
                 if ev.get("event") == "error":
                     self._terminate_unlocked()
-                    raise RuntimeError(f"Engine boot error: {ev.get('error')}")
+                    raise RuntimeError(f"Engine boot error: {ev.get('error') or ev.get('message')}")
 
     def _terminate_unlocked(self) -> None:
         if self._proc is None:
@@ -240,7 +240,7 @@ class NativeEngineSession:
                 ev = json.loads(raw_line)
                 kind = ev.get("event")
                 if kind == "error":
-                    raise RuntimeError(str(ev.get("error", "unknown native engine error")))
+                    raise RuntimeError(str(ev.get("error") or ev.get("message") or "unknown native engine error"))
                 if kind == "token":
                     tid = int(ev["token_id"])
                     generated_ids.append(tid)

@@ -1616,11 +1616,19 @@ int main(int argc, char** argv) {
   const float* attn_sinks  = static_cast<const float*>(d_secs[7]);
   const __half* router_w   = static_cast<const __half*>(d_secs[8]);
   const float* router_b    = static_cast<const float*>(d_secs[9]);
+  cudaEvent_t emb_done_ev;
+  CUDA_CHECK(cudaEventCreateWithFlags(&emb_done_ev, cudaEventDisableTiming));
+  bool emb_in_flight = false;
 
   auto step_token = [&](int tok_id, int pos, bool need_logits) -> int {
     // Demand-read exact 8192B (2x 4096B sector) FP16 embedding row -> convert to FP32 residual stream
+    if (emb_in_flight) {
+      CUDA_CHECK(cudaEventSynchronize(emb_done_ev));
+    }
     PreadAllAligned(fd_emb, h_emb_row, kEmbRowAlign, static_cast<off_t>(tok_id) * static_cast<off_t>(kEmbRowAlign));
     CUDA_CHECK(cudaMemcpyAsync(d_emb_f16, h_emb_row, H * sizeof(__half), cudaMemcpyHostToDevice, stream));
+    CUDA_CHECK(cudaEventRecord(emb_done_ev, stream));
+    emb_in_flight = true;
     F16ToF32Kernel<<<(H + 255) / 256, 256, 0, stream>>>(d_emb_f16, d_hidden, H);
 
     const float* cos_pos = d_rope_cos + static_cast<size_t>(pos) * half_d;
@@ -1824,6 +1832,7 @@ int main(int argc, char** argv) {
     cudaFree(d_exp_mid); cudaFree(d_exp_mid_rot); cudaFree(d_logits);
     cudaFree(d_part_out); cudaFree(d_part_lse);
     cudaFree(d_top4_ids); cudaFree(d_top4_w); cudaFree(d_all_top4); cudaFree(d_next_tok);
+    cudaEventDestroy(emb_done_ev);
     cudaStreamDestroy(stream);
     return 0;
   }
@@ -2012,6 +2021,7 @@ int main(int argc, char** argv) {
   cudaFree(d_exp_mid); cudaFree(d_exp_mid_rot); cudaFree(d_logits);
   cudaFree(d_part_out); cudaFree(d_part_lse);
   cudaFree(d_top4_ids); cudaFree(d_top4_w); cudaFree(d_all_top4); cudaFree(d_next_tok);
+  cudaEventDestroy(emb_done_ev);
   cudaStreamDestroy(stream);
   return 0;
 }

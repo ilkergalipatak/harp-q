@@ -385,6 +385,11 @@ class GgufTokenizer:
             tid = self.token_to_id.get(tok)
             if tid is not None and tid not in stops:
                 stops.append(tid)
+        if self.detect_chat_style() == "glm5":
+            for tok in ("<|user|>", "<|observation|>"):
+                tid = self.token_to_id.get(tok)
+                if tid is not None and tid not in stops:
+                    stops.append(tid)
         return stops
 
     def save(self, path: Path | str) -> Path:

@@ -896,6 +896,8 @@ def plan_execution(
             engine_mode = mode
 
         args.extend(["--mode", engine_mode])
+        if info.format == "HQGLM001":
+            args.append("--batch-prefill")
         vram_expert_mb = max(512, int(avail_exp_gb * 1024))
         if engine_mode == "resident_p2":
             est_vram_gb = base_overhead_gb + s0_gb + s1_gb

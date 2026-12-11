@@ -240,6 +240,7 @@ class Glm5SmallPcTest(unittest.TestCase):
             eos_token_id=0,
         )
         self.assertEqual(tok.detect_chat_style(), "glm5")
+        self.assertIn(4, tok.stop_token_ids)  # <|user|> ends GLM-5 assistant turns cleanly
         prompt = tok.format_chat_prompt([{"role": "user", "content": "Hello GLM-5.3"}])
         self.assertEqual(
             prompt,
@@ -290,6 +291,7 @@ class Glm5SmallPcTest(unittest.TestCase):
             self.assertEqual(plan_p2.binary_name, "harpq_run_glm5")
             self.assertEqual(plan_p2.engine_mode, "paged_p2")
             self.assertIn("--vram-expert-mb", plan_p2.engine_args)
+            self.assertIn("--batch-prefill", plan_p2.engine_args)
 
             plan_prog = plan_execution(
                 pdir, vram_budget="16G", mode="paged_prog_p1_p2", max_seq=2048, host=host, require_binary=False
@@ -322,6 +324,16 @@ class Glm5SmallPcTest(unittest.TestCase):
         self.assertIn("DevStageCtx", cu_src)
         for flag in ("--batch-prefill", "--peer-gpus", "--mtp-k", "--mtp-mode", "--mtp-pos-shift"):
             self.assertIn(flag, cu_src)
+        # Ensure --serve-stdio accepts standard NativeEngineSession REQ/QUIT line protocol
+        self.assertIn('if (line == "QUIT") break;', cu_src)
+        self.assertIn('line.rfind("REQ ", 0) == 0', cu_src)
+        self.assertNotIn('"message":"missing prompt_ids"', cu_src)
+
+        # Ensure emb_done_ev prefill DMA hardening is present in MoE & gpt-oss engines
+        for fname in ("harpq_run_moe.cu", "harpq_run_gptoss.cu"):
+            src = (Path(__file__).resolve().parents[1] / "native" / "tools" / fname).read_text(encoding="utf-8")
+            self.assertIn("cudaEventSynchronize(emb_done_ev)", src, fname)
+            self.assertIn("cudaEventRecord(emb_done_ev, stream)", src, fname)
 
 
 if __name__ == "__main__":

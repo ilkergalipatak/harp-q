@@ -1439,10 +1439,18 @@ int main(int argc, char** argv) {
 
   auto u16 = [](__half* p) { return reinterpret_cast<uint16_t*>(p); };
   auto cu16 = [](const __half* p) { return reinterpret_cast<const uint16_t*>(p); };
+  cudaEvent_t emb_done_ev;
+  CUDA_CHECK(cudaEventCreateWithFlags(&emb_done_ev, cudaEventDisableTiming));
+  bool emb_in_flight = false;
 
   auto step_token = [&](int tok_id, int pos, bool need_logits) -> int {
+    if (emb_in_flight) {
+      CUDA_CHECK(cudaEventSynchronize(emb_done_ev));
+    }
     PreadAllAligned(fd_emb, h_emb_row, kAlign, static_cast<off_t>(tok_id) * static_cast<off_t>(kAlign));
     CUDA_CHECK(cudaMemcpyAsync(d_hidden, h_emb_row, H * sizeof(__half), cudaMemcpyHostToDevice, stream));
+    CUDA_CHECK(cudaEventRecord(emb_done_ev, stream));
+    emb_in_flight = true;
 
     const __half* attn_norms = static_cast<const __half*>(d_secs[0]);
     const __half* ffn_norms  = static_cast<const __half*>(d_secs[1]);
@@ -1635,6 +1643,7 @@ int main(int argc, char** argv) {
     cudaFree(d_exp_mid); cudaFree(d_exp_mid_rot); cudaFree(d_logits);
     cudaFree(d_part_out); cudaFree(d_part_lse);
     cudaFree(d_top8_ids); cudaFree(d_top8_w); cudaFree(d_all_top8); cudaFree(d_next_tok);
+    cudaEventDestroy(emb_done_ev);
     cudaStreamDestroy(stream);
     return 0;
   }
@@ -1817,6 +1826,7 @@ int main(int argc, char** argv) {
   cudaFree(d_exp_mid); cudaFree(d_exp_mid_rot); cudaFree(d_logits);
   cudaFree(d_part_out); cudaFree(d_part_lse);
   cudaFree(d_top8_ids); cudaFree(d_top8_w); cudaFree(d_all_top8); cudaFree(d_next_tok);
+  cudaEventDestroy(emb_done_ev);
   cudaStreamDestroy(stream);
   return 0;
 }
