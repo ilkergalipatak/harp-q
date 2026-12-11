@@ -36,9 +36,13 @@
 #include "harpq/symmetric_progressive_gemv.hpp"
 
 using harpq::native_runtime::LaunchRht128InputBatchF16;
+using harpq::native_runtime::LaunchRht128InputBatchQ8;
 using harpq::native_runtime::LaunchSymmetricProgressiveFusedGateUpSiluF16;
+using harpq::native_runtime::LaunchSymmetricProgressiveFusedGateUpSiluQ8;
 using harpq::native_runtime::LaunchSymmetricProgressiveFusedQkvF16;
+using harpq::native_runtime::LaunchSymmetricProgressiveFusedQkvQ8;
 using harpq::native_runtime::LaunchSymmetricProgressiveGemvPreRotatedF16;
+using harpq::native_runtime::LaunchSymmetricProgressiveGemvPreRotatedQ8;
 using harpq::native_runtime::SymmetricGemvDeviceView;
 
 namespace {
@@ -358,6 +362,108 @@ __global__ void FusedAddRmsNormRht128F16Kernel(__half* __restrict__ h,
     for (int k = 0; k < 4; ++k) {
       const int c = lane + (k << 5);
       o_row[base + c] = __float2half(wb[c] * kInvSqrt128);
+    }
+    __syncwarp();
+  }
+}
+
+// G77: Fused Residual Add + exact FP32 RMSNorm + RHT-128 + per-128-block symmetric INT8 (Q8_128)!
+template <bool kDoAdd>
+__global__ void FusedAddRmsNormRht128Q8Kernel(__half* __restrict__ h,
+                                              const __half* __restrict__ delta,
+                                              const __half* __restrict__ norm_w,
+                                              const std::int8_t* __restrict__ signs,
+                                              std::int8_t* __restrict__ out_q8,
+                                              float* __restrict__ out_scales,
+                                              int batch_size,
+                                              int hidden_size,
+                                              float eps) {
+  const int b = blockIdx.x;
+  const int tid = threadIdx.x;
+  const int warp = tid >> 5;
+  const int lane = tid & 31;
+  const int rht_blocks = hidden_size >> 7;
+
+  __half* h_row = h + static_cast<std::size_t>(b) * hidden_size;
+  const __half* d_row = kDoAdd ? (delta + static_cast<std::size_t>(b) * hidden_size) : nullptr;
+  std::int8_t* o_row = out_q8 + static_cast<std::size_t>(b) * hidden_size;
+
+  float local_sq = 0.0F;
+  for (int idx = tid; idx < hidden_size; idx += 512) {
+    float v = __half2float(h_row[idx]);
+    if constexpr (kDoAdd) {
+      v += __half2float(d_row[idx]);
+      h_row[idx] = __float2half(v);
+    }
+    local_sq = fmaf(v, v, local_sq);
+  }
+  for (int offset = 16; offset > 0; offset >>= 1) {
+    local_sq += __shfl_down_sync(0xFFFFFFFFU, local_sq, offset);
+  }
+  __shared__ float s_warp_sq[16];
+  if (lane == 0) s_warp_sq[warp] = local_sq;
+  __syncthreads();
+
+  __shared__ float s_inv_rms;
+  if (tid == 0) {
+    float tot = 0.0F;
+    for (int w = 0; w < 16; ++w) tot += s_warp_sq[w];
+    s_inv_rms = rsqrtf(tot / static_cast<float>(hidden_size) + eps);
+  }
+  __syncthreads();
+  const float inv_rms = s_inv_rms;
+
+  __shared__ float s_rht[16][128];
+  float* wb = s_rht[warp];
+
+  for (int blk = warp; blk < rht_blocks; blk += 16) {
+    const int base = blk << 7;
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+      const int c = lane + (k << 5);
+      const int idx = base + c;
+      const float v = __half2float(h_row[idx]) * inv_rms * __half2float(__ldg(norm_w + idx));
+      wb[c] = v * static_cast<float>(__ldg(signs + idx));
+    }
+    __syncwarp();
+
+#pragma unroll
+    for (int step = 1; step < 128; step <<= 1) {
+      const int mask = step - 1;
+#pragma unroll
+      for (int p = 0; p < 2; ++p) {
+        const int pair = lane + (p << 5);
+        const int group = pair & ~mask;
+        const int off = pair & mask;
+        const int i0 = (group << 1) + off;
+        const int i1 = i0 + step;
+        const float u = wb[i0];
+        const float v = wb[i1];
+        wb[i0] = u + v;
+        wb[i1] = u - v;
+      }
+      __syncwarp();
+    }
+
+    float amax = 0.0F;
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+      amax = fmaxf(amax, fabsf(wb[lane + (k << 5)]));
+    }
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+      amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFU, amax, off));
+    }
+    const float inv_s = (amax > 0.0F) ? (127.0F / amax) : 0.0F;
+    if (lane == 0) {
+      out_scales[static_cast<std::size_t>(blk) * batch_size + b] = amax * (kInvSqrt128 * (1.0F / 127.0F));
+    }
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+      const int c = lane + (k << 5);
+      int q = __float2int_rn(wb[c] * inv_s);
+      q = (q < -127) ? -127 : ((q > 127) ? 127 : q);
+      o_row[base + c] = static_cast<std::int8_t>(q);
     }
     __syncwarp();
   }
@@ -1032,6 +1138,8 @@ class NativeHarpqEngine {
   // Runtime activation scratch buffers (sized for max_batch = 512!)
   __half* d_h = nullptr;
   __half* d_rot_h = nullptr;
+  std::int8_t* d_rot_h_q8 = nullptr;
+  float* d_rot_h_xs = nullptr;
   __half* d_q = nullptr;
   __half* d_k = nullptr;
   __half* d_v = nullptr;
@@ -1039,7 +1147,10 @@ class NativeHarpqEngine {
   __half* d_o = nullptr;
   __half* d_mid = nullptr;
   __half* d_rot_i = nullptr;
+  std::int8_t* d_rot_i_q8 = nullptr;
+  float* d_rot_i_xs = nullptr;
   __half* d_down = nullptr;
+  bool use_int8_prefill = true;
   __half* d_logits = nullptr;
   float* d_attn_m = nullptr;
   float* d_attn_l = nullptr;
@@ -1307,6 +1418,8 @@ class NativeHarpqEngine {
 
     d_h = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.hidden_size);
     d_rot_h = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.hidden_size);
+    d_rot_h_q8 = AllocDev<std::int8_t>(static_cast<std::size_t>(max_batch) * cfg.hidden_size);
+    d_rot_h_xs = AllocDev<float>(static_cast<std::size_t>(cfg.hidden_size / 128) * max_batch);
     d_q = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.num_heads * cfg.head_dim);
     d_k = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.num_kv_heads * cfg.head_dim);
     d_v = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.num_kv_heads * cfg.head_dim);
@@ -1314,6 +1427,8 @@ class NativeHarpqEngine {
     d_o = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.hidden_size);
     d_mid = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.intermediate_size);
     d_rot_i = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.intermediate_size);
+    d_rot_i_q8 = AllocDev<std::int8_t>(static_cast<std::size_t>(max_batch) * cfg.intermediate_size);
+    d_rot_i_xs = AllocDev<float>(static_cast<std::size_t>(cfg.intermediate_size / 128) * max_batch);
     d_down = AllocDev<__half>(static_cast<std::size_t>(max_batch) * cfg.hidden_size);
     d_logits = AllocDev<__half>(cfg.vocab_size);
     d_attn_m = AllocDev<float>(static_cast<std::size_t>(cfg.num_heads) * kAttnSplitK);
@@ -1336,31 +1451,51 @@ class NativeHarpqEngine {
     const dim3 emb_grid((cfg.hidden_size / 8 + 255) / 256, B);
     EmbedLookupF16Kernel<<<emb_grid, 256, 0, stream>>>(d_embed, d_tok, d_h, B, cfg.hidden_size);
 
+    const bool q8_path = use_int8_prefill && (B >= 16);
     for (std::uint32_t l = 0; l < cfg.num_layers; ++l) {
       const auto& ly = layers[l];
       const __half* in_w = d_in_norms + static_cast<std::size_t>(l) * cfg.hidden_size;
       const __half* post_w = d_post_norms + static_cast<std::size_t>(l) * cfg.hidden_size;
 
-      // Layer 0: RMSNorm + RHT-128; Layer l > 0: Fused ResidualAdd(h += down) + RMSNorm + RHT-128!
-      if (l == 0) {
-        FusedAddRmsNormRht128F16Kernel<false, true><<<B, 512, 0, stream>>>(
-            d_h, nullptr, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+      if (q8_path) {
+        if (l == 0) {
+          FusedAddRmsNormRht128Q8Kernel<false><<<B, 512, 0, stream>>>(
+              d_h, nullptr, in_w, d_signs_h, d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.rms_eps);
+        } else {
+          FusedAddRmsNormRht128Q8Kernel<true><<<B, 512, 0, stream>>>(
+              d_h, d_down, in_w, d_signs_h, d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.rms_eps);
+        }
+        CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvQ8(
+            d_rot_h_q8, d_rot_h_xs,
+            reinterpret_cast<std::uint16_t*>(d_q),
+            reinterpret_cast<std::uint16_t*>(d_k),
+            reinterpret_cast<std::uint16_t*>(d_v),
+            B,
+            ly.q, PrefixFor(mode, true, ly.q_is_q6),
+            ly.k, PrefixFor(mode, true, ly.k_is_q6),
+            ly.v, PrefixFor(mode, true, ly.v_is_q6),
+            stream));
       } else {
-        FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
-            d_h, d_down, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        // Layer 0: RMSNorm + RHT-128; Layer l > 0: Fused ResidualAdd(h += down) + RMSNorm + RHT-128!
+        if (l == 0) {
+          FusedAddRmsNormRht128F16Kernel<false, true><<<B, 512, 0, stream>>>(
+              d_h, nullptr, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        } else {
+          FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
+              d_h, d_down, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        }
+        // Fused Q/K/V projection
+        CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_h),
+            reinterpret_cast<std::uint16_t*>(d_q),
+            reinterpret_cast<std::uint16_t*>(d_k),
+            reinterpret_cast<std::uint16_t*>(d_v),
+            B,
+            ly.q, PrefixFor(mode, true, ly.q_is_q6),
+            ly.k, PrefixFor(mode, true, ly.k_is_q6),
+            ly.v, PrefixFor(mode, true, ly.v_is_q6),
+            stream));
       }
-
-      // Fused Q/K/V projection
-      CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
-          reinterpret_cast<const std::uint16_t*>(d_rot_h),
-          reinterpret_cast<std::uint16_t*>(d_q),
-          reinterpret_cast<std::uint16_t*>(d_k),
-          reinterpret_cast<std::uint16_t*>(d_v),
-          B,
-          ly.q, PrefixFor(mode, true, ly.q_is_q6),
-          ly.k, PrefixFor(mode, true, ly.k_is_q6),
-          ly.v, PrefixFor(mode, true, ly.v_is_q6),
-          stream));
 
       // Fused RoPE + Static-KV Scatter
       const dim3 rope_grid(cfg.num_heads + cfg.num_kv_heads, B);
@@ -1386,34 +1521,59 @@ class NativeHarpqEngine {
             d_q, d_k_cache[l], d_v_cache[l], d_ao, d_pos, cfg.num_heads, cfg.num_kv_heads, max_seq);
       }
 
-      // O projection
-      CUDA_CHECK(LaunchRht128InputBatchF16(
-          reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
-          reinterpret_cast<std::uint16_t*>(d_rot_h), B, cfg.hidden_size, cfg.hidden_size, true, stream));
-      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          reinterpret_cast<const std::uint16_t*>(d_rot_h), nullptr,
-          reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
+      if (q8_path) {
+        CUDA_CHECK(LaunchRht128InputBatchQ8(
+            reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
+            d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.hidden_size, true, stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+            d_rot_h_q8, d_rot_h_xs, nullptr,
+            reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
 
-      // Fused ResidualAdd(h += o) + Post-Attn RMSNorm + RHT-128!
-      FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
-          d_h, d_o, post_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        FusedAddRmsNormRht128Q8Kernel<true><<<B, 512, 0, stream>>>(
+            d_h, d_o, post_w, d_signs_h, d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.rms_eps);
+        CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluQ8(
+            d_rot_h_q8, d_rot_h_xs,
+            reinterpret_cast<std::uint16_t*>(d_mid), B,
+            ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
+            ly.up, PrefixFor(mode, false, ly.up_is_q6),
+            stream));
 
-      // Fused Gate + Up + SiLU
-      CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
-          reinterpret_cast<const std::uint16_t*>(d_rot_h),
-          reinterpret_cast<std::uint16_t*>(d_mid),
-          B,
-          ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
-          ly.up, PrefixFor(mode, false, ly.up_is_q6),
-          stream));
+        CUDA_CHECK(LaunchRht128InputBatchQ8(
+            reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
+            d_rot_i_q8, d_rot_i_xs, B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+            d_rot_i_q8, d_rot_i_xs, nullptr,
+            reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+      } else {
+        // O projection
+        CUDA_CHECK(LaunchRht128InputBatchF16(
+            reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
+            reinterpret_cast<std::uint16_t*>(d_rot_h), B, cfg.hidden_size, cfg.hidden_size, true, stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_h), nullptr,
+            reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
 
-      // RHT-128(14336) + Down projection
-      CUDA_CHECK(LaunchRht128InputBatchF16(
-          reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
-          reinterpret_cast<std::uint16_t*>(d_rot_i), B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
-      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          reinterpret_cast<const std::uint16_t*>(d_rot_i), nullptr,
-          reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+        // Fused ResidualAdd(h += o) + Post-Attn RMSNorm + RHT-128!
+        FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
+            d_h, d_o, post_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+
+        // Fused Gate + Up + SiLU
+        CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_h),
+            reinterpret_cast<std::uint16_t*>(d_mid),
+            B,
+            ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
+            ly.up, PrefixFor(mode, false, ly.up_is_q6),
+            stream));
+
+        // RHT-128(14336) + Down projection
+        CUDA_CHECK(LaunchRht128InputBatchF16(
+            reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
+            reinterpret_cast<std::uint16_t*>(d_rot_i), B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            reinterpret_cast<const std::uint16_t*>(d_rot_i), nullptr,
+            reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+      }
     }
 
     if (!run_lm_head) return;
@@ -1480,22 +1640,41 @@ class NativeHarpqEngine {
         const __half* in_w = d_in_norms + static_cast<std::size_t>(l) * cfg.hidden_size;
         const __half* post_w = d_post_norms + static_cast<std::size_t>(l) * cfg.hidden_size;
         CUDA_CHECK(cudaEventRecord(ev[0], stream));
-        if (l == 0) {
-          FusedAddRmsNormRht128F16Kernel<false, true><<<B, 512, 0, stream>>>(
-              d_h, nullptr, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+        if (use_int8_prefill) {
+          if (l == 0) {
+            FusedAddRmsNormRht128Q8Kernel<false><<<B, 512, 0, stream>>>(
+                d_h, nullptr, in_w, d_signs_h, d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.rms_eps);
+          } else {
+            FusedAddRmsNormRht128Q8Kernel<true><<<B, 512, 0, stream>>>(
+                d_h, d_down, in_w, d_signs_h, d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.rms_eps);
+          }
+          CUDA_CHECK(cudaEventRecord(ev[1], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvQ8(
+              d_rot_h_q8, d_rot_h_xs,
+              reinterpret_cast<std::uint16_t*>(d_q),
+              reinterpret_cast<std::uint16_t*>(d_k),
+              reinterpret_cast<std::uint16_t*>(d_v),
+              B, ly.q, PrefixFor(mode, true, ly.q_is_q6),
+              ly.k, PrefixFor(mode, true, ly.k_is_q6),
+              ly.v, PrefixFor(mode, true, ly.v_is_q6), stream));
         } else {
-          FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
-              d_h, d_down, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+          if (l == 0) {
+            FusedAddRmsNormRht128F16Kernel<false, true><<<B, 512, 0, stream>>>(
+                d_h, nullptr, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+          } else {
+            FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
+                d_h, d_down, in_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+          }
+          CUDA_CHECK(cudaEventRecord(ev[1], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
+              reinterpret_cast<const std::uint16_t*>(d_rot_h),
+              reinterpret_cast<std::uint16_t*>(d_q),
+              reinterpret_cast<std::uint16_t*>(d_k),
+              reinterpret_cast<std::uint16_t*>(d_v),
+              B, ly.q, PrefixFor(mode, true, ly.q_is_q6),
+              ly.k, PrefixFor(mode, true, ly.k_is_q6),
+              ly.v, PrefixFor(mode, true, ly.v_is_q6), stream));
         }
-        CUDA_CHECK(cudaEventRecord(ev[1], stream));
-        CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
-            reinterpret_cast<const std::uint16_t*>(d_rot_h),
-            reinterpret_cast<std::uint16_t*>(d_q),
-            reinterpret_cast<std::uint16_t*>(d_k),
-            reinterpret_cast<std::uint16_t*>(d_v),
-            B, ly.q, PrefixFor(mode, true, ly.q_is_q6),
-            ly.k, PrefixFor(mode, true, ly.k_is_q6),
-            ly.v, PrefixFor(mode, true, ly.v_is_q6), stream));
         CUDA_CHECK(cudaEventRecord(ev[2], stream));
         const dim3 rope_grid(cfg.num_heads + cfg.num_kv_heads, B);
         FusedRopeKvWriteF16Kernel<<<rope_grid, 64, 0, stream>>>(
@@ -1506,30 +1685,57 @@ class NativeHarpqEngine {
         FlashGqaPrefillAttentionMmaSm89F16Kernel<<<attn_grid, 128, 0, stream>>>(
             d_q, d_k_cache[l], d_v_cache[l], d_ao, d_pos, B, cfg.num_heads, cfg.num_kv_heads, max_seq);
         CUDA_CHECK(cudaEventRecord(ev[4], stream));
-        CUDA_CHECK(LaunchRht128InputBatchF16(
-            reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
-            reinterpret_cast<std::uint16_t*>(d_rot_h), B, cfg.hidden_size, cfg.hidden_size, true, stream));
-        CUDA_CHECK(cudaEventRecord(ev[5], stream));
-        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-            reinterpret_cast<const std::uint16_t*>(d_rot_h), nullptr,
-            reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
-        CUDA_CHECK(cudaEventRecord(ev[6], stream));
-        FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
-            d_h, d_o, post_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
-        CUDA_CHECK(cudaEventRecord(ev[7], stream));
-        CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
-            reinterpret_cast<const std::uint16_t*>(d_rot_h),
-            reinterpret_cast<std::uint16_t*>(d_mid), B,
-            ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
-            ly.up, PrefixFor(mode, false, ly.up_is_q6), stream));
-        CUDA_CHECK(cudaEventRecord(ev[8], stream));
-        CUDA_CHECK(LaunchRht128InputBatchF16(
-            reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
-            reinterpret_cast<std::uint16_t*>(d_rot_i), B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
-        CUDA_CHECK(cudaEventRecord(ev[9], stream));
-        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-            reinterpret_cast<const std::uint16_t*>(d_rot_i), nullptr,
-            reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+        if (use_int8_prefill) {
+          CUDA_CHECK(LaunchRht128InputBatchQ8(
+              reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
+              d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.hidden_size, true, stream));
+          CUDA_CHECK(cudaEventRecord(ev[5], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+              d_rot_h_q8, d_rot_h_xs, nullptr,
+              reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
+          CUDA_CHECK(cudaEventRecord(ev[6], stream));
+          FusedAddRmsNormRht128Q8Kernel<true><<<B, 512, 0, stream>>>(
+              d_h, d_o, post_w, d_signs_h, d_rot_h_q8, d_rot_h_xs, B, cfg.hidden_size, cfg.rms_eps);
+          CUDA_CHECK(cudaEventRecord(ev[7], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluQ8(
+              d_rot_h_q8, d_rot_h_xs,
+              reinterpret_cast<std::uint16_t*>(d_mid), B,
+              ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
+              ly.up, PrefixFor(mode, false, ly.up_is_q6), stream));
+          CUDA_CHECK(cudaEventRecord(ev[8], stream));
+          CUDA_CHECK(LaunchRht128InputBatchQ8(
+              reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
+              d_rot_i_q8, d_rot_i_xs, B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
+          CUDA_CHECK(cudaEventRecord(ev[9], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+              d_rot_i_q8, d_rot_i_xs, nullptr,
+              reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+        } else {
+          CUDA_CHECK(LaunchRht128InputBatchF16(
+              reinterpret_cast<const std::uint16_t*>(d_ao), d_signs_h,
+              reinterpret_cast<std::uint16_t*>(d_rot_h), B, cfg.hidden_size, cfg.hidden_size, true, stream));
+          CUDA_CHECK(cudaEventRecord(ev[5], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+              reinterpret_cast<const std::uint16_t*>(d_rot_h), nullptr,
+              reinterpret_cast<std::uint16_t*>(d_o), B, ly.o, PrefixFor(mode, true, ly.o_is_q6), stream));
+          CUDA_CHECK(cudaEventRecord(ev[6], stream));
+          FusedAddRmsNormRht128F16Kernel<true, true><<<B, 512, 0, stream>>>(
+              d_h, d_o, post_w, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+          CUDA_CHECK(cudaEventRecord(ev[7], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
+              reinterpret_cast<const std::uint16_t*>(d_rot_h),
+              reinterpret_cast<std::uint16_t*>(d_mid), B,
+              ly.gate, PrefixFor(mode, false, ly.gate_is_q6),
+              ly.up, PrefixFor(mode, false, ly.up_is_q6), stream));
+          CUDA_CHECK(cudaEventRecord(ev[8], stream));
+          CUDA_CHECK(LaunchRht128InputBatchF16(
+              reinterpret_cast<const std::uint16_t*>(d_mid), d_signs_i,
+              reinterpret_cast<std::uint16_t*>(d_rot_i), B, cfg.intermediate_size, cfg.intermediate_size, true, stream));
+          CUDA_CHECK(cudaEventRecord(ev[9], stream));
+          CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+              reinterpret_cast<const std::uint16_t*>(d_rot_i), nullptr,
+              reinterpret_cast<std::uint16_t*>(d_down), B, ly.down, PrefixFor(mode, false, ly.down_is_q6), stream));
+        }
         CUDA_CHECK(cudaEventRecord(ev[10], stream));
         CUDA_CHECK(cudaEventSynchronize(ev[10]));
         for (int k = 0; k < 10; ++k) {
@@ -1638,6 +1844,62 @@ class NativeHarpqEngine {
     CUDA_CHECK(cudaMemcpy(out_toks.data(), d_out_hist, gen_len * sizeof(int), cudaMemcpyDeviceToHost));
     return {out_toks, static_cast<double>(ms)};
   }
+
+  std::pair<double, double> EvalPplBin(const std::string& bin_path, OperatingMode mode) {
+    std::ifstream ifs(bin_path, std::ios::binary);
+    if (!ifs) throw std::runtime_error("Cannot open PPL bin: " + bin_path);
+    int n_docs = 0, seq_len = 0;
+    ifs.read(reinterpret_cast<char*>(&n_docs), sizeof(int));
+    ifs.read(reinterpret_cast<char*>(&seq_len), sizeof(int));
+    if (n_docs <= 0 || seq_len < 2 || seq_len > max_batch) {
+      throw std::runtime_error("Invalid PPL bin geometry");
+    }
+    std::vector<int> all_ids(static_cast<std::size_t>(n_docs) * seq_len);
+    ifs.read(reinterpret_cast<char*>(all_ids.data()),
+             static_cast<std::streamsize>(all_ids.size() * sizeof(int)));
+    const int n_t = seq_len - 1;
+    __half* d_all_logits = nullptr;
+    CUDA_CHECK(cudaMalloc(&d_all_logits, static_cast<std::size_t>(n_t) * cfg.vocab_size * sizeof(__half)));
+    std::vector<__half> h_logits(static_cast<std::size_t>(n_t) * cfg.vocab_size);
+    std::vector<int> pos_v(seq_len);
+    for (int i = 0; i < seq_len; ++i) pos_v[i] = i;
+    CUDA_CHECK(cudaMemcpy(d_pos, pos_v.data(), seq_len * sizeof(int), cudaMemcpyHostToDevice));
+
+    double total_nll = 0.0;
+    std::size_t total_toks = 0;
+    for (int d = 0; d < n_docs; ++d) {
+      const int* doc = all_ids.data() + static_cast<std::size_t>(d) * seq_len;
+      CUDA_CHECK(cudaMemcpy(d_tok, doc, seq_len * sizeof(int), cudaMemcpyHostToDevice));
+      EnqueueStep(mode, seq_len, false, false);
+      FusedAddRmsNormRht128F16Kernel<true, true><<<n_t, 512, 0, stream>>>(
+          d_h, d_down, d_final_norm, d_signs_h, d_rot_h, cfg.hidden_size, cfg.rms_eps);
+      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+          reinterpret_cast<const std::uint16_t*>(d_rot_h), nullptr,
+          reinterpret_cast<std::uint16_t*>(d_all_logits), n_t, lm_head_view, 3, stream));
+      CUDA_CHECK(cudaStreamSynchronize(stream));
+      CUDA_CHECK(cudaMemcpy(h_logits.data(), d_all_logits,
+                            h_logits.size() * sizeof(__half), cudaMemcpyDeviceToHost));
+      for (int t = 0; t < n_t; ++t) {
+        const __half* row = h_logits.data() + static_cast<std::size_t>(t) * cfg.vocab_size;
+        double m = -1e30;
+        for (std::uint32_t v = 0; v < cfg.vocab_size; ++v) {
+          const double lv = static_cast<double>(__half2float(row[v]));
+          if (lv > m) m = lv;
+        }
+        double sum_exp = 0.0;
+        for (std::uint32_t v = 0; v < cfg.vocab_size; ++v) {
+          sum_exp += std::exp(static_cast<double>(__half2float(row[v])) - m);
+        }
+        const int tgt = doc[t + 1];
+        const double l_tgt = static_cast<double>(__half2float(row[tgt]));
+        total_nll += (m + std::log(sum_exp) - l_tgt);
+        ++total_toks;
+      }
+    }
+    CUDA_CHECK(cudaFree(d_all_logits));
+    const double mean_nll = total_nll / static_cast<double>(total_toks);
+    return {mean_nll, std::exp(mean_nll)};
+  }
 };
 
 }  // namespace
@@ -1646,18 +1908,22 @@ int main(int argc, char** argv) {
   std::string pack_dir;
   std::string shared_path;
   std::string out_json;
+  std::string eval_ppl_bin;
   int io_threads = 4;
   bool profile_pp512 = false;
   bool pp512_only = false;
+  bool fp16_prefill = false;
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--pack-dir" && i + 1 < argc) pack_dir = argv[++i];
     else if (arg == "--shared" && i + 1 < argc) shared_path = argv[++i];
     else if (arg == "--out" && i + 1 < argc) out_json = argv[++i];
+    else if (arg == "--eval-ppl" && i + 1 < argc) eval_ppl_bin = argv[++i];
     else if (arg == "--io-threads" && i + 1 < argc) io_threads = std::atoi(argv[++i]);
     else if (arg == "--profile-pp512") profile_pp512 = true;
     else if (arg == "--pp512-only") pp512_only = true;
+    else if (arg == "--fp16-prefill") fp16_prefill = true;
   }
   if (pack_dir.empty() || shared_path.empty() || out_json.empty()) {
     std::fprintf(stderr, "Usage: harpq_run --pack-dir DIR --shared FILE --out JSON [--io-threads 4]\n");
@@ -1671,6 +1937,7 @@ int main(int argc, char** argv) {
   }
 
   NativeHarpqEngine eng;
+  eng.use_int8_prefill = !fp16_prefill;
   const BootStats bs = eng.BootCold(pack_dir, shared_path, io_threads);
   eng.CaptureDecodeGraphs();
   const double post_capture_rss_gb = PeakRssGb();
@@ -1694,6 +1961,18 @@ int main(int argc, char** argv) {
     eng.ProfilePrefill512(OperatingMode::kP2);
     eng.ProfilePrefill512(OperatingMode::kQ4Tier);
     eng.ProfilePrefill512(OperatingMode::kP3);
+    return 0;
+  }
+
+  if (!eval_ppl_bin.empty()) {
+    std::printf("=== PPL EVAL [%s] (%s) ===\n",
+                eng.use_int8_prefill ? "G77 INT8 Q8_128" : "G76 FP16", eval_ppl_bin.c_str());
+    for (OperatingMode m : {OperatingMode::kP2, OperatingMode::kQ4Tier,
+                            OperatingMode::kQ4EqualAttn, OperatingMode::kP3}) {
+      auto [nll, ppl] = eng.EvalPplBin(eval_ppl_bin, m);
+      std::printf("  %-14s: mean_nll = %.6f | PPL = %.4f\n", ModeName(m), nll, ppl);
+      std::fflush(stdout);
+    }
     return 0;
   }
 

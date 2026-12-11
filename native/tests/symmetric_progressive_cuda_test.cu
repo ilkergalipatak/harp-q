@@ -414,6 +414,163 @@ int main() {
         for (void* p : gallocs) cudaFree(p);
       }
 
+      // G77: Ada sm_89 INT8 Tensor Core (mma.m16n8k32.s8) + fused RHT-128 -> Q8_128 prefill parity!
+      {
+        auto qm = MakeMatrix(256, 512, true, true, 5101ULL);
+        auto km = MakeMatrix(128, 512, true, true, 5102ULL);
+        auto vm = MakeMatrix(128, 512, true, true, 5103ULL);
+        auto gm = MakeMatrix(192, 512, true, true, 5104ULL);
+        auto um = MakeMatrix(192, 512, true, true, 5105ULL);
+        auto em = MakeMatrix(131, 256, true, true, 5106ULL);
+        auto signs512 = GenerateRht128Signs(512, 5101ULL);
+        auto signs256 = GenerateRht128Signs(256, 5106ULL);
+        std::vector<void*> qallocs;
+        auto dq = upload_mat(qm, qallocs);
+        auto dk = upload_mat(km, qallocs);
+        auto dv = upload_mat(vm, qallocs);
+        auto dg = upload_mat(gm, qallocs);
+        auto du = upload_mat(um, qallocs);
+        auto de = upload_mat(em, qallocs);
+        std::int8_t *d_s512 = nullptr, *d_s256 = nullptr;
+        Require(cudaMalloc(&d_s512, 512) == cudaSuccess, "malloc d_s512");
+        Require(cudaMalloc(&d_s256, 256) == cudaSuccess, "malloc d_s256");
+        cudaMemcpy(d_s512, signs512.data(), 512, cudaMemcpyHostToDevice);
+        cudaMemcpy(d_s256, signs256.data(), 256, cudaMemcpyHostToDevice);
+        qallocs.push_back(d_s512);
+        qallocs.push_back(d_s256);
+
+        auto check_cos_and_err = [&](const std::vector<std::uint16_t>& got_h,
+                                     const std::vector<float>& ref,
+                                     const char* tag) {
+          Require(got_h.size() == ref.size(), tag);
+          double dot = 0.0, ng = 0.0, nr = 0.0, max_e = 0.0;
+          for (std::size_t i = 0; i < ref.size(); ++i) {
+            const double gv = static_cast<double>(Fp16BitsToFloat(got_h[i]));
+            const double rv = static_cast<double>(ref[i]);
+            dot += gv * rv;
+            ng += gv * gv;
+            nr += rv * rv;
+            max_e = std::max(max_e, std::fabs(gv - rv));
+          }
+          const double cos_sim = dot / (std::sqrt(ng * nr) + 1e-12);
+          if (cos_sim < 0.9990 || max_e > 0.15) {
+            std::cerr << "G77 INT8 parity FAIL [" << tag << "] cos=" << cos_sim << " max_e=" << max_e << '\n';
+            std::exit(1);
+          }
+        };
+
+        // 1. Standard 512-col GEMM, Fused QKV (uniform + mixed 2/2/3), and Fused GateUpSiLU (uniform + mixed 2/3)
+        for (std::size_t B : {std::size_t{19}, std::size_t{133}}) {
+          std::vector<float> xf(B * 512);
+          std::vector<std::uint16_t> xh(B * 512);
+          for (std::size_t i = 0; i < B * 512; ++i) {
+            xf[i] = dist(rng) * 0.25F;
+            xh[i] = FloatToFp16Bits(xf[i]);
+            xf[i] = Fp16BitsToFloat(xh[i]);
+          }
+          std::uint16_t *dx = nullptr, *doq = nullptr, *dok = nullptr, *dov = nullptr, *dmlp = nullptr;
+          std::int8_t* dxq8 = nullptr;
+          float* dxs = nullptr;
+          Require(cudaMalloc(&dx, B * 512 * 2) == cudaSuccess, "q8 dx");
+          Require(cudaMalloc(&dxq8, B * 512) == cudaSuccess, "q8 dxq8");
+          Require(cudaMalloc(&dxs, (512 / 128) * B * sizeof(float)) == cudaSuccess, "q8 dxs");
+          Require(cudaMalloc(&doq, B * 256 * 2) == cudaSuccess, "q8 doq");
+          Require(cudaMalloc(&dok, B * 128 * 2) == cudaSuccess, "q8 dok");
+          Require(cudaMalloc(&dov, B * 128 * 2) == cudaSuccess, "q8 dov");
+          Require(cudaMalloc(&dmlp, B * 192 * 2) == cudaSuccess, "q8 dmlp");
+          cudaMemcpy(dx, xh.data(), B * 512 * 2, cudaMemcpyHostToDevice);
+          Require(LaunchRht128InputBatchQ8(dx, d_s512, dxq8, dxs, B, 512, 512, true, nullptr) == cudaSuccess,
+                  "LaunchRht128InputBatchQ8");
+
+          // Single GEMM across p1, p2, p3
+          for (std::size_t pref : {std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+            Require(LaunchSymmetricProgressiveGemvPreRotatedQ8(dxq8, dxs, nullptr, doq, B, dq, pref, nullptr) ==
+                        cudaSuccess,
+                    "LaunchSymmetricProgressiveGemvPreRotatedQ8");
+            Require(cudaDeviceSynchronize() == cudaSuccess, "sync q8 gemm");
+            std::vector<std::uint16_t> hq(B * 256);
+            cudaMemcpy(hq.data(), doq, B * 256 * 2, cudaMemcpyDeviceToHost);
+            check_cos_and_err(hq, SymmetricLinearFused(xf.data(), B, qm, pref, signs512.data()), "q8_gemm");
+          }
+
+          // Fused QKV: (1,1,1), (2,2,2), (2,2,3), (3,3,3)
+          const std::size_t qkv_cfgs[4][3] = {{1, 1, 1}, {2, 2, 2}, {2, 2, 3}, {3, 3, 3}};
+          for (const auto& c : qkv_cfgs) {
+            Require(LaunchSymmetricProgressiveFusedQkvQ8(dxq8, dxs, doq, dok, dov, B, dq, c[0], dk, c[1], dv, c[2],
+                                                         nullptr) == cudaSuccess,
+                    "LaunchSymmetricProgressiveFusedQkvQ8");
+            Require(cudaDeviceSynchronize() == cudaSuccess, "sync q8 qkv");
+            std::vector<std::uint16_t> hq(B * 256), hk(B * 128), hv(B * 128);
+            cudaMemcpy(hq.data(), doq, B * 256 * 2, cudaMemcpyDeviceToHost);
+            cudaMemcpy(hk.data(), dok, B * 128 * 2, cudaMemcpyDeviceToHost);
+            cudaMemcpy(hv.data(), dov, B * 128 * 2, cudaMemcpyDeviceToHost);
+            check_cos_and_err(hq, SymmetricLinearFused(xf.data(), B, qm, c[0], signs512.data()), "q8_qkv_q");
+            check_cos_and_err(hk, SymmetricLinearFused(xf.data(), B, km, c[1], signs512.data()), "q8_qkv_k");
+            check_cos_and_err(hv, SymmetricLinearFused(xf.data(), B, vm, c[2], signs512.data()), "q8_qkv_v");
+          }
+
+          // Fused GateUpSiLU: (1,1), (2,2), (2,3), (3,3)
+          const std::size_t gu_cfgs[4][2] = {{1, 1}, {2, 2}, {2, 3}, {3, 3}};
+          for (const auto& c : gu_cfgs) {
+            Require(LaunchSymmetricProgressiveFusedGateUpSiluQ8(dxq8, dxs, dmlp, B, dg, c[0], du, c[1], nullptr) ==
+                        cudaSuccess,
+                    "LaunchSymmetricProgressiveFusedGateUpSiluQ8");
+            Require(cudaDeviceSynchronize() == cudaSuccess, "sync q8 gateup");
+            std::vector<std::uint16_t> hm(B * 192);
+            cudaMemcpy(hm.data(), dmlp, B * 192 * 2, cudaMemcpyDeviceToHost);
+            auto rg = SymmetricLinearFused(xf.data(), B, gm, c[0], signs512.data());
+            auto ru = SymmetricLinearFused(xf.data(), B, um, c[1], signs512.data());
+            std::vector<float> rmlp(B * 192);
+            for (std::size_t i = 0; i < B * 192; ++i) {
+              rmlp[i] = (rg[i] / (1.0F + std::exp(-rg[i]))) * ru[i];
+            }
+            check_cos_and_err(hm, rmlp, "q8_gate_up_silu");
+          }
+
+          cudaFree(dx);
+          cudaFree(dxq8);
+          cudaFree(dxs);
+          cudaFree(doq);
+          cudaFree(dok);
+          cudaFree(dov);
+          cudaFree(dmlp);
+        }
+
+        // 2. Odd edge rows (131 x 256) with B = 37
+        {
+          const std::size_t B = 37;
+          std::vector<float> xf(B * 256);
+          std::vector<std::uint16_t> xh(B * 256);
+          for (std::size_t i = 0; i < B * 256; ++i) {
+            xf[i] = dist(rng) * 0.25F;
+            xh[i] = FloatToFp16Bits(xf[i]);
+            xf[i] = Fp16BitsToFloat(xh[i]);
+          }
+          std::uint16_t *dx = nullptr, *dout = nullptr;
+          std::int8_t* dxq8 = nullptr;
+          float* dxs = nullptr;
+          cudaMalloc(&dx, B * 256 * 2);
+          cudaMalloc(&dxq8, B * 256);
+          cudaMalloc(&dxs, (256 / 128) * B * sizeof(float));
+          cudaMalloc(&dout, B * 131 * 2);
+          cudaMemcpy(dx, xh.data(), B * 256 * 2, cudaMemcpyHostToDevice);
+          Require(LaunchRht128InputBatchQ8(dx, d_s256, dxq8, dxs, B, 256, 256, true, nullptr) == cudaSuccess,
+                  "q8 edge rht");
+          Require(LaunchSymmetricProgressiveGemvPreRotatedQ8(dxq8, dxs, nullptr, dout, B, de, 3, nullptr) ==
+                      cudaSuccess,
+                  "q8 edge gemm");
+          Require(cudaDeviceSynchronize() == cudaSuccess, "sync q8 edge");
+          std::vector<std::uint16_t> hout(B * 131);
+          cudaMemcpy(hout.data(), dout, B * 131 * 2, cudaMemcpyDeviceToHost);
+          check_cos_and_err(hout, SymmetricLinearFused(xf.data(), B, em, 3, signs256.data()), "q8_edge_131x256");
+          cudaFree(dx);
+          cudaFree(dxq8);
+          cudaFree(dxs);
+          cudaFree(dout);
+        }
+        for (void* p : qallocs) cudaFree(p);
+      }
+
       for (void* ptr : allocs) cudaFree(ptr);
     }
 

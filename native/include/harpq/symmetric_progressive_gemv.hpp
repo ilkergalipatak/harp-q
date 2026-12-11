@@ -143,6 +143,60 @@ struct SymmetricGemvIoDeviceView {
     std::size_t v_prefix,
     cudaStream_t stream) noexcept;
 
+// G77: Fused online RHT-128 + symmetric per-128-block INT8 activation quantization (Q8_128).
+// Writes int8 rotated activations [batch_size, padded_columns] and coalesced FP32 block scales
+// [padded_columns / 128, batch_size] (kInvSqrt128 folded directly into x_scales).
+[[nodiscard]] cudaError_t LaunchRht128InputBatchQ8(
+    const std::uint16_t* input_f16,
+    const std::int8_t* signs,
+    std::int8_t* output_q8,
+    float* output_x_scales,
+    std::uint64_t batch_size,
+    std::uint64_t original_columns,
+    std::uint64_t padded_columns,
+    bool rotated,
+    cudaStream_t stream) noexcept;
+
+// G77: Ada sm_89 2x-rate INT8 Tensor Core (mma.m16n8k32.s32.s8.s8.s32) prefill GEMM over
+// pre-rotated Q8_128 activations and nested 2+2+2+2 weights (group_size=128, prefix in {1,2,3}).
+[[nodiscard]] cudaError_t LaunchSymmetricProgressiveGemvPreRotatedQ8(
+    const std::int8_t* prepared_input_q8,
+    const float* x_scales,
+    const std::uint16_t* bias_f16,
+    std::uint16_t* output_f16,
+    std::uint64_t batch_size,
+    const SymmetricGemvDeviceView& matrix,
+    std::size_t prefix,
+    cudaStream_t stream) noexcept;
+
+// G77: Ada sm_89 INT8 Tensor Core warp-split zero-spill fused Gate + Up + SiLU(gate) * up.
+[[nodiscard]] cudaError_t LaunchSymmetricProgressiveFusedGateUpSiluQ8(
+    const std::int8_t* prepared_input_q8,
+    const float* x_scales,
+    std::uint16_t* output_f16,
+    std::uint64_t batch_size,
+    const SymmetricGemvDeviceView& gate_mat,
+    std::size_t gate_prefix,
+    const SymmetricGemvDeviceView& up_mat,
+    std::size_t up_prefix,
+    cudaStream_t stream) noexcept;
+
+// G77: Ada sm_89 INT8 Tensor Core single-grid fused Q/K/V projection over Q8_128 activations.
+[[nodiscard]] cudaError_t LaunchSymmetricProgressiveFusedQkvQ8(
+    const std::int8_t* prepared_input_q8,
+    const float* x_scales,
+    std::uint16_t* out_q_f16,
+    std::uint16_t* out_k_f16,
+    std::uint16_t* out_v_f16,
+    std::uint64_t batch_size,
+    const SymmetricGemvDeviceView& q_mat,
+    std::size_t q_prefix,
+    const SymmetricGemvDeviceView& k_mat,
+    std::size_t k_prefix,
+    const SymmetricGemvDeviceView& v_mat,
+    std::size_t v_prefix,
+    cudaStream_t stream) noexcept;
+
 // Owning correctness-first wrapper for tests and parity audits.
 [[nodiscard]] std::vector<float> SymmetricProgressiveGemvCuda(
     const std::vector<float>& input,

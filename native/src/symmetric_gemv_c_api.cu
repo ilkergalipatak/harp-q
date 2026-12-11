@@ -370,4 +370,70 @@ HARPQ_API int harpq_sym_fused_gate_up_silu_g_f16_cuda(const std::uint16_t* d_x_f
       reinterpret_cast<cudaStream_t>(stream_ptr)));
 }
 
+HARPQ_API int harpq_rht128_batch_q8_cuda(const std::uint16_t* d_in_f16,
+                                         const std::int8_t* d_signs,
+                                         std::int8_t* d_out_q8,
+                                         float* d_out_scales,
+                                         std::uint64_t batch_size,
+                                         std::uint64_t orig_cols,
+                                         std::uint64_t pad_cols,
+                                         int rotated,
+                                         void* stream_ptr) {
+  return static_cast<int>(harpq::native_runtime::LaunchRht128InputBatchQ8(
+      d_in_f16, d_signs, d_out_q8, d_out_scales, batch_size, orig_cols, pad_cols,
+      rotated != 0, reinterpret_cast<cudaStream_t>(stream_ptr)));
+}
+
+HARPQ_API int harpq_sym_gemv_prerotated_batch_q8_cuda(const std::int8_t* d_x_q8,
+                                                      const float* d_x_scales,
+                                                      const std::uint16_t* d_bias_f16,
+                                                      std::uint16_t* d_out_f16,
+                                                      std::uint64_t batch_size,
+                                                      std::uint64_t rows,
+                                                      std::uint64_t orig_cols,
+                                                      std::uint64_t pad_rows,
+                                                      std::uint64_t pad_cols,
+                                                      std::uint64_t prefix,
+                                                      const std::uint8_t* c0,
+                                                      const std::uint8_t* c1,
+                                                      const std::uint8_t* c2,
+                                                      const std::uint16_t* s0,
+                                                      void* stream_ptr) {
+  auto mat = MakeDeviceView(rows, orig_cols, pad_rows, pad_cols, prefix,
+                            c0, c1, c2, nullptr, s0, nullptr, nullptr, nullptr, 128U);
+  return static_cast<int>(harpq::native_runtime::LaunchSymmetricProgressiveGemvPreRotatedQ8(
+      d_x_q8, d_x_scales, d_bias_f16, d_out_f16, batch_size, mat,
+      static_cast<std::size_t>(prefix), reinterpret_cast<cudaStream_t>(stream_ptr)));
+}
+
+HARPQ_API int harpq_sym_fused_gate_up_silu_q8_cuda(const std::int8_t* d_x_q8,
+                                                   const float* d_x_scales,
+                                                   std::uint16_t* d_out_f16,
+                                                   std::uint64_t batch_size,
+                                                   std::uint64_t rows,
+                                                   std::uint64_t orig_cols,
+                                                   std::uint64_t pad_rows,
+                                                   std::uint64_t pad_cols,
+                                                   std::uint64_t gate_prefix,
+                                                   const std::uint8_t* g_c0,
+                                                   const std::uint8_t* g_c1,
+                                                   const std::uint8_t* g_c2,
+                                                   const std::uint16_t* g_s0,
+                                                   std::uint64_t up_prefix,
+                                                   const std::uint8_t* u_c0,
+                                                   const std::uint8_t* u_c1,
+                                                   const std::uint8_t* u_c2,
+                                                   const std::uint16_t* u_s0,
+                                                   void* stream_ptr) {
+  auto g_mat = MakeDeviceView(rows, orig_cols, pad_rows, pad_cols, gate_prefix,
+                              g_c0, g_c1, g_c2, nullptr, g_s0, nullptr, nullptr, nullptr, 128U);
+  auto u_mat = MakeDeviceView(rows, orig_cols, pad_rows, pad_cols, up_prefix,
+                              u_c0, u_c1, u_c2, nullptr, u_s0, nullptr, nullptr, nullptr, 128U);
+  return static_cast<int>(harpq::native_runtime::LaunchSymmetricProgressiveFusedGateUpSiluQ8(
+      d_x_q8, d_x_scales, d_out_f16, batch_size,
+      g_mat, static_cast<std::size_t>(gate_prefix),
+      u_mat, static_cast<std::size_t>(up_prefix),
+      reinterpret_cast<cudaStream_t>(stream_ptr)));
+}
+
 }  // extern "C"
