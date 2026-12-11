@@ -1,10 +1,56 @@
 # HARP-Q
 
-[Küçük-PC Hızlı Başlangıç (`S7`): Tek Komutluk CLI (`pack / model-verify / run / chat / serve`) & OpenAI Uyumlu Sunucu](docs/QUICKSTART_SMALL_PC.md).
+**Hierarchy-Aware Residual Progressive Quantization (`2+2+2+2`-bit) & Zero-Host-RAM-Mirror NVMe-to-GPU LLM Inference Engine**
 
-[Canlı proje günlüğü: yoğun ve MoE sonuçları, rakipler, açık deneyler ve ürün planı](docs/PROJE_GUNLUGU.md).
+HARP-Q runs frontier dense and Mixture-of-Experts (MoE) LLMs from **`1.24B` up to `744B` (`1,488 GB` BF16)** on consumer hardware (**`1.75–15.49 GB` GPU VRAM + `0.17–0.55 GB` Host RAM** — *no 400 GB CPU-RAM weight mirror!*). Weights are organized into 4096-byte aligned, hardware SSE4.2 CRC32C-verified progressive `2+2+2+2`-bit residual packets streamed directly across **NVMe → Pinned Ring → GPU**, with progressive precision downscaling (`p1` 2-bit base, `p2` 4-bit, `p3` 6-bit, `p4` 8-bit) and zero Python runtime dependencies (`harpq` CLI + OpenAI-compatible HTTP/SSE server).
 
-[Çalışan prototip: iki tam model, RTX 4090 sonuçları ve tekrar komutları](docs/RTX_PROTOTYPE_MILESTONE.md).
+### Key Links
+- **Small-PC Quickstart (`S7`, CLI + OpenAI Server):** [`docs/QUICKSTART_SMALL_PC.md`](docs/QUICKSTART_SMALL_PC.md)
+- **Technical Paper (`arXiv` LaTeX source & reproducible figure/table builder):** [`paper/harpq_arxiv.tex`](paper/harpq_arxiv.tex) · [`scripts/build_paper_assets.py`](scripts/build_paper_assets.py)
+- **744B Frontier Milestones (`GLM-5.3`):** [`G74` (`<16 GB` Single-GPU 744B)](docs/G74_GLM53_744B_SMALL_PC_MOE_RESULT.md) · [`G75` (2.80× Batched Prefill, Native `blk.78` MTP & 4× RTX 4090 Full Layer-Pipeline)](docs/G75_GLM53_744B_MTP_PIPE_RESULT.md)
+- **70B–120B Milestones:** [`G72` (Lossless Open-Ended Speculative 70.6B)](docs/G72_DEEPSEEK70B_OPEN_SPECULATIVE_RESULT.md) · [`G73` (`gpt-oss:120b` in 4.15 GB VRAM)](docs/G73_GPTOSS120B_SMALL_PC_MOE_RESULT.md)
+- **Live Engineering Log & ADRs:** [`docs/PROJE_GUNLUGU.md`](docs/PROJE_GUNLUGU.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) · [`docs/RTX_PROTOTYPE_MILESTONE.md`](docs/RTX_PROTOTYPE_MILESTONE.md)
+
+### Sealed RTX 4090 (`sm_89`) Multi-Architecture Portfolio (`G61–G75`)
+
+All entries below were measured on exclusively idle NVIDIA RTX 4090 GPU(s) (`0 MiB / 0%` verified via `nvidia-smi`), SHA-256 reconciled under `docs/evidence/`, with Linux `VmHWM` Host Peak RSS reported separately alongside GPU VRAM:
+
+| Model (Architecture) | Format | Params | BF16 Size | Min VRAM | Host RSS | Peak Speed | Sealed Gate |
+|---|---|---:|---:|---:|---:|---:|---|
+| Llama-3.2-1B-Instruct (Dense) | `HQDN0001` | 1.24B | 2.5 GB | 2.22 GB | 0.165 GB | 464.9 tok/s | `G72` |
+| Qwen3-1.7B (Dense, QK-Norm) | `HQSP0002` | 1.72B | 3.4 GB | 1.83 GB | 0.22 GB | 236.3 tok/s | `G63`, `G65-C` |
+| Qwen2.5-3B (Dense, QKV-Bias) | `HQSP0001` | 3.09B | 6.2 GB | 4.34 GB | 0.44 GB | 233.1 tok/s | `G62` |
+| Mistral-7B-v0.1 (Dense, GQA-4) | `HQDN0001/2` | 7.24B | 14.5 GB | 1.75 GB | 0.172 GB | 272.8 tok/s | `G61`, `G67`, `G69` |
+| DeepSeek-R1-8B (Dense, GQA-4) | `HQDN0001` | 8.03B | 16.1 GB | 5.28 GB | 0.226 GB | 154.4 tok/s | `G72` |
+| Granite-3.1-1B-A400M (1.5k MoE) | `HQSP0001` | 1.3B | 2.6 GB | 0.46 GB | 0.22 GB | 172.5 tok/s | `G66` |
+| Qwen3-Coder-30B-A3B (6.1k MoE) | `HQMOE001` | 30.5B | 61.1 GB | 4.44 GB | 0.195 GB | 154.1 tok/s | `G68` |
+| DeepSeek-R1-Llama-70B (Dense) | `HQDN0001/2` | 70.6B | 141.1 GB | 2.55 GB | 0.346 GB | 3.93 tok/s\* | `G69–G72` |
+| OpenAI `gpt-oss:20b` (768 MoE) | `HQGOE001` | 21.0B | 42.0 GB | 4.70 GB | 0.241 GB | 221.3 tok/s | `G73` |
+| OpenAI `gpt-oss:120b` (4.6k MoE) | `HQGOE001` | 116.8B | 234 GB | 4.15 GB | 0.241 GB | 33.4 tok/s | `G73` |
+| **GLM-5.3 (19.2k MoE + MLA + MTP)** | **`HQGLM001/MTP`** | **744B** | **1,488 GB** | **15.49 GB** | **0.267 GB** | **1.79 tok/s†** | **`G74–G75`** |
+
+> \* `DeepSeek-R1-70B` peak is stacked `G70+G71` RAG lookup (`3.93 tok/s`, `0.856 GB/tok`); open-ended 100% lossless speculative decoding (`G72`) reaches `1.27 tok/s`, and 100% resident `p1` (`G69`) reaches `29.48 tok/s`.
+> † `GLM-5.3 (744B)` runs end-to-end inside **`15.49 GB` VRAM + `0.267 GB` Host RSS** on a single GPU (`0.469 / 0.627 / 0.883 tok/s` across `p2 / prog / p1`; `2.80×` faster `31.7 s` batched TTFT in `G75-A`), and scales to **`1.595 tok/s` (`0.95 GB/tok`)** / **`1.790 tok/s` (`+12.2%–+12.9%` lossless speedup)** with native `blk.78` MTP (`HQMTP001`, up to `72.2%` greedy acceptance) across `4× RTX 4090` Full Layer-Pipeline at **`0.518–0.555 GB` Host RSS** (`G75-B/C`).
+
+### 5-Line Small-PC CLI & OpenAI Server Quickstart
+
+```sh
+# 1. Pack any supported GGUF (Dense, MoE, gpt-oss, or GLM-5.3) + portable tokenizer
+python3 -m harpq.cli pack /path/to/model.gguf --output ./model.hq
+
+# 2. Fast hardware SSE4.2 CRC32C & 4096-byte alignment audit
+python3 -m harpq.cli model-verify ./model.hq
+
+# 3. Single prompt or persistent OpenAI-compatible HTTP/SSE server under a hard VRAM cap
+python3 -m harpq.cli run   ./model.hq --vram 12G --chat --prompt "Explain HARP-Q in 2 sentences."
+python3 -m harpq.cli serve ./model.hq --vram 12G --host 127.0.0.1 --port 8080
+```
+
+See [`docs/QUICKSTART_SMALL_PC.md`](docs/QUICKSTART_SMALL_PC.md) for native CUDA build commands, `GLM-5.3 (744B)` multi-GPU / native MTP flags, and curl/SSE examples.
+
+---
+
+## Arka plan ve araştırma geliştirme kronolojisi
 
 HARP-Q (Hierarchy-Aware Residual Progressive Quantization), büyük dil modeli ağırlıklarını tek
 seferde GPU belleğine yüklemek yerine GPU–RAM–SSD hiyerarşisinde kademeli olarak sunmayı araştıran

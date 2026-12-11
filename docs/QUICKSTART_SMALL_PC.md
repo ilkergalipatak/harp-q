@@ -1,6 +1,6 @@
 # HARP-Q Small-PC Quickstart (`S7`): Single-Command CLI & OpenAI-Compatible Server
 
-Run `7B`, `20B`/`30.5B` MoE, `70.6B` dense, and **`116.8B` frontier MoE (`gpt-oss:120b`)** LLMs on a single Linux/WSL2 NVIDIA GPU with **zero Host-RAM weight mirror** (`0.20–0.54 GB` Host Peak RSS) and **zero runtime Python dependencies** (bare Python 3.11+ stdlib drives compiled pure C++17/CUDA engines — no PyTorch, no HuggingFace `transformers`, no FastAPI required at runtime!).
+Run `7B`, `20B`/`30.5B` MoE, `70.6B` dense, `116.8B` (`gpt-oss:120b`), and **`744B` frontier MoE (`GLM-5.3`, `1,488 GB` BF16)** LLMs on Linux/WSL2 NVIDIA GPU(s) with **zero Host-RAM weight mirror** (`0.20–0.56 GB` Host Peak RSS) and **zero runtime Python dependencies** (bare Python 3.11+ stdlib drives compiled pure C++17/CUDA engines — no PyTorch, no HuggingFace `transformers`, no FastAPI required at runtime!).
 
 - **Sealed Clean-Host Verification:** [`docs/evidence/s7_product_cli_and_server.sha256`](evidence/s7_product_cli_and_server.sha256) (`50846662f52ade187459541df5631abb9aee61ede9f4f9c433479e57fede0361`, bare `/usr/bin/python3` `3.14.4` with `numpy=False` on exclusive `0 MiB / 0%` RTX 4090 GPU 0).
 - **Architecture Decision Record:** `D-061` in [`docs/DECISIONS.md`](DECISIONS.md).
@@ -22,7 +22,7 @@ cmake --build build/native-cuda -j
 Or compile the standalone streaming tools directly:
 
 ```sh
-for tool in harpq_run_moe harpq_run_gptoss harpq_run_dense_stream harpq_run_dense_neuron; do
+for tool in harpq_run_moe harpq_run_gptoss harpq_run_glm5 harpq_run_dense_stream harpq_run_dense_neuron; do
   nvcc -O3 -std=c++17 -arch=sm_89 --cudart static \
     -Xcompiler "-msse4.2 -pthread -Wall -Wextra" \
     -Inative/include \
@@ -91,6 +91,15 @@ python3 -m harpq.cli serve ./deepseek-r1-70b.hqdn --vram 13G \
 # OpenAI gpt-oss:120b (116.8B MoE, 234 GB BF16!) inside 4-12 GB VRAM + 0.24 GB Host RAM:
 python3 -m harpq.cli serve ./gpt-oss-120b.hqgoe --vram 8G --mode paged_prog_p1_p2 --port 8080
 
+# GLM-5.3 (744B MoE + MLA, 1,488 GB BF16!) inside <16 GB VRAM + 0.27 GB Host RAM:
+python3 -m harpq.cli serve ./glm-5.3-744b.hqglm --vram 16G --mode paged_prog_p1_p2 --port 8080
+
+# Optional: Pack native GLM-5.3 blk.78 MTP sidecar (27 s, ~5.1 GB additive) & run 4x RTX 4090 Full Layer-Pipeline:
+python3 scripts/pack_glm5_mtp_sidecar.py --gguf-dir /path/to/glm53_gguf --pack-dir ./glm-5.3-744b.hqglm
+build/harpq_run_glm5 --pack-dir ./glm-5.3-744b.hqglm --mode paged_p1 --batch-prefill \
+  --peer-gpus 1,2,3 --vram-expert-mb 14336 --peer-vram-mb 18944 \
+  --mtp-k 1 --mtp-mode resident_p1 --prompt-tokens "..." --gen-tokens 32
+
 # Interactive warm chat (boots GPU once; /stats, /clear, /exit):
 python3 -m harpq.cli chat ./qwen3-coder-30b.hqsp --vram 12G
 ```
@@ -143,3 +152,4 @@ Measured on bare WSL2 `/usr/bin/python3` (`3.14.4`, `numpy=False`, zero pip depe
 | `run` `DeepSeek-R1-70B` (`70.6B` Dense, `141 GB` BF16) | `HQDN0001` | `4G` | **`3.84 + 0.53` (`4.37 GB`!)** | `1.84 s` (`8` sec, `18` pkt) | `0.162 tok/s` (`34.4 GB/tok`) | `" Paris. The capital of Germany"` |
 | `run` `DeepSeek-R1-70B` (`io_uring` + `--spec-mode lookup`) | `HQDN0002` | `20G` | **`17.99 + 0.54` (`18.53 GB`)** | `1.18 s` (`7` sec, `9` pkt, `153` neur) | **`1.27 tok/s` (`2.68 GB/tok`)** | Verbatim RAG (`4096-byte NVMe...`) |
 | `serve` `gpt-oss:120b` (`116.8B` MoE, `234 GB` BF16 — `G73`) | `HQGOE001` | `4G` / `12G` | **`4.15–12.40 + 0.24 GB`** | `native_sse42` (`30` sec, `130` pkt) | **`3.59–10.81 tok/s`** (`prog_p1_p2`) / **`33.36`** (`p1` `20G`) | Coherent EN/Python/TR + live SSE (`58` chunks) |
+| `GLM-5.3` (`744B` MoE + MLA, `1,488 GB` BF16 — `G74–G75`) | `HQGLM001` / `HQMTP001` | `16G` (1 GPU) / `4×24G` | **`15.49 + 0.27 GB`** (1 GPU) / `0.52–0.56 GB` RSS (`4×GPU`) | `native_sse42` (`19,200` MoE + `256` MTP pkts) | **`0.47–0.89 tok/s`** (`<16G`, `2.80×` TTFT) / **`1.79 tok/s`** (`4×GPU` + MTP) | `19/19` & `35/35` bit-exact EN/Python/TR (`72.2%` `p2` MTP acc) |
