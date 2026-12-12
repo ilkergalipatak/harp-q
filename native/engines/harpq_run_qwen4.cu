@@ -1569,6 +1569,7 @@ int main(int argc, char** argv) {
   bool kv_grow = false;
   int kv_grow_slab = 8192;
   bool use_pruned_lm = true;
+  bool use_wy_gdn = true;
   bool serve_stdio = false;
   bool test_tamper = false;
   bool use_cuda_graph = true;
@@ -1607,6 +1608,7 @@ int main(int argc, char** argv) {
     else if (a == "--mtp-tau") mtp_tau = std::stof(next());
     else if (a == "--no-mtp-adaptive") mtp_adaptive = false;
     else if (a == "--no-pruned-lm") use_pruned_lm = false;
+    else if (a == "--no-wy-gdn") use_wy_gdn = false;
     else if (a == "--ngram-lookup") ngram_lookup = true;
     else if (a == "--ngram-max") ngram_max = std::stoi(next());
     else if (a == "--out-json") out_json = next();
@@ -1687,7 +1689,7 @@ int main(int argc, char** argv) {
   const int EI = static_cast<int>(th.exp_inter);
   const int SI = static_cast<int>(th.shared_inter);
   const int max_B = std::max(std::max(prefill_chunk, 16), (mtp_steps + ngram_max + 2));
-  const int max_pools = (max_seq + 3) / 4 + 4;
+  const int max_pools = static_cast<int>(AlignUp((max_seq + 3) / 4 + 4, 4));
 
   // 2. Load trunk sections to GPU (sections 0,1 stay on host)
   std::vector<void*> d_secs;
@@ -1939,6 +1941,12 @@ int main(int argc, char** argv) {
   __half* d_gdn_norm_rot = nullptr;
   int8_t* d_gdn_norm_q8 = nullptr;
   float* d_gdn_norm_xsc = nullptr;
+  __half* d_gdn_wy_W = nullptr;
+  float* d_gdn_wy_U = nullptr;
+  __half* d_gdn_wy_Qg = nullptr;
+  __half* d_gdn_wy_KT = nullptr;
+  __half* d_gdn_wy_M = nullptr;
+  float* d_gdn_wy_gend = nullptr;
 
   __half* d_qsa_qfull = nullptr;
   __half* d_qsa_q = nullptr;
@@ -2018,13 +2026,22 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaMalloc(&d_gdn_norm_rot, static_cast<size_t>(max_B) * val_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_gdn_norm_q8, static_cast<size_t>(max_B) * val_dim * sizeof(int8_t)));
   CUDA_CHECK(cudaMalloc(&d_gdn_norm_xsc, static_cast<size_t>(max_B) * (val_dim / 128) * sizeof(float)));
+  if (use_wy_gdn && max_B >= kGdnWyChunk && H_v == 32 && ssm_d == 128) {
+    size_t max_ch = static_cast<size_t>((max_B + kGdnWyChunk - 1) / kGdnWyChunk) * static_cast<size_t>(H_v);
+    CUDA_CHECK(cudaMalloc(&d_gdn_wy_W, max_ch * 32 * 128 * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_gdn_wy_U, max_ch * 32 * 128 * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_gdn_wy_Qg, max_ch * 32 * 128 * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_gdn_wy_KT, max_ch * 128 * 32 * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_gdn_wy_M, max_ch * 32 * 32 * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_gdn_wy_gend, max_ch * sizeof(float)));
+  }
 
   CUDA_CHECK(cudaMalloc(&d_qsa_qfull, static_cast<size_t>(max_B) * q_full_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_qsa_q, static_cast<size_t>(max_B) * q_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_qsa_gate, static_cast<size_t>(max_B) * q_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_qsa_k, static_cast<size_t>(max_B) * kv_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_qsa_v, static_cast<size_t>(max_B) * kv_dim * sizeof(__half)));
-  const int kScoreSubB = std::min(max_B, (max_seq >= 524288) ? 32 : 128);
+  const int kScoreSubB = std::min(max_B, (max_seq >= 524288) ? 64 : 128);
   const int kMaxSplitB = std::min(max_B, 16);
   const int kMaxHistB = std::min(max_B, 16);
   CUDA_CHECK(cudaMalloc(&d_idx_q, static_cast<size_t>(max_B) * idx_n_heads * idx_head_dim * sizeof(__half)));
@@ -2192,10 +2209,15 @@ int main(int argc, char** argv) {
           di_q8, di_sc, d_hc_q8, d_hc_xsc, d_lo_silu, has_inject ? d_inject : nullptr, nullptr,
           B, r_di, hc_dim, lr, inv_hc);
       QuantizeF16ToQ8_128Kernel<<<dim3(lr / 128, B), 32, 0, stream>>>(d_lo_silu, d_hc_q8, d_hc_xsc, lr);
-      Q8_128MmaI8GemmKernel<0><<<dim3((B + 63) / 64, (hc_dim + 63) / 64), 128, 0, stream>>>(
-          up_q8, up_sc, d_hc_q8, d_hc_xsc, d_hc_gate, nullptr, nullptr,
-          B, hc_dim, lr, lr, 1.0f);
-      HcGateMeanKernel<<<dim3(B, (H + 255) / 256), 256, 0, stream>>>(d_xn, d_hc_gate, d_cur, hc, H);
+      if (lr == 256) {
+        Q8_128MmaI8HcUpGateMeanKernel<<<dim3((B + 63) / 64, (H + 63) / 64), 128, 0, stream>>>(
+            up_q8, up_sc, d_hc_q8, d_hc_xsc, d_xn, d_cur, B, hc, H);
+      } else {
+        Q8_128MmaI8GemmKernel<0><<<dim3((B + 63) / 64, (hc_dim + 63) / 64), 128, 0, stream>>>(
+            up_q8, up_sc, d_hc_q8, d_hc_xsc, d_hc_gate, nullptr, nullptr,
+            B, hc_dim, lr, lr, 1.0f);
+        HcGateMeanKernel<<<dim3(B, (H + 255) / 256), 256, 0, stream>>>(d_xn, d_hc_gate, d_cur, hc, H);
+      }
     } else if ((hc_dim % 512) == 0) {
       QuantizeF16ToQ8_128Kernel<<<dim3(hc_dim / 128, B), 32, 0, stream>>>(d_xn, d_hc_q8, d_hc_xsc, hc_dim);
       HcDownInjectSilu8WarpDp4aTile8Kernel<<<dim3(r_di, (B + 7) / 8), 256, 0, stream>>>(
@@ -2337,16 +2359,36 @@ int main(int argc, char** argv) {
 
       float* c_st = d_gdn_conv + static_cast<size_t>(li) * gdn_conv_layer_elems;
       float* c_sn = record_snaps ? (d_gdn_conv_snaps + static_cast<size_t>(li) * max_spec_verify * gdn_conv_layer_elems) : nullptr;
-      GdnConv1dSiluKernel<<<(conv_dim + 255) / 256, 256, 0, stream>>>(
-          d_qkvz, sec_f32(5) + static_cast<size_t>(li) * conv_dim * 4, c_st, d_gdn_conv_out, c_sn, B, conv_dim, qkvz_dim);
+      if (B >= 16 && !record_snaps) {
+        GdnConv1dSiluParallelKernel<<<dim3((conv_dim + 255) / 256, (B + 7) / 8), 256, 0, stream>>>(
+            d_qkvz, sec_f32(5) + static_cast<size_t>(li) * conv_dim * 4, c_st, d_gdn_conv_out, B, conv_dim, qkvz_dim);
+        GdnConv1dUpdateStateKernel<<<(conv_dim + 255) / 256, 256, 0, stream>>>(
+            d_qkvz, c_st, B, conv_dim, qkvz_dim);
+      } else {
+        GdnConv1dSiluKernel<<<(conv_dim + 255) / 256, 256, 0, stream>>>(
+            d_qkvz, sec_f32(5) + static_cast<size_t>(li) * conv_dim * 4, c_st, d_gdn_conv_out, c_sn, B, conv_dim, qkvz_dim);
+      }
 
       float* s_st = d_gdn_state + static_cast<size_t>(li) * gdn_state_layer_elems;
       float* s_sn = record_snaps ? (d_gdn_state_snaps + static_cast<size_t>(li) * max_spec_verify * gdn_state_layer_elems) : nullptr;
-      GatedDeltaNetFusedKernel<<<dim3(H_v, 1, 8), dim3(32, 4), 0, stream>>>(
-          d_gdn_conv_out, d_ba,
-          sec_f32(6) + static_cast<size_t>(li) * H_v,
-          sec_f32(7) + static_cast<size_t>(li) * H_v,
-          s_st, d_gdn_attn, s_sn, B, H_k, H_v, conv_dim, th.rms_eps);
+      if (use_wy_gdn && d_gdn_wy_W != nullptr && B >= kGdnWyChunk && !record_snaps && H_v == 32 && ssm_d == 128) {
+        int n_ch = (B + kGdnWyChunk - 1) / kGdnWyChunk;
+        GdnWyPrepKernel<<<dim3(n_ch, H_v), 128, 0, stream>>>(
+            d_gdn_conv_out, d_ba,
+            sec_f32(6) + static_cast<size_t>(li) * H_v,
+            sec_f32(7) + static_cast<size_t>(li) * H_v,
+            d_gdn_wy_W, d_gdn_wy_U, d_gdn_wy_Qg, d_gdn_wy_KT, d_gdn_wy_M, d_gdn_wy_gend,
+            B, H_k, H_v, conv_dim, th.rms_eps);
+        GdnWyScanKernel<<<dim3(H_v, 4), 128, 0, stream>>>(
+            d_gdn_wy_W, d_gdn_wy_U, d_gdn_wy_Qg, d_gdn_wy_KT, d_gdn_wy_M, d_gdn_wy_gend,
+            s_st, d_gdn_attn, B, H_v, n_ch);
+      } else {
+        GatedDeltaNetFusedKernel<<<dim3(H_v, 1, 8), dim3(32, 4), 0, stream>>>(
+            d_gdn_conv_out, d_ba,
+            sec_f32(6) + static_cast<size_t>(li) * H_v,
+            sec_f32(7) + static_cast<size_t>(li) * H_v,
+            s_st, d_gdn_attn, s_sn, B, H_k, H_v, conv_dim, th.rms_eps);
+      }
 
       if (B >= 16) {
         GdnNormSigmoidGateF16Kernel<<<dim3(B, H_v), 128, 0, stream>>>(
@@ -2401,7 +2443,19 @@ int main(int argc, char** argv) {
       mgr.EnsureBatchPaged(l * E, h_top8_pinned, B * kTopK, stream);
     }
 
-    if (B >= 16) {
+    if (B >= 64) {
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, B, H, H, true, stream));
+      int max_w = std::min(B * kTopK, E + (B * kTopK) / 32 + 1);
+      MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(ids_dst, B, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 32);
+      MoeGroupedGateUpSiluMmaI8Tile32Kernel<<<dim3((EI + 31) / 32, max_w), 128, 0, stream>>>(
+          mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_rot_q8, d_rot_xsc, d_exp_mid, B, EI, H);
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc,
+                                          static_cast<uint64_t>(B) * kTopK, EI, EI, true, stream));
+      CUDA_CHECK(cudaMemsetAsync(d_ffn_out_f32, 0, static_cast<size_t>(B) * H * sizeof(float), stream));
+      MoeGroupedDownMmaI8Tile32Kernel<<<dim3((H + 63) / 64, max_w), 128, 0, stream>>>(
+          mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_ffn_out_f32, B, H, EI);
+      CastF32ToF16Kernel<<<(B * H + 255) / 256, 256, 0, stream>>>(d_ffn_out_f32, d_block_out, B * H);
+    } else if (B >= 16) {
       CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, B, H, H, true, stream));
       int max_w = std::min(B * kTopK, E + (B * kTopK) / 16 + 1);
       MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(ids_dst, B, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 16);
@@ -3154,14 +3208,18 @@ int main(int argc, char** argv) {
     cases.push_back({7, 64});
     if (max_B >= 256) cases.push_back({256, 64});
     else if (max_B >= 128) cases.push_back({128, 64});
+    if (max_B >= 512) cases.push_back({512, 64});
+    if (max_B >= 1024) cases.push_back({1024, 64});
     if (max_seq >= 132000) {
       cases.push_back({1, 131072});
       if (max_B >= 256) cases.push_back({256, 131072});
+      if (max_B >= 512) cases.push_back({512, 131072});
     }
     if (max_seq >= 445000) {
       cases.push_back({1, 440000});
       cases.push_back({4, 440000});
       if (max_B >= 256) cases.push_back({256, 440000});
+      if (max_B >= 512) cases.push_back({512, 440000});
     }
     // Pre-allocate event pool: up to 12 events per layer * L + 4
     const int kMaxEv = L * 24 + 16;
@@ -3180,10 +3238,13 @@ int main(int argc, char** argv) {
       set_device_pos0(testPos);
       HcInitFromEmbdKernel<<<dim3(testB, hc), 256, 0, stream>>>(d_emb, d_res_hc, hc, H);
       CUDA_CHECK(cudaStreamSynchronize(stream));
-      // 1-pass warmup on first case so GPU clocks boost out of P8 idle before timing!
+      // Warmup passes so GPU clocks boost to full P0 before timing!
       if (&pc == &cases[0]) {
-        bool wx = false;
-        for (int wl = 0; wl < L; ++wl) emit_layer(wl, testB, sparse_flag, max_nv, false, wx);
+        int wb = std::min(max_B, 256);
+        for (int wi = 0; wi < 4; ++wi) {
+          bool wx = false;
+          for (int wl = 0; wl < L; ++wl) emit_layer(wl, wb, 0, 0, false, wx);
+        }
         CUDA_CHECK(cudaStreamSynchronize(stream));
         reset_states();
         HcInitFromEmbdKernel<<<dim3(testB, hc), 256, 0, stream>>>(d_emb, d_res_hc, hc, H);
@@ -3224,9 +3285,25 @@ int main(int argc, char** argv) {
           });
           rec(2, [&]() {
             float* c_st = d_gdn_conv + static_cast<size_t>(li) * gdn_conv_layer_elems;
-            GdnConv1dSiluKernel<<<(conv_dim + 255) / 256, 256, 0, stream>>>(d_qkvz, sec_f32(5) + static_cast<size_t>(li) * conv_dim * 4, c_st, d_gdn_conv_out, nullptr, testB, conv_dim, qkvz_dim);
+            if (testB >= 16) {
+              GdnConv1dSiluParallelKernel<<<dim3((conv_dim + 255) / 256, (testB + 7) / 8), 256, 0, stream>>>(
+                  d_qkvz, sec_f32(5) + static_cast<size_t>(li) * conv_dim * 4, c_st, d_gdn_conv_out, testB, conv_dim, qkvz_dim);
+              GdnConv1dUpdateStateKernel<<<(conv_dim + 255) / 256, 256, 0, stream>>>(
+                  d_qkvz, c_st, testB, conv_dim, qkvz_dim);
+            } else {
+              GdnConv1dSiluKernel<<<(conv_dim + 255) / 256, 256, 0, stream>>>(d_qkvz, sec_f32(5) + static_cast<size_t>(li) * conv_dim * 4, c_st, d_gdn_conv_out, nullptr, testB, conv_dim, qkvz_dim);
+            }
             float* s_st = d_gdn_state + static_cast<size_t>(li) * gdn_state_layer_elems;
-            GatedDeltaNetFusedKernel<<<dim3(H_v, 1, 8), dim3(32, 4), 0, stream>>>(d_gdn_conv_out, d_ba, sec_f32(6) + static_cast<size_t>(li) * H_v, sec_f32(7) + static_cast<size_t>(li) * H_v, s_st, d_gdn_attn, nullptr, testB, H_k, H_v, conv_dim, th.rms_eps);
+            if (use_wy_gdn && d_gdn_wy_W != nullptr && testB >= kGdnWyChunk && H_v == 32 && ssm_d == 128) {
+              int n_ch = (testB + kGdnWyChunk - 1) / kGdnWyChunk;
+              GdnWyPrepKernel<<<dim3(n_ch, H_v), 128, 0, stream>>>(
+                  d_gdn_conv_out, d_ba, sec_f32(6) + static_cast<size_t>(li) * H_v, sec_f32(7) + static_cast<size_t>(li) * H_v,
+                  d_gdn_wy_W, d_gdn_wy_U, d_gdn_wy_Qg, d_gdn_wy_KT, d_gdn_wy_M, d_gdn_wy_gend, testB, H_k, H_v, conv_dim, th.rms_eps);
+              GdnWyScanKernel<<<dim3(H_v, 4), 128, 0, stream>>>(
+                  d_gdn_wy_W, d_gdn_wy_U, d_gdn_wy_Qg, d_gdn_wy_KT, d_gdn_wy_M, d_gdn_wy_gend, s_st, d_gdn_attn, testB, H_v, n_ch);
+            } else {
+              GatedDeltaNetFusedKernel<<<dim3(H_v, 1, 8), dim3(32, 4), 0, stream>>>(d_gdn_conv_out, d_ba, sec_f32(6) + static_cast<size_t>(li) * H_v, sec_f32(7) + static_cast<size_t>(li) * H_v, s_st, d_gdn_attn, nullptr, testB, H_k, H_v, conv_dim, th.rms_eps);
+            }
             if (testB >= 16) {
               GdnNormSigmoidGateF16Kernel<<<dim3(testB, H_v), 128, 0, stream>>>(d_gdn_attn, d_qkvz, sec_f32(8) + static_cast<size_t>(li) * ssm_d, d_gdn_norm_out, H_v, conv_dim, qkvz_dim, th.rms_eps);
             } else {
@@ -3335,7 +3412,12 @@ int main(int argc, char** argv) {
           Qwen4RouterTopKAndShGateKernel<<<testB, 256, 0, stream>>>(d_cur, d_router_logits, sec_f16(19) + static_cast<size_t>(l) * H, d_top8_ids, d_top8_w, d_sh_sig, H, E, th.expert_weights_scale);
         });
         rec(8, [&]() {
-          if (testB >= 16) {
+          if (testB >= 64) {
+            CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, testB, H, H, true, stream));
+            int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 32 + 1);
+            MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(d_top8_ids, testB, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 32);
+            MoeGroupedGateUpSiluMmaI8Tile32Kernel<<<dim3((EI + 31) / 32, max_w), 128, 0, stream>>>(mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_rot_q8, d_rot_xsc, d_exp_mid, testB, EI, H);
+          } else if (testB >= 16) {
             CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, testB, H, H, true, stream));
             int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 16 + 1);
             MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(d_top8_ids, testB, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 16);
@@ -3354,7 +3436,13 @@ int main(int argc, char** argv) {
           }
         });
         rec(9, [&]() {
-          if (testB >= 16) {
+          if (testB >= 64) {
+            CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc, static_cast<uint64_t>(testB) * kTopK, EI, EI, true, stream));
+            int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 32 + 1);
+            CUDA_CHECK(cudaMemsetAsync(d_ffn_out_f32, 0, static_cast<size_t>(testB) * H * sizeof(float), stream));
+            MoeGroupedDownMmaI8Tile32Kernel<<<dim3((H + 63) / 64, max_w), 128, 0, stream>>>(mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_ffn_out_f32, testB, H, EI);
+            CastF32ToF16Kernel<<<(testB * H + 255) / 256, 256, 0, stream>>>(d_ffn_out_f32, d_block_out, testB * H);
+          } else if (testB >= 16) {
             CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc, static_cast<uint64_t>(testB) * kTopK, EI, EI, true, stream));
             int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 16 + 1);
             CUDA_CHECK(cudaMemsetAsync(d_ffn_out_f32, 0, static_cast<size_t>(testB) * H * sizeof(float), stream));
@@ -3763,6 +3851,12 @@ int main(int argc, char** argv) {
   if (d_ple_cin) cudaFree(d_ple_cin);
   cudaFree(d_qkvz); cudaFree(d_ba); cudaFree(d_gdn_conv_out); cudaFree(d_gdn_attn);
   cudaFree(d_gdn_norm_out); cudaFree(d_gdn_norm_rot); cudaFree(d_gdn_norm_q8); cudaFree(d_gdn_norm_xsc);
+  if (d_gdn_wy_W) cudaFree(d_gdn_wy_W);
+  if (d_gdn_wy_U) cudaFree(d_gdn_wy_U);
+  if (d_gdn_wy_Qg) cudaFree(d_gdn_wy_Qg);
+  if (d_gdn_wy_KT) cudaFree(d_gdn_wy_KT);
+  if (d_gdn_wy_M) cudaFree(d_gdn_wy_M);
+  if (d_gdn_wy_gend) cudaFree(d_gdn_wy_gend);
   cudaFree(d_qsa_qfull); cudaFree(d_qsa_q); cudaFree(d_qsa_gate); cudaFree(d_qsa_k); cudaFree(d_qsa_v);
   cudaFree(d_idx_q); cudaFree(d_idx_q_q8); cudaFree(d_idx_q_sc); cudaFree(d_idx_kraw);
   cudaFree(d_idx_scores); cudaFree(d_idx_sel);
