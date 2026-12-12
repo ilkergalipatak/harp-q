@@ -50,6 +50,7 @@
 #include <vector>
 
 #ifdef __linux__
+#include <dlfcn.h>
 #include <linux/aio_abi.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -83,6 +84,212 @@ inline size_t AlignUp(size_t x, size_t a = kAlign) { return (x + a - 1) & ~(a - 
 
 inline uint16_t* u16(void* p) { return reinterpret_cast<uint16_t*>(p); }
 inline const uint16_t* cu16(const void* p) { return reinterpret_cast<const uint16_t*>(p); }
+
+// ========================== CUDA VMM ELASTIC SLAB ALLOCATOR (--kv-grow) ==========================
+// Reserves contiguous virtual address space up to 1M+ tokens and commits physical 2 MiB slabs on demand
+// WITHOUT moving any device pointers or recapturing CUDA Graphs! Zero link-time -lcuda dependency via dlopen.
+struct CudaVmmLoader {
+  struct MemLoc { int type; int id; };
+  struct MemProp { int type; int req_handle; MemLoc loc; void* win32; unsigned long long flags; };
+  struct AccessDesc { MemLoc loc; int flags; };
+
+  using FnGran = int (*)(size_t*, const MemProp*, int);
+  using FnRes  = int (*)(uint64_t*, size_t, size_t, uint64_t, uint64_t);
+  using FnFree = int (*)(uint64_t, size_t);
+  using FnCrt  = int (*)(uint64_t*, size_t, const MemProp*, uint64_t);
+  using FnRel  = int (*)(uint64_t);
+  using FnMap  = int (*)(uint64_t, size_t, size_t, uint64_t, uint64_t);
+  using FnUnm  = int (*)(uint64_t, size_t);
+  using FnAcc  = int (*)(uint64_t, size_t, const AccessDesc*, size_t);
+
+  bool available = false;
+  int dev_id = 0;
+  size_t gran = 2ULL * 1024ULL * 1024ULL;
+  MemProp prop{};
+  AccessDesc acc{};
+  FnGran fn_gran = nullptr;
+  FnRes  fn_res  = nullptr;
+  FnFree fn_free = nullptr;
+  FnCrt  fn_crt  = nullptr;
+  FnRel  fn_rel  = nullptr;
+  FnMap  fn_map  = nullptr;
+  FnUnm  fn_unm  = nullptr;
+  FnAcc  fn_acc  = nullptr;
+
+  void Init() {
+    available = false;
+    CUDA_CHECK(cudaGetDevice(&dev_id));
+#ifdef __linux__
+    void* lib = ::dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
+    if (!lib) return;
+    using FnAttr = int (*)(int*, int, int);
+    auto fn_attr = reinterpret_cast<FnAttr>(::dlsym(lib, "cuDeviceGetAttribute"));
+    int vmm_sup = 0;
+    if (!fn_attr || fn_attr(&vmm_sup, 102 /* CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED */, dev_id) != 0 || !vmm_sup) {
+      return;
+    }
+    fn_gran = reinterpret_cast<FnGran>(::dlsym(lib, "cuMemGetAllocationGranularity"));
+    fn_res  = reinterpret_cast<FnRes>(::dlsym(lib, "cuMemAddressReserve"));
+    fn_free = reinterpret_cast<FnFree>(::dlsym(lib, "cuMemAddressFree"));
+    fn_crt  = reinterpret_cast<FnCrt>(::dlsym(lib, "cuMemCreate"));
+    fn_rel  = reinterpret_cast<FnRel>(::dlsym(lib, "cuMemRelease"));
+    fn_map  = reinterpret_cast<FnMap>(::dlsym(lib, "cuMemMap"));
+    fn_unm  = reinterpret_cast<FnUnm>(::dlsym(lib, "cuMemUnmap"));
+    fn_acc  = reinterpret_cast<FnAcc>(::dlsym(lib, "cuMemSetAccess"));
+    if (!fn_gran || !fn_res || !fn_free || !fn_crt || !fn_rel || !fn_map || !fn_unm || !fn_acc) return;
+    prop = MemProp{1, 0, MemLoc{1, dev_id}, nullptr, 0};  // PINNED, DEVICE
+    acc  = AccessDesc{MemLoc{1, dev_id}, 3};              // PROT_READWRITE
+    size_t g = 0;
+    if (fn_gran(&g, &prop, 0) != 0 || g == 0) return;
+    gran = g;
+    available = true;
+#endif
+  }
+};
+
+struct VmmSlabArray {
+  struct Slab { uint64_t va; size_t bytes; uint64_t hdl; };
+  const CudaVmmLoader* api = nullptr;
+  bool use_vmm = false;
+  int n_layers = 0;
+  size_t item_bytes = 0;
+  size_t max_items = 0;
+  size_t layer_stride_bytes = 0;
+  size_t committed_bytes_per_layer = 0;
+  size_t committed_items = 0;
+  uint64_t va_base = 0;
+  size_t total_va_bytes = 0;
+  uint8_t* raw_ptr = nullptr;
+  std::vector<Slab> slabs;
+
+  void Init(const CudaVmmLoader& vmm, bool want_grow, int layers, size_t max_n, size_t elem_b,
+            size_t init_items, bool zero_init) {
+    api = &vmm;
+    n_layers = layers;
+    max_items = max_n;
+    item_bytes = elem_b;
+    size_t raw_layer = AlignUp(max_n * elem_b, 256);
+    if (want_grow && vmm.available) {
+      use_vmm = true;
+      layer_stride_bytes = AlignUp(max_n * elem_b, vmm.gran);
+      total_va_bytes = static_cast<size_t>(layers) * layer_stride_bytes;
+      int rc = vmm.fn_res(&va_base, total_va_bytes, vmm.gran, 0, 0);
+      if (rc != 0) {
+        std::fprintf(stderr, "cuMemAddressReserve(%zu MB) failed rc=%d\n", total_va_bytes >> 20, rc);
+        std::exit(1);
+      }
+      raw_ptr = reinterpret_cast<uint8_t*>(va_base);
+      committed_bytes_per_layer = 0;
+      committed_items = 0;
+      EnsureItems(std::min(max_n, std::max<size_t>(init_items, 1)), init_items, zero_init);
+    } else {
+      use_vmm = false;
+      layer_stride_bytes = raw_layer;
+      total_va_bytes = static_cast<size_t>(layers) * layer_stride_bytes;
+      CUDA_CHECK(cudaMalloc(&raw_ptr, total_va_bytes));
+      if (zero_init) CUDA_CHECK(cudaMemset(raw_ptr, 0, total_va_bytes));
+      committed_bytes_per_layer = layer_stride_bytes;
+      committed_items = max_items;
+    }
+  }
+
+  void EnsureItems(size_t need_items, size_t grow_quantum, bool zero_new) {
+    if (!use_vmm || need_items <= committed_items) return;
+    size_t clamped = std::min(max_items, need_items);
+    size_t target_items = std::min(max_items, AlignUp(clamped, std::max<size_t>(grow_quantum, 1)));
+    size_t target_bytes = std::min(layer_stride_bytes, AlignUp(target_items * item_bytes, api->gran));
+    if (target_bytes <= committed_bytes_per_layer) {
+      committed_items = committed_bytes_per_layer / item_bytes;
+      return;
+    }
+    size_t delta = target_bytes - committed_bytes_per_layer;
+    for (int fi = 0; fi < n_layers; ++fi) {
+      uint64_t hdl = 0;
+      int rc = api->fn_crt(&hdl, delta, &api->prop, 0);
+      if (rc != 0) {
+        std::fprintf(stderr, "cuMemCreate(delta=%zu MB, layer=%d) failed rc=%d (OOM during --kv-grow)\n",
+                     delta >> 20, fi, rc);
+        std::exit(1);
+      }
+      uint64_t dst_va = va_base + static_cast<size_t>(fi) * layer_stride_bytes + committed_bytes_per_layer;
+      if (api->fn_map(dst_va, delta, 0, hdl, 0) != 0 || api->fn_acc(dst_va, delta, &api->acc, 1) != 0) {
+        std::fprintf(stderr, "cuMemMap/SetAccess failed for layer=%d\n", fi);
+        std::exit(1);
+      }
+      if (zero_new) CUDA_CHECK(cudaMemset(reinterpret_cast<void*>(dst_va), 0, delta));
+      slabs.push_back(Slab{dst_va, delta, hdl});
+    }
+    committed_bytes_per_layer = target_bytes;
+    committed_items = committed_bytes_per_layer / item_bytes;
+  }
+
+  template <typename T>
+  T* LayerPtr(int fi) const {
+    return reinterpret_cast<T*>(raw_ptr + static_cast<size_t>(fi) * layer_stride_bytes);
+  }
+
+  size_t CommittedTotalBytes() const {
+    return static_cast<size_t>(n_layers) * committed_bytes_per_layer;
+  }
+
+  void Destroy() {
+    if (!raw_ptr) return;
+    if (use_vmm && api && api->available) {
+      for (const auto& s : slabs) {
+        api->fn_unm(s.va, s.bytes);
+        api->fn_rel(s.hdl);
+      }
+      slabs.clear();
+      api->fn_free(va_base, total_va_bytes);
+    } else {
+      cudaFree(raw_ptr);
+    }
+    raw_ptr = nullptr;
+    va_base = 0;
+  }
+};
+
+// Runtime KV quant mode dispatchers (0: q8_0, 1: k8v4, 2: q4_0, 3: k4v2, 4: rht2/seal2)
+void LaunchQsaPrepWriteKv(int kv_id, const __half* q_full, const __half* k_in, const __half* v_in,
+                          const float* q_nw, const float* k_nw, __half* q_out, __half* gate_out,
+                          uint8_t* kc, uint8_t* vc, int n_heads, int n_kv_heads, int head_dim,
+                          int rope_dims, const int* d_pos0, float eps, float rope_theta, int B, cudaStream_t stream) {
+  dim3 g(n_heads + n_kv_heads, B);
+  switch (kv_id) {
+    case 0: QsaPrepAndWriteKvKernel<0, 0><<<g, head_dim, 0, stream>>>(q_full, k_in, v_in, q_nw, k_nw, q_out, gate_out, kc, vc, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    case 1: QsaPrepAndWriteKvKernel<0, 1><<<g, head_dim, 0, stream>>>(q_full, k_in, v_in, q_nw, k_nw, q_out, gate_out, kc, vc, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    case 2: QsaPrepAndWriteKvKernel<1, 1><<<g, head_dim, 0, stream>>>(q_full, k_in, v_in, q_nw, k_nw, q_out, gate_out, kc, vc, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    case 3: QsaPrepAndWriteKvKernel<1, 2><<<g, head_dim, 0, stream>>>(q_full, k_in, v_in, q_nw, k_nw, q_out, gate_out, kc, vc, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    default: QsaPrepAndWriteKvKernel<2, 2><<<g, head_dim, 0, stream>>>(q_full, k_in, v_in, q_nw, k_nw, q_out, gate_out, kc, vc, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+  }
+}
+
+void LaunchQsaWriteKvOnly(int kv_id, const __half* k_in, const __half* v_in, const float* k_nw,
+                          uint8_t* kc, uint8_t* vc, int n_kv_heads, int head_dim, int rope_dims,
+                          const int* d_pos0, float eps, float rope_theta, int B, cudaStream_t stream) {
+  dim3 g(n_kv_heads, B);
+  switch (kv_id) {
+    case 0: QsaWriteKvOnlyKernel<0, 0><<<g, head_dim, 0, stream>>>(k_in, v_in, k_nw, kc, vc, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    case 1: QsaWriteKvOnlyKernel<0, 1><<<g, head_dim, 0, stream>>>(k_in, v_in, k_nw, kc, vc, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    case 2: QsaWriteKvOnlyKernel<1, 1><<<g, head_dim, 0, stream>>>(k_in, v_in, k_nw, kc, vc, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    case 3: QsaWriteKvOnlyKernel<1, 2><<<g, head_dim, 0, stream>>>(k_in, v_in, k_nw, kc, vc, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+    default: QsaWriteKvOnlyKernel<2, 2><<<g, head_dim, 0, stream>>>(k_in, v_in, k_nw, kc, vc, n_kv_heads, head_dim, rope_dims, d_pos0, eps, rope_theta); break;
+  }
+}
+
+void LaunchQsaMmaAttn(int kv_id, const __half* q_in, const uint8_t* kc, const uint8_t* vc,
+                      const int* sel_ptr, const __half* gate_in, __half* direct_out,
+                      float* part_out, float* part_lse, int n_heads, int n_kv_heads,
+                      int n_splits, const int* d_pos0, int top_k_pools, float attn_scale, int B, cudaStream_t stream) {
+  dim3 g(n_kv_heads, n_splits, B);
+  switch (kv_id) {
+    case 0: QsaMmaGqa8KvAttnKernel<0, 0><<<g, 128, 0, stream>>>(q_in, kc, vc, sel_ptr, gate_in, direct_out, part_out, part_lse, n_heads, n_kv_heads, n_splits, d_pos0, top_k_pools, attn_scale); break;
+    case 1: QsaMmaGqa8KvAttnKernel<0, 1><<<g, 128, 0, stream>>>(q_in, kc, vc, sel_ptr, gate_in, direct_out, part_out, part_lse, n_heads, n_kv_heads, n_splits, d_pos0, top_k_pools, attn_scale); break;
+    case 2: QsaMmaGqa8KvAttnKernel<1, 1><<<g, 128, 0, stream>>>(q_in, kc, vc, sel_ptr, gate_in, direct_out, part_out, part_lse, n_heads, n_kv_heads, n_splits, d_pos0, top_k_pools, attn_scale); break;
+    case 3: QsaMmaGqa8KvAttnKernel<1, 2><<<g, 128, 0, stream>>>(q_in, kc, vc, sel_ptr, gate_in, direct_out, part_out, part_lse, n_heads, n_kv_heads, n_splits, d_pos0, top_k_pools, attn_scale); break;
+    default: QsaMmaGqa8KvAttnKernel<2, 2><<<g, 128, 0, stream>>>(q_in, kc, vc, sel_ptr, gate_in, direct_out, part_out, part_lse, n_heads, n_kv_heads, n_splits, d_pos0, top_k_pools, attn_scale); break;
+  }
+}
 
 uint32_t ComputeCrc32c(const void* data, size_t len) {
   uint32_t crc = ~0u;
@@ -1358,6 +1565,9 @@ int main(int argc, char** argv) {
   size_t vram_expert_mb = 6144;
   size_t vram_s1_mb = 5120;
   size_t ple_cache_mb = 32;
+  std::string kv_quant = "q8_0";  // q8_0 | k8v4 | q4_0 | k4v2 | rht2 (alias seal2)
+  bool kv_grow = false;
+  int kv_grow_slab = 8192;
   bool use_pruned_lm = true;
   bool serve_stdio = false;
   bool test_tamper = false;
@@ -1378,6 +1588,9 @@ int main(int argc, char** argv) {
     else if (a == "--mode") mode = next();
     else if (a == "--ple-table") ple_table_override = next();
     else if (a == "--ple-cache-mb") ple_cache_mb = std::stoull(next());
+    else if (a == "--kv-quant") kv_quant = next();
+    else if (a == "--kv-grow") kv_grow = true;
+    else if (a == "--kv-grow-slab") kv_grow_slab = std::stoi(next());
     else if (a == "--prompt-ids") prompt_csv = next();
     else if (a == "--prompt-file") prompt_file = next();
     else if (a == "--repeat-prompt-to") repeat_prompt_to = std::stoi(next());
@@ -1414,8 +1627,20 @@ int main(int argc, char** argv) {
   if (mtp_steps > 8) mtp_steps = 8;
   if (ngram_max < 1) ngram_max = 1;
   if (ngram_max > 8) ngram_max = 8;
+  int kv_quant_id = 0;
+  int k_kv_mode = 0, v_kv_mode = 0;
+  if (kv_quant == "q8_0") { kv_quant_id = 0; k_kv_mode = 0; v_kv_mode = 0; }
+  else if (kv_quant == "k8v4") { kv_quant_id = 1; k_kv_mode = 0; v_kv_mode = 1; }
+  else if (kv_quant == "q4_0") { kv_quant_id = 2; k_kv_mode = 1; v_kv_mode = 1; }
+  else if (kv_quant == "k4v2") { kv_quant_id = 3; k_kv_mode = 1; v_kv_mode = 2; }
+  else if (kv_quant == "rht2" || kv_quant == "seal2") { kv_quant_id = 4; k_kv_mode = 2; v_kv_mode = 2; }
+  else {
+    std::fprintf(stderr, "Unknown --kv-quant '%s' (expected q8_0|k8v4|q4_0|k4v2|rht2|seal2)\n", kv_quant.c_str());
+    return 1;
+  }
+  if (kv_grow_slab < 1024) kv_grow_slab = 1024;
   if (pack_dir.empty()) {
-    std::fprintf(stderr, "Usage: harpq_run_qwen4 --pack-dir <dir> [--mode prog_p1_hot_p2|resident_p2|resident_p1|paged_p2|paged_p1|paged_prog_p1_p2] [--max-seq 450560] [--mtp 0..8] [--mtp-tau 0.65] [--ngram-lookup] [--ple-cache-mb 32]\n");
+    std::fprintf(stderr, "Usage: harpq_run_qwen4 --pack-dir <dir> [--mode prog_p1_hot_p2|resident_p2|resident_p1|paged_p2|paged_p1|paged_prog_p1_p2] [--max-seq 1048576] [--kv-quant q8_0|k8v4|q4_0|k4v2|rht2] [--kv-grow] [--mtp 0..8]\n");
     return 1;
   }
 
@@ -1561,18 +1786,24 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMallocHost(&h_ple_batch[1], ple_buf_bytes));
   }
 
-  // 4. Optional native blk.40 MTP loader
+  // 4. Optional native blk.40 MTP loader + CUDA VMM elastic allocator
+  CudaVmmLoader vmm;
+  vmm.Init();
+  const size_t k_kv_row_bytes = static_cast<size_t>(n_kv_heads) * 8 * KvBlockBytesHostDev(k_kv_mode);
+  const size_t v_kv_row_bytes = static_cast<size_t>(n_kv_heads) * 8 * KvBlockBytesHostDev(v_kv_mode);
+  const size_t init_kv_seq = kv_grow ? std::min<size_t>(static_cast<size_t>(max_seq), static_cast<size_t>(kv_grow_slab))
+                                     : static_cast<size_t>(max_seq);
+  const size_t init_kv_pools = kv_grow ? std::min<size_t>(static_cast<size_t>(max_pools), (init_kv_seq + 3) / 4 + 4)
+                                       : static_cast<size_t>(max_pools);
+
   bool use_mtp = (mtp_steps > 0 && th.has_mtp != 0);
   MtpHeader mh{};
   std::vector<void*> d_mtp_secs;
   DevExpertDesc* d_mtp_exp_table = nullptr;
   SymmetricGemvDeviceView mtp_q_view{}, mtp_o_view{};
   size_t mtp_vram_bytes = 0;
-  uint8_t* d_mtp_k_cache = nullptr;
-  uint8_t* d_mtp_v_cache = nullptr;
+  VmmSlabArray mtp_k_vmm, mtp_v_vmm, mtp_idx_q8_vmm, mtp_idx_sc_vmm;
   float* d_mtp_idx_raw = nullptr;
-  int8_t* d_mtp_idx_pool_q8 = nullptr;
-  float* d_mtp_idx_pool_sc = nullptr;
   if (use_mtp) {
     std::string mp = pack_dir + "/mtp_qwen4.bin";
     std::ifstream mf(mp, std::ios::binary);
@@ -1612,36 +1843,46 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMalloc(&d_mtp_exp_table, E * sizeof(DevExpertDesc)));
     CUDA_CHECK(cudaMemcpy(d_mtp_exp_table, mtp_ht.data(), E * sizeof(DevExpertDesc), cudaMemcpyHostToDevice));
 
-    size_t q8_row = static_cast<size_t>(n_kv_heads) * 8 * kQ8KvBytes;
-    CUDA_CHECK(cudaMalloc(&d_mtp_k_cache, static_cast<size_t>(max_seq) * q8_row));
-    CUDA_CHECK(cudaMalloc(&d_mtp_v_cache, static_cast<size_t>(max_seq) * q8_row));
+    mtp_k_vmm.Init(vmm, kv_grow, 1, static_cast<size_t>(max_seq), k_kv_row_bytes, init_kv_seq, false);
+    mtp_v_vmm.Init(vmm, kv_grow, 1, static_cast<size_t>(max_seq), v_kv_row_bytes, init_kv_seq, false);
     CUDA_CHECK(cudaMalloc(&d_mtp_idx_raw, static_cast<size_t>(kIdxRawRingSz) * idx_head_dim * sizeof(float)));
-    CUDA_CHECK(cudaMalloc(&d_mtp_idx_pool_q8, static_cast<size_t>(max_pools) * idx_head_dim * sizeof(int8_t)));
-    CUDA_CHECK(cudaMalloc(&d_mtp_idx_pool_sc, static_cast<size_t>(max_pools) * sizeof(float)));
+    mtp_idx_q8_vmm.Init(vmm, kv_grow, 1, static_cast<size_t>(max_pools), static_cast<size_t>(idx_head_dim), init_kv_pools, false);
+    mtp_idx_sc_vmm.Init(vmm, kv_grow, 1, static_cast<size_t>(max_pools), sizeof(float), init_kv_pools, true);
     CUDA_CHECK(cudaMemset(d_mtp_idx_raw, 0, static_cast<size_t>(kIdxRawRingSz) * idx_head_dim * sizeof(float)));
-    CUDA_CHECK(cudaMemset(d_mtp_idx_pool_sc, 0, static_cast<size_t>(max_pools) * sizeof(float)));
   }
 
   // 5. Initialize Vertical x Horizontal ExpertManager
   ExpertManager mgr;
   mgr.Init(pack_dir, th, mode, vram_expert_mb, vram_s1_mb);
 
-  // 6. Allocate Q8_0 KV caches, Indexer caches, GDN recurrent/conv states, PLE conv state, and workspace
-  const size_t q8_kv_row_bytes = static_cast<size_t>(n_kv_heads) * 8 * kQ8KvBytes;  // 544 B/tok/layer
-  const size_t q8_kv_layer_bytes = static_cast<size_t>(max_seq) * q8_kv_row_bytes;
-  uint8_t* d_k_cache_q8 = nullptr;
-  uint8_t* d_v_cache_q8 = nullptr;
-  CUDA_CHECK(cudaMalloc(&d_k_cache_q8, static_cast<size_t>(n_full) * q8_kv_layer_bytes));
-  CUDA_CHECK(cudaMalloc(&d_v_cache_q8, static_cast<size_t>(n_full) * q8_kv_layer_bytes));
+  // 6. Allocate Compressed QSA KV caches + Indexer caches (VMM elastic slabs when --kv-grow!)
+  VmmSlabArray k_vmm, v_vmm, idx_q8_vmm, idx_sc_vmm;
+  k_vmm.Init(vmm, kv_grow, n_full, static_cast<size_t>(max_seq), k_kv_row_bytes, init_kv_seq, false);
+  v_vmm.Init(vmm, kv_grow, n_full, static_cast<size_t>(max_seq), v_kv_row_bytes, init_kv_seq, false);
 
   float* d_idx_k_raw = nullptr;
-  int8_t* d_idx_k_pool_q8 = nullptr;
-  float* d_idx_k_pool_sc = nullptr;
   CUDA_CHECK(cudaMalloc(&d_idx_k_raw, static_cast<size_t>(n_full) * kIdxRawRingSz * idx_head_dim * sizeof(float)));
-  CUDA_CHECK(cudaMalloc(&d_idx_k_pool_q8, static_cast<size_t>(n_full) * max_pools * idx_head_dim * sizeof(int8_t)));
-  CUDA_CHECK(cudaMalloc(&d_idx_k_pool_sc, static_cast<size_t>(n_full) * max_pools * sizeof(float)));
+  idx_q8_vmm.Init(vmm, kv_grow, n_full, static_cast<size_t>(max_pools), static_cast<size_t>(idx_head_dim), init_kv_pools, false);
+  idx_sc_vmm.Init(vmm, kv_grow, n_full, static_cast<size_t>(max_pools), sizeof(float), init_kv_pools, true);
   CUDA_CHECK(cudaMemset(d_idx_k_raw, 0, static_cast<size_t>(n_full) * kIdxRawRingSz * idx_head_dim * sizeof(float)));
-  CUDA_CHECK(cudaMemset(d_idx_k_pool_sc, 0, static_cast<size_t>(n_full) * max_pools * sizeof(float)));
+
+  auto ensure_kv_capacity = [&](int needed_seq) {
+    if (!kv_grow || !vmm.available) return;
+    size_t ns = std::min<size_t>(static_cast<size_t>(max_seq), static_cast<size_t>(std::max(needed_seq, 1)));
+    size_t np = std::min<size_t>(static_cast<size_t>(max_pools), (ns + 3) / 4 + 4);
+    size_t q_seq = static_cast<size_t>(kv_grow_slab);
+    size_t q_pool = (q_seq + 3) / 4;
+    k_vmm.EnsureItems(ns, q_seq, false);
+    v_vmm.EnsureItems(ns, q_seq, false);
+    idx_q8_vmm.EnsureItems(np, q_pool, false);
+    idx_sc_vmm.EnsureItems(np, q_pool, true);
+    if (use_mtp) {
+      mtp_k_vmm.EnsureItems(ns, q_seq, false);
+      mtp_v_vmm.EnsureItems(ns, q_seq, false);
+      mtp_idx_q8_vmm.EnsureItems(np, q_pool, false);
+      mtp_idx_sc_vmm.EnsureItems(np, q_pool, true);
+    }
+  };
 
   // Gated DeltaNet states: 30 layers x 32 heads x 128 x 128 FP32 = 62.9 MB!
   const size_t gdn_state_layer_elems = static_cast<size_t>(H_v) * ssm_d * ssm_d;
@@ -1783,7 +2024,7 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaMalloc(&d_qsa_gate, static_cast<size_t>(max_B) * q_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_qsa_k, static_cast<size_t>(max_B) * kv_dim * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_qsa_v, static_cast<size_t>(max_B) * kv_dim * sizeof(__half)));
-  const int kScoreSubB = std::min(max_B, 128);
+  const int kScoreSubB = std::min(max_B, (max_seq >= 524288) ? 32 : 128);
   const int kMaxSplitB = std::min(max_B, 16);
   const int kMaxHistB = std::min(max_B, 16);
   CUDA_CHECK(cudaMalloc(&d_idx_q, static_cast<size_t>(max_B) * idx_n_heads * idx_head_dim * sizeof(__half)));
@@ -2011,10 +2252,9 @@ int main(int argc, char** argv) {
     QsaIdxBuildPoolsQ8Kernel<<<(B + 3) / 4 + 1, idx_head_dim, 0, stream>>>(
         idx_raw_ring, ik_nw, idx_pool_q8, idx_pool_sc, d_pos0, B, kIdxRawRingSz, rope_dims, th.rms_eps, th.rope_theta);
 
-    // 4. QK-norm + NeoX partial IMRoPE + Q8_0 KV store
-    QsaPrepAndWriteQ8KvKernel<<<dim3(n_heads + n_kv_heads, B), head_dim, 0, stream>>>(
-        d_qsa_qfull, d_qsa_k, d_qsa_v, q_nw, k_nw, d_qsa_q, d_qsa_gate,
-        kc_q8, vc_q8, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, th.rms_eps, th.rope_theta);
+    // 4. QK-norm + NeoX partial IMRoPE + Compressed KV store (q8_0 | k8v4 | q4_0 | k4v2 | rht2)
+    LaunchQsaPrepWriteKv(kv_quant_id, d_qsa_qfull, d_qsa_k, d_qsa_v, q_nw, k_nw, d_qsa_q, d_qsa_gate,
+                         kc_q8, vc_q8, n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, th.rms_eps, th.rope_theta, B, stream);
 
     // 5. Sparse indexer selection (only when sparse_flag != 0, i.e., visible pools > idx_top_pools = 512!)
     const int* sel_ptr = nullptr;
@@ -2047,19 +2287,16 @@ int main(int argc, char** argv) {
       sel_ptr = d_idx_sel;
     }
 
-    // 6. Tensor Core GQA-8 Q8_0 Flash-Attention + Sigmoid output gate + O projection (HQSP0001)!
+    // 6. Tensor Core GQA-8 Compressed-KV Flash-Attention + Sigmoid output gate + O projection (HQSP0001)!
     if (B >= 16) {
-      // splits=1 fused direct output -> ZERO part_out traffic and ZERO reduce launch!
-      QsaMmaGqa8Q8AttnKernel<<<dim3(n_kv_heads, 1, B), 128, 0, stream>>>(
-          d_qsa_q, kc_q8, vc_q8, sel_ptr, d_qsa_gate, d_qsa_out, nullptr, nullptr,
-          n_heads, n_kv_heads, 1, d_pos0, idx_top_pools, qsa_scale);
+      LaunchQsaMmaAttn(kv_quant_id, d_qsa_q, kc_q8, vc_q8, sel_ptr, d_qsa_gate, d_qsa_out, nullptr, nullptr,
+                       n_heads, n_kv_heads, 1, d_pos0, idx_top_pools, qsa_scale, B, stream);
       CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_qsa_out), d_signs, d_qsa_q8, d_qsa_xsc, B, q_dim, q_dim, true, stream));
       CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(d_qsa_q8, d_qsa_xsc, nullptr, u16(d_block_out), B, o_view, q_pref, stream));
     } else {
       int n_splits = (B == 1) ? 32 : ((B <= 4) ? 16 : 8);
-      QsaMmaGqa8Q8AttnKernel<<<dim3(n_kv_heads, n_splits, B), 128, 0, stream>>>(
-          d_qsa_q, kc_q8, vc_q8, sel_ptr, nullptr, nullptr, d_part_out, d_part_lse,
-          n_heads, n_kv_heads, n_splits, d_pos0, idx_top_pools, qsa_scale);
+      LaunchQsaMmaAttn(kv_quant_id, d_qsa_q, kc_q8, vc_q8, sel_ptr, nullptr, nullptr, d_part_out, d_part_lse,
+                       n_heads, n_kv_heads, n_splits, d_pos0, idx_top_pools, qsa_scale, B, stream);
       QsaSplitKReduceGateFlexRht128F16Kernel<<<dim3(n_heads, B), head_dim, 0, stream>>>(
           d_part_out, d_part_lse, d_qsa_gate, d_signs, d_qsa_rot, n_heads, n_splits);
       CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(cu16(d_qsa_rot), nullptr, u16(d_block_out), B, o_view, q_pref, stream));
@@ -2134,11 +2371,11 @@ int main(int argc, char** argv) {
                     sec_f32(11) + static_cast<size_t>(fi) * head_dim,
                     sec_f32(12) + static_cast<size_t>(fi) * idx_head_dim,
                     sec_f32(13) + static_cast<size_t>(fi) * idx_head_dim,
-                    d_k_cache_q8 + static_cast<size_t>(fi) * q8_kv_layer_bytes,
-                    d_v_cache_q8 + static_cast<size_t>(fi) * q8_kv_layer_bytes,
+                    k_vmm.LayerPtr<uint8_t>(fi),
+                    v_vmm.LayerPtr<uint8_t>(fi),
                     d_idx_k_raw + static_cast<size_t>(fi) * kIdxRawRingSz * idx_head_dim,
-                    d_idx_k_pool_q8 + static_cast<size_t>(fi) * max_pools * idx_head_dim,
-                    d_idx_k_pool_sc + static_cast<size_t>(fi) * max_pools);
+                    idx_q8_vmm.LayerPtr<int8_t>(fi),
+                    idx_sc_vmm.LayerPtr<float>(fi));
     }
 
     HcCombineAndGroupedRmsNormF32ToF16Kernel<<<dim3(B, hc), 256, 0, stream>>>(
@@ -2327,6 +2564,7 @@ int main(int argc, char** argv) {
                            const std::vector<int>* ple_hist_src = nullptr,
                            bool need_full_logits = false) {
     const std::vector<int>& hsrc = ple_hist_src ? *ple_hist_src : hist_tokens;
+    ensure_kv_capacity(pos0 + B + 16);
     int max_nv = (pos0 + B) / 4;
     int sparse_flag = (max_nv > idx_top_pools) ? 1 : 0;
 
@@ -2452,6 +2690,7 @@ int main(int argc, char** argv) {
 
     int max_nv = (pos + 1) / 4;
     int sparse_flag = (max_nv > idx_top_pools) ? 1 : 0;
+    ensure_kv_capacity(pos + 16);
 
     load_emb_batch(&tok, 1);
     set_device_pos0(pos);
@@ -2463,7 +2702,8 @@ int main(int argc, char** argv) {
       run_qsa_layer(1, sparse_flag, 0, mtp_q_view, mtp_o_view, 2,
                     mf16(9), mf16(10), mf16(11), mf16(12),
                     mf32(5), mf32(6), mf32(7), mf32(8),
-                    d_mtp_k_cache, d_mtp_v_cache, d_mtp_idx_raw, d_mtp_idx_pool_q8, d_mtp_idx_pool_sc);
+                    mtp_k_vmm.LayerPtr<uint8_t>(0), mtp_v_vmm.LayerPtr<uint8_t>(0), d_mtp_idx_raw,
+                    mtp_idx_q8_vmm.LayerPtr<int8_t>(0), mtp_idx_sc_vmm.LayerPtr<float>(0));
       HcCombineAndGroupedRmsNormF32ToF16Kernel<<<dim3(1, hc), 256, 0, stream>>>(
           d_mtp_res_hc, d_block_out, d_inject, mf32(4), d_xn, hc, H, mh.rms_eps);
       run_hc_mix(d_mtp_res_hc, mf32(4), mu16(25), mi8(26), mu16(27), mi8(28), 1, true, true);
@@ -2548,6 +2788,7 @@ int main(int argc, char** argv) {
     auto mu16 = [&](int idx) { return reinterpret_cast<const uint16_t*>(d_mtp_secs[idx]); };
     auto mi8  = [&](int idx) { return reinterpret_cast<const int8_t*>(d_mtp_secs[idx]); };
 
+    ensure_kv_capacity(pos0 + count + 16);
     load_emb_batch(toks, count);
     set_device_pos0(pos0);
     MtpPrepEhInputBatchKernel<<<count, 256, 0, stream>>>(d_emb, d_h_batch, mf32(0), mf32(1), d_mtp_eh_in, hc, H, mh.rms_eps);
@@ -2558,10 +2799,11 @@ int main(int argc, char** argv) {
     LaunchFp16Gemm<__half>(mf16(12), d_cur, d_idx_kraw, count, idx_head_dim, H, stream);
     QsaIdxStoreRawKernel<<<count, idx_head_dim, 0, stream>>>(d_idx_kraw, d_mtp_idx_raw, d_pos0, kIdxRawRingSz);
     QsaIdxBuildPoolsQ8Kernel<<<(count + 3) / 4 + 1, idx_head_dim, 0, stream>>>(
-        d_mtp_idx_raw, mf32(8), d_mtp_idx_pool_q8, d_mtp_idx_pool_sc, d_pos0, count, kIdxRawRingSz, rope_dims, mh.rms_eps, mh.rope_theta);
-    QsaWriteQ8KvOnlyKernel<<<dim3(n_kv_heads, count), head_dim, 0, stream>>>(
-        d_qsa_k, d_qsa_v, mf32(6), d_mtp_k_cache, d_mtp_v_cache,
-        n_kv_heads, head_dim, rope_dims, d_pos0, mh.rms_eps, mh.rope_theta);
+        d_mtp_idx_raw, mf32(8), mtp_idx_q8_vmm.LayerPtr<int8_t>(0), mtp_idx_sc_vmm.LayerPtr<float>(0),
+        d_pos0, count, kIdxRawRingSz, rope_dims, mh.rms_eps, mh.rope_theta);
+    LaunchQsaWriteKvOnly(kv_quant_id, d_qsa_k, d_qsa_v, mf32(6),
+                         mtp_k_vmm.LayerPtr<uint8_t>(0), mtp_v_vmm.LayerPtr<uint8_t>(0),
+                         n_kv_heads, head_dim, rope_dims, d_pos0, mh.rms_eps, mh.rope_theta, count, stream);
     CUDA_CHECK(cudaStreamSynchronize(stream));
   };
 
@@ -2929,6 +3171,7 @@ int main(int argc, char** argv) {
       int testB = pc.B;
       int testPos = pc.pos0;
       if (testB > max_B || testPos + testB >= max_seq) continue;
+      ensure_kv_capacity(testPos + testB + 16);
       int max_nv = (testPos + testB) / 4;
       int sparse_flag = (max_nv > idx_top_pools) ? 1 : 0;
       std::vector<int> toks(testB);
@@ -3014,13 +3257,12 @@ int main(int argc, char** argv) {
             QsaIdxStoreRawKernel<<<testB, idx_head_dim, 0, stream>>>(d_idx_kraw, d_idx_k_raw + static_cast<size_t>(fi) * kIdxRawRingSz * idx_head_dim, d_pos0, kIdxRawRingSz);
             QsaIdxBuildPoolsQ8Kernel<<<(testB + 3) / 4 + 1, idx_head_dim, 0, stream>>>(
                 d_idx_k_raw + static_cast<size_t>(fi) * kIdxRawRingSz * idx_head_dim, sec_f32(13) + fi * idx_head_dim,
-                d_idx_k_pool_q8 + static_cast<size_t>(fi) * max_pools * idx_head_dim,
-                d_idx_k_pool_sc + static_cast<size_t>(fi) * max_pools,
+                idx_q8_vmm.LayerPtr<int8_t>(fi),
+                idx_sc_vmm.LayerPtr<float>(fi),
                 d_pos0, testB, kIdxRawRingSz, rope_dims, th.rms_eps, th.rope_theta);
-            QsaPrepAndWriteQ8KvKernel<<<dim3(n_heads + n_kv_heads, testB), head_dim, 0, stream>>>(
-                d_qsa_qfull, d_qsa_k, d_qsa_v, sec_f32(10) + fi * head_dim, sec_f32(11) + fi * head_dim,
-                d_qsa_q, d_qsa_gate, d_k_cache_q8 + fi * q8_kv_layer_bytes, d_v_cache_q8 + fi * q8_kv_layer_bytes,
-                n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, th.rms_eps, th.rope_theta);
+            LaunchQsaPrepWriteKv(kv_quant_id, d_qsa_qfull, d_qsa_k, d_qsa_v, sec_f32(10) + fi * head_dim, sec_f32(11) + fi * head_dim,
+                                 d_qsa_q, d_qsa_gate, k_vmm.LayerPtr<uint8_t>(fi), v_vmm.LayerPtr<uint8_t>(fi),
+                                 n_heads, n_kv_heads, head_dim, rope_dims, d_pos0, th.rms_eps, th.rope_theta, testB, stream);
           });
           const int* sel_ptr = nullptr;
           if (sparse_flag != 0) {
@@ -3031,16 +3273,16 @@ int main(int argc, char** argv) {
               if (testB <= 16 && testB <= kMaxHistB) {
                 QsaIdxScoreAndHistQ8Kernel<<<dim3(kTop512Ctas, testB), 256, 0, stream>>>(
                     d_idx_q_q8, d_idx_q_sc,
-                    d_idx_k_pool_q8 + static_cast<size_t>(fi) * max_pools * idx_head_dim,
-                    d_idx_k_pool_sc + static_cast<size_t>(fi) * max_pools,
+                    idx_q8_vmm.LayerPtr<int8_t>(fi),
+                    idx_sc_vmm.LayerPtr<float>(fi),
                     d_idx_scores, d_top512_hist, d_pos0, max_pools, idx_top_pools);
               } else {
                 for (int b0 = 0; b0 < testB; b0 += kScoreSubB) {
                   int bsub = std::min(kScoreSubB, testB - b0);
                   QsaIdxScorePoolsMmaI8Kernel<<<dim3((bsub + 31) / 32, (max_nv + 63) / 64), 256, 0, stream>>>(
                       d_idx_q_q8, d_idx_q_sc,
-                      d_idx_k_pool_q8 + static_cast<size_t>(fi) * max_pools * idx_head_dim,
-                      d_idx_k_pool_sc + static_cast<size_t>(fi) * max_pools,
+                      idx_q8_vmm.LayerPtr<int8_t>(fi),
+                      idx_sc_vmm.LayerPtr<float>(fi),
                       d_idx_scores, bsub, b0, d_pos0, max_pools);
                 }
               }
@@ -3062,14 +3304,12 @@ int main(int argc, char** argv) {
           }
           rec(6, [&]() {
             if (testB >= 16) {
-              QsaMmaGqa8Q8AttnKernel<<<dim3(n_kv_heads, 1, testB), 128, 0, stream>>>(
-                  d_qsa_q, d_k_cache_q8 + fi * q8_kv_layer_bytes, d_v_cache_q8 + fi * q8_kv_layer_bytes, sel_ptr,
-                  d_qsa_gate, d_qsa_out, nullptr, nullptr, n_heads, n_kv_heads, 1, d_pos0, idx_top_pools, qsa_scale);
+              LaunchQsaMmaAttn(kv_quant_id, d_qsa_q, k_vmm.LayerPtr<uint8_t>(fi), v_vmm.LayerPtr<uint8_t>(fi), sel_ptr,
+                               d_qsa_gate, d_qsa_out, nullptr, nullptr, n_heads, n_kv_heads, 1, d_pos0, idx_top_pools, qsa_scale, testB, stream);
             } else {
               int n_splits = (testB == 1) ? 32 : ((testB <= 4) ? 16 : 8);
-              QsaMmaGqa8Q8AttnKernel<<<dim3(n_kv_heads, n_splits, testB), 128, 0, stream>>>(
-                  d_qsa_q, d_k_cache_q8 + fi * q8_kv_layer_bytes, d_v_cache_q8 + fi * q8_kv_layer_bytes, sel_ptr,
-                  nullptr, nullptr, d_part_out, d_part_lse, n_heads, n_kv_heads, n_splits, d_pos0, idx_top_pools, qsa_scale);
+              LaunchQsaMmaAttn(kv_quant_id, d_qsa_q, k_vmm.LayerPtr<uint8_t>(fi), v_vmm.LayerPtr<uint8_t>(fi), sel_ptr,
+                               nullptr, nullptr, d_part_out, d_part_lse, n_heads, n_kv_heads, n_splits, d_pos0, idx_top_pools, qsa_scale, testB, stream);
               QsaSplitKReduceGateFlexRht128F16Kernel<<<dim3(n_heads, testB), head_dim, 0, stream>>>(
                   d_part_out, d_part_lse, d_qsa_gate, d_signs, d_qsa_rot, n_heads, n_splits);
             }
@@ -3404,12 +3644,18 @@ int main(int argc, char** argv) {
                             : 100.0;
   double acc_pct = (spec_proposed > 0) ? (100.0 * spec_accepted / spec_proposed) : 0.0;
 
+  size_t kv_committed_bytes = k_vmm.CommittedTotalBytes() + v_vmm.CommittedTotalBytes()
+                            + idx_q8_vmm.CommittedTotalBytes() + idx_sc_vmm.CommittedTotalBytes()
+                            + mtp_k_vmm.CommittedTotalBytes() + mtp_v_vmm.CommittedTotalBytes()
+                            + mtp_idx_q8_vmm.CommittedTotalBytes() + mtp_idx_sc_vmm.CommittedTotalBytes();
   std::printf(
-      "[harpq_run_qwen4 %-14s ctx=%zu/%d mtp=%d ng=%d plm=%d aio=%d] prefill=%7.1f tok/s | decode=%6.2f tok/s | "
-      "VRAM=%.2f GB | HostRSS=%.3f GB (comb=%.2f GB) | spec_acc=%.1f%% (%llu/%llu, %.2f t/r) | PLE_OD=%.1f MB | boot=%.2fs\n",
-      mode.c_str(), prompt_ids.size(), max_seq, use_mtp ? mtp_steps : 0, ngram_lookup ? 1 : 0,
+      "[harpq_run_qwen4 %-14s ctx=%zu/%d kv=%s%s mtp=%d ng=%d plm=%d aio=%d] prefill=%7.1f tok/s | decode=%6.2f tok/s | "
+      "VRAM=%.2f GB (KV=%.2f GB) | HostRSS=%.3f GB (comb=%.2f GB) | spec_acc=%.1f%% (%llu/%llu, %.2f t/r) | PLE_OD=%.1f MB | boot=%.2fs\n",
+      mode.c_str(), prompt_ids.size(), max_seq, kv_quant.c_str(), (kv_grow && vmm.available) ? "+vmm" : "",
+      use_mtp ? mtp_steps : 0, ngram_lookup ? 1 : 0,
       pruned_lm_ready ? 1 : 0, ple_reader.aio_any_active ? 1 : 0,
-      prefill_tok_s, steady_tok_s, vram_used_gb, peak_rss_gb, vram_used_gb + peak_rss_gb,
+      prefill_tok_s, steady_tok_s, vram_used_gb, static_cast<double>(kv_committed_bytes) / (1024.0 * 1024.0 * 1024.0),
+      peak_rss_gb, vram_used_gb + peak_rss_gb,
       acc_pct, static_cast<unsigned long long>(spec_accepted), static_cast<unsigned long long>(spec_proposed),
       spec_verify_calls ? (static_cast<double>(spec_accepted + spec_verify_calls) / static_cast<double>(spec_verify_calls)) : 1.0,
       static_cast<double>(ple_reader.odirect_bytes.load()) / 1e6, boot_ms / 1000.0);
@@ -3429,6 +3675,9 @@ int main(int argc, char** argv) {
     jf << "  \"format\": \"HQQW4001\",\n";
     jf << "  \"mode\": \"" << mode << "\",\n";
     jf << "  \"max_seq\": " << max_seq << ",\n";
+    jf << "  \"kv_quant\": \"" << kv_quant << "\",\n";
+    jf << "  \"kv_grow_vmm\": " << ((kv_grow && vmm.available) ? "true" : "false") << ",\n";
+    jf << "  \"kv_committed_gb\": " << (static_cast<double>(kv_committed_bytes) / (1024.0 * 1024.0 * 1024.0)) << ",\n";
     jf << "  \"prompt_tokens\": " << prompt_ids.size() << ",\n";
     jf << "  \"prefill_tok_s\": " << prefill_tok_s << ",\n";
     jf << "  \"ttft_ms\": " << ttft_ms << ",\n";
@@ -3488,16 +3737,16 @@ int main(int argc, char** argv) {
   for (void* p : d_secs) if (p) cudaFree(p);
   for (void* p : d_mtp_secs) if (p) cudaFree(p);
   if (d_mtp_exp_table) cudaFree(d_mtp_exp_table);
-  if (d_mtp_k_cache) cudaFree(d_mtp_k_cache);
-  if (d_mtp_v_cache) cudaFree(d_mtp_v_cache);
+  mtp_k_vmm.Destroy();
+  mtp_v_vmm.Destroy();
   if (d_mtp_idx_raw) cudaFree(d_mtp_idx_raw);
-  if (d_mtp_idx_pool_q8) cudaFree(d_mtp_idx_pool_q8);
-  if (d_mtp_idx_pool_sc) cudaFree(d_mtp_idx_pool_sc);
-  cudaFree(d_k_cache_q8);
-  cudaFree(d_v_cache_q8);
+  mtp_idx_q8_vmm.Destroy();
+  mtp_idx_sc_vmm.Destroy();
+  k_vmm.Destroy();
+  v_vmm.Destroy();
   cudaFree(d_idx_k_raw);
-  cudaFree(d_idx_k_pool_q8);
-  cudaFree(d_idx_k_pool_sc);
+  idx_q8_vmm.Destroy();
+  idx_sc_vmm.Destroy();
   cudaFree(d_gdn_state);
   cudaFree(d_gdn_conv);
   if (d_ple_conv_hist) cudaFree(d_ple_conv_hist);

@@ -21,7 +21,12 @@ namespace harpq::qwen4 {
 
 constexpr int kTopK = 8;
 constexpr int kQ8Block = 32;        // Q8_0 KV cache block size (34 bytes per 32 floats)
-constexpr int kQ8KvBytes = 34;      // 2B fp16 scale + 32B int8
+constexpr int kQ8KvBytes = 34;      // 2B fp16 scale + 32B int8 (8.50 bpw -> 272 B/head)
+constexpr int kQ4KvBytes = 18;      // 2B fp16 scale + 16B packed 4-bit (4.50 bpw -> 144 B/head)
+constexpr int kRht2KvBytes = 10;    // 2B fp16 rms + 8B packed RHT-32 Lloyd-Max 2-bit (2.50 bpw -> 80 B/head)
+__host__ __device__ constexpr int KvBlockBytesHostDev(int mode) {
+  return (mode == 0) ? kQ8KvBytes : ((mode == 1) ? kQ4KvBytes : kRht2KvBytes);
+}
 constexpr int kAttnSplits = 16;     // Default Split-K partitions
 constexpr int kMaxAttnSplits = 32;  // Max Split-K partitions for B=1 decode
 constexpr int kMaxTopPools = 512;   // indexer_top_k / kpool = 2048 / 4 = 512
@@ -2869,6 +2874,212 @@ __device__ __forceinline__ float LoadQ8_0Elem(const uint8_t* blk34, int idx_in_3
   return sc * static_cast<float>(static_cast<int8_t>(blk34[2 + idx_in_32]));
 }
 
+// Warp-local 32-point orthogonal Randomized Hadamard Transform (RHT-32: 5 shuffles, zero SMEM!)
+// Satisfies <Rht32Fwd(q), Rht32Fwd(k)> == <q, k> and Rht32Inv(Rht32Fwd(x)) == x identically!
+__device__ __forceinline__ float Rht32Sign(int lane) {
+  return ((0xA5C36996u >> lane) & 1u) ? 1.0f : -1.0f;
+}
+
+__device__ __forceinline__ float Rht32FwdWarp(float v, int lane) {
+  v *= Rht32Sign(lane);
+  #pragma unroll
+  for (int mask = 1; mask < 32; mask <<= 1) {
+    float o = __shfl_xor_sync(0xffffffffu, v, mask);
+    v = ((lane & mask) == 0) ? (v + o) : (o - v);
+  }
+  return v * 0.17677669529663689f;  // 1 / sqrt(32)
+}
+
+__device__ __forceinline__ float Rht32InvWarp(float v, int lane) {
+  #pragma unroll
+  for (int mask = 1; mask < 32; mask <<= 1) {
+    float o = __shfl_xor_sync(0xffffffffu, v, mask);
+    v = ((lane & mask) == 0) ? (v + o) : (o - v);
+  }
+  return v * 0.17677669529663689f * Rht32Sign(lane);
+}
+
+// Symmetric Q4_0 block-32 store (18 bytes: 2B fp16 scale + 16B packed nibbles [lane, lane+16])
+__device__ __forceinline__ void StoreQ4_0Block32(uint8_t* dst18, float val, int lane) {
+  float amax = WarpReduceMax(fabsf(val));
+  amax = __shfl_sync(0xffffffffu, amax, 0);
+  float sc = amax * (1.0f / 7.0f);
+  float inv = (sc > 0.0f) ? (1.0f / sc) : 0.0f;
+  int q = max(-7, min(7, __float2int_rn(val * inv))) + 8;  // 1..15 (0 unused -> symmetric)
+  int q_hi = __shfl_down_sync(0xffffffffu, q, 16);
+  if (lane == 0) {
+    uint16_t sc_bits = __half_as_ushort(__float2half(sc));
+    dst18[0] = static_cast<uint8_t>(sc_bits & 0xffu);
+    dst18[1] = static_cast<uint8_t>((sc_bits >> 8) & 0xffu);
+  }
+  if (lane < 16) {
+    dst18[2 + lane] = static_cast<uint8_t>((q & 0xF) | ((q_hi & 0xF) << 4));
+  }
+}
+
+// HARP-Q RHT2 block-32 store (10 bytes = 2.50 bits/val: 2B fp16 RMS + 8B packed 2-bit Gaussian Lloyd-Max!)
+// Optimal 4-level Gaussian centroids {-1.5104, -0.4528, +0.4528, +1.5104}, boundaries {-0.9816, 0, +0.9816}.
+__device__ __forceinline__ void StoreRht2Block32(uint8_t* dst10, float val, int lane) {
+  float u = Rht32FwdWarp(val, lane);
+  float sq = WarpReduceSum(u * u);
+  float sigma = sqrtf(__shfl_sync(0xffffffffu, sq, 0) * (1.0f / 32.0f));
+  float inv = (sigma > 1e-12f) ? (1.0f / sigma) : 0.0f;
+  float z = u * inv;
+  uint32_t c = (z >= 0.0f) ? ((z >= 0.9815988f) ? 3u : 2u) : ((z >= -0.9815988f) ? 1u : 0u);
+  uint32_t c1 = __shfl_down_sync(0xffffffffu, c, 8);
+  uint32_t c2 = __shfl_down_sync(0xffffffffu, c, 16);
+  uint32_t c3 = __shfl_down_sync(0xffffffffu, c, 24);
+  if (lane == 0) {
+    uint16_t sc_bits = __half_as_ushort(__float2half(sigma));
+    dst10[0] = static_cast<uint8_t>(sc_bits & 0xffu);
+    dst10[1] = static_cast<uint8_t>((sc_bits >> 8) & 0xffu);
+  }
+  if (lane < 8) {
+    dst10[2 + lane] = static_cast<uint8_t>(c | (c1 << 2) | (c2 << 4) | (c3 << 6));
+  }
+}
+
+template <int Mode>
+__device__ __forceinline__ void StoreKvBlock32(uint8_t* dst, float val, int lane) {
+  if constexpr (Mode == 0) StoreQ8_0Block32(dst, val, lane);
+  else if constexpr (Mode == 1) StoreQ4_0Block32(dst, val, lane);
+  else StoreRht2Block32(dst, val, lane);
+}
+
+// Templated QSA Q/gate split + QK-norm + NeoX partial IMRoPE + Compressed KV store (q8_0 / q4_0 / rht2)!
+// Grid: (n_heads + n_kv_heads, B), Block: 256
+template <int KMode, int VMode>
+__global__ void QsaPrepAndWriteKvKernel(const __half* __restrict__ q_full,
+                                        const __half* __restrict__ k_in,
+                                        const __half* __restrict__ v_in,
+                                        const float* __restrict__ q_norm_w,
+                                        const float* __restrict__ k_norm_w,
+                                        __half* __restrict__ q_out,
+                                        __half* __restrict__ gate_out,
+                                        uint8_t* __restrict__ k_cache,
+                                        uint8_t* __restrict__ v_cache,
+                                        int n_heads, int n_kv_heads, int head_dim, int rope_dims,
+                                        const int* __restrict__ d_pos0, float eps, float rope_theta) {
+  __shared__ float s_vals[256];
+  __shared__ float s_warp[8];
+  __shared__ float s_inv;
+
+  int h_idx = blockIdx.x;
+  int b = blockIdx.y;
+  int d = threadIdx.x;
+  int pos = (*d_pos0) + b;
+  bool is_q = (h_idx < n_heads);
+  int head = is_q ? h_idx : (h_idx - n_heads);
+
+  float x;
+  if (is_q) {
+    size_t qf_base = (static_cast<size_t>(b) * n_heads + head) * (2 * head_dim);
+    x = __half2float(q_full[qf_base + d]);
+    gate_out[(static_cast<size_t>(b) * n_heads + head) * head_dim + d] = q_full[qf_base + head_dim + d];
+  } else {
+    x = __half2float(k_in[(static_cast<size_t>(b) * n_kv_heads + head) * head_dim + d]);
+  }
+
+  float sq = WarpReduceSum(x * x);
+  if ((d & 31) == 0) s_warp[d >> 5] = sq;
+  __syncthreads();
+  if (d < 32) {
+    float v = (d < 8) ? s_warp[d] : 0.0f;
+    v = WarpReduceSum(v);
+    if (d == 0) s_inv = rsqrtf(v / static_cast<float>(head_dim) + eps);
+  }
+  __syncthreads();
+
+  const float* nw = is_q ? q_norm_w : k_norm_w;
+  s_vals[d] = x * s_inv * nw[d];
+  __syncthreads();
+
+  float val = s_vals[d];
+  int half_r = rope_dims >> 1;
+  if (d < rope_dims) {
+    int k = (d < half_r) ? d : (d - half_r);
+    float inv_freq = powf(rope_theta, -static_cast<float>(2 * k) / static_cast<float>(rope_dims));
+    float angle = static_cast<float>(pos) * inv_freq;
+    float cs, sn;
+    __sincosf(angle, &sn, &cs);
+    float x0 = s_vals[k];
+    float x1 = s_vals[k + half_r];
+    val = (d < half_r) ? (x0 * cs - x1 * sn) : (x0 * sn + x1 * cs);
+  }
+
+  if (is_q) {
+    q_out[(static_cast<size_t>(b) * n_heads + head) * head_dim + d] = __float2half(val);
+  } else {
+    constexpr int kKb = KvBlockBytesHostDev(KMode);
+    constexpr int kVb = KvBlockBytesHostDev(VMode);
+    int blk = d >> 5;
+    int lane = d & 31;
+    size_t k_stride = static_cast<size_t>(n_kv_heads) * 8 * kKb;
+    size_t v_stride = static_cast<size_t>(n_kv_heads) * 8 * kVb;
+    uint8_t* kd = k_cache + static_cast<size_t>(pos) * k_stride + (head * 8 + blk) * kKb;
+    uint8_t* vd = v_cache + static_cast<size_t>(pos) * v_stride + (head * 8 + blk) * kVb;
+    StoreKvBlock32<KMode>(kd, val, lane);
+    float vv = __half2float(v_in[(static_cast<size_t>(b) * n_kv_heads + head) * head_dim + d]);
+    StoreKvBlock32<VMode>(vd, vv, lane);
+  }
+}
+
+// Templated write-only KV cache kernel (for fast batched MTP KV priming in q8_0 / q4_0 / rht2!)
+template <int KMode, int VMode>
+__global__ void QsaWriteKvOnlyKernel(const __half* __restrict__ k_in,
+                                     const __half* __restrict__ v_in,
+                                     const float* __restrict__ k_norm_w,
+                                     uint8_t* __restrict__ k_cache,
+                                     uint8_t* __restrict__ v_cache,
+                                     int n_kv_heads, int head_dim, int rope_dims,
+                                     const int* __restrict__ d_pos0, float eps, float rope_theta) {
+  __shared__ float s_vals[256];
+  __shared__ float s_warp[8];
+  __shared__ float s_inv;
+  int head = blockIdx.x;
+  int b = blockIdx.y;
+  int d = threadIdx.x;
+  int pos = (*d_pos0) + b;
+
+  float x = __half2float(k_in[(static_cast<size_t>(b) * n_kv_heads + head) * head_dim + d]);
+  float sq = WarpReduceSum(x * x);
+  if ((d & 31) == 0) s_warp[d >> 5] = sq;
+  __syncthreads();
+  if (d < 32) {
+    float v = (d < 8) ? s_warp[d] : 0.0f;
+    v = WarpReduceSum(v);
+    if (d == 0) s_inv = rsqrtf(v / static_cast<float>(head_dim) + eps);
+  }
+  __syncthreads();
+  s_vals[d] = x * s_inv * k_norm_w[d];
+  __syncthreads();
+
+  float val = s_vals[d];
+  int half_r = rope_dims >> 1;
+  if (d < rope_dims) {
+    int k = (d < half_r) ? d : (d - half_r);
+    float inv_freq = powf(rope_theta, -static_cast<float>(2 * k) / static_cast<float>(rope_dims));
+    float angle = static_cast<float>(pos) * inv_freq;
+    float cs, sn;
+    __sincosf(angle, &sn, &cs);
+    float x0 = s_vals[k];
+    float x1 = s_vals[k + half_r];
+    val = (d < half_r) ? (x0 * cs - x1 * sn) : (x0 * sn + x1 * cs);
+  }
+
+  constexpr int kKb = KvBlockBytesHostDev(KMode);
+  constexpr int kVb = KvBlockBytesHostDev(VMode);
+  int blk = d >> 5;
+  int lane = d & 31;
+  size_t k_stride = static_cast<size_t>(n_kv_heads) * 8 * kKb;
+  size_t v_stride = static_cast<size_t>(n_kv_heads) * 8 * kVb;
+  uint8_t* kd = k_cache + static_cast<size_t>(pos) * k_stride + (head * 8 + blk) * kKb;
+  uint8_t* vd = v_cache + static_cast<size_t>(pos) * v_stride + (head * 8 + blk) * kVb;
+  StoreKvBlock32<KMode>(kd, val, lane);
+  float vv = __half2float(v_in[(static_cast<size_t>(b) * n_kv_heads + head) * head_dim + d]);
+  StoreKvBlock32<VMode>(vd, vv, lane);
+}
+
 // QSA Q/gate split + QK-norm + NeoX partial IMRoPE (rope_dims=64) + Q8_0 KV Cache write!
 // Blocks: grid = (n_heads + n_kv_heads, B), block = 256 (= head_dim)
 //   h_idx < n_heads: reads Q from q_full[b, h*512 + 0..255], gate from q_full[b, h*512 + 256..511]
@@ -3993,6 +4204,377 @@ __global__ __launch_bounds__(128, 4) void QsaMmaGqa8Q8AttnKernel(
   }
 
   // 7. Epilogue: direct gated output when n_splits == 1 (prefill), or Split-K partial write when n_splits > 1
+  float inv0 = (s_l_sum[tcol] > 0.0f) ? (1.0f / s_l_sum[tcol]) : 0.0f;
+  float inv1 = (s_l_sum[tcol + 1] > 0.0f) ? (1.0f / s_l_sum[tcol + 1]) : 0.0f;
+  if (n_splits == 1) {
+    #pragma unroll
+    for (int m = 0; m < 4; ++m) {
+      int d0 = warp * 64 + m * 16 + gid;
+      if (tcol < gqa) {
+        size_t o0 = (static_cast<size_t>(b) * n_heads + qh0 + tcol) * 256 + d0;
+        size_t o1 = o0 + 8;
+        direct_out[o0] = __float2half((acc_o[m][0] * inv0) * Sigmoid(__half2float(gate_in[o0])));
+        direct_out[o1] = __float2half((acc_o[m][2] * inv0) * Sigmoid(__half2float(gate_in[o1])));
+      }
+      if (tcol + 1 < gqa) {
+        size_t o0 = (static_cast<size_t>(b) * n_heads + qh0 + tcol + 1) * 256 + d0;
+        size_t o1 = o0 + 8;
+        direct_out[o0] = __float2half((acc_o[m][1] * inv1) * Sigmoid(__half2float(gate_in[o0])));
+        direct_out[o1] = __float2half((acc_o[m][3] * inv1) * Sigmoid(__half2float(gate_in[o1])));
+      }
+    }
+  } else {
+    #pragma unroll
+    for (int m = 0; m < 4; ++m) {
+      int d0 = warp * 64 + m * 16 + gid;
+      int d1 = d0 + 8;
+      if (tcol < gqa) {
+        size_t base = ((static_cast<size_t>(b) * n_heads + qh0 + tcol) * n_splits + split) * 256;
+        part_out[base + d0] = acc_o[m][0] * inv0;
+        part_out[base + d1] = acc_o[m][2] * inv0;
+      }
+      if (tcol + 1 < gqa) {
+        size_t base = ((static_cast<size_t>(b) * n_heads + qh0 + tcol + 1) * n_splits + split) * 256;
+        part_out[base + d0] = acc_o[m][1] * inv1;
+        part_out[base + d1] = acc_o[m][3] * inv1;
+      }
+    }
+    if (tid < gqa) {
+      size_t lse_idx = (static_cast<size_t>(b) * n_heads + qh0 + tid) * n_splits + split;
+      part_lse[lse_idx] = (s_l_sum[tid] > 0.0f) ? (s_m_max[tid] + logf(s_l_sum[tid])) : -1e30f;
+    }
+  }
+#endif
+}
+
+// Flexible Split-K Reduce + QSA Sigmoid Output Gate + RHT-128 rotation (supports n_splits up to 32!)
+// Grid: (n_heads, B), Block: 256
+// First: Templated Tensor Core GQA-8 Sparse Compressed-KV FlashAttention supporting:
+//   Mode 0 = q8_0 (34B/32, 68 u32/head), Mode 1 = q4_0 (18B/32, 36 u32/head), Mode 2 = rht2 (10B/32, 20 u32/head)
+template <int KMode, int VMode>
+__global__ __launch_bounds__(128, 4) void QsaMmaGqa8KvAttnKernel(
+    const __half* __restrict__ q_in,
+    const uint8_t* __restrict__ k_cache,
+    const uint8_t* __restrict__ v_cache,
+    const int* __restrict__ sel_pools,
+    const __half* __restrict__ gate_in,
+    __half* __restrict__ direct_out,
+    float* __restrict__ part_out,
+    float* __restrict__ part_lse,
+    int n_heads, int n_kv_heads, int n_splits, const int* __restrict__ d_pos0,
+    int top_k_pools, float attn_scale) {
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 800)
+  constexpr int kKb = KvBlockBytesHostDev(KMode);
+  constexpr int kVb = KvBlockBytesHostDev(VMode);
+  constexpr int kKU32 = (8 * kKb) / 4;  // 68, 36, or 20
+  constexpr int kVU32 = (8 * kVb) / 4;  // 68, 36, or 20
+
+  __shared__ alignas(128) int8_t s_q_i8[8][256];
+  __shared__ float s_q_sc[8][8];
+  __shared__ alignas(128) union {
+    struct {
+      int8_t k_i8[16][256];
+      uint32_t raw_u32[16][kKU32];
+    } k_stg;
+    __half vt_f16[256][16];
+  } s_kv;
+  __shared__ alignas(128) uint32_t s_vraw[16][kVU32];
+  __shared__ float s_k_sc[16][8];
+  __shared__ float s_qk[4][16][8];
+  __shared__ alignas(128) __half s_p_f16[8][16];
+  __shared__ float s_m_max[8];
+  __shared__ float s_l_sum[8];
+  __shared__ float s_exp_old[8];
+  __shared__ int s_kv_pos[16];
+
+  int kvh = blockIdx.x;
+  int split = blockIdx.y;
+  int b = blockIdx.z;
+  int tid = threadIdx.x;
+  int warp = tid >> 5;
+  int lane = tid & 31;
+
+  int gqa = n_heads / n_kv_heads;
+  int qh0 = kvh * gqa;
+  int pos = (*d_pos0) + b;
+  int seq_len = pos + 1;
+  int nv = seq_len >> 2;
+  int n_tail = seq_len & 3;
+  bool sparse = (sel_pools != nullptr && nv > top_k_pools);
+  int n_items = sparse ? (top_k_pools * 4 + n_tail) : seq_len;
+
+  int chunk = (n_items + n_splits - 1) / n_splits;
+  int i0 = split * chunk;
+  int i1 = min(n_items, i0 + chunk);
+
+  if (i0 >= i1) {
+    if (n_splits > 1) {
+      for (int g = 0; g < gqa; ++g) {
+        size_t lse_idx = (static_cast<size_t>(b) * n_heads + qh0 + g) * n_splits + split;
+        if (tid == 0) part_lse[lse_idx] = -1e30f;
+        for (int d = tid; d < 256; d += 128) part_out[lse_idx * 256 + d] = 0.0f;
+      }
+    }
+    return;
+  }
+
+  // 1. Quantize Q (if KMode == 2, rotate each 32-element block by orthogonal RHT-32 first!)
+  for (int idx = warp; idx < 64; idx += 4) {
+    int g = idx >> 3;
+    int blk = idx & 7;
+    if (g < gqa) {
+      float qv = __half2float(q_in[(static_cast<size_t>(b) * n_heads + qh0 + g) * 256 + blk * 32 + lane]);
+      if constexpr (KMode == 2) qv = Rht32FwdWarp(qv, lane);
+      float mx = WarpReduceMax(fabsf(qv));
+      mx = __shfl_sync(0xffffffffu, mx, 0);
+      float sc = mx * (1.0f / 127.0f);
+      float inv = (mx > 1e-12f) ? (127.0f / mx) : 0.0f;
+      s_q_i8[g][blk * 32 + lane] = static_cast<int8_t>(max(-127, min(127, __float2int_rn(qv * inv))));
+      if (lane == 0) s_q_sc[g][blk] = sc;
+    } else {
+      s_q_i8[g][blk * 32 + lane] = 0;
+      if (lane == 0) s_q_sc[g][blk] = 0.0f;
+    }
+  }
+  if (tid < 8) { s_m_max[tid] = -1e30f; s_l_sum[tid] = 0.0f; s_exp_old[tid] = 0.0f; }
+  __syncthreads();
+
+  const int* pools_b = sparse ? (sel_pools + static_cast<size_t>(b) * top_k_pools) : nullptr;
+  size_t k_row_stride = static_cast<size_t>(n_kv_heads) * 8 * kKb;
+  size_t v_row_stride = static_cast<size_t>(n_kv_heads) * 8 * kVb;
+  size_t k_kvh_off = static_cast<size_t>(kvh) * 8 * kKb;
+  size_t v_kvh_off = static_cast<size_t>(kvh) * 8 * kVb;
+  int tail_base = nv * 4;
+
+  float acc_o[4][4];
+  #pragma unroll
+  for (int m = 0; m < 4; ++m) acc_o[m][0] = acc_o[m][1] = acc_o[m][2] = acc_o[m][3] = 0.0f;
+
+  int a_row_off = lane & 15;
+  int a_c_hi = (lane >> 4) & 1;
+  int b_q_row = lane & 7;
+  int b_q_chi = (lane >> 3) & 1;
+  int gid = lane >> 2;
+  int tcol = (lane & 3) << 1;
+
+  for (int it0 = i0; it0 < i1; it0 += 16) {
+    if (tid < 16) {
+      int it = it0 + tid;
+      int kvp = -1;
+      if (it < i1) {
+        if (sparse) {
+          if (it < top_k_pools * 4) {
+            int pid = pools_b[it >> 2];
+            if (pid >= 0) kvp = pid * 4 + (it & 3);
+          } else {
+            kvp = tail_base + (it - top_k_pools * 4);
+          }
+        } else {
+          kvp = it;
+        }
+      }
+      s_kv_pos[tid] = kvp;
+    }
+    __syncthreads();
+
+    // 2. Coalesced 32-bit K load (68 u32 for q8_0, 36 u32 for q4_0, 20 u32 for rht2!)
+    #pragma unroll
+    for (int ts = 0; ts < 4; ++ts) {
+      int t = warp * 4 + ts;
+      int kvp = s_kv_pos[t];
+      if (kvp >= 0) {
+        const uint32_t* kp32 = reinterpret_cast<const uint32_t*>(
+            k_cache + static_cast<size_t>(kvp) * k_row_stride + k_kvh_off);
+        if constexpr (KMode == 0) {
+          s_kv.k_stg.raw_u32[t][lane] = __ldg(kp32 + lane);
+          s_kv.k_stg.raw_u32[t][lane + 32] = __ldg(kp32 + lane + 32);
+          if (lane < 4) s_kv.k_stg.raw_u32[t][lane + 64] = __ldg(kp32 + lane + 64);
+        } else if constexpr (KMode == 1) {
+          s_kv.k_stg.raw_u32[t][lane] = __ldg(kp32 + lane);
+          if (lane < 4) s_kv.k_stg.raw_u32[t][lane + 32] = __ldg(kp32 + lane + 32);
+        } else {
+          if (lane < 20) s_kv.k_stg.raw_u32[t][lane] = __ldg(kp32 + lane);
+        }
+      } else {
+        if constexpr (KMode == 0) {
+          s_kv.k_stg.raw_u32[t][lane] = 0u;
+          s_kv.k_stg.raw_u32[t][lane + 32] = 0u;
+          if (lane < 4) s_kv.k_stg.raw_u32[t][lane + 64] = 0u;
+        } else if constexpr (KMode == 1) {
+          s_kv.k_stg.raw_u32[t][lane] = 0u;
+          if (lane < 4) s_kv.k_stg.raw_u32[t][lane + 32] = 0u;
+        } else {
+          if (lane < 20) s_kv.k_stg.raw_u32[t][lane] = 0u;
+        }
+      }
+    }
+    __syncwarp();
+    // Unpack K from fast SMEM into int8 k_i8[16][256] + s_k_sc[16][8]
+    #pragma unroll
+    for (int ts = 0; ts < 4; ++ts) {
+      int t = warp * 4 + ts;
+      const uint8_t* raw_b = reinterpret_cast<const uint8_t*>(s_kv.k_stg.raw_u32[t]);
+      #pragma unroll
+      for (int blk = 0; blk < 8; ++blk) {
+        const uint8_t* bp = raw_b + blk * kKb;
+        if (lane == 0) {
+          uint16_t bits;
+          memcpy(&bits, bp, 2);
+          float sc = __half2float(__ushort_as_half(bits));
+          s_k_sc[t][blk] = (KMode == 2) ? (sc * (1.0f / 80.0f)) : sc;
+        }
+        if constexpr (KMode == 0) {
+          s_kv.k_stg.k_i8[t][blk * 32 + lane] = static_cast<int8_t>(bp[2 + lane]);
+        } else if constexpr (KMode == 1) {
+          uint8_t pk = bp[2 + (lane & 15)];
+          int q = ((lane < 16) ? (pk & 0xF) : (pk >> 4)) - 8;
+          s_kv.k_stg.k_i8[t][blk * 32 + lane] = static_cast<int8_t>(q);
+        } else {
+          uint8_t pk = bp[2 + (lane & 7)];
+          int c = (pk >> ((lane >> 3) * 2)) & 3;
+          constexpr int8_t kLmI8[4] = {-121, -36, 36, 121};
+          s_kv.k_stg.k_i8[t][blk * 32 + lane] = kLmI8[c];
+        }
+      }
+    }
+    __syncthreads();
+
+    // 3. INT8 Tensor Core Q*K^T
+    float f0 = 0.0f, f1 = 0.0f, f2 = 0.0f, f3 = 0.0f;
+    #pragma unroll
+    for (int sub = 0; sub < 2; ++sub) {
+      int blk = warp * 2 + sub;
+      uint32_t a0, a1, a2, a3, b0, b1;
+      LdMatrixX4(a0, a1, a2, a3, &s_kv.k_stg.k_i8[a_row_off][blk * 32 + a_c_hi * 16]);
+      LdMatrixX2(b0, b1, &s_q_i8[b_q_row][blk * 32 + b_q_chi * 16]);
+      int d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+      MmaM16N8K32S8Acc(d0, d1, d2, d3, a0, a1, a2, a3, b0, b1);
+      float sk0 = s_k_sc[gid][blk], sk1 = s_k_sc[gid + 8][blk];
+      float sq0 = s_q_sc[tcol][blk], sq1 = s_q_sc[tcol + 1][blk];
+      f0 = fmaf(static_cast<float>(d0), sk0 * sq0, f0);
+      f1 = fmaf(static_cast<float>(d1), sk0 * sq1, f1);
+      f2 = fmaf(static_cast<float>(d2), sk1 * sq0, f2);
+      f3 = fmaf(static_cast<float>(d3), sk1 * sq1, f3);
+    }
+    s_qk[warp][gid][tcol]         = f0;
+    s_qk[warp][gid][tcol + 1]     = f1;
+    s_qk[warp][gid + 8][tcol]     = f2;
+    s_qk[warp][gid + 8][tcol + 1] = f3;
+
+    // Overlap coalesced V global load before Softmax sync!
+    #pragma unroll
+    for (int ts = 0; ts < 4; ++ts) {
+      int t = warp * 4 + ts;
+      int kvp = s_kv_pos[t];
+      if (kvp >= 0) {
+        const uint32_t* vp32 = reinterpret_cast<const uint32_t*>(
+            v_cache + static_cast<size_t>(kvp) * v_row_stride + v_kvh_off);
+        if constexpr (VMode == 0) {
+          s_vraw[t][lane] = __ldg(vp32 + lane);
+          s_vraw[t][lane + 32] = __ldg(vp32 + lane + 32);
+          if (lane < 4) s_vraw[t][lane + 64] = __ldg(vp32 + lane + 64);
+        } else if constexpr (VMode == 1) {
+          s_vraw[t][lane] = __ldg(vp32 + lane);
+          if (lane < 4) s_vraw[t][lane + 32] = __ldg(vp32 + lane + 32);
+        } else {
+          if (lane < 20) s_vraw[t][lane] = __ldg(vp32 + lane);
+        }
+      } else {
+        if constexpr (VMode == 0) {
+          s_vraw[t][lane] = 0u;
+          s_vraw[t][lane + 32] = 0u;
+          if (lane < 4) s_vraw[t][lane + 64] = 0u;
+        } else if constexpr (VMode == 1) {
+          s_vraw[t][lane] = 0u;
+          if (lane < 4) s_vraw[t][lane + 32] = 0u;
+        } else {
+          if (lane < 20) s_vraw[t][lane] = 0u;
+        }
+      }
+    }
+    __syncthreads();
+
+    // 4. Online Softmax (128 threads = exact 8 Q heads x 16 KV tokens)
+    {
+      int g = tid >> 4;
+      int t = tid & 15;
+      bool valid = (g < gqa) && (s_kv_pos[t] >= 0);
+      float sc = valid ? ((s_qk[0][t][g] + s_qk[1][t][g] + s_qk[2][t][g] + s_qk[3][t][g]) * attn_scale) : -1e30f;
+      float tm = sc;
+      tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 8));
+      tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 4));
+      tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 2));
+      tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 1));
+      float old_m = s_m_max[g];
+      float new_m = fmaxf(old_m, tm);
+      float exp_old = (old_m > -1e29f && new_m > -1e29f) ? expf(old_m - new_m) : 0.0f;
+      float p = (valid && new_m > -1e29f) ? expf(sc - new_m) : 0.0f;
+      float sp = p;
+      sp += __shfl_xor_sync(0xffffffffu, sp, 8);
+      sp += __shfl_xor_sync(0xffffffffu, sp, 4);
+      sp += __shfl_xor_sync(0xffffffffu, sp, 2);
+      sp += __shfl_xor_sync(0xffffffffu, sp, 1);
+      s_p_f16[g][t] = __float2half(p);
+      if (t == 0) {
+        s_exp_old[g] = exp_old;
+        s_l_sum[g] = s_l_sum[g] * exp_old + sp;
+        s_m_max[g] = new_m;
+      }
+    }
+
+    // 5. Fast SMEM-only V dequantize (+ 5-shuffle inverse RHT-32 if VMode == 2!)
+    #pragma unroll
+    for (int ts = 0; ts < 4; ++ts) {
+      int t = warp * 4 + ts;
+      const uint8_t* raw_b = reinterpret_cast<const uint8_t*>(s_vraw[t]);
+      #pragma unroll
+      for (int blk = 0; blk < 8; ++blk) {
+        const uint8_t* bp = raw_b + blk * kVb;
+        float vsc = 0.0f;
+        if (lane == 0) {
+          uint16_t bits;
+          memcpy(&bits, bp, 2);
+          vsc = __half2float(__ushort_as_half(bits));
+        }
+        vsc = __shfl_sync(0xffffffffu, vsc, 0);
+        float vf;
+        if constexpr (VMode == 0) {
+          vf = static_cast<float>(static_cast<int8_t>(bp[2 + lane])) * vsc;
+        } else if constexpr (VMode == 1) {
+          uint8_t pk = bp[2 + (lane & 15)];
+          int q = ((lane < 16) ? (pk & 0xF) : (pk >> 4)) - 8;
+          vf = static_cast<float>(q) * vsc;
+        } else {
+          uint8_t pk = bp[2 + (lane & 7)];
+          int c = (pk >> ((lane >> 3) * 2)) & 3;
+          constexpr float kLmF32[4] = {-1.5104176f, -0.4527800f, 0.4527800f, 1.5104176f};
+          vf = Rht32InvWarp(kLmF32[c] * vsc, lane);
+        }
+        int d = blk * 32 + lane;
+        int t_swiz = (Swizzle2Chunk16B(d, t >> 3) << 3) | (t & 7);
+        s_kv.vt_f16[d][t_swiz] = __float2half(vf);
+      }
+    }
+    __syncthreads();
+
+    // 6. FP16 Tensor Core P*V
+    float e0 = s_exp_old[tcol], e1 = s_exp_old[tcol + 1];
+    uint32_t bp0, bp1;
+    LdMatrixX2(bp0, bp1, &s_p_f16[b_q_row][b_q_chi * 8]);
+    #pragma unroll
+    for (int m = 0; m < 4; ++m) {
+      acc_o[m][0] *= e0; acc_o[m][1] *= e1;
+      acc_o[m][2] *= e0; acc_o[m][3] *= e1;
+      int d_row = warp * 64 + m * 16 + a_row_off;
+      int c_swiz = Swizzle2Chunk16B(d_row, a_c_hi) << 3;
+      uint32_t av0, av1, av2, av3;
+      LdMatrixX4(av0, av1, av2, av3, &s_kv.vt_f16[d_row][c_swiz]);
+      MmaM16N8K16F32Acc(acc_o[m][0], acc_o[m][1], acc_o[m][2], acc_o[m][3], av0, av1, av2, av3, bp0, bp1);
+    }
+    __syncthreads();
+  }
+
+  // 7. Epilogue
   float inv0 = (s_l_sum[tcol] > 0.0f) ? (1.0f / s_l_sum[tcol]) : 0.0f;
   float inv1 = (s_l_sum[tcol + 1] > 0.0f) ? (1.0f / s_l_sum[tcol + 1]) : 0.0f;
   if (n_splits == 1) {
