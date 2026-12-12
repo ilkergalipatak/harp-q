@@ -46,7 +46,14 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
+
+#ifdef __linux__
+#include <linux/aio_abi.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 using harpq::native_runtime::LaunchRht128InputBatchF16;
 using harpq::native_runtime::LaunchRht128InputBatchQ8;
@@ -264,14 +271,28 @@ inline harpq::platform::DirectFile OpenDirectReadOrExit(const std::string& path)
   return fd;
 }
 
-// Helper: 8-thread parallel O_DIRECT zero-page-cache PLE n-gram table reader
-// Multi-threaded O_DIRECT PLE n-gram reader (ZERO VRAM, ZERO Linux page cache!)
-// Uses 16 worker threads (1/head = single I/O wave) for decode B<16 and 32 worker threads
-// (2/head splitting even/odd tokens = ~148K IOPS -> 9,250 tok/s ceiling) for prefill B>=16!
+// Native Linux Kernel AIO (SYS_io_setup/SYS_io_submit/SYS_io_getevents, QD=512, zero libaio!)
+// O_DIRECT PLE n-gram reader (ZERO VRAM, ZERO Linux page cache!)
+// - Decode (B < 16): wakes 1 single worker submitting all unique misses in ONE SYS_io_submit wave!
+// - Prefill (B >= 16): wakes 4 head-partitioned workers (4 x QD=512 = 2048 in-flight NVMe ops!)
+// - Full intra-gather deduplication + unified head-partitioned FP16 row cache (--ple-cache-mb)!
 struct PleReader {
-  static constexpr int kPleThreads = 32;
-  static constexpr uint32_t kCacheSlots = 2048;  // power of 2 (~17 MB total RAM across 32 threads)
-  static constexpr uint32_t kCacheMask = kCacheSlots - 1;
+  static constexpr int kPrefillThreads = 4;
+  static constexpr int kAioQd = 512;
+
+  struct PendingMiss {
+    uint64_t ridx;
+    uint32_t head;
+    uint32_t cache_slot;
+    uint64_t aligned_off;
+    size_t in_off;
+    size_t read_len;
+    int first_dst;
+  };
+  struct DstNode {
+    uint16_t* dst_h;
+    int next;
+  };
 
   harpq::platform::DirectFile fd = harpq::platform::InvalidDirectFile();
   uint64_t data_offset = 0;
@@ -286,15 +307,35 @@ struct PleReader {
   uint64_t mults[8]{};
   uint32_t offsets[32]{};
   uint32_t vocabs[32]{};
-  size_t io_buf_sz = 16384;
-  uint8_t* io_bufs[kPleThreads]{};
-  std::vector<uint64_t> cache_tags[kPleThreads];
-  std::vector<uint16_t> cache_vals[kPleThreads];
+
+  uint32_t cache_slots = 0;
+  uint32_t cache_mask = 0;
+  std::vector<std::vector<uint64_t>> head_tags;
+  std::vector<std::vector<uint16_t>> head_vals;
+
+  size_t aio_slot_bytes = 8192;
+  uint8_t* aio_bufs[kPrefillThreads]{};
+  bool aio_ready[kPrefillThreads]{};
+  bool aio_any_active = false;
+#ifdef __linux__
+  aio_context_t aio_ctx[kPrefillThreads]{};
+  std::vector<struct iocb> aio_iocbs[kPrefillThreads];
+  std::vector<struct iocb*> aio_ptrs[kPrefillThreads];
+  std::vector<struct io_event> aio_events[kPrefillThreads];
+#endif
+
+  // Per-worker reusable scratch (zero heap allocations on hot path!)
+  std::vector<PendingMiss> w_misses[kPrefillThreads];
+  std::vector<DstNode> w_dsts[kPrefillThreads];
+  std::unordered_map<uint64_t, int> w_dedup[kPrefillThreads];
+  std::vector<uint16_t> w_tmp_f16[kPrefillThreads];
+
   std::atomic<uint64_t> odirect_bytes{0};
   std::atomic<uint64_t> row_reads{0};
   std::atomic<uint64_t> cache_hits{0};
+  std::atomic<uint64_t> dedup_hits{0};
 
-  void Init(const TrunkHeader& th, const std::string& table_path) {
+  void Init(const TrunkHeader& th, const std::string& table_path, size_t cache_mb = 32) {
     if (th.ple_layer_id < 0 || th.ple_n_heads == 0) return;
     data_offset = th.ple_data_offset;
     ttype = th.ple_ttype;
@@ -309,39 +350,89 @@ struct PleReader {
     std::memcpy(offsets, th.ple_head_offsets, sizeof(offsets));
     std::memcpy(vocabs, th.ple_head_vocab_sizes, sizeof(vocabs));
     fd = OpenDirectReadOrExit(table_path);
-    for (int w = 0; w < kPleThreads; ++w) {
-      io_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, io_buf_sz));
-      cache_tags[w].assign(kCacheSlots, ~0ULL);
-      cache_vals[w].assign(static_cast<size_t>(kCacheSlots) * head_dim, 0);
+
+    // Unified per-head direct-mapped FP16 row cache (zero lock contention across decode & prefill!)
+    cache_slots = 0;
+    cache_mask = 0;
+    if (cache_mb > 0 && n_heads > 0 && head_dim > 0) {
+      size_t bytes_per_slot = static_cast<size_t>(head_dim) * sizeof(uint16_t) + sizeof(uint64_t);
+      size_t budget = (cache_mb * 1024ULL * 1024ULL * 11ULL) / 10ULL;  // allow ~10% rounding headroom
+      uint32_t slots = 1;
+      while ((static_cast<size_t>(slots) << 1) * n_heads * bytes_per_slot <= budget && slots < (1u << 22)) {
+        slots <<= 1;
+      }
+      if (static_cast<size_t>(slots) * n_heads * bytes_per_slot <= budget) {
+        cache_slots = slots;
+        cache_mask = slots - 1;
+      }
+    }
+    head_tags.resize(n_heads);
+    head_vals.resize(n_heads);
+    for (uint32_t h = 0; h < n_heads; ++h) {
+      if (cache_slots > 0) {
+        head_tags[h].assign(cache_slots, ~0ULL);
+        head_vals[h].assign(static_cast<size_t>(cache_slots) * head_dim, 0);
+      }
+    }
+
+    aio_slot_bytes = AlignUp(static_cast<size_t>(row_bytes) + kAlign, kAlign);
+    aio_any_active = false;
+    for (int w = 0; w < kPrefillThreads; ++w) {
+      aio_ready[w] = false;
+      w_misses[w].reserve(2048);
+      w_dsts[w].reserve(4096);
+      w_dedup[w].reserve(4096);
+      w_tmp_f16[w].assign(head_dim, 0);
+#ifdef __linux__
+      aio_ctx[w] = 0;
+      if (::syscall(SYS_io_setup, kAioQd, &aio_ctx[w]) == 0) {
+        aio_ready[w] = true;
+        aio_any_active = true;
+        aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, static_cast<size_t>(kAioQd) * aio_slot_bytes));
+        aio_iocbs[w].resize(kAioQd);
+        aio_ptrs[w].resize(kAioQd);
+        aio_events[w].resize(kAioQd);
+      } else {
+        aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, aio_slot_bytes));
+      }
+#else
+      aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, aio_slot_bytes));
+#endif
     }
   }
 
   void Close() {
     StopWorkers();
+    for (int w = 0; w < kPrefillThreads; ++w) {
+#ifdef __linux__
+      if (aio_ready[w]) {
+        ::syscall(SYS_io_destroy, aio_ctx[w]);
+        aio_ctx[w] = 0;
+        aio_ready[w] = false;
+      }
+#endif
+      if (aio_bufs[w]) {
+        harpq::platform::AlignedFree(aio_bufs[w]);
+        aio_bufs[w] = nullptr;
+      }
+    }
     if (harpq::platform::IsValidDirectFile(fd)) {
       harpq::platform::CloseDirectFile(fd);
       fd = harpq::platform::InvalidDirectFile();
     }
-    for (int w = 0; w < kPleThreads; ++w) {
-      if (io_bufs[w]) {
-        harpq::platform::AlignedFree(io_bufs[w]);
-        io_bufs[w] = nullptr;
-      }
-    }
   }
 
-  // Persistent dual-tier worker pool:
-  //   - Workers 0..7 wait on w_cv_fast (woken for B<16 decode: zero oversubscription on 16-core CPUs!)
-  //   - Workers 8..31 wait on w_cv_prefill (ONLY woken for B>=16 prefill -> 148K IOPS, zero decode jitter!)
-  static constexpr int kDecodeThreads = 8;
+  // Dual-tier persistent worker pool:
+  //   - Worker 0 waits on w_cv_decode (sole thread woken for B < 16 decode: ~3 us wake, 1 AIO submit!)
+  //   - Workers 1..3 wait on w_cv_prefill (ONLY woken for B >= 16 prefill -> 4 x QD=512 parallel AIO!)
   std::mutex w_mu;
-  std::condition_variable w_cv_fast;
+  std::condition_variable w_cv_decode;
   std::condition_variable w_cv_prefill;
   std::condition_variable w_done_cv;
-  std::thread workers[kPleThreads];
+  std::thread workers[kPrefillThreads];
   bool w_started = false;
   bool w_stop = false;
-  uint64_t w_gen_fast = 0;
+  uint64_t w_gen_decode = 0;
   uint64_t w_gen_prefill = 0;
   int w_remaining = 0;
   int w_active = 0;
@@ -354,16 +445,16 @@ struct PleReader {
   void StartWorkers() {
     if (w_started || !harpq::platform::IsValidDirectFile(fd)) return;
     w_started = true;
-    for (int w = 0; w < kPleThreads; ++w) {
-      bool is_fast = (w < kDecodeThreads);
-      workers[w] = std::thread([this, w, is_fast]() {
+    for (int w = 0; w < kPrefillThreads; ++w) {
+      bool is_dec = (w == 0);
+      workers[w] = std::thread([this, w, is_dec]() {
         uint64_t my_gen = 0;
         for (;;) {
           std::unique_lock<std::mutex> lk(w_mu);
-          if (is_fast) {
-            w_cv_fast.wait(lk, [&]() { return w_stop || w_gen_fast > my_gen; });
+          if (is_dec) {
+            w_cv_decode.wait(lk, [&]() { return w_stop || w_gen_decode > my_gen; });
             if (w_stop) break;
-            my_gen = w_gen_fast;
+            my_gen = w_gen_decode;
           } else {
             w_cv_prefill.wait(lk, [&]() { return w_stop || w_gen_prefill > my_gen; });
             if (w_stop) break;
@@ -376,7 +467,12 @@ struct PleReader {
           const std::vector<int>* hist = w_hist;
           uint16_t* dst = w_dst;
           lk.unlock();
-          if (w < active) FetchWorkerHeads(w, active, toks, B, pos0, *hist, dst);
+          if (w < active) {
+            int nh = static_cast<int>(n_heads);
+            int h0 = (w * nh) / active;
+            int h1 = ((w + 1) * nh) / active;
+            FetchHeadsRange(w, h0, h1, toks, B, pos0, *hist, dst);
+          }
           lk.lock();
           if (--w_remaining == 0) w_done_cv.notify_one();
         }
@@ -390,9 +486,9 @@ struct PleReader {
       std::lock_guard<std::mutex> lk(w_mu);
       w_stop = true;
     }
-    w_cv_fast.notify_all();
+    w_cv_decode.notify_all();
     w_cv_prefill.notify_all();
-    for (int w = 0; w < kPleThreads; ++w) {
+    for (int w = 0; w < kPrefillThreads; ++w) {
       if (workers[w].joinable()) workers[w].join();
     }
     w_started = false;
@@ -402,8 +498,8 @@ struct PleReader {
     if (!harpq::platform::IsValidDirectFile(fd)) return;
     if (!w_started) StartWorkers();
     int nh = std::max(1, static_cast<int>(n_heads));
-    bool use_prefill_pool = (B >= 16);
-    int active = use_prefill_pool ? std::min(kPleThreads, nh * 2) : std::min(kDecodeThreads, nh);
+    bool use_prefill_pool = (B >= 16 && nh >= kPrefillThreads);
+    int active = use_prefill_pool ? kPrefillThreads : 1;
     {
       std::lock_guard<std::mutex> lk(w_mu);
       w_tokens = tokens;
@@ -412,11 +508,11 @@ struct PleReader {
       w_active = active;
       w_hist = &hist_tokens;
       w_dst = dst_f16;
-      w_remaining = use_prefill_pool ? kPleThreads : kDecodeThreads;
-      w_gen_fast++;
+      w_remaining = active;
+      w_gen_decode++;
       if (use_prefill_pool) w_gen_prefill++;
     }
-    w_cv_fast.notify_all();
+    w_cv_decode.notify_one();
     if (use_prefill_pool) w_cv_prefill.notify_all();
   }
 
@@ -426,22 +522,59 @@ struct PleReader {
     w_done_cv.wait(lk, [&]() { return w_remaining == 0; });
   }
 
-  void FetchWorkerHeads(int worker_id, int active_threads, const int* tokens, int B, int pos0,
-                        const std::vector<int>& hist_tokens, uint16_t* dst_f16) {
+  void DecodeRowToF16(const uint8_t* rp, uint16_t* dst_h) const {
+    if (ttype == 8) {  // Q8_0: 34B per 32 floats
+      uint32_t nblk = head_dim / 32;
+      for (uint32_t bl = 0; bl < nblk; ++bl) {
+        const uint8_t* bp = rp + bl * 34;
+        uint16_t d_bits;
+        std::memcpy(&d_bits, bp, 2);
+        float d = Fp16BitsToF32(d_bits) * scale;
+        const int8_t* qs = reinterpret_cast<const int8_t*>(bp + 2);
+        for (int j = 0; j < 32; ++j) {
+          dst_h[bl * 32 + j] = F32ToFp16Bits(d * static_cast<float>(qs[j]));
+        }
+      }
+    } else if (ttype == 30) {  // BF16
+      const uint16_t* bf = reinterpret_cast<const uint16_t*>(rp);
+      for (uint32_t j = 0; j < head_dim; ++j) {
+        dst_h[j] = F32ToFp16Bits(Bf16BitsToF32(bf[j]) * scale);
+      }
+    } else if (ttype == 1) {  // F16
+      if (scale == 1.0f) {
+        std::memcpy(dst_h, rp, head_dim * 2);
+      } else {
+        const uint16_t* f16 = reinterpret_cast<const uint16_t*>(rp);
+        for (uint32_t j = 0; j < head_dim; ++j) {
+          dst_h[j] = F32ToFp16Bits(Fp16BitsToF32(f16[j]) * scale);
+        }
+      }
+    } else if (ttype == 0) {  // F32
+      const float* f32 = reinterpret_cast<const float*>(rp);
+      for (uint32_t j = 0; j < head_dim; ++j) {
+        dst_h[j] = F32ToFp16Bits(f32[j] * scale);
+      }
+    } else {
+      std::fprintf(stderr, "Unsupported PLE ttype %u\n", ttype);
+      std::exit(1);
+    }
+  }
+
+  void FetchHeadsRange(int w, int h_begin, int h_end, const int* tokens, int B, int pos0,
+                       const std::vector<int>& hist_tokens, uint16_t* dst_f16) {
     const size_t emb_dim = static_cast<size_t>(n_heads) * head_dim;
-    uint8_t* io_buf = io_bufs[worker_id];
-    auto& tags = cache_tags[worker_id];
-    auto& vals = cache_vals[worker_id];
-    uint64_t local_od_bytes = 0, local_reads = 0, local_hits = 0;
+    auto& misses = w_misses[w];
+    auto& dsts = w_dsts[w];
+    auto& dedup = w_dedup[w];
+    auto& tmp_f16 = w_tmp_f16[w];
+    misses.clear();
+    dsts.clear();
+    dedup.clear();
 
-    bool split_b = (active_threads > static_cast<int>(n_heads));
-    int b_start = split_b ? (worker_id / static_cast<int>(n_heads)) : 0;
-    int b_step = split_b ? 2 : 1;
-    uint32_t head_slot = split_b ? static_cast<uint32_t>(worker_id % static_cast<int>(n_heads))
-                                 : static_cast<uint32_t>(worker_id);
-    uint32_t head_mod = split_b ? n_heads : static_cast<uint32_t>(active_threads);
+    uint64_t local_od_bytes = 0, local_reads = 0, local_hits = 0, local_dedup = 0;
 
-    for (int b = b_start; b < B; b += b_step) {
+    // 1. Resolve all [B, h_begin..h_end) lookups: serve cache hits immediately & deduplicate misses!
+    for (int b = 0; b < B; ++b) {
       int p = pos0 + b;
       uint64_t ctx[8];
       ctx[0] = static_cast<uint64_t>(tokens[b]);
@@ -455,73 +588,134 @@ struct PleReader {
       uint16_t* row_out = dst_f16 + static_cast<size_t>(b) * emb_dim;
       for (uint32_t n = 2; n <= ngram_size; ++n) {
         uint32_t base = (n - 2) * heads_per_ngram;
-        if (split_b && (head_slot < base || head_slot >= base + heads_per_ngram)) continue;
+        uint32_t end_g = base + heads_per_ngram;
+        if (static_cast<int>(end_g) <= h_begin || static_cast<int>(base) >= h_end) continue;
         uint64_t mixed = ctx[0] * mults[0];
         for (uint32_t j = 1; j < n; ++j) mixed ^= ctx[j] * mults[j];
         for (uint32_t g = 0; g < heads_per_ngram; ++g) {
           uint32_t h_i = base + g;
-          if ((h_i % head_mod) != head_slot) continue;
+          if (static_cast<int>(h_i) < h_begin || static_cast<int>(h_i) >= h_end) continue;
           uint64_t ridx = (mixed % static_cast<uint64_t>(vocabs[h_i])) + static_cast<uint64_t>(offsets[h_i]);
           uint16_t* dst_h = row_out + static_cast<size_t>(h_i) * head_dim;
-          uint32_t slot = static_cast<uint32_t>((ridx * 11400714819323198485ULL) >> 52) & kCacheMask;
-          if (tags[slot] == ridx) {
-            std::memcpy(dst_h, vals.data() + static_cast<size_t>(slot) * head_dim, head_dim * sizeof(uint16_t));
-            local_hits++;
-            continue;
+          uint32_t slot = 0;
+          if (cache_slots > 0) {
+            slot = static_cast<uint32_t>((ridx * 11400714819323198485ULL) >> 42) & cache_mask;
+            if (head_tags[h_i][slot] == ridx) {
+              std::memcpy(dst_h, head_vals[h_i].data() + static_cast<size_t>(slot) * head_dim,
+                          head_dim * sizeof(uint16_t));
+              local_hits++;
+              continue;
+            }
           }
-
-          uint64_t byte_off = data_offset + ridx * static_cast<uint64_t>(row_bytes);
-          uint64_t aligned_off = byte_off & ~static_cast<uint64_t>(kAlign - 1);
-          size_t in_off = static_cast<size_t>(byte_off - aligned_off);
-          size_t read_len = AlignUp(in_off + row_bytes, kAlign);
-          harpq::platform::PreadExactOrExit(fd, io_buf, read_len, aligned_off);
-          local_od_bytes += read_len;
-          local_reads++;
-
-          const uint8_t* rp = io_buf + in_off;
-          if (ttype == 8) {  // Q8_0: 34B per 32 floats
-            uint32_t nblk = head_dim / 32;
-            for (uint32_t bl = 0; bl < nblk; ++bl) {
-              const uint8_t* bp = rp + bl * 34;
-              uint16_t d_bits;
-              std::memcpy(&d_bits, bp, 2);
-              float d = Fp16BitsToF32(d_bits) * scale;
-              const int8_t* qs = reinterpret_cast<const int8_t*>(bp + 2);
-              for (int j = 0; j < 32; ++j) {
-                dst_h[bl * 32 + j] = F32ToFp16Bits(d * static_cast<float>(qs[j]));
-              }
-            }
-          } else if (ttype == 30) {  // BF16
-            const uint16_t* bf = reinterpret_cast<const uint16_t*>(rp);
-            for (uint32_t j = 0; j < head_dim; ++j) {
-              dst_h[j] = F32ToFp16Bits(Bf16BitsToF32(bf[j]) * scale);
-            }
-          } else if (ttype == 1) {  // F16
-            if (scale == 1.0f) {
-              std::memcpy(dst_h, rp, head_dim * 2);
-            } else {
-              const uint16_t* f16 = reinterpret_cast<const uint16_t*>(rp);
-              for (uint32_t j = 0; j < head_dim; ++j) {
-                dst_h[j] = F32ToFp16Bits(Fp16BitsToF32(f16[j]) * scale);
-              }
-            }
-          } else if (ttype == 0) {  // F32
-            const float* f32 = reinterpret_cast<const float*>(rp);
-            for (uint32_t j = 0; j < head_dim; ++j) {
-              dst_h[j] = F32ToFp16Bits(f32[j] * scale);
-            }
+          auto it = dedup.find(ridx);
+          if (it != dedup.end()) {
+            int mi = it->second;
+            int node_idx = static_cast<int>(dsts.size());
+            dsts.push_back(DstNode{dst_h, misses[mi].first_dst});
+            misses[mi].first_dst = node_idx;
+            local_dedup++;
           } else {
-            std::fprintf(stderr, "Unsupported PLE ttype %u\n", ttype);
-            std::exit(1);
+            uint64_t byte_off = data_offset + ridx * static_cast<uint64_t>(row_bytes);
+            uint64_t aligned_off = byte_off & ~static_cast<uint64_t>(kAlign - 1);
+            size_t in_off = static_cast<size_t>(byte_off - aligned_off);
+            size_t read_len = AlignUp(in_off + row_bytes, kAlign);
+            int mi = static_cast<int>(misses.size());
+            int node_idx = static_cast<int>(dsts.size());
+            dsts.push_back(DstNode{dst_h, -1});
+            misses.push_back(PendingMiss{ridx, h_i, slot, aligned_off, in_off, read_len, node_idx});
+            dedup.emplace(ridx, mi);
           }
-          tags[slot] = ridx;
-          std::memcpy(vals.data() + static_cast<size_t>(slot) * head_dim, dst_h, head_dim * sizeof(uint16_t));
         }
       }
     }
+
+    auto commit_miss = [&](const PendingMiss& pm, const uint8_t* raw_buf) {
+      DecodeRowToF16(raw_buf + pm.in_off, tmp_f16.data());
+      if (cache_slots > 0) {
+        head_tags[pm.head][pm.cache_slot] = pm.ridx;
+        std::memcpy(head_vals[pm.head].data() + static_cast<size_t>(pm.cache_slot) * head_dim,
+                    tmp_f16.data(), head_dim * sizeof(uint16_t));
+      }
+      for (int di = pm.first_dst; di >= 0; di = dsts[di].next) {
+        std::memcpy(dsts[di].dst_h, tmp_f16.data(), head_dim * sizeof(uint16_t));
+      }
+    };
+
+    // 2. Dispatch unique misses via batched Linux Kernel AIO (QD=512) or cross-platform Pread fallback!
+    const size_t M = misses.size();
+    if (M > 0) {
+#ifdef __linux__
+      if (aio_ready[w]) {
+        auto& iocbs = aio_iocbs[w];
+        auto& ptrs = aio_ptrs[w];
+        auto& evs = aio_events[w];
+        uint8_t* base_buf = aio_bufs[w];
+        for (size_t base = 0; base < M; base += kAioQd) {
+          size_t wave = std::min(static_cast<size_t>(kAioQd), M - base);
+          for (size_t j = 0; j < wave; ++j) {
+            const auto& pm = misses[base + j];
+            struct iocb& cb = iocbs[j];
+            std::memset(&cb, 0, sizeof(cb));
+            cb.aio_fildes = static_cast<uint32_t>(fd);
+            cb.aio_lio_opcode = IOCB_CMD_PREAD;
+            cb.aio_buf = reinterpret_cast<uint64_t>(base_buf + j * aio_slot_bytes);
+            cb.aio_nbytes = pm.read_len;
+            cb.aio_offset = static_cast<int64_t>(pm.aligned_off);
+            cb.aio_data = static_cast<uint64_t>(j);
+            ptrs[j] = &cb;
+            local_od_bytes += pm.read_len;
+          }
+          local_reads += wave;
+          size_t submitted = 0;
+          while (submitted < wave) {
+            long rc = ::syscall(SYS_io_submit, aio_ctx[w], static_cast<long>(wave - submitted), &ptrs[submitted]);
+            if (rc > 0) {
+              submitted += static_cast<size_t>(rc);
+            } else if (rc < 0 && errno == EINTR) {
+              continue;
+            } else {
+              std::fprintf(stderr, "PLE SYS_io_submit failed (rc=%ld errno=%d)\n", rc, errno);
+              std::exit(1);
+            }
+          }
+          size_t done = 0;
+          while (done < wave) {
+            long ne = ::syscall(SYS_io_getevents, aio_ctx[w], 1L, static_cast<long>(wave - done), evs.data(), nullptr);
+            if (ne < 0) {
+              if (errno == EINTR) continue;
+              std::fprintf(stderr, "PLE SYS_io_getevents failed (rc=%ld errno=%d)\n", ne, errno);
+              std::exit(1);
+            }
+            for (long ei = 0; ei < ne; ++ei) {
+              size_t j = static_cast<size_t>(evs[ei].data);
+              const auto& pm = misses[base + j];
+              if (evs[ei].res != static_cast<int64_t>(pm.read_len)) {
+                // Rare short read fallback via pread
+                harpq::platform::PreadExactOrExit(fd, base_buf + j * aio_slot_bytes, pm.read_len, pm.aligned_off);
+              }
+              commit_miss(pm, base_buf + j * aio_slot_bytes);
+            }
+            done += static_cast<size_t>(ne);
+          }
+        }
+      } else
+#endif
+      {
+        uint8_t* io_buf = aio_bufs[w];
+        for (size_t i = 0; i < M; ++i) {
+          const auto& pm = misses[i];
+          harpq::platform::PreadExactOrExit(fd, io_buf, pm.read_len, pm.aligned_off);
+          local_od_bytes += pm.read_len;
+          local_reads++;
+          commit_miss(pm, io_buf);
+        }
+      }
+    }
+
     if (local_od_bytes) odirect_bytes.fetch_add(local_od_bytes, std::memory_order_relaxed);
     if (local_reads) row_reads.fetch_add(local_reads, std::memory_order_relaxed);
     if (local_hits) cache_hits.fetch_add(local_hits, std::memory_order_relaxed);
+    if (local_dedup) dedup_hits.fetch_add(local_dedup, std::memory_order_relaxed);
   }
 };
 
@@ -1081,7 +1275,7 @@ void LaunchFp16Gemm(const __half* W, const __half* X, OutT* Y, int B, int R, int
       Fp16MmaGemmKernel<OutT><<<dim3((B + 63) / 64, (R + 63) / 64), 128, 0, stream>>>(W, X, Y, B, R, C);
     }
   } else if (R <= 512 && B <= 8) {
-    Fp16Gemv8WarpTile4Kernel<OutT><<<dim3(R, (B + 3) / 4), 256, 0, stream>>>(W, X, Y, B, R, C);
+    Fp16Gemv8WarpTile8Kernel<OutT><<<dim3(R, (B + 7) / 8), 256, 0, stream>>>(W, X, Y, B, R, C);
   } else if (B == 1) {
     if (R <= 512) {
       Fp16GemmKernel<OutT, 2><<<dim3((R + 1) / 2, 1), 64, 0, stream>>>(W, X, Y, R, C);
@@ -1156,12 +1350,15 @@ int main(int argc, char** argv) {
   int lm_prefix = 3;
   int mtp_lm_prefix = 0;  // 0 = use lm_prefix
   int mtp_steps = 0;
+  float mtp_tau = 0.65f;
   bool mtp_adaptive = true;
   bool ngram_lookup = false;
-  int ngram_max = 4;
+  int ngram_max = 6;
   int dump_topk = 0;
   size_t vram_expert_mb = 6144;
   size_t vram_s1_mb = 5120;
+  size_t ple_cache_mb = 32;
+  bool use_pruned_lm = true;
   bool serve_stdio = false;
   bool test_tamper = false;
   bool use_cuda_graph = true;
@@ -1180,6 +1377,7 @@ int main(int argc, char** argv) {
     if (a == "--pack-dir") pack_dir = next();
     else if (a == "--mode") mode = next();
     else if (a == "--ple-table") ple_table_override = next();
+    else if (a == "--ple-cache-mb") ple_cache_mb = std::stoull(next());
     else if (a == "--prompt-ids") prompt_csv = next();
     else if (a == "--prompt-file") prompt_file = next();
     else if (a == "--repeat-prompt-to") repeat_prompt_to = std::stoi(next());
@@ -1193,7 +1391,9 @@ int main(int argc, char** argv) {
     else if (a == "--vram-expert-mb") vram_expert_mb = std::stoull(next());
     else if (a == "--vram-s1-mb") vram_s1_mb = std::stoull(next());
     else if (a == "--mtp") mtp_steps = std::stoi(next());
+    else if (a == "--mtp-tau") mtp_tau = std::stof(next());
     else if (a == "--no-mtp-adaptive") mtp_adaptive = false;
+    else if (a == "--no-pruned-lm") use_pruned_lm = false;
     else if (a == "--ngram-lookup") ngram_lookup = true;
     else if (a == "--ngram-max") ngram_max = std::stoi(next());
     else if (a == "--out-json") out_json = next();
@@ -1210,8 +1410,12 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
+  if (mtp_steps < 0) mtp_steps = 0;
+  if (mtp_steps > 8) mtp_steps = 8;
+  if (ngram_max < 1) ngram_max = 1;
+  if (ngram_max > 8) ngram_max = 8;
   if (pack_dir.empty()) {
-    std::fprintf(stderr, "Usage: harpq_run_qwen4 --pack-dir <dir> [--mode prog_p1_hot_p2|resident_p2|resident_p1|paged_p2|paged_p1|paged_prog_p1_p2] [--max-seq 450560] [--mtp 0..3] [--ngram-lookup]\n");
+    std::fprintf(stderr, "Usage: harpq_run_qwen4 --pack-dir <dir> [--mode prog_p1_hot_p2|resident_p2|resident_p1|paged_p2|paged_p1|paged_prog_p1_p2] [--max-seq 450560] [--mtp 0..8] [--mtp-tau 0.65] [--ngram-lookup] [--ple-cache-mb 32]\n");
     return 1;
   }
 
@@ -1351,7 +1555,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "PLE layer blk.%d active but no PLE table found. Pass --ple-table <path>\n", th.ple_layer_id);
       return 1;
     }
-    ple_reader.Init(th, ple_path);
+    ple_reader.Init(th, ple_path, ple_cache_mb);
     size_t ple_buf_bytes = static_cast<size_t>(max_B) * th.ple_n_heads * th.ple_head_dim * sizeof(__half);
     CUDA_CHECK(cudaMallocHost(&h_ple_batch[0], ple_buf_bytes));
     CUDA_CHECK(cudaMallocHost(&h_ple_batch[1], ple_buf_bytes));
@@ -1621,9 +1825,11 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaMalloc(&d_exp_mid, static_cast<size_t>(max_B) * kTopK * EI * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_exp_mid_rot, static_cast<size_t>(max_B) * kTopK * EI * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_all_top8, static_cast<size_t>(L) * kTopK * sizeof(int)));
-  const int max_logits_B = std::max(8, max_spec_verify + 1);
+  const int max_logits_B = std::max(10, max_spec_verify + 1);
   CUDA_CHECK(cudaMalloc(&d_logits, static_cast<size_t>(max_logits_B) * V_pad * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_next_toks, static_cast<size_t>(max_logits_B) * sizeof(int)));
+  float* d_next_conf = nullptr;
+  CUDA_CHECK(cudaMalloc(&d_next_conf, static_cast<size_t>(max_logits_B) * sizeof(float)));
   if (use_mtp) {
     CUDA_CHECK(cudaMalloc(&d_h_nextn, static_cast<size_t>(max_logits_B) * hc_dim * sizeof(float)));
     CUDA_CHECK(cudaMalloc(&d_mtp_h_a, static_cast<size_t>(hc_dim) * sizeof(float)));
@@ -1635,16 +1841,41 @@ int main(int argc, char** argv) {
   int* h_top8_pinned = nullptr;
   int* h_all_top8_pinned = nullptr;
   int* h_next_toks_pinned = nullptr;
+  float* h_next_conf_pinned = nullptr;
   int* h_pos0_pinned = nullptr;
   int* d_pos0 = nullptr;
   CUDA_CHECK(cudaMallocHost(&h_top8_pinned, static_cast<size_t>(max_B) * kTopK * sizeof(int)));
   CUDA_CHECK(cudaMallocHost(&h_all_top8_pinned, static_cast<size_t>(L) * kTopK * sizeof(int)));
   CUDA_CHECK(cudaMallocHost(&h_next_toks_pinned, static_cast<size_t>(max_logits_B) * sizeof(int)));
+  CUDA_CHECK(cudaMallocHost(&h_next_conf_pinned, static_cast<size_t>(max_logits_B) * sizeof(float)));
   CUDA_CHECK(cudaMallocHost(&h_pos0_pinned, sizeof(int)));
   CUDA_CHECK(cudaMalloc(&d_pos0, sizeof(int)));
 
   cudaStream_t stream;
   CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+
+  // Zero-Extra-VRAM Progressive s0+s1 -> s2 Bit-Exact Pruned LM Head (only ~12 MB total scratch, saves 133 MB!)
+  bool pruned_lm_ready = false;
+  int pruned_lm_max_b = std::min(kPrunedLmMaxB, max_logits_B);
+  float2* d_lm_norms = nullptr;
+  float* d_lm_est1 = nullptr;
+  PrunedLmProgScratch* d_lm_prog_scratch = nullptr;
+  {
+    size_t fv_chk = 0, tv_chk = 0;
+    CUDA_CHECK(cudaMemGetInfo(&fv_chk, &tv_chk));
+    size_t need_bytes = static_cast<size_t>(V) * sizeof(float2)
+                      + static_cast<size_t>(pruned_lm_max_b) * V * sizeof(float)
+                      + sizeof(PrunedLmProgScratch) + 32ULL * 1024ULL * 1024ULL;
+    if (use_pruned_lm && H == 2048 && V >= 1024 && fv_chk > need_bytes) {
+      CUDA_CHECK(cudaMalloc(&d_lm_norms, static_cast<size_t>(V) * sizeof(float2)));
+      CUDA_CHECK(cudaMalloc(&d_lm_est1, static_cast<size_t>(pruned_lm_max_b) * V * sizeof(float)));
+      CUDA_CHECK(cudaMalloc(&d_lm_prog_scratch, sizeof(PrunedLmProgScratch)));
+      PrunedLmProgBuildNormsKernel<<<(V + 3) / 4, 128, 0, stream>>>(
+          sec_u16(60), sec_u8(61), sec_u8(62), sec_u8(63), lm_prefix, V, H, d_lm_norms);
+      CUDA_CHECK(cudaStreamSynchronize(stream));
+      pruned_lm_ready = true;
+    }
+  }
 
   // CUDA Graph caches (eliminates ~900 WDDM/driver kernel launches per decode/MTP3 cycle!)
   struct FwdGraphPair {
@@ -1724,6 +1955,18 @@ int main(int argc, char** argv) {
           up_q8, up_sc, d_hc_q8, d_hc_xsc, d_hc_gate, nullptr, nullptr,
           B, hc_dim, lr, lr, 1.0f);
       HcGateMeanKernel<<<dim3(B, (H + 255) / 256), 256, 0, stream>>>(d_xn, d_hc_gate, d_cur, hc, H);
+    } else if ((hc_dim % 512) == 0) {
+      QuantizeF16ToQ8_128Kernel<<<dim3(hc_dim / 128, B), 32, 0, stream>>>(d_xn, d_hc_q8, d_hc_xsc, hc_dim);
+      HcDownInjectSilu8WarpDp4aTile8Kernel<<<dim3(r_di, (B + 7) / 8), 256, 0, stream>>>(
+          di_q8, di_sc, d_hc_q8, d_hc_xsc, d_lo_silu, has_inject ? d_inject : nullptr, B, r_di, hc_dim, lr, inv_hc);
+      if (lr == 256) {
+        QuantizeF16ToQ8_128Kernel<<<dim3(lr / 128, B), 32, 0, stream>>>(d_lo_silu, d_hc_q8, d_hc_xsc, lr);
+        HcUpGateMeanDp4aTile8Kernel<<<dim3((H + 7) / 8, (B + 7) / 8), 128, 0, stream>>>(
+            up_q8, up_sc, d_hc_q8, d_hc_xsc, d_xn, d_cur, B, hc, H);
+      } else {
+        HcUpGateMeanTile8Kernel<<<dim3((H + 3) / 4, (B + 7) / 8), 128, 0, stream>>>(
+            up_q8, up_sc, d_lo_silu, d_xn, d_cur, B, hc, H, lr);
+      }
     } else if (B <= 8) {
       HcDownInjectSilu8WarpTile4Kernel<<<dim3(r_di, (B + 3) / 4), 256, 0, stream>>>(
           di_q8, di_sc, d_xn, d_lo_silu, has_inject ? d_inject : nullptr, B, r_di, hc_dim, lr, inv_hc);
@@ -1933,18 +2176,27 @@ int main(int argc, char** argv) {
       MoeGroupedDownMmaI8Kernel<<<dim3((H + 63) / 64, max_w), 128, 0, stream>>>(
           mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_ffn_out_f32, B, H, EI);
       CastF32ToF16Kernel<<<(B * H + 255) / 256, 256, 0, stream>>>(d_ffn_out_f32, d_block_out, B * H);
-    } else if (B >= 8) {
-      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), B, H, H, true, stream));
+    } else if (B >= 2 && (H % 512 == 0) && (EI % 512 == 0)) {
+      // Grouped expert deduplication + hardware __dp4a for ALL speculative verify batches B = 2..15!
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, B, H, H, true, stream));
       int max_w = std::min(B * kTopK, E + (B * kTopK) / 8 + 1);
       MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(ids_dst, B, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 8);
-      MoeGroupedGateUpSiluTile8F16Kernel<<<dim3((EI + 3) / 4, max_w), 128, 0, stream>>>(
-          mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_rot, d_exp_mid, EI, H);
-      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_exp_mid), d_signs, u16(d_exp_mid_rot),
-                                           static_cast<uint64_t>(B) * kTopK, EI, EI, true, stream));
+      MoeGroupedGateUpSiluTile8Dp4aKernel<<<dim3((EI + 3) / 4, max_w), 128, 0, stream>>>(
+          mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_rot_q8, d_rot_xsc, d_exp_mid, B, EI, H);
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc,
+                                          static_cast<uint64_t>(B) * kTopK, EI, EI, true, stream));
       CUDA_CHECK(cudaMemsetAsync(d_ffn_out_f32, 0, static_cast<size_t>(B) * H * sizeof(float), stream));
-      MoeGroupedDownTile8F32AccumKernel<<<dim3((H + 3) / 4, max_w), 128, 0, stream>>>(
-          mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_rot, d_ffn_out_f32, H, EI);
+      MoeGroupedDownTile8Dp4aKernel<<<dim3((H + 3) / 4, max_w), 128, 0, stream>>>(
+          mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_ffn_out_f32, B, H, EI);
       CastF32ToF16Kernel<<<(B * H + 255) / 256, 256, 0, stream>>>(d_ffn_out_f32, d_block_out, B * H);
+    } else if (B == 1 && (H % 512 == 0) && (EI % 512 == 0)) {
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, 1, H, H, true, stream));
+      MoeBatchTop8GateUpSiluDp4aKernel<<<dim3((EI + 3) / 4, kTopK), 128, 0, stream>>>(
+          mgr.d_table, l * E, ids_dst, d_rot_q8, d_rot_xsc, d_exp_mid, EI, H);
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc,
+                                          static_cast<uint64_t>(kTopK), EI, EI, true, stream));
+      MoeBatchTop8DownDp4aKernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+          mgr.d_table, l * E, ids_dst, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_block_out, H, EI);
     } else {
       CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), B, H, H, true, stream));
       MoeBatchTop8GateUpSiluF16Kernel<<<dim3((EI + 3) / 4, kTopK, B), 128, 0, stream>>>(
@@ -1965,6 +2217,16 @@ int main(int argc, char** argv) {
       Q8_128MmaI8GemmKernel<2><<<dim3((B + 63) / 64, (H + 63) / 64), 128, 0, stream>>>(
           sec_i8(43) + l * sh_d_q8_l, sec_u16(42) + l * sh_d_sc_l,
           d_sh_q8, d_sh_xsc, d_block_out, nullptr, d_sh_sig, B, H, SI, 0, 1.0f);
+    } else if ((H % 512 == 0) && (SI % 512 == 0)) {
+      QuantizeF16ToQ8_128Kernel<<<dim3(H / 128, B), 32, 0, stream>>>(d_cur, d_sh_q8, d_sh_xsc, H);
+      Q8_128FusedGateUpSilu4WarpDp4aTile8Kernel<<<dim3(SI, (B + 7) / 8), 128, 0, stream>>>(
+          sec_i8(39) + l * sh_g_q8_l, sec_u16(38) + l * sh_g_sc_l,
+          sec_i8(41) + l * sh_g_q8_l, sec_u16(40) + l * sh_g_sc_l,
+          d_sh_q8, d_sh_xsc, d_sh_mid, B, SI, H);
+      QuantizeF16ToQ8_128Kernel<<<dim3(SI / 128, B), 32, 0, stream>>>(d_sh_mid, d_sh_q8, d_sh_xsc, SI);
+      Q8_128SharedDownGatedAccumDp4aTile8Kernel<<<dim3((H + 3) / 4, (B + 7) / 8), 128, 0, stream>>>(
+          sec_i8(43) + l * sh_d_q8_l, sec_u16(42) + l * sh_d_sc_l,
+          d_sh_q8, d_sh_xsc, d_sh_sig, d_block_out, B, H, SI);
     } else if (B <= 8) {
       Q8_128FusedGateUpSilu4WarpTile4Kernel<<<dim3(SI, (B + 3) / 4), 128, 0, stream>>>(
           sec_i8(39) + l * sh_g_q8_l, sec_u16(38) + l * sh_g_sc_l,
@@ -2005,7 +2267,30 @@ int main(int argc, char** argv) {
         static_cast<int>(th.ple_conv_kernel), static_cast<int>(th.ple_ngram_size));
   };
 
-  auto emit_tail = [&](int B, int logits_count, bool save_h_nextn) {
+  auto run_pruned_lm_head = [&](int B, bool need_conf) {
+    const uint32_t* lm_s0_u32 = reinterpret_cast<const uint32_t*>(sec_u8(61));
+    const uint32_t* lm_s1_u32 = (lm_prefix >= 2) ? reinterpret_cast<const uint32_t*>(sec_u8(62)) : nullptr;
+    const uint32_t* lm_s2_u32 = (lm_prefix >= 3) ? reinterpret_cast<const uint32_t*>(sec_u8(63)) : nullptr;
+    int base_pref = (lm_prefix >= 2) ? 2 : 1;
+    PrunedLmProgPrepXKernel<<<B, 256, 0, stream>>>(d_rot, d_lm_prog_scratch, H);
+    if (B == 1) {
+      PrunedLmProgP2Kernel<1><<<kPrunedLmCtas, 256, 0, stream>>>(
+          sec_u16(60), lm_s0_u32, lm_s1_u32, base_pref, 1, V, H, d_lm_prog_scratch, d_lm_est1);
+    } else if (B <= 10) {
+      PrunedLmProgP2Kernel<10><<<kPrunedLmCtas, 256, 0, stream>>>(
+          sec_u16(60), lm_s0_u32, lm_s1_u32, base_pref, B, V, H, d_lm_prog_scratch, d_lm_est1);
+    } else {
+      PrunedLmProgP2Kernel<kPrunedLmMaxB><<<kPrunedLmCtas, 256, 0, stream>>>(
+          sec_u16(60), lm_s0_u32, lm_s1_u32, base_pref, B, V, H, d_lm_prog_scratch, d_lm_est1);
+    }
+    PrunedLmProgSeedExactKernel<<<B, 256, 0, stream>>>(
+        d_rot, sec_u16(60), lm_s0_u32, lm_s1_u32, lm_s2_u32, lm_prefix, H, d_lm_prog_scratch);
+    PrunedLmProgFilterFinishKernel<<<dim3(kPrunedLmCtas, B), 256, 0, stream>>>(
+        d_rot, d_lm_est1, d_lm_norms, sec_u16(60), lm_s0_u32, lm_s1_u32, lm_s2_u32, lm_prefix, V, H, d_lm_prog_scratch);
+    PrunedLmProgFinalizeKernel<<<B, 32, 0, stream>>>(d_lm_prog_scratch, d_next_toks, need_conf ? d_next_conf : nullptr);
+  };
+
+  auto emit_tail = [&](int B, int logits_count, bool save_h_nextn, bool need_full_logits = false) {
     if (mgr.IsProg() && B == 1) {
       CUDA_CHECK(cudaMemcpyAsync(h_all_top8_pinned, d_all_top8, L * kTopK * sizeof(int),
                                  cudaMemcpyDeviceToHost, stream));
@@ -2021,9 +2306,13 @@ int main(int argc, char** argv) {
                  sec_u16(34), sec_i8(35), sec_u16(36), sec_i8(37),
                  logits_count, false);
       CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), logits_count, H, H, true, stream));
-      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          cu16(d_rot), nullptr, u16(d_logits), logits_count, lm_view, lm_prefix, stream));
-      ArgmaxBatchF16Kernel<<<logits_count, 256, 0, stream>>>(d_logits, V, d_next_toks);
+      if (pruned_lm_ready && !need_full_logits && logits_count <= pruned_lm_max_b) {
+        run_pruned_lm_head(logits_count, false);
+      } else {
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            cu16(d_rot), nullptr, u16(d_logits), logits_count, lm_view, lm_prefix, stream));
+        ArgmaxBatchF16Kernel<<<logits_count, 256, 0, stream>>>(d_logits, V, d_next_toks);
+      }
       CUDA_CHECK(cudaMemcpyAsync(h_next_toks_pinned, d_next_toks, logits_count * sizeof(int),
                                  cudaMemcpyDeviceToHost, stream));
     }
@@ -2035,7 +2324,8 @@ int main(int argc, char** argv) {
                            bool save_h_nextn, bool record_snaps,
                            int ple_buf_idx = 0, bool ple_already_started = false,
                            const int* next_ple_toks = nullptr, int next_ple_B = 0, int next_ple_pos0 = 0,
-                           const std::vector<int>* ple_hist_src = nullptr) {
+                           const std::vector<int>* ple_hist_src = nullptr,
+                           bool need_full_logits = false) {
     const std::vector<int>& hsrc = ple_hist_src ? *ple_hist_src : hist_tokens;
     int max_nv = (pos0 + B) / 4;
     int sparse_flag = (max_nv > idx_top_pools) ? 1 : 0;
@@ -2055,6 +2345,7 @@ int main(int argc, char** argv) {
                     | (static_cast<uint64_t>(logits_count) << 8)
                     | (static_cast<uint64_t>(save_h_nextn ? 1 : 0) << 16)
                     | (static_cast<uint64_t>(record_snaps ? 1 : 0) << 17)
+                    | (static_cast<uint64_t>(need_full_logits ? 1 : 0) << 18)
                     | (static_cast<uint64_t>(sparse_flag) << 20);
       auto it = fwd_graphs.find(gkey);
       if (it == fwd_graphs.end()) {
@@ -2077,7 +2368,7 @@ int main(int argc, char** argv) {
         }
         if (has_ple) emit_ple_gpu(B, record_snaps);
         for (int l = split_l; l < L; ++l) emit_layer(l, B, sparse_flag, 0, record_snaps, xn_r);
-        emit_tail(B, logits_count, save_h_nextn);
+        emit_tail(B, logits_count, save_h_nextn, need_full_logits);
         cudaGraph_t g1 = nullptr;
         CUDA_CHECK(cudaStreamEndCapture(stream, &g1));
         CUDA_CHECK(cudaGraphInstantiate(&pair.exec_rest, g1, nullptr, nullptr, 0));
@@ -2111,7 +2402,7 @@ int main(int argc, char** argv) {
       return;
     }
 
-    // Non-graphed path (prefill B=128 or paged modes)
+    // Non-graphed path (prefill B=512 or paged modes)
     HcInitFromEmbdKernel<<<dim3(B, hc), 256, 0, stream>>>(d_emb, d_res_hc, hc, H);
     bool xn_ready = false;
     for (int l = 0; l < L; ++l) {
@@ -2133,7 +2424,7 @@ int main(int argc, char** argv) {
       emit_layer(l, B, sparse_flag, max_nv, record_snaps, xn_ready);
     }
     if (has_ple && next_ple_toks == nullptr) ple_reader.WaitAsync();
-    emit_tail(B, logits_count, save_h_nextn);
+    emit_tail(B, logits_count, save_h_nextn, need_full_logits);
     CUDA_CHECK(cudaStreamSynchronize(stream));
     if (mgr.IsProg() && B == 1) {
       mgr.ObserveAndPromoteProg(h_all_top8_pinned, L, stream);
@@ -2152,8 +2443,8 @@ int main(int argc, char** argv) {
         static_cast<size_t>(ple_hist) * hc_dim);
   };
 
-  // Single native blk.40 MTP draft step (CUDA-Graph-accelerated!)
-  auto mtp_step = [&](int tok, int pos, const float* d_h_in, float* d_h_out, bool need_next_tok) -> int {
+  // Single native blk.40 MTP draft step returning (next_token, top8_peak_confidence) (CUDA-Graph-accelerated!)
+  auto mtp_step = [&](int tok, int pos, const float* d_h_in, float* d_h_out, bool need_next_tok) -> std::pair<int, float> {
     auto mf32 = [&](int idx) { return reinterpret_cast<const float*>(d_mtp_secs[idx]); };
     auto mf16 = [&](int idx) { return reinterpret_cast<const __half*>(d_mtp_secs[idx]); };
     auto mu16 = [&](int idx) { return reinterpret_cast<const uint16_t*>(d_mtp_secs[idx]); };
@@ -2178,16 +2469,34 @@ int main(int argc, char** argv) {
       run_hc_mix(d_mtp_res_hc, mf32(4), mu16(25), mi8(26), mu16(27), mi8(28), 1, true, true);
       LaunchFp16Gemm<float>(mf16(13), d_cur, d_router_logits, 1, E, H, stream);
       Qwen4RouterTopKAndShGateKernel<<<1, 256, 0, stream>>>(d_cur, d_router_logits, mf16(14), d_top8_ids, d_top8_w, d_sh_sig, H, E, th.expert_weights_scale);
-      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), 1, H, H, true, stream));
-      MoeBatchTop8GateUpSiluF16Kernel<<<dim3((EI + 3) / 4, kTopK, 1), 128, 0, stream>>>(
-          d_mtp_exp_table, 0, d_top8_ids, d_rot, d_exp_mid, EI, H);
-      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_exp_mid), d_signs, u16(d_exp_mid_rot), kTopK, EI, EI, true, stream));
-      MoeBatchTop8DownF16Kernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
-          d_mtp_exp_table, 0, d_top8_ids, d_top8_w, d_exp_mid_rot, d_block_out, H, EI);
-      Q8_128FusedGateUpSiluKernel<<<dim3((SI + 3) / 4, 1), 128, 0, stream>>>(
-          mi8(30), mu16(29), mi8(32), mu16(31), d_cur, d_sh_mid, SI, H);
-      Q8_128SharedDownGatedAccumKernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
-          mi8(34), mu16(33), d_sh_mid, d_sh_sig, d_block_out, H, SI);
+      if ((H % 512 == 0) && (EI % 512 == 0)) {
+        CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, 1, H, H, true, stream));
+        MoeBatchTop8GateUpSiluDp4aKernel<<<dim3((EI + 3) / 4, kTopK), 128, 0, stream>>>(
+            d_mtp_exp_table, 0, d_top8_ids, d_rot_q8, d_rot_xsc, d_exp_mid, EI, H);
+        CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc, kTopK, EI, EI, true, stream));
+        MoeBatchTop8DownDp4aKernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+            d_mtp_exp_table, 0, d_top8_ids, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_block_out, H, EI);
+      } else {
+        CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), 1, H, H, true, stream));
+        MoeBatchTop8GateUpSiluF16Kernel<<<dim3((EI + 3) / 4, kTopK, 1), 128, 0, stream>>>(
+            d_mtp_exp_table, 0, d_top8_ids, d_rot, d_exp_mid, EI, H);
+        CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_exp_mid), d_signs, u16(d_exp_mid_rot), kTopK, EI, EI, true, stream));
+        MoeBatchTop8DownF16Kernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+            d_mtp_exp_table, 0, d_top8_ids, d_top8_w, d_exp_mid_rot, d_block_out, H, EI);
+      }
+      if ((H % 512 == 0) && (SI % 512 == 0)) {
+        QuantizeF16ToQ8_128Kernel<<<dim3(H / 128, 1), 32, 0, stream>>>(d_cur, d_sh_q8, d_sh_xsc, H);
+        Q8_128FusedGateUpSilu4WarpDp4aTile8Kernel<<<dim3(SI, 1), 128, 0, stream>>>(
+            mi8(30), mu16(29), mi8(32), mu16(31), d_sh_q8, d_sh_xsc, d_sh_mid, 1, SI, H);
+        QuantizeF16ToQ8_128Kernel<<<dim3(SI / 128, 1), 32, 0, stream>>>(d_sh_mid, d_sh_q8, d_sh_xsc, SI);
+        Q8_128SharedDownGatedAccumDp4aTile8Kernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+            mi8(34), mu16(33), d_sh_q8, d_sh_xsc, d_sh_sig, d_block_out, 1, H, SI);
+      } else {
+        Q8_128FusedGateUpSiluKernel<<<dim3((SI + 3) / 4, 1), 128, 0, stream>>>(
+            mi8(30), mu16(29), mi8(32), mu16(31), d_cur, d_sh_mid, SI, H);
+        Q8_128SharedDownGatedAccumKernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+            mi8(34), mu16(33), d_sh_mid, d_sh_sig, d_block_out, H, SI);
+      }
       HcCombineKernel<<<dim3(1, hc), 256, 0, stream>>>(d_mtp_res_hc, d_block_out, d_inject, hc, H);
       if (d_h_out) {
         CUDA_CHECK(cudaMemcpyAsync(d_h_out, d_mtp_res_hc, hc_dim * sizeof(float), cudaMemcpyDeviceToDevice, stream));
@@ -2195,9 +2504,14 @@ int main(int argc, char** argv) {
       if (need_next_tok) {
         run_hc_mix(d_mtp_res_hc, mf32(2), mu16(17), mi8(18), mu16(19), mi8(20), 1, false);
         CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), 1, H, H, true, stream));
-        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(cu16(d_rot), nullptr, u16(d_logits), 1, lm_view, eff_mtp_lm_prefix, stream));
-        ArgmaxBatchF16Kernel<<<1, 256, 0, stream>>>(d_logits, V, d_next_toks);
+        if (pruned_lm_ready && eff_mtp_lm_prefix == lm_prefix) {
+          run_pruned_lm_head(1, true);
+        } else {
+          CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(cu16(d_rot), nullptr, u16(d_logits), 1, lm_view, eff_mtp_lm_prefix, stream));
+          ArgmaxAndConfF16Kernel<<<1, 256, 0, stream>>>(d_logits, V, d_next_toks, d_next_conf);
+        }
         CUDA_CHECK(cudaMemcpyAsync(h_next_toks_pinned, d_next_toks, sizeof(int), cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaMemcpyAsync(h_next_conf_pinned, d_next_conf, sizeof(float), cudaMemcpyDeviceToHost, stream));
       }
     };
 
@@ -2223,7 +2537,7 @@ int main(int argc, char** argv) {
       emit_mtp();
     }
     CUDA_CHECK(cudaStreamSynchronize(stream));
-    return need_next_tok ? h_next_toks_pinned[0] : 0;
+    return need_next_tok ? std::make_pair(h_next_toks_pinned[0], h_next_conf_pinned[0]) : std::make_pair(0, 0.0f);
   };
 
   // Ultra-fast batched MTP KV priming: populates d_mtp_k_cache, d_mtp_v_cache, and d_mtp_idx_pool
@@ -2255,7 +2569,7 @@ int main(int argc, char** argv) {
   float* d_prev_h_tail = nullptr;
   if (use_mtp) CUDA_CHECK(cudaMalloc(&d_prev_h_tail, static_cast<size_t>(hc_dim) * sizeof(float)));
 
-  auto prefill_prompt = [&](const std::vector<int>& prompt, bool need_final_logits) -> int {
+  auto prefill_prompt = [&](const std::vector<int>& prompt, bool need_final_logits, bool need_full_logits = false) -> int {
     hist_tokens.clear();
     reset_states();
     int n = static_cast<int>(prompt.size());
@@ -2269,7 +2583,8 @@ int main(int argc, char** argv) {
       const int* next_toks = last ? nullptr : (prompt.data() + i + nb);
       int next_nb = last ? 0 : std::min(prefill_chunk, n - (i + nb));
       forward_batch(prompt.data() + i, nb, pos, (last && need_final_logits) ? 1 : 0, last && use_mtp, false,
-                    cur_ple_buf, next_ple_started, next_toks, next_nb, pos + nb, &prompt);
+                    cur_ple_buf, next_ple_started, next_toks, next_nb, pos + nb, &prompt,
+                    last && need_full_logits);
       if (use_mtp) {
         // Batched MTP KV prime for (prompt[t+1], h[t]) at MTP position t (~1000x faster than B=1!)
         if (prev_last_pos >= 0) {
@@ -2358,7 +2673,9 @@ int main(int argc, char** argv) {
           emitted++;
           NgramDrafter sng;
           if (ngram_lookup) sng.IndexUpTo(hist_tokens, 2);
-          double s_ema = 0.65;
+          double s_ema_ng = 2.5, s_ema_mtp = 2.5;
+          int s_ng_probe = 0;
+          bool has_ple_tbl_srv = (th.ple_layer_id >= 0 && th.ple_n_heads > 0);
           while (emitted < req_max_tokens && pos < max_seq - 1) {
             if (!use_mtp && !ngram_lookup) {
               forward_batch(&cur_tok, 1, pos, 1, false, false);
@@ -2377,29 +2694,44 @@ int main(int argc, char** argv) {
             int drafts[8];
             int n_draft = 0;
             bool drafted_by_mtp = false;
+            bool ple_prefetched = false;
+            int v_toks[10];
+            v_toks[0] = cur_tok;
             int rem_toks = std::min(req_max_tokens - emitted - 1, max_seq - pos - 2);
             if (ngram_lookup && rem_toks > 0) {
               hist_tokens.push_back(cur_tok);
-              n_draft = sng.Draft(hist_tokens, std::min(ngram_max, rem_toks), drafts);
+              int ng_k = sng.Draft(hist_tokens, std::min(ngram_max, rem_toks), drafts);
               hist_tokens.pop_back();
+              bool take_ng = (!use_mtp && ng_k > 0) ||
+                             (ng_k >= 4) ||
+                             (ng_k >= 2 && (s_ema_ng >= s_ema_mtp * 0.85 || s_ng_probe >= 16));
+              if (take_ng) n_draft = ng_k;
             }
             if (n_draft == 0 && use_mtp && rem_toks > 0) {
-              int want_k = mtp_steps;
-              if (mtp_adaptive && mtp_steps > 1) {
-                if (s_ema < 0.25) want_k = 1;
-                else if (s_ema < 0.50) want_k = std::min(2, mtp_steps);
-              }
-              want_k = std::min(want_k, rem_toks);
+              int want_k = std::min(mtp_steps, rem_toks);
               if (want_k > 0) {
                 int t_in = cur_tok;
                 const float* h_in = d_h_nextn;
                 float* h_out = d_mtp_h_a;
                 for (int k = 0; k < want_k; ++k) {
-                  int dtok = mtp_step(t_in, (pos - 1) + k, h_in, h_out, true);
+                  if (has_ple_tbl_srv) {
+                    ple_reader.StartAsync(&v_toks[k], 1, pos + k, hist_tokens,
+                                          reinterpret_cast<uint16_t*>(h_ple_batch[0] + static_cast<size_t>(k) * H));
+                  }
+                  auto [dtok, conf] = mtp_step(t_in, (pos - 1) + k, h_in, h_out, true);
+                  if (has_ple_tbl_srv) ple_reader.WaitAsync();
                   drafts[n_draft++] = dtok;
+                  v_toks[1 + k] = dtok;
+                  hist_tokens.push_back(v_toks[k]);
                   t_in = dtok;
                   h_in = h_out;
                   h_out = (h_out == d_mtp_h_a) ? d_mtp_h_b : d_mtp_h_a;
+                  if (mtp_adaptive && mtp_tau > 0.0f && k + 1 < want_k && conf < mtp_tau) break;
+                }
+                if (has_ple_tbl_srv) {
+                  ple_reader.StartAsync(&v_toks[n_draft], 1, pos + n_draft, hist_tokens,
+                                        reinterpret_cast<uint16_t*>(h_ple_batch[0] + static_cast<size_t>(n_draft) * H));
+                  ple_prefetched = true;
                 }
                 drafted_by_mtp = true;
               }
@@ -2423,14 +2755,20 @@ int main(int argc, char** argv) {
             if (use_mtp && !drafted_by_mtp) {
               CUDA_CHECK(cudaMemcpyAsync(d_prev_h_tail, d_h_nextn, hc_dim * sizeof(float), cudaMemcpyDeviceToDevice, stream));
             }
-            int v_toks[10];
-            v_toks[0] = cur_tok;
             for (int k = 0; k < n_draft; ++k) v_toks[1 + k] = drafts[k];
             int vB = n_draft + 1;
-            forward_batch(v_toks, vB, pos, vB, use_mtp, true);
+            size_t pre_v_hist = drafted_by_mtp ? (hist_tokens.size() - static_cast<size_t>(n_draft)) : hist_tokens.size();
+            forward_batch(v_toks, vB, pos, vB, use_mtp, true, 0, ple_prefetched);
+            if (drafted_by_mtp) hist_tokens.resize(pre_v_hist);
             int n_acc = 0;
             while (n_acc < n_draft && h_next_toks_pinned[n_acc] == drafts[n_acc]) n_acc++;
-            s_ema = 0.8 * s_ema + 0.2 * (static_cast<double>(n_acc) / static_cast<double>(n_draft));
+            if (drafted_by_mtp) {
+              s_ema_mtp = 0.8 * s_ema_mtp + 0.2 * static_cast<double>(n_acc);
+              s_ng_probe++;
+            } else {
+              s_ema_ng = 0.8 * s_ema_ng + 0.2 * static_cast<double>(n_acc);
+              s_ng_probe = 0;
+            }
             if (n_acc < n_draft) restore_snapshot(n_acc);
             if (use_mtp) {
               if (!drafted_by_mtp) mtp_prime_batch(&v_toks[0], pos - 1, d_prev_h_tail, 1);
@@ -2546,7 +2884,7 @@ int main(int argc, char** argv) {
     double sum_nll = 0.0;
     for (size_t i = 0; i + 1 < ppl_ids.size(); ++i) {
       int t = ppl_ids[i];
-      forward_batch(&t, 1, static_cast<int>(i), 1, false, false);
+      forward_batch(&t, 1, static_cast<int>(i), 1, false, false, 0, false, nullptr, 0, 0, nullptr, /*need_full_logits=*/true);
       hist_tokens.push_back(t);
       TargetNllF16Kernel<<<1, 256, 0, stream>>>(d_logits, V, ppl_ids[i + 1], d_nll);
       float h_nll = 0.0f;
@@ -2571,6 +2909,7 @@ int main(int argc, char** argv) {
     std::vector<ProfCase> cases;
     cases.push_back({1, 64});
     cases.push_back({4, 64});
+    cases.push_back({7, 64});
     if (max_B >= 256) cases.push_back({256, 64});
     else if (max_B >= 128) cases.push_back({128, 64});
     if (max_seq >= 132000) {
@@ -2598,6 +2937,15 @@ int main(int argc, char** argv) {
       set_device_pos0(testPos);
       HcInitFromEmbdKernel<<<dim3(testB, hc), 256, 0, stream>>>(d_emb, d_res_hc, hc, H);
       CUDA_CHECK(cudaStreamSynchronize(stream));
+      // 1-pass warmup on first case so GPU clocks boost out of P8 idle before timing!
+      if (&pc == &cases[0]) {
+        bool wx = false;
+        for (int wl = 0; wl < L; ++wl) emit_layer(wl, testB, sparse_flag, max_nv, false, wx);
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+        reset_states();
+        HcInitFromEmbdKernel<<<dim3(testB, hc), 256, 0, stream>>>(d_emb, d_res_hc, hc, H);
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+      }
 
       struct Span { int cat; int e0; int e1; };
       // Categories: 0:HC, 1:GDN_p, 2:GDN_r, 3:QSA_p, 4:QSA_idx_sc, 5:QSA_top512, 6:QSA_attn, 7:Rtr, 8:MoE_gu, 9:MoE_dn, 10:Sh, 11:LM
@@ -2752,6 +3100,14 @@ int main(int argc, char** argv) {
             int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 16 + 1);
             MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(d_top8_ids, testB, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 16);
             MoeGroupedGateUpSiluMmaI8Kernel<<<dim3((EI + 31) / 32, max_w), 128, 0, stream>>>(mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_rot_q8, d_rot_xsc, d_exp_mid, testB, EI, H);
+          } else if (testB >= 2 && (H % 512 == 0) && (EI % 512 == 0)) {
+            CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, testB, H, H, true, stream));
+            int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 8 + 1);
+            MoeBuildGroupedWorkKernel<<<1, 256, 0, stream>>>(d_top8_ids, testB, E, d_moe_sorted_bk, d_moe_work, d_moe_n_work, 8);
+            MoeGroupedGateUpSiluTile8Dp4aKernel<<<dim3((EI + 3) / 4, max_w), 128, 0, stream>>>(mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_rot_q8, d_rot_xsc, d_exp_mid, testB, EI, H);
+          } else if (testB == 1 && (H % 512 == 0) && (EI % 512 == 0)) {
+            CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, 1, H, H, true, stream));
+            MoeBatchTop8GateUpSiluDp4aKernel<<<dim3((EI + 3) / 4, kTopK), 128, 0, stream>>>(mgr.d_table, l * E, d_top8_ids, d_rot_q8, d_rot_xsc, d_exp_mid, EI, H);
           } else {
             CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), testB, H, H, true, stream));
             MoeBatchTop8GateUpSiluF16Kernel<<<dim3((EI + 3) / 4, kTopK, testB), 128, 0, stream>>>(mgr.d_table, l * E, d_top8_ids, d_rot, d_exp_mid, EI, H);
@@ -2764,6 +3120,15 @@ int main(int argc, char** argv) {
             CUDA_CHECK(cudaMemsetAsync(d_ffn_out_f32, 0, static_cast<size_t>(testB) * H * sizeof(float), stream));
             MoeGroupedDownMmaI8Kernel<<<dim3((H + 63) / 64, max_w), 128, 0, stream>>>(mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_ffn_out_f32, testB, H, EI);
             CastF32ToF16Kernel<<<(testB * H + 255) / 256, 256, 0, stream>>>(d_ffn_out_f32, d_block_out, testB * H);
+          } else if (testB >= 2 && (H % 512 == 0) && (EI % 512 == 0)) {
+            CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc, static_cast<uint64_t>(testB) * kTopK, EI, EI, true, stream));
+            int max_w = std::min(testB * kTopK, E + (testB * kTopK) / 8 + 1);
+            CUDA_CHECK(cudaMemsetAsync(d_ffn_out_f32, 0, static_cast<size_t>(testB) * H * sizeof(float), stream));
+            MoeGroupedDownTile8Dp4aKernel<<<dim3((H + 3) / 4, max_w), 128, 0, stream>>>(mgr.d_table, l * E, d_moe_work, d_moe_n_work, d_moe_sorted_bk, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_ffn_out_f32, testB, H, EI);
+            CastF32ToF16Kernel<<<(testB * H + 255) / 256, 256, 0, stream>>>(d_ffn_out_f32, d_block_out, testB * H);
+          } else if (testB == 1 && (H % 512 == 0) && (EI % 512 == 0)) {
+            CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_exp_mid), d_signs, d_exp_mid_q8, d_exp_mid_xsc, static_cast<uint64_t>(kTopK), EI, EI, true, stream));
+            MoeBatchTop8DownDp4aKernel<<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(mgr.d_table, l * E, d_top8_ids, d_top8_w, d_exp_mid_q8, d_exp_mid_xsc, d_block_out, H, EI);
           } else {
             CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_exp_mid), d_signs, u16(d_exp_mid_rot), static_cast<uint64_t>(testB) * kTopK, EI, EI, true, stream));
             MoeBatchTop8DownF16Kernel<<<dim3((H + 3) / 4, testB), 128, 0, stream>>>(mgr.d_table, l * E, d_top8_ids, d_top8_w, d_exp_mid_rot, d_block_out, H, EI);
@@ -2775,6 +3140,11 @@ int main(int argc, char** argv) {
             Q8_128FusedGateUpSiluMmaI8Kernel<<<dim3((testB + 63) / 64, (SI + 31) / 32), 128, 0, stream>>>(sec_i8(39) + l * sh_g_q8_l, sec_u16(38) + l * sh_g_sc_l, sec_i8(41) + l * sh_g_q8_l, sec_u16(40) + l * sh_g_sc_l, d_sh_q8, d_sh_xsc, d_sh_mid, testB, SI, H);
             QuantizeF16ToQ8_128Kernel<<<dim3(SI / 128, testB), 32, 0, stream>>>(d_sh_mid, d_sh_q8, d_sh_xsc, SI);
             Q8_128MmaI8GemmKernel<2><<<dim3((testB + 63) / 64, (H + 63) / 64), 128, 0, stream>>>(sec_i8(43) + l * sh_d_q8_l, sec_u16(42) + l * sh_d_sc_l, d_sh_q8, d_sh_xsc, d_block_out, nullptr, d_sh_sig, testB, H, SI, 0, 1.0f);
+          } else if ((H % 512 == 0) && (SI % 512 == 0)) {
+            QuantizeF16ToQ8_128Kernel<<<dim3(H / 128, testB), 32, 0, stream>>>(d_cur, d_sh_q8, d_sh_xsc, H);
+            Q8_128FusedGateUpSilu4WarpDp4aTile8Kernel<<<dim3(SI, (testB + 7) / 8), 128, 0, stream>>>(sec_i8(39) + l * sh_g_q8_l, sec_u16(38) + l * sh_g_sc_l, sec_i8(41) + l * sh_g_q8_l, sec_u16(40) + l * sh_g_sc_l, d_sh_q8, d_sh_xsc, d_sh_mid, testB, SI, H);
+            QuantizeF16ToQ8_128Kernel<<<dim3(SI / 128, testB), 32, 0, stream>>>(d_sh_mid, d_sh_q8, d_sh_xsc, SI);
+            Q8_128SharedDownGatedAccumDp4aTile8Kernel<<<dim3((H + 3) / 4, (testB + 7) / 8), 128, 0, stream>>>(sec_i8(43) + l * sh_d_q8_l, sec_u16(42) + l * sh_d_sc_l, d_sh_q8, d_sh_xsc, d_sh_sig, d_block_out, testB, H, SI);
           } else {
             Q8_128FusedGateUpSilu4WarpTile4Kernel<<<dim3(SI, (testB + 3) / 4), 128, 0, stream>>>(sec_i8(39) + l * sh_g_q8_l, sec_u16(38) + l * sh_g_sc_l, sec_i8(41) + l * sh_g_q8_l, sec_u16(40) + l * sh_g_sc_l, d_cur, d_sh_mid, testB, SI, H);
             Q8_128SharedDownGatedAccumTile4I4Kernel<<<dim3((H + 3) / 4, (testB + 3) / 4), 128, 0, stream>>>(sec_i8(43) + l * sh_d_q8_l, sec_u16(42) + l * sh_d_sc_l, d_sh_mid, d_sh_sig, d_block_out, testB, H, SI);
@@ -2795,8 +3165,12 @@ int main(int argc, char** argv) {
       rec(11, [&]() {
         run_hc_mix(d_res_hc + static_cast<size_t>(testB - lc) * hc_dim, sec_f32(4), sec_u16(34), sec_i8(35), sec_u16(36), sec_i8(37), lc, false);
         CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_cur), d_signs, u16(d_rot), lc, H, H, true, stream));
-        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(cu16(d_rot), nullptr, u16(d_logits), lc, lm_view, lm_prefix, stream));
-        ArgmaxBatchF16Kernel<<<lc, 256, 0, stream>>>(d_logits, V, d_next_toks);
+        if (pruned_lm_ready && lc <= pruned_lm_max_b) {
+          run_pruned_lm_head(lc, false);
+        } else {
+          CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(cu16(d_rot), nullptr, u16(d_logits), lc, lm_view, lm_prefix, stream));
+          ArgmaxBatchF16Kernel<<<lc, 256, 0, stream>>>(d_logits, V, d_next_toks);
+        }
       });
       CUDA_CHECK(cudaStreamSynchronize(stream));
       double cat_ms[12]{};
@@ -2817,8 +3191,9 @@ int main(int argc, char** argv) {
   }
 
   // Prefill timing
+  const bool need_prefill_full_logits = (!dump_logits_path.empty() || dump_topk > 0);
   auto t_pref0 = std::chrono::steady_clock::now();
-  int cur_tok = prefill_prompt(prompt_ids, true);
+  int cur_tok = prefill_prompt(prompt_ids, true, need_prefill_full_logits);
   auto t_pref1 = std::chrono::steady_clock::now();
   double ttft_ms = std::chrono::duration<double, std::milli>(t_pref1 - t_pref0).count();
   double prefill_tok_s = (prompt_ids.size() * 1000.0) / std::max(ttft_ms, 1e-6);
@@ -2870,11 +3245,13 @@ int main(int argc, char** argv) {
   prof_emb_ms = prof_ple_wait_ms = prof_gpu_ms = 0.0;
   prof_calls = 0;
 
-  // Timed steady-state decode (supports plain, native adaptive MTP3, and prompt/gen n-gram lookup!)
+  // Timed steady-state decode (supports plain, confidence-gated MTP6, and adaptive suffix/MTP hybrid!)
   uint64_t spec_proposed = 0;
   uint64_t spec_accepted = 0;
   uint64_t spec_verify_calls = 0;
-  double ema_acc = 0.65;
+  double ema_ng_acc = 2.5;
+  double ema_mtp_acc = 2.5;
+  int rounds_since_ng_probe = 0;
 
   auto t_dec0 = std::chrono::steady_clock::now();
   int produced = 0;
@@ -2896,32 +3273,30 @@ int main(int argc, char** argv) {
     int v_toks[10];
     v_toks[0] = cur_tok;
     bool has_ple_tbl = (th.ple_layer_id >= 0 && th.ple_n_heads > 0);
-    // 1. Try zero-cost prompt/gen n-gram lookup first if enabled
+    // 1. Adaptive suffix n-gram lookup vs confidence-gated MTP6 arbitration
     if (ngram_lookup) {
       hist_tokens.push_back(cur_tok);
-      n_draft = ng.Draft(hist_tokens, std::min(ngram_max, max_seq - pos - 2), drafts);
+      int ng_k = ng.Draft(hist_tokens, std::min(ngram_max, max_seq - pos - 2), drafts);
       hist_tokens.pop_back();
+      bool take_ng = (!use_mtp && ng_k > 0) ||
+                     (ng_k >= 4) ||
+                     (ng_k >= 2 && (ema_ng_acc >= ema_mtp_acc * 0.85 || rounds_since_ng_probe >= 16));
+      if (take_ng) n_draft = ng_k;
     }
-    // 2. Otherwise use native blk.40 MTP (adaptive 1..mtp_steps) WITH OVERLAPPED PLE PREFETCH!
-    // While mtp_step k=0,1,2 executes on GPU, 8 CPU threads prefetch PLE rows for v_toks[0..k] into h_ple_batch[0]!
+    // 2. Confidence-gated native blk.40 MTP (1..mtp_steps, gated by tau) WITH OVERLAPPED AIO PLE PREFETCH!
     if (n_draft == 0 && use_mtp) {
-      int want_k = mtp_steps;
-      if (mtp_adaptive && mtp_steps > 1) {
-        if (ema_acc < 0.25) want_k = 1;
-        else if (ema_acc < 0.50) want_k = std::min(2, mtp_steps);
-      }
-      want_k = std::min(want_k, max_seq - pos - 2);
+      int want_k = std::min(mtp_steps, max_seq - pos - 2);
       if (want_k > 0) {
         int t_in = cur_tok;
         const float* h_in = d_h_nextn;
         float* h_out = d_mtp_h_a;
         for (int k = 0; k < want_k; ++k) {
-          // Prefetch PLE row for v_toks[k] while GPU runs mtp_step k!
+          // Prefetch PLE row for v_toks[k] via 1-syscall native AIO while GPU runs mtp_step k!
           if (has_ple_tbl) {
             ple_reader.StartAsync(&v_toks[k], 1, pos + k, hist_tokens,
                                   reinterpret_cast<uint16_t*>(h_ple_batch[0] + static_cast<size_t>(k) * H));
           }
-          int dtok = mtp_step(t_in, (pos - 1) + k, h_in, h_out, true);
+          auto [dtok, conf] = mtp_step(t_in, (pos - 1) + k, h_in, h_out, true);
           if (has_ple_tbl) ple_reader.WaitAsync();
           drafts[n_draft++] = dtok;
           v_toks[1 + k] = dtok;
@@ -2929,12 +3304,12 @@ int main(int argc, char** argv) {
           t_in = dtok;
           h_in = h_out;
           h_out = (h_out == d_mtp_h_a) ? d_mtp_h_b : d_mtp_h_a;
+          if (mtp_adaptive && mtp_tau > 0.0f && k + 1 < want_k && conf < mtp_tau) break;
         }
-        // Start async PLE prefetch for the FINAL draft token v_toks[want_k] right before forward_batch!
-        // Keep hist_tokens extended until after forward_batch finishes ple_reader.WaitAsync()!
+        // Start async PLE prefetch for the FINAL draft token v_toks[n_draft] right before forward_batch!
         if (has_ple_tbl) {
-          ple_reader.StartAsync(&v_toks[want_k], 1, pos + want_k, hist_tokens,
-                                reinterpret_cast<uint16_t*>(h_ple_batch[0] + static_cast<size_t>(want_k) * H));
+          ple_reader.StartAsync(&v_toks[n_draft], 1, pos + n_draft, hist_tokens,
+                                reinterpret_cast<uint16_t*>(h_ple_batch[0] + static_cast<size_t>(n_draft) * H));
           ple_prefetched = true;
         }
         drafted_by_mtp = true;
@@ -2974,8 +3349,13 @@ int main(int argc, char** argv) {
       n_acc++;
     }
     spec_accepted += static_cast<uint64_t>(n_acc);
-    double step_acc = static_cast<double>(n_acc) / static_cast<double>(n_draft);
-    ema_acc = 0.8 * ema_acc + 0.2 * step_acc;
+    if (drafted_by_mtp) {
+      ema_mtp_acc = 0.8 * ema_mtp_acc + 0.2 * static_cast<double>(n_acc);
+      rounds_since_ng_probe++;
+    } else {
+      ema_ng_acc = 0.8 * ema_ng_acc + 0.2 * static_cast<double>(n_acc);
+      rounds_since_ng_probe = 0;
+    }
 
     // Roll back GDN & PLE conv states to snapshot index `n_acc` (if any draft rejected!)
     if (n_acc < n_draft) {
@@ -3025,18 +3405,21 @@ int main(int argc, char** argv) {
   double acc_pct = (spec_proposed > 0) ? (100.0 * spec_accepted / spec_proposed) : 0.0;
 
   std::printf(
-      "[harpq_run_qwen4 %-14s ctx=%zu/%d mtp=%d ng=%d] prefill=%7.1f tok/s | decode=%6.2f tok/s | "
-      "VRAM=%.2f GB | HostRSS=%.3f GB (comb=%.2f GB) | spec_acc=%.1f%% (%llu/%llu) | PLE_OD=%.1f MB | boot=%.2fs\n",
+      "[harpq_run_qwen4 %-14s ctx=%zu/%d mtp=%d ng=%d plm=%d aio=%d] prefill=%7.1f tok/s | decode=%6.2f tok/s | "
+      "VRAM=%.2f GB | HostRSS=%.3f GB (comb=%.2f GB) | spec_acc=%.1f%% (%llu/%llu, %.2f t/r) | PLE_OD=%.1f MB | boot=%.2fs\n",
       mode.c_str(), prompt_ids.size(), max_seq, use_mtp ? mtp_steps : 0, ngram_lookup ? 1 : 0,
+      pruned_lm_ready ? 1 : 0, ple_reader.aio_any_active ? 1 : 0,
       prefill_tok_s, steady_tok_s, vram_used_gb, peak_rss_gb, vram_used_gb + peak_rss_gb,
       acc_pct, static_cast<unsigned long long>(spec_accepted), static_cast<unsigned long long>(spec_proposed),
+      spec_verify_calls ? (static_cast<double>(spec_accepted + spec_verify_calls) / static_cast<double>(spec_verify_calls)) : 1.0,
       static_cast<double>(ple_reader.odirect_bytes.load()) / 1e6, boot_ms / 1000.0);
   if (profile_decode && prof_calls > 0) {
-    std::printf("  [Profile %llu calls] emb_ms=%.3f | ple_wait_ms=%.3f | gpu_graph_ms=%.3f | ple_hits=%llu/%llu\n",
+    std::printf("  [Profile %llu calls] emb_ms=%.3f | ple_wait_ms=%.3f | gpu_graph_ms=%.3f | ple_hits=%llu/%llu | ple_dedup=%llu\n",
                 static_cast<unsigned long long>(prof_calls),
                 prof_emb_ms / prof_calls, prof_ple_wait_ms / prof_calls, prof_gpu_ms / prof_calls,
                 static_cast<unsigned long long>(ple_reader.cache_hits.load()),
-                static_cast<unsigned long long>(ple_reader.cache_hits.load() + ple_reader.row_reads.load()));
+                static_cast<unsigned long long>(ple_reader.cache_hits.load() + ple_reader.row_reads.load()),
+                static_cast<unsigned long long>(ple_reader.dedup_hits.load()));
   }
 
   if (!out_json.empty()) {
@@ -3066,6 +3449,10 @@ int main(int argc, char** argv) {
     jf << "  \"ple_odirect_mb\": " << (static_cast<double>(ple_reader.odirect_bytes.load()) / 1e6) << ",\n";
     jf << "  \"boot_crc32c_verified\": " << boot_crc_total << ",\n";
     jf << "  \"mtp_steps\": " << (use_mtp ? mtp_steps : 0) << ",\n";
+    jf << "  \"mtp_tau\": " << mtp_tau << ",\n";
+    jf << "  \"pruned_lm\": " << (pruned_lm_ready ? "true" : "false") << ",\n";
+    jf << "  \"ple_aio\": " << (ple_reader.aio_any_active ? "true" : "false") << ",\n";
+    jf << "  \"ple_dedup_hits\": " << ple_reader.dedup_hits.load() << ",\n";
     jf << "  \"ngram_lookup\": " << (ngram_lookup ? "true" : "false") << ",\n";
     jf << "  \"spec_proposed\": " << spec_proposed << ",\n";
     jf << "  \"spec_accepted\": " << spec_accepted << ",\n";
@@ -3092,6 +3479,11 @@ int main(int argc, char** argv) {
   cudaFreeHost(h_top8_pinned);
   cudaFreeHost(h_all_top8_pinned);
   cudaFreeHost(h_next_toks_pinned);
+  cudaFreeHost(h_next_conf_pinned);
+  cudaFree(d_next_conf);
+  if (d_lm_norms) cudaFree(d_lm_norms);
+  if (d_lm_est1) cudaFree(d_lm_est1);
+  if (d_lm_prog_scratch) cudaFree(d_lm_prog_scratch);
   cudaFree(d_signs);
   for (void* p : d_secs) if (p) cudaFree(p);
   for (void* p : d_mtp_secs) if (p) cudaFree(p);
