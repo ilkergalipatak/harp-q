@@ -154,19 +154,27 @@ curl -N http://127.0.0.1:11434/api/chat \
 
 ## 6. Model-Specific Recipes
 
-### `Qwen4-35B-A3B` (`35B` Hybrid GDN+QSA + `20B` PLE N-gram Table, up to `450K+` Context)
+### `Qwen4-35B-A3B` (`35B` Hybrid GDN+QSA + `20B` PLE N-gram Table, up to `1M` Native Context)
 
 ```bash
-# Pack from split GGUF (references 21.76 GB ngram-Q8_0 shard via O_DIRECT with zero VRAM/RAM mirror):
+# Pack from split GGUF (references 21.76 GB ngram-Q8_0 shard via Linux AIO O_DIRECT with zero VRAM/RAM mirror):
 harpq pack /path/to/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf -o ./qwen4-35b.hqqw4
 
-# Serve on 24 GB GPU with adaptive blk.40 MTP3 + n-gram lookup (Ollama + vLLM/OpenAI unified):
-harpq serve ./qwen4-35b.hqqw4 --vram 24G --max-seq 131072 --mtp 3 --ngram-lookup \
+# Serve on 24 GB GPU with confidence-gated blk.40 MTP6 + n-gram lookup (Ollama + vLLM/OpenAI unified):
+harpq serve ./qwen4-35b.hqqw4 --vram 24G --max-seq 131072 --mtp 6 --mtp-tau 0.65 --ngram-lookup \
   --trunk-prefix 2 --api-preset ollama --served-model-name qwen4-35b-a3b
 
-# 450K context (450,560 tokens, Q8_0 KV) inside 24 GB VRAM + 0.33 GB Host RAM (zero stalls):
-harpq serve ./qwen4-35b.hqqw4 --vram 24G --mode prog_p1_hot_p2 --max-seq 450560 \
-  --mtp 3 --ngram-lookup --trunk-prefix 2 --api-preset vllm --served-model-name qwen4-35b-a3b
+# Native Apache-2.0 DFlash2 parallel block-diffusion drafter (e.g. RadixArk/Qwen4-35B-A3B-Dflash2):
+harpq serve ./qwen4-35b.hqqw4 --vram 24G --max-seq 131072 --dflash2-dir /path/to/dflash2_qwen4 \
+  --trunk-prefix 2 --api-preset vllm --served-model-name qwen4-35b-a3b
+
+# 1M native context (1,048,576 tokens, RHT-32 2.5 bpw KV + CUDA VMM --kv-grow) inside <20-21.4 GB VRAM + 0.30 GB Host RAM:
+harpq serve ./qwen4-35b.hqqw4 --vram 24G --mode prog_p1_hot_p2 --max-seq 1048576 \
+  --kv-quant rht2 --kv-grow --dflash2-dir /path/to/dflash2_qwen4 --trunk-prefix 2 --api-preset vllm
+
+# 512K context with k4v2 (3.5 bpw, 7,339 tok/s prefill, 100% NIAH recall) or rht2 (2.5 bpw):
+harpq serve ./qwen4-35b.hqqw4 --vram 24G --mode resident_p2 --max-seq 524288 \
+  --kv-quant k4v2 --kv-grow --mtp 6 --trunk-prefix 2 --api-preset vllm
 
 # Small-PC 8 GB GPU mode (~8.1 GB VRAM + 0.30 GB Host RAM, 1.2s boot, ~23 tok/s):
 harpq serve ./qwen4-35b.hqqw4 --vram 8G --mode paged_p2 --max-seq 4096 --trunk-prefix 2

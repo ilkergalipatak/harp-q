@@ -48,7 +48,7 @@ with HarpqModel(
     print(f"avg_tokens_per_pass={res.avg_tokens_per_pass:.2f} | {res.steady_tok_s:.2f} tok/s")
 ```
 
-### Qwen4-35B-A3B (`HQQW4001`, Adaptive `MTP3` + N-gram Lookup, up to `450K` Context)
+### Qwen4-35B-A3B (`HQQW4001`, Up to `1M` Native Context, `rht2`/`k4v2` VMM KV, `MTP6` & `DFlash2`)
 
 ```python
 from harpq import HarpqModel
@@ -56,11 +56,16 @@ from harpq import HarpqModel
 with HarpqModel(
     "./qwen4-35b.hqqw4",
     vram="24G",
-    mode="prog_p1_hot_p2",   # or "resident_p2", "resident_p1" (12G), "paged_p2" (8G)
-    max_seq=450560,          # Q8_0 KV + kpool=4 Top-512 sparse indexer
-    mtp=3,                   # native blk.40 adaptive MTP3
-    ngram_lookup=True,       # zero-cost prompt/gen n-gram lookup
-    trunk_prefix=2,          # 4.125 bpw RHT-128 attention/lm_head
+    mode="prog_p1_hot_p2",         # or "resident_p2", "resident_p1" (12G), "paged_p2" (8G)
+    max_seq=1048576,               # up to 1M native context via CUDA VMM elastic KV slabs!
+    kv_quant="rht2",               # q8_0 | k8v4 | q4_0 | k4v2 | rht2 (2.5 bpw Hadamard-2b)
+    kv_grow=True,                  # allocate 2 MiB VMM physical slabs on demand
+    ple_cache_mb=32,               # hot PLE head-row cache (0 OS page cache via Linux AIO O_DIRECT)
+    mtp=6,                         # confidence-gated native blk.40 MTP6 (0..8)
+    mtp_tau=0.65,                  # confidence gate threshold
+    dflash2_dir=None,              # or "/path/to/dflash2_qwen4" (Apache-2.0 DFlash2 drafter)
+    ngram_lookup=True,             # adaptive prompt/gen n-gram lookup
+    trunk_prefix=2,                # 4.125 bpw RHT-128 attention/lm_head
 ) as model:
     res = model.chat("Implement a thread-safe LRU cache in Python.", max_tokens=256)
     print(res.text)

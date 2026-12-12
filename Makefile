@@ -60,7 +60,7 @@ $(BUILD_DIR)/lib/libharpq_sym_gemv.so: $(BUILD_DIR)/obj/symmetric_progressive.o 
 
 $(BUILD_DIR)/bin/%: native/engines/%.cu $(BUILD_DIR)/obj/symmetric_progressive.o $(BUILD_DIR)/obj/symmetric_progressive_gemv.o
 	@mkdir -p $(BUILD_DIR)/bin
-	$(NVCC) $(NVCC_BASE_FLAGS) --cudart static -Xcompiler "$(NVCC_HOST_FLAGS)" $^ -o $@ -lpthread
+	$(NVCC) $(NVCC_BASE_FLAGS) --cudart static -Xcompiler "$(NVCC_HOST_FLAGS)" $^ -o $@ -lpthread -ldl
 
 $(BUILD_DIR)/bin/harpq_symmetric_progressive_cuda_test: native/tests/symmetric_progressive_cuda_test.cu $(BUILD_DIR)/obj/symmetric_progressive.o $(BUILD_DIR)/obj/symmetric_progressive_gemv.o
 	@mkdir -p $(BUILD_DIR)/bin

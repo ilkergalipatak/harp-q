@@ -358,6 +358,32 @@ class Qwen4SmallPcTests(unittest.TestCase):
             self.assertIn("--ngram-lookup", plan_450k.engine_args)
             self.assertIn("--trunk-prefix", plan_450k.engine_args)
 
+            # 4b. 1M native context planning with rht2 + CUDA VMM (--kv-grow) + DFlash2 + PLE cache
+            plan_1m = plan_execution(
+                pack_dir,
+                vram_budget="24G",
+                max_seq=1048576,
+                mode="auto",
+                kv_quant="rht2",
+                kv_grow=True,
+                ple_cache_mb=64,
+                mtp_tau=0.65,
+                dflash2_dir="/tmp/dflash2_qwen4",
+                ngram_lookup=True,
+                host=host,
+                require_binary=False,
+            )
+            self.assertEqual(plan_1m.max_seq, 1048576)
+            self.assertIn("--kv-quant", plan_1m.engine_args)
+            self.assertIn("rht2", plan_1m.engine_args)
+            self.assertIn("--kv-grow", plan_1m.engine_args)
+            self.assertIn("--ple-cache-mb", plan_1m.engine_args)
+            self.assertIn("64", plan_1m.engine_args)
+            self.assertIn("--dflash2-dir", plan_1m.engine_args)
+            self.assertIn("/tmp/dflash2_qwen4", plan_1m.engine_args)
+            self.assertNotIn("--mtp", plan_1m.engine_args)
+            self.assertLess(plan_1m.estimated_kv_gb, plan_450k.estimated_kv_gb)
+
             # 5. Tamper resilience: flipping 1 bit in experts_s1.bin MUST fail CRC32C check
             s1_path = pack_dir / "experts_s1.bin"
             raw = bytearray(s1_path.read_bytes())

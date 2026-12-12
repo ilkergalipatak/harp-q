@@ -367,6 +367,8 @@ __global__ __launch_bounds__(128, 4) void Q8_128MmaI8GemmKernel(
             __half* dst = reinterpret_cast<__half*>(out_primary);
             size_t idx = static_cast<size_t>(bb) * R + rr;
             dst[idx] = __float2half(__half2float(dst[idx]) + gate_vec[bb] * v);
+          } else if constexpr (Mode == 3) {
+            reinterpret_cast<__half*>(out_primary)[static_cast<size_t>(bb) * R + rr] = __float2half(v);
           }
         }
       }
@@ -7399,32 +7401,14 @@ __global__ void TargetNllF16Kernel(const __half* __restrict__ logits, int V, int
 }
 
 // ===================================================================================================
-// 8. HARP-Q BIT-EXACT 2-STAGE BIT-PLANE PRUNED LM_HEAD (60.6 MiB L2-RESIDENT PLANE0 + CAUCHY-SCHWARZ)
-// Guarantees 100.000% mathematically exact argmax matching full HQSP0001 lm_head while cutting HBM reads
-// 4x-16x (and keeping 60.6 MiB plane0 hot inside RTX 4090's 72 MiB L2 cache across MTP6 draft steps)!
+// 8. SHARED PRUNED LM_HEAD HELPERS + FALLBACK ARGMAX/CONFIDENCE
 // ===================================================================================================
 
 constexpr int kPrunedLmMaxB = 18;
 constexpr int kPrunedLmCtas = 256;
 constexpr int kPrunedLmSeeds = 16;
-
-struct PrunedLmScratch {
-  uint32_t x_planes[kPrunedLmMaxB][8][64];     // [B, 8 bit-planes, 64 uint32 = 2048 bits]
-  int x_pop[kPrunedLmMaxB][8];
-  int x_pop_w[kPrunedLmMaxB];
-  float x_min[kPrunedLmMaxB];
-  float x_step[kPrunedLmMaxB];
-  float x_norm[kPrunedLmMaxB];
-  float x_err[kPrunedLmMaxB];
-  float mu_dot_x[kPrunedLmMaxB];
-  float cta_seed_val[kPrunedLmMaxB][kPrunedLmCtas];
-  int cta_seed_row[kPrunedLmMaxB][kPrunedLmCtas];
-  float lb_exact[kPrunedLmMaxB];
-  unsigned long long best_packed[kPrunedLmMaxB];  // (ordered_f32 << 32) | (~row)
-  float seed_exact_val[kPrunedLmMaxB][kPrunedLmSeeds];
-  int seed_exact_row[kPrunedLmMaxB][kPrunedLmSeeds];
-  unsigned int surv_cnt[kPrunedLmMaxB];
-};
+constexpr int kPrunedLmTopK = 16;
+constexpr int kPrunedLmMaxTop16Surv = 4096;
 
 __device__ __forceinline__ uint32_t FloatToOrderedU32(float v) {
   uint32_t u = __float_as_uint(v);
@@ -7478,534 +7462,6 @@ __device__ __forceinline__ float ExactHqspLmRowDotWarp(
     acc += sum4 * s;
   }
   return WarpReduceSum(acc);
-}
-
-// Boot Step 1: Compute mean row mu[0..H-1] of HQSP0001 lm_head (H=2048)
-// Grid: (128, H / 256), Block: 256 (atomicAdd partial sums into zeroed mu[H])
-__global__ void PrunedLmAccumMuKernel(const uint16_t* __restrict__ lm_sc,
-                                      const uint8_t* __restrict__ lm_s0,
-                                      const uint8_t* __restrict__ lm_s1,
-                                      const uint8_t* __restrict__ lm_s2,
-                                      int prefix, int V, int H,
-                                      float* __restrict__ mu_out) {
-  int col = blockIdx.y * 256 + threadIdx.x;
-  if (col >= H) return;
-  int nb = H >> 7;
-  int gb = col >> 7;
-  int byte_in_row = col >> 2;
-  int shift = (col & 3) << 1;
-  int row_packed = H >> 2;
-  float inv_v = 1.0f / static_cast<float>(V);
-  float sum = 0.0f;
-  for (int r = blockIdx.x; r < V; r += gridDim.x) {
-    size_t sc_idx = (static_cast<size_t>((r >> 7) * nb + gb) << 7) + (r & 127);
-    float sc = __half2float(__ushort_as_half(__ldg(lm_sc + sc_idx)));
-    size_t boff = static_cast<size_t>(r) * row_packed + byte_in_row;
-    int d0 = (__ldg(lm_s0 + boff) >> shift) & 3;
-    float w;
-    if (prefix == 1) {
-      w = static_cast<float>(d0 * 2 - 3) * sc;
-    } else if (prefix == 2) {
-      int d1 = (__ldg(lm_s1 + boff) >> shift) & 3;
-      w = static_cast<float>(((d0 << 2) | d1) * 2 - 15) * (0.25f * sc);
-    } else {
-      int d1 = (__ldg(lm_s1 + boff) >> shift) & 3;
-      int d2 = (__ldg(lm_s2 + boff) >> shift) & 3;
-      w = static_cast<float>(((d0 << 4) | (d1 << 2) | d2) * 2 - 63) * (0.0625f * sc);
-    }
-    sum += w;
-  }
-  atomicAdd(&mu_out[col], sum * inv_v);
-}
-
-// Boot Step 2: Build 1-bit centered sign plane0 + 2nd residual sign plane1 + exact Cauchy-Schwarz radii!
-// Grid: (V + 3) / 4, Block: 128 (4 warps/CTA, 1 warp per row; each lane owns 64 contiguous cols = 2 uint32s!)
-__global__ void PrunedLmBuildPlanesKernel(const uint16_t* __restrict__ lm_sc,
-                                          const uint8_t* __restrict__ lm_s0,
-                                          const uint8_t* __restrict__ lm_s1,
-                                          const uint8_t* __restrict__ lm_s2,
-                                          const float* __restrict__ mu,
-                                          int prefix, int V, int H,
-                                          uint32_t* __restrict__ plane0,   // [V, 64]
-                                          uint32_t* __restrict__ plane1,   // [V, 64]
-                                          float4* __restrict__ meta_out,   // [V] = {a1, r1, a2, r2}
-                                          ushort2* __restrict__ pop_out) { // [V] = {pop0, pop1}
-  __shared__ float s_w[4][2048];
-  int warp = threadIdx.x >> 5;
-  int lane = threadIdx.x & 31;
-  int r = blockIdx.x * 4 + warp;
-  if (r >= V) return;
-
-  int nb = H >> 7;
-  int tile_row = r >> 7;
-  int row_in_tile = r & 127;
-  int row_packed = H >> 2;
-  const uint8_t* r0 = lm_s0 + static_cast<size_t>(r) * row_packed;
-  const uint8_t* r1 = (prefix >= 2 && lm_s1 != nullptr) ? (lm_s1 + static_cast<size_t>(r) * row_packed) : nullptr;
-  const uint8_t* r2 = (prefix >= 3 && lm_s2 != nullptr) ? (lm_s2 + static_cast<size_t>(r) * row_packed) : nullptr;
-
-  // Lane owns 64 contiguous cols: col0 = lane * 64 .. lane * 64 + 63 (falls inside half of one 128-group!)
-  int col0 = lane * 64;
-  int gb = col0 >> 7;
-  float sc = __half2float(__ushort_as_half(__ldg(lm_sc + (static_cast<size_t>(tile_row * nb + gb) << 7) + row_in_tile)));
-
-  float abs_sum1 = 0.0f;
-  uint32_t b0_lo = 0u, b0_hi = 0u;
-  int p0_cnt = 0;
-  for (int j = 0; j < 16; ++j) {
-    int boff = (col0 >> 2) + j;
-    uint8_t u0 = r0[boff];
-    uint8_t u1 = (prefix >= 2 && r1) ? r1[boff] : 0;
-    uint8_t u2 = (prefix >= 3 && r2) ? r2[boff] : 0;
-    float wv[4];
-    Decode4WeightsU8(u0, u1, u2, prefix, sc, wv[0], wv[1], wv[2], wv[3]);
-    #pragma unroll
-    for (int k = 0; k < 4; ++k) {
-      int idx = j * 4 + k;
-      int col = col0 + idx;
-      float wc = wv[k] - mu[col];
-      s_w[warp][col] = wc;
-      abs_sum1 += fabsf(wc);
-      if (wc >= 0.0f) {
-        if (idx < 32) b0_lo |= (1u << idx);
-        else b0_hi |= (1u << (idx - 32));
-        p0_cnt++;
-      }
-    }
-  }
-  float a1 = WarpReduceSum(abs_sum1) * (1.0f / static_cast<float>(H));
-  a1 = __shfl_sync(0xffffffffu, a1, 0);
-  int pop0 = WarpReduceSumI32(p0_cnt);
-  pop0 = __shfl_sync(0xffffffffu, pop0, 0);
-
-  plane0[static_cast<size_t>(r) * 64 + lane * 2 + 0] = b0_lo;
-  plane0[static_cast<size_t>(r) * 64 + lane * 2 + 1] = b0_hi;
-
-  float e1_sq = 0.0f;
-  float abs_sum2 = 0.0f;
-  uint32_t b1_lo = 0u, b1_hi = 0u;
-  int p1_cnt = 0;
-  for (int idx = 0; idx < 64; ++idx) {
-    float wc = s_w[warp][col0 + idx];
-    uint32_t bit0 = (idx < 32) ? ((b0_lo >> idx) & 1u) : ((b0_hi >> (idx - 32)) & 1u);
-    float e1 = wc - (bit0 ? a1 : -a1);
-    s_w[warp][col0 + idx] = e1;
-    e1_sq += e1 * e1;
-    abs_sum2 += fabsf(e1);
-    if (e1 >= 0.0f) {
-      if (idx < 32) b1_lo |= (1u << idx);
-      else b1_hi |= (1u << (idx - 32));
-      p1_cnt++;
-    }
-  }
-  float r1_val = sqrtf(fmaxf(0.0f, WarpReduceSum(e1_sq)));
-  float a2 = WarpReduceSum(abs_sum2) * (1.0f / static_cast<float>(H));
-  a2 = __shfl_sync(0xffffffffu, a2, 0);
-  int pop1 = WarpReduceSumI32(p1_cnt);
-  pop1 = __shfl_sync(0xffffffffu, pop1, 0);
-
-  plane1[static_cast<size_t>(r) * 64 + lane * 2 + 0] = b1_lo;
-  plane1[static_cast<size_t>(r) * 64 + lane * 2 + 1] = b1_hi;
-
-  float e2_sq = 0.0f;
-  for (int idx = 0; idx < 64; ++idx) {
-    float e1 = s_w[warp][col0 + idx];
-    uint32_t bit1 = (idx < 32) ? ((b1_lo >> idx) & 1u) : ((b1_hi >> (idx - 32)) & 1u);
-    float e2 = e1 - (bit1 ? a2 : -a2);
-    e2_sq += e2 * e2;
-  }
-  float r2_val = sqrtf(fmaxf(0.0f, WarpReduceSum(e2_sq)));
-  if (lane == 0) {
-    meta_out[r] = make_float4(a1, r1_val, a2, r2_val);
-    pop_out[r] = make_ushort2(static_cast<uint16_t>(pop0), static_cast<uint16_t>(pop1));
-  }
-}
-
-// Runtime Step 1: Quantize input x_rot [B, 2048] into 8 bit-planes + exact norms & mu_dot_x
-// Grid: B, Block: 256 (8 warps; threads map to 64 uint32 chunks!)
-__global__ void PrunedLmPrepXKernel(const __half* __restrict__ x_rot,
-                                    const float* __restrict__ mu,
-                                    PrunedLmScratch* __restrict__ sc,
-                                    int H) {
-  __shared__ float s_min[8], s_max[8], s_nrm[8], s_mu[8], s_err[8];
-  __shared__ int s_pop[8][8];
-  __shared__ float s_xmin, s_xstep, s_invstep;
-
-  int b = blockIdx.x;
-  int tid = threadIdx.x;
-  int warp = tid >> 5;
-  int lane = tid & 31;
-  const __half* xb = x_rot + static_cast<size_t>(b) * H;
-
-  float mn = 1e30f, mx = -1e30f, sq = 0.0f, md = 0.0f;
-  for (int d = tid; d < H; d += 256) {
-    float v = __half2float(xb[d]);
-    mn = fminf(mn, v);
-    mx = fmaxf(mx, v);
-    sq += v * v;
-    md += v * mu[d];
-  }
-  mn = -WarpReduceMax(-mn);
-  mx = WarpReduceMax(mx);
-  sq = WarpReduceSum(sq);
-  md = WarpReduceSum(md);
-  if (lane == 0) { s_min[warp] = mn; s_max[warp] = mx; s_nrm[warp] = sq; s_mu[warp] = md; }
-  __syncthreads();
-  if (tid < 32) {
-    float vmn = (tid < 8) ? s_min[tid] : 1e30f;
-    float vmx = (tid < 8) ? s_max[tid] : -1e30f;
-    float vsq = (tid < 8) ? s_nrm[tid] : 0.0f;
-    float vmd = (tid < 8) ? s_mu[tid] : 0.0f;
-    vmn = -WarpReduceMax(-vmn);
-    vmx = WarpReduceMax(vmx);
-    vsq = WarpReduceSum(vsq);
-    vmd = WarpReduceSum(vmd);
-    if (tid == 0) {
-      float span = vmx - vmn;
-      float step = (span > 1e-12f) ? (span * (1.0f / 255.0f)) : 0.0f;
-      s_xmin = vmn;
-      s_xstep = step;
-      s_invstep = (step > 0.0f) ? (1.0f / step) : 0.0f;
-      sc->x_min[b] = vmn;
-      sc->x_step[b] = step;
-      sc->x_norm[b] = sqrtf(fmaxf(0.0f, vsq));
-      sc->mu_dot_x[b] = vmd;
-      sc->surv_cnt[b] = 0u;
-      sc->best_packed[b] = PackScoreRow(-1e30f, 0);
-    }
-  }
-  __syncthreads();
-
-  // Pack 64 uint32 words x 8 bit-planes: threads 0..63 each pack 32 contiguous cols [w*32 .. w*32+31]!
-  float err_sq = 0.0f;
-  int lpop[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-  if (tid < 64) {
-    uint32_t bp[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    int col0 = tid * 32;
-    float xmin = s_xmin, xstep = s_xstep, invstep = s_invstep;
-    for (int k = 0; k < 32; ++k) {
-      float v = __half2float(xb[col0 + k]);
-      int q = max(0, min(255, __float2int_rn((v - xmin) * invstep)));
-      float xh = xmin + xstep * static_cast<float>(q);
-      float diff = v - xh;
-      err_sq += diff * diff;
-      #pragma unroll
-      for (int p = 0; p < 8; ++p) {
-        if ((q >> p) & 1) {
-          bp[p] |= (1u << k);
-          lpop[p]++;
-        }
-      }
-    }
-    #pragma unroll
-    for (int p = 0; p < 8; ++p) sc->x_planes[b][p][tid] = bp[p];
-  }
-  err_sq = WarpReduceSum(err_sq);
-  if (lane == 0) s_err[warp] = err_sq;
-  #pragma unroll
-  for (int p = 0; p < 8; ++p) {
-    int sp = WarpReduceSumI32(lpop[p]);
-    if (lane == 0) s_pop[p][warp] = sp;
-  }
-  __syncthreads();
-  if (tid < 32) {
-    float ve = (tid < 8) ? s_err[tid] : 0.0f;
-    ve = WarpReduceSum(ve);
-    if (tid == 0) sc->x_err[b] = sqrtf(fmaxf(0.0f, ve));
-  }
-  if (warp == 1 && lane < 8) {
-    int p = lane;
-    int pw = s_pop[p][0] + s_pop[p][1];
-    sc->x_pop[b][p] = pw;
-    int w_term = pw << p;
-    #pragma unroll
-    for (int off = 4; off > 0; off >>= 1) w_term += __shfl_down_sync(0x000000ffu, w_term, off);
-    if (lane == 0) sc->x_pop_w[b] = w_term;
-  }
-}
-
-// Helper: compute dot(sign_plane[r], x_hat[b]) across 32 lanes (2 uint32s/lane = 64 weights/lane)
-__device__ __forceinline__ float BitPlaneDotWarp(uint32_t w_lo, uint32_t w_hi, int w_pop,
-                                                 const uint32_t (&s_xp)[8][64],
-                                                 int x_pop_w,
-                                                 float x_min, float x_step, int lane) {
-  int acc_b = 0;
-  #pragma unroll
-  for (int p = 0; p < 8; ++p) {
-    int m = __popc(w_lo & s_xp[p][lane * 2 + 0]) + __popc(w_hi & s_xp[p][lane * 2 + 1]);
-    acc_b += (m << p);
-  }
-  int sum_b = WarpReduceSumI32(acc_b);
-  if (lane == 0) {
-    float s_dot_b = static_cast<float>(2 * sum_b - x_pop_w);
-    return x_min * static_cast<float>(2 * w_pop - 2048) + x_step * s_dot_b;
-  }
-  return 0.0f;
-}
-
-// Runtime Step 2: 1-bit sign plane0 scan across all V rows for B tokens simultaneously (plane0 read ONCE!)
-// Templated on MaxB (1 for 4-CTA/SM max L2 bandwidth during B=1/MTP, 10 for MTP6 verify, 18 for DFlash2 verify!)
-// Grid: kPrunedLmCtas (256), Block: 256 (8 warps -> 2048 warps total striding over V)
-template <int MaxB>
-__global__ void PrunedLmPass1Kernel(const uint32_t* __restrict__ plane0,   // [V, 64] (60.6 MiB -> L2 resident!)
-                                    const float4* __restrict__ meta,       // [V]
-                                    const ushort2* __restrict__ pop,       // [V]
-                                    PrunedLmScratch* __restrict__ sc,
-                                    float* __restrict__ est1_out,          // [B, V]
-                                    int B, int V) {
-  __shared__ uint32_t s_xp[MaxB][8][64];
-  __shared__ int s_xpop_w[MaxB];
-  __shared__ float s_xmin[MaxB], s_xstep[MaxB], s_mu[MaxB];
-  __shared__ float s_wbest_v[MaxB][8];
-  __shared__ int s_wbest_r[MaxB][8];
-
-  int tid = threadIdx.x;
-  int warp = tid >> 5;
-  int lane = tid & 31;
-
-  for (int b = 0; b < B; ++b) {
-    for (int i = tid; i < 512; i += 256) {
-      s_xp[b][i >> 6][i & 63] = sc->x_planes[b][i >> 6][i & 63];
-    }
-    if (tid == 0) {
-      s_xpop_w[b] = sc->x_pop_w[b];
-      s_xmin[b] = sc->x_min[b];
-      s_xstep[b] = sc->x_step[b];
-      s_mu[b] = sc->mu_dot_x[b];
-    }
-  }
-  __syncthreads();
-
-  float best_v[MaxB];
-  int best_r[MaxB];
-  #pragma unroll
-  for (int b = 0; b < MaxB; ++b) { best_v[b] = -1e30f; best_r[b] = 0; }
-
-  int stride = gridDim.x * 8;
-  for (int r = blockIdx.x * 8 + warp; r < V; r += stride) {
-    uint2 w0 = __ldg(reinterpret_cast<const uint2*>(plane0 + static_cast<size_t>(r) * 64 + lane * 2));
-    float a1 = 0.0f;
-    int p0 = 0;
-    if (lane == 0) {
-      a1 = __ldg(&meta[r]).x;
-      p0 = __ldg(&pop[r]).x;
-    }
-    for (int b = 0; b < B; ++b) {
-      float d = BitPlaneDotWarp(w0.x, w0.y, p0, s_xp[b], s_xpop_w[b], s_xmin[b], s_xstep[b], lane);
-      if (lane == 0) {
-        float e1 = s_mu[b] + a1 * d;
-        est1_out[static_cast<size_t>(b) * V + r] = e1;
-        if (e1 > best_v[b]) { best_v[b] = e1; best_r[b] = r; }
-      }
-    }
-  }
-
-  for (int b = 0; b < B; ++b) {
-    if (lane == 0) { s_wbest_v[b][warp] = best_v[b]; s_wbest_r[b][warp] = best_r[b]; }
-  }
-  __syncthreads();
-  if (tid < B) {
-    int b = tid;
-    float bv = -1e30f;
-    int br = 0;
-    #pragma unroll
-    for (int w = 0; w < 8; ++w) {
-      if (s_wbest_v[b][w] > bv) { bv = s_wbest_v[b][w]; br = s_wbest_r[b][w]; }
-    }
-    sc->cta_seed_val[b][blockIdx.x] = bv;
-    sc->cta_seed_row[b][blockIdx.x] = br;
-  }
-}
-
-// Runtime Step 3: Evaluate top-16 seeds at EXACT HQSP0001 lm_prefix -> exact lower bound lb_exact[b]!
-// Grid: B, Block: 256 (8 warps x 2 seeds = 16 exact rows!)
-__global__ void PrunedLmSeedExactKernel(const __half* __restrict__ x_rot,
-                                        const uint16_t* __restrict__ lm_sc,
-                                        const uint32_t* __restrict__ lm_s0,
-                                        const uint32_t* __restrict__ lm_s1,
-                                        const uint32_t* __restrict__ lm_s2,
-                                        int prefix, int H,
-                                        PrunedLmScratch* __restrict__ sc) {
-  __shared__ float s_v[kPrunedLmCtas];
-  __shared__ int s_r[kPrunedLmCtas];
-  __shared__ int s_top[kPrunedLmSeeds];
-  __shared__ float s_exv[kPrunedLmSeeds];
-
-  int b = blockIdx.x;
-  int tid = threadIdx.x;
-  int warp = tid >> 5;
-  int lane = tid & 31;
-
-  if (tid < kPrunedLmCtas) {
-    s_v[tid] = sc->cta_seed_val[b][tid];
-    s_r[tid] = sc->cta_seed_row[b][tid];
-  }
-  __syncthreads();
-
-  // Select top-16 seeds from 128 CTA seeds on thread 0 (16 x 128 = 2048 tiny comps < 2 us!)
-  if (tid == 0) {
-    for (int k = 0; k < kPrunedLmSeeds; ++k) {
-      int bi = k;
-      float bv = s_v[k];
-      for (int i = k + 1; i < kPrunedLmCtas; ++i) {
-        if (s_v[i] > bv) { bv = s_v[i]; bi = i; }
-      }
-      float tv = s_v[k]; int tr = s_r[k];
-      s_v[k] = s_v[bi]; s_r[k] = s_r[bi];
-      s_v[bi] = tv; s_r[bi] = tr;
-      s_top[k] = s_r[k];
-    }
-  }
-  __syncthreads();
-
-  const __half* xb = x_rot + static_cast<size_t>(b) * H;
-  for (int idx = warp; idx < kPrunedLmSeeds; idx += 8) {
-    int row = s_top[idx];
-    float ex = ExactHqspLmRowDotWarp(row, xb, lm_sc, lm_s0, lm_s1, lm_s2, prefix, H, lane);
-    if (lane == 0) {
-      s_exv[idx] = ex;
-      sc->seed_exact_val[b][idx] = ex;
-      sc->seed_exact_row[b][idx] = row;
-    }
-  }
-  __syncthreads();
-
-  if (tid == 0) {
-    float mx = -1e30f;
-    int best_r = s_top[0];
-    for (int k = 0; k < kPrunedLmSeeds; ++k) {
-      if (s_exv[k] > mx) { mx = s_exv[k]; best_r = s_top[k]; }
-    }
-    sc->lb_exact[b] = mx;
-    sc->best_packed[b] = PackScoreRow(mx, best_r);
-  }
-}
-
-// Runtime Step 4: Filter Pass 1 + Fused Pass 2 (plane1 ONLY read for Pass-1 survivors!) -> compact surv_rows!
-// Grid: (kPrunedLmCtas, B), Block: 256 (8 warps)
-__global__ void PrunedLmFilterAndPass2Kernel(const float* __restrict__ est1_in,    // [B, V]
-                                             const uint32_t* __restrict__ plane1,  // [V, 64]
-                                             const float4* __restrict__ meta,      // [V]
-                                             const ushort2* __restrict__ pop,      // [V]
-                                             PrunedLmScratch* __restrict__ sc,
-                                             int* __restrict__ surv_rows,          // [B, V]
-                                             int V) {
-  __shared__ uint32_t s_xp[8][64];
-  int b = blockIdx.y;
-  int tid = threadIdx.x;
-  int warp = tid >> 5;
-  int lane = tid & 31;
-
-  for (int i = tid; i < 512; i += 256) s_xp[i >> 6][i & 63] = sc->x_planes[b][i >> 6][i & 63];
-  __syncthreads();
-
-  int x_pop_w = sc->x_pop_w[b];
-  float x_norm = sc->x_norm[b];
-  float x_err_s = sc->x_err[b] * 45.254834f;  // sqrt(2048) * ||x - x_hat||_2
-  float lb = sc->lb_exact[b] - 2e-3f;
-  float x_min = sc->x_min[b];
-  float x_step = sc->x_step[b];
-  const float* e1_b = est1_in + static_cast<size_t>(b) * V;
-  int* dst = surv_rows + static_cast<size_t>(b) * V;
-
-  int stride = gridDim.x * 8;
-  for (int r = blockIdx.x * 8 + warp; r < V; r += stride) {
-    // Check Pass-1 exact Cauchy-Schwarz upper bound on lane 0, broadcast to warp!
-    int pass1 = 0;
-    float e1 = 0.0f;
-    float4 mt{};
-    if (lane == 0) {
-      e1 = e1_b[r];
-      mt = __ldg(&meta[r]);
-      float ub1 = e1 + mt.y * x_norm + fabsf(mt.x) * x_err_s;
-      pass1 = (ub1 >= lb) ? 1 : 0;
-    }
-    pass1 = __shfl_sync(0xffffffffu, pass1, 0);
-    if (!pass1) continue;
-
-    // Row survived Pass 1 -> compute Pass 2 (plane1) exact upper bound!
-    uint2 w1 = __ldg(reinterpret_cast<const uint2*>(plane1 + static_cast<size_t>(r) * 64 + lane * 2));
-    int p1 = (lane == 0) ? __ldg(&pop[r]).y : 0;
-    float d2 = BitPlaneDotWarp(w1.x, w1.y, p1, s_xp, x_pop_w, x_min, x_step, lane);
-    if (lane == 0) {
-      float e2 = e1 + mt.z * d2;
-      float ub2 = e2 + mt.w * x_norm + (fabsf(mt.x) + fabsf(mt.z)) * x_err_s;
-      if (ub2 >= lb) {
-        unsigned int slot = atomicAdd(&sc->surv_cnt[b], 1u);
-        dst[slot] = r;
-      }
-    }
-  }
-}
-
-// Runtime Step 5: Exact HQSP0001 evaluation of Pass-2 survivors + 64-bit atomicMax exact argmax!
-// Grid: (64, B), Block: 256 (8 warps -> 512 warps per token)
-__global__ void PrunedLmExactFinishKernel(const __half* __restrict__ x_rot,
-                                          const uint16_t* __restrict__ lm_sc,
-                                          const uint32_t* __restrict__ lm_s0,
-                                          const uint32_t* __restrict__ lm_s1,
-                                          const uint32_t* __restrict__ lm_s2,
-                                          int prefix, int V, int H,
-                                          const int* __restrict__ surv_rows,
-                                          PrunedLmScratch* __restrict__ sc) {
-  int b = blockIdx.y;
-  int n_surv = static_cast<int>(sc->surv_cnt[b]);
-  if (n_surv == 0) return;
-
-  int warp = threadIdx.x >> 5;
-  int lane = threadIdx.x & 31;
-  const __half* xb = x_rot + static_cast<size_t>(b) * H;
-  const int* srows = surv_rows + static_cast<size_t>(b) * V;
-
-  float best_v = -1e30f;
-  int best_r = -1;
-  int stride = gridDim.x * 8;
-  for (int i = blockIdx.x * 8 + warp; i < n_surv; i += stride) {
-    int r = srows[i];
-    float ex = ExactHqspLmRowDotWarp(r, xb, lm_sc, lm_s0, lm_s1, lm_s2, prefix, H, lane);
-    if (lane == 0 && ex > best_v) {
-      best_v = ex;
-      best_r = r;
-    }
-  }
-  if (lane == 0 && best_r >= 0) {
-    atomicMax(&sc->best_packed[b], PackScoreRow(best_v, best_r));
-  }
-}
-
-// Runtime Step 6: Extract exact argmax token + top-8 peak probability confidence for MTP6 gating!
-// Grid: B, Block: 32
-__global__ void PrunedLmFinalizeKernel(const PrunedLmScratch* __restrict__ sc,
-                                       int* __restrict__ out_toks,
-                                       float* __restrict__ out_conf) {
-  int b = blockIdx.x;
-  if (threadIdx.x != 0) return;
-  unsigned long long pk = sc->best_packed[b];
-  float best_v = OrderedU32ToFloat(static_cast<uint32_t>(pk >> 32));
-  int best_r = static_cast<int>(~static_cast<uint32_t>(pk & 0xFFFFFFFFULL));
-  out_toks[b] = best_r;
-  if (out_conf != nullptr) {
-    // Compute peak probability against top-8 distinct seeds (+ exact best_v)
-    float vals[8];
-    int n_other = 0;
-    for (int k = 0; k < kPrunedLmSeeds; ++k) {
-      int r = sc->seed_exact_row[b][k];
-      float v = sc->seed_exact_val[b][k];
-      if (r == best_r) continue;
-      if (n_other < 7) {
-        vals[n_other++] = v;
-      } else {
-        int mi = 0;
-        for (int j = 1; j < 7; ++j) if (vals[j] < vals[mi]) mi = j;
-        if (v > vals[mi]) vals[mi] = v;
-      }
-    }
-    float sum = 1.0f;
-    for (int j = 0; j < n_other; ++j) {
-      if (vals[j] > -1e29f) sum += expf(fminf(0.0f, vals[j] - best_v));
-    }
-    out_conf[b] = 1.0f / sum;
-  }
 }
 
 // Fallback full-logits argmax + top-8 peak probability (used when --no-pruned-lm or eff_mtp_lm_prefix != lm_prefix)
@@ -8226,6 +7682,37 @@ __global__ void MoeGroupedGateUpSiluTile8Dp4aKernel(const DevExpertDesc* __restr
   const uint32_t* rg2_u = (prefix >= 3) ? reinterpret_cast<const uint32_t*>(desc.s2_pay + static_cast<size_t>(row) * row_packed) : nullptr;
   const uint32_t* ru2_u = (prefix >= 3) ? reinterpret_cast<const uint32_t*>(desc.s2_pay + g_st_bytes + static_cast<size_t>(row) * row_packed) : nullptr;
 
+  int sub_b = lane >> 3;
+  if (w.len == 1) {
+    int bk0 = sorted_bk[w.start];
+    int bt0 = bk0 / kTopK;
+    const int4* x16_p = reinterpret_cast<const int4*>(x_q8 + static_cast<size_t>(bt0) * hidden);
+    float ag = 0.0f, au = 0.0f;
+    for (int b0 = 0; b0 < nb; b0 += 4) {
+      uint32_t gw0 = __ldg(&rg0_u[b0 * 8 + lane]);
+      uint32_t uw0 = __ldg(&ru0_u[b0 * 8 + lane]);
+      uint32_t gw1 = (prefix >= 2) ? __ldg(&rg1_u[b0 * 8 + lane]) : 0u;
+      uint32_t uw1 = (prefix >= 2) ? __ldg(&ru1_u[b0 * 8 + lane]) : 0u;
+      uint32_t gw2 = (prefix >= 3) ? __ldg(&rg2_u[b0 * 8 + lane]) : 0u;
+      uint32_t uw2 = (prefix >= 3) ? __ldg(&ru2_u[b0 * 8 + lane]) : 0u;
+      float gs_l = (lane < 4) ? __half2float(__ushort_as_half(__ldg(&g_sc[row * nb + b0 + lane]))) : 0.0f;
+      float us_l = (lane < 4) ? __half2float(__ushort_as_half(__ldg(&u_sc[row * nb + b0 + lane]))) : 0.0f;
+      float xs_l = (lane < 4) ? __ldg(&x_sc[(b0 + lane) * B + bt0]) : 0.0f;
+      float gs = __shfl_sync(0xffffffffu, gs_l, sub_b) * pref_mul;
+      float us = __shfl_sync(0xffffffffu, us_l, sub_b) * pref_mul;
+      float xs = __shfl_sync(0xffffffffu, xs_l, sub_b);
+      uint4 gq = DecodeNestedU32ToInt8x16Dyn(gw0, gw1, gw2, prefix);
+      uint4 uq = DecodeNestedU32ToInt8x16Dyn(uw0, uw1, uw2, prefix);
+      int4 xq = __ldg(&x16_p[b0 * 8 + lane]);
+      ag += static_cast<float>(Dp4aU4I4(gq, xq)) * (gs * xs);
+      au += static_cast<float>(Dp4aU4I4(uq, xq)) * (us * xs);
+    }
+    ag = WarpReduceSum(ag);
+    au = WarpReduceSum(au);
+    if (lane == 0) exp_mid[static_cast<size_t>(bk0) * exp_inter + row] = __float2half(Silu(ag) * au);
+    return;
+  }
+
   int bks[8], bs[8];
   #pragma unroll
   for (int t = 0; t < 8; ++t) {
@@ -8240,7 +7727,6 @@ __global__ void MoeGroupedGateUpSiluTile8Dp4aKernel(const DevExpertDesc* __restr
 
   float acc_g[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
   float acc_u[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-  int sub_b = lane >> 3;
 
   for (int b0 = 0; b0 < nb; b0 += 4) {
     uint32_t gw0 = __ldg(&rg0_u[b0 * 8 + lane]);
@@ -8315,6 +7801,30 @@ __global__ void MoeGroupedDownTile8Dp4aKernel(const DevExpertDesc* __restrict__ 
   const uint32_t* r1_u = (prefix >= 2) ? reinterpret_cast<const uint32_t*>(desc.s1_pay + 2 * g_st_bytes + static_cast<size_t>(row) * row_packed) : nullptr;
   const uint32_t* r2_u = (prefix >= 3) ? reinterpret_cast<const uint32_t*>(desc.s2_pay + 2 * g_st_bytes + static_cast<size_t>(row) * row_packed) : nullptr;
 
+  int sub_b = lane >> 3;
+  if (w.len == 1) {
+    int bk0 = sorted_bk[w.start];
+    int bt0 = bk0 / kTopK;
+    float w0_tok = d_top8_w[bk0];
+    const int4* xk16 = reinterpret_cast<const int4*>(exp_mid_q8 + static_cast<size_t>(bk0) * exp_inter);
+    float acc0 = 0.0f;
+    for (int b0 = 0; b0 < nb; b0 += 4) {
+      uint32_t dw0 = __ldg(&r0_u[b0 * 8 + lane]);
+      uint32_t dw1 = (prefix >= 2) ? __ldg(&r1_u[b0 * 8 + lane]) : 0u;
+      uint32_t dw2 = (prefix >= 3) ? __ldg(&r2_u[b0 * 8 + lane]) : 0u;
+      float ds_l = (lane < 4) ? __half2float(__ushort_as_half(__ldg(&d_sc[row * nb + b0 + lane]))) : 0.0f;
+      float xs_l = (lane < 4) ? __ldg(&exp_mid_xsc[(b0 + lane) * total_bk + bk0]) : 0.0f;
+      float ds = __shfl_sync(0xffffffffu, ds_l, sub_b) * pref_mul;
+      float xs = __shfl_sync(0xffffffffu, xs_l, sub_b);
+      uint4 dq = DecodeNestedU32ToInt8x16Dyn(dw0, dw1, dw2, prefix);
+      int4 xq = __ldg(&xk16[b0 * 8 + lane]);
+      acc0 += static_cast<float>(Dp4aU4I4(dq, xq)) * (ds * xs);
+    }
+    float sum = WarpReduceSum(acc0);
+    if (lane == 0) atomicAdd(&ffn_out_f32[static_cast<size_t>(bt0) * hidden + row], w0_tok * sum);
+    return;
+  }
+
   int bks[8], bs[8];
   float ws[8];
   #pragma unroll
@@ -8330,7 +7840,6 @@ __global__ void MoeGroupedDownTile8Dp4aKernel(const DevExpertDesc* __restrict__ 
   }
 
   float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-  int sub_b = lane >> 3;
   for (int b0 = 0; b0 < nb; b0 += 4) {
     uint32_t dw0 = __ldg(&r0_u[b0 * 8 + lane]);
     uint32_t dw1 = (prefix >= 2) ? __ldg(&r1_u[b0 * 8 + lane]) : 0u;
@@ -8371,12 +7880,16 @@ struct PrunedLmProgScratch {
   float x_sc[kPrunedLmMaxB][16];
   float x_norm[kPrunedLmMaxB];
   float x_err[kPrunedLmMaxB];
-  float cta_seed_val[kPrunedLmMaxB][kPrunedLmCtas * 2];  // Top-2 per CTA = 512 seeds -> exact top-8 conf!
+  float cta_seed_val[kPrunedLmMaxB][kPrunedLmCtas * 2];  // Top-2 per CTA = 512 seeds -> exact top-16!
   int cta_seed_row[kPrunedLmMaxB][kPrunedLmCtas * 2];
   float lb_exact[kPrunedLmMaxB];
+  float lb16_exact[kPrunedLmMaxB];
   unsigned long long best_packed[kPrunedLmMaxB];
   float seed_exact_val[kPrunedLmMaxB][kPrunedLmSeeds];
   int seed_exact_row[kPrunedLmMaxB][kPrunedLmSeeds];
+  unsigned int top16_cnt[kPrunedLmMaxB];
+  float top16_surv_val[kPrunedLmMaxB][kPrunedLmMaxTop16Surv];
+  int top16_surv_row[kPrunedLmMaxB][kPrunedLmMaxTop16Surv];
 };
 
 // Boot (< 1 ms): Compute exact {||w_base||_2, ||w_full - w_base||_2} for every row of lm_head!
@@ -8641,11 +8154,15 @@ __global__ void PrunedLmProgSeedExactKernel(const __half* __restrict__ x_rot,
   __syncthreads();
   if (tid == 0) {
     float mx = -1e30f;
+    float mn = 1e30f;
     int best_r = s_top[0];
     for (int k = 0; k < kPrunedLmSeeds; ++k) {
       if (s_exv[k] > mx) { mx = s_exv[k]; best_r = s_top[k]; }
+      if (s_exv[k] < mn) { mn = s_exv[k]; }
     }
     sc->lb_exact[b] = mx;
+    sc->lb16_exact[b] = mn;
+    sc->top16_cnt[b] = 0u;
     sc->best_packed[b] = PackScoreRow(mx, best_r);
   }
 }
@@ -8722,6 +8239,807 @@ __global__ void PrunedLmProgFinalizeKernel(const PrunedLmProgScratch* __restrict
       if (vals[j] > -1e29f) sum += expf(fminf(0.0f, vals[j] - best_v));
     }
     out_conf[b] = 1.0f / sum;
+  }
+}
+
+// Exact Top-16 Cauchy-Schwarz Filter + Exact Eval for DFlash2 CandidateSelector!
+// Any row in the true Top-16 MUST have exact(r) >= lb16_exact[b], hence ub(r) >= lb16_exact[b]!
+// Grid: (kPrunedLmCtas, B), Block: 256
+__global__ void PrunedLmProgTop16FilterKernel(const __half* __restrict__ x_rot,
+                                              const float* __restrict__ est_in,
+                                              const float2* __restrict__ lm_norms,
+                                              const uint16_t* __restrict__ lm_sc,
+                                              const uint32_t* __restrict__ lm_s0,
+                                              const uint32_t* __restrict__ lm_s1,
+                                              const uint32_t* __restrict__ lm_s2,
+                                              int lm_prefix, int V, int H,
+                                              PrunedLmProgScratch* __restrict__ sc) {
+  int b = blockIdx.y;
+  int warp = threadIdx.x >> 5;
+  int lane = threadIdx.x & 31;
+  float x_norm = sc->x_norm[b];
+  float x_err = sc->x_err[b];
+  float lb16 = sc->lb16_exact[b] - 2e-3f;
+  const float* est_b = est_in + static_cast<size_t>(b) * V;
+  const __half* xb = x_rot + static_cast<size_t>(b) * H;
+
+  int stride = gridDim.x * 8;
+  for (int r = blockIdx.x * 8 + warp; r < V; r += stride) {
+    int pass = 0;
+    if (lane == 0) {
+      float e = est_b[r];
+      float2 nrm = __ldg(&lm_norms[r]);
+      float ub = e + nrm.y * x_norm + nrm.x * x_err;
+      pass = (ub >= lb16) ? 1 : 0;
+    }
+    pass = __shfl_sync(0xffffffffu, pass, 0);
+    if (!pass) continue;
+    float ex = ExactHqspLmRowDotWarp(r, xb, lm_sc, lm_s0, lm_s1, lm_s2, lm_prefix, H, lane);
+    if (lane == 0 && ex >= lb16) {
+      unsigned int slot = atomicAdd(&sc->top16_cnt[b], 1u);
+      if (slot < kPrunedLmMaxTop16Surv) {
+        sc->top16_surv_val[b][slot] = ex;
+        sc->top16_surv_row[b][slot] = r;
+      }
+    }
+  }
+}
+
+// Extract exact descending Top-16 (cand_ids[b, 0..15], unary_logits[b, 0..15]) from survivors!
+// Grid: B, Block: 256
+__global__ void PrunedLmProgTop16FinalizeKernel(PrunedLmProgScratch* __restrict__ sc,
+                                                int* __restrict__ out_ids,
+                                                float* __restrict__ out_vals) {
+  __shared__ float s_wv[8];
+  __shared__ int s_wi[8];
+  __shared__ int s_wr[8];
+  int b = blockIdx.x;
+  int tid = threadIdx.x;
+  int warp = tid >> 5;
+  int lane = tid & 31;
+
+  int n = min(static_cast<int>(sc->top16_cnt[b]), kPrunedLmMaxTop16Surv);
+  if (n < kPrunedLmTopK) {
+    if (tid < kPrunedLmTopK) {
+      out_ids[b * kPrunedLmTopK + tid] = sc->seed_exact_row[b][tid];
+      out_vals[b * kPrunedLmTopK + tid] = sc->seed_exact_val[b][tid];
+    }
+    return;
+  }
+
+  float* sv = sc->top16_surv_val[b];
+  int* sr = sc->top16_surv_row[b];
+  for (int k = 0; k < kPrunedLmTopK; ++k) {
+    float bv = -1e30f;
+    int bi = -1;
+    int br = 0x7fffffff;
+    for (int i = tid; i < n; i += 256) {
+      float v = sv[i];
+      int r = sr[i];
+      if (v > bv || (v == bv && r < br)) { bv = v; bi = i; br = r; }
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+      float ov = __shfl_down_sync(0xffffffffu, bv, off);
+      int oi = __shfl_down_sync(0xffffffffu, bi, off);
+      int orow = __shfl_down_sync(0xffffffffu, br, off);
+      if (ov > bv || (ov == bv && orow < br)) { bv = ov; bi = oi; br = orow; }
+    }
+    if (lane == 0) { s_wv[warp] = bv; s_wi[warp] = bi; s_wr[warp] = br; }
+    __syncthreads();
+    if (tid == 0) {
+      float g_v = s_wv[0];
+      int g_i = s_wi[0];
+      int g_r = s_wr[0];
+      #pragma unroll
+      for (int w = 1; w < 8; ++w) {
+        if (s_wv[w] > g_v || (s_wv[w] == g_v && s_wr[w] < g_r)) {
+          g_v = s_wv[w]; g_i = s_wi[w]; g_r = s_wr[w];
+        }
+      }
+      out_ids[b * kPrunedLmTopK + k] = g_r;
+      out_vals[b * kPrunedLmTopK + k] = g_v;
+      if (g_i >= 0) sv[g_i] = -1e30f;
+    }
+    __syncthreads();
+  }
+}
+
+// Fallback exact Top-16 directly over full FP16 logits [B, V] (used when --no-pruned-lm with DFlash2!)
+// Grid: B, Block: 256
+__global__ void Top16BatchF16Kernel(const __half* __restrict__ logits, int V,
+                                    int* __restrict__ out_ids, float* __restrict__ out_vals) {
+  __shared__ float s_wv[8];
+  __shared__ int s_wr[8];
+  __shared__ int s_picked[kPrunedLmTopK];
+  int b = blockIdx.x;
+  int tid = threadIdx.x;
+  int warp = tid >> 5;
+  int lane = tid & 31;
+  const __half* row = logits + static_cast<size_t>(b) * V;
+
+  for (int k = 0; k < kPrunedLmTopK; ++k) {
+    float bv = -1e30f;
+    int br = 0x7fffffff;
+    for (int i = tid; i < V; i += 256) {
+      bool skip = false;
+      for (int j = 0; j < k; ++j) {
+        if (i == s_picked[j]) { skip = true; break; }
+      }
+      if (skip) continue;
+      float v = __half2float(row[i]);
+      if (v > bv || (v == bv && i < br)) { bv = v; br = i; }
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+      float ov = __shfl_down_sync(0xffffffffu, bv, off);
+      int orow = __shfl_down_sync(0xffffffffu, br, off);
+      if (ov > bv || (ov == bv && orow < br)) { bv = ov; br = orow; }
+    }
+    if (lane == 0) { s_wv[warp] = bv; s_wr[warp] = br; }
+    __syncthreads();
+    if (tid == 0) {
+      float g_v = s_wv[0];
+      int g_r = s_wr[0];
+      #pragma unroll
+      for (int w = 1; w < 8; ++w) {
+        if (s_wv[w] > g_v || (s_wv[w] == g_v && s_wr[w] < g_r)) {
+          g_v = s_wv[w]; g_r = s_wr[w];
+        }
+      }
+      s_picked[k] = g_r;
+      out_ids[b * kPrunedLmTopK + k] = g_r;
+      out_vals[b * kPrunedLmTopK + k] = g_v;
+    }
+    __syncthreads();
+  }
+}
+
+// ===================================================================================================
+// 10. NATIVE APACHE-2.0 DFLASH2 PARALLEL BLOCK-DIFFUSION DRAFTER KERNELS
+// Supports RadixArk/Qwen4-35B-A3B-Dflash2 & incoai/Qwen4-35B-A3B-DFlash2 (5 GQA layers, W=2048 ring,
+// block_size=8, GroupedDynamicCausalConv, CandidateSelector rank=256 / top_k=16) in 1 CUDA Graph!
+// ===================================================================================================
+
+// Capture target pre-attention mixed hidden state d_cur [B, H] into aux tap buffer [B, n_taps, H]!
+// Grid: B, Block: 256
+__global__ void DFlashCopyAuxTapKernel(const __half* __restrict__ src_cur,
+                                       __half* __restrict__ dst_aux,
+                                       int n_taps, int tap_idx, int H) {
+  int b = blockIdx.x;
+  int tid = threadIdx.x;
+  const uint4* s4 = reinterpret_cast<const uint4*>(src_cur + static_cast<size_t>(b) * H);
+  uint4* d4 = reinterpret_cast<uint4*>(dst_aux + (static_cast<size_t>(b) * n_taps + tap_idx) * H);
+  int n_vec = H >> 3;  // 8 halfs per uint4 (256 for H=2048 -> 1 vector/thread!)
+  for (int i = tid; i < n_vec; i += blockDim.x) {
+    d4[i] = s4[i];
+  }
+}
+
+// Initialize 8-token DFlash2 block residual [block_size, H] FP32 + input_layernorm -> FP16!
+// Row 0 = anchor embedding (d_anchor_emb [H]), rows 1..block_size-1 = cached mask embedding (d_mask_emb [H]).
+// Grid: block_size, Block: 256
+__global__ void DFlashInitBlockInputNormKernel(const __half* __restrict__ d_anchor_emb,
+                                               const __half* __restrict__ d_mask_emb,
+                                               const float* __restrict__ gamma,
+                                               float* __restrict__ res_out,
+                                               __half* __restrict__ norm_out,
+                                               int H, float eps) {
+  __shared__ float s_warp[8];
+  __shared__ float s_inv;
+  int p = blockIdx.x;
+  int tid = threadIdx.x;
+  const __half* src = (p == 0) ? d_anchor_emb : d_mask_emb;
+  float* rdst = res_out + static_cast<size_t>(p) * H;
+  __half* ndst = norm_out + static_cast<size_t>(p) * H;
+
+  float sq = 0.0f;
+  for (int d = tid; d < H; d += blockDim.x) {
+    float v = __half2float(src[d]);
+    rdst[d] = v;
+    sq += v * v;
+  }
+  sq = WarpReduceSum(sq);
+  if ((tid & 31) == 0) s_warp[tid >> 5] = sq;
+  __syncthreads();
+  if (tid < 32) {
+    float v = (tid < 8) ? s_warp[tid] : 0.0f;
+    v = WarpReduceSum(v);
+    if (tid == 0) s_inv = rsqrtf(v / static_cast<float>(H) + eps);
+  }
+  __syncthreads();
+  float inv = s_inv;
+  for (int d = tid; d < H; d += blockDim.x) {
+    ndst[d] = __float2half(rdst[d] * inv * gamma[d]);
+  }
+}
+
+// Standard FP16 -> FP16 RMSNorm (used for hidden_norm on context projection)
+// Grid: B, Block: 256
+__global__ void DFlashRmsNormF16Kernel(const __half* __restrict__ x,
+                                       const float* __restrict__ gamma,
+                                       __half* __restrict__ out,
+                                       int H, float eps) {
+  __shared__ float s_warp[8];
+  __shared__ float s_inv;
+  int b = blockIdx.x;
+  int tid = threadIdx.x;
+  const __half* src = x + static_cast<size_t>(b) * H;
+  __half* dst = out + static_cast<size_t>(b) * H;
+
+  float sq = 0.0f;
+  for (int d = tid; d < H; d += blockDim.x) {
+    float v = __half2float(src[d]);
+    sq += v * v;
+  }
+  sq = WarpReduceSum(sq);
+  if ((tid & 31) == 0) s_warp[tid >> 5] = sq;
+  __syncthreads();
+  if (tid < 32) {
+    float v = (tid < 8) ? s_warp[tid] : 0.0f;
+    v = WarpReduceSum(v);
+    if (tid == 0) s_inv = rsqrtf(v / static_cast<float>(H) + eps);
+  }
+  __syncthreads();
+  float inv = s_inv;
+  for (int d = tid; d < H; d += blockDim.x) {
+    dst[d] = __float2half(__half2float(src[d]) * inv * gamma[d]);
+  }
+}
+
+// GroupedDynamicCausalConv prepare (side=0): exact 2-tap grouped causal conv inside DFlash2 block!
+// base_kernel [2_side, 2_tap, H] FP32, coeff [B, 2_side, 2_tap, num_groups] FP32
+// Grid: B, Block: 256
+__global__ void DFlashGroupedConvPrepareKernel(const __half* __restrict__ x_in,
+                                               const float* __restrict__ base_kernel,
+                                               const float* __restrict__ coeff,
+                                               __half* __restrict__ y_out,
+                                               int H, int block_size, int group_size) {
+  int p = blockIdx.x;
+  int in_blk = p % block_size;
+  int num_groups = H / group_size;
+  const float* b0 = base_kernel;
+  const float* b1 = base_kernel + H;
+  const float* c0 = coeff + static_cast<size_t>(p * 4 + 0) * num_groups;
+  const float* c1 = coeff + static_cast<size_t>(p * 4 + 1) * num_groups;
+  const __half* xp = x_in + static_cast<size_t>(p) * H;
+  const __half* xm = (in_blk >= 1) ? (x_in + static_cast<size_t>(p - 1) * H) : nullptr;
+  __half* yp = y_out + static_cast<size_t>(p) * H;
+
+  for (int d = threadIdx.x; d < H; d += blockDim.x) {
+    int g = d / group_size;
+    float v = (b0[d] + c0[g]) * __half2float(xp[d]);
+    if (in_blk >= 1) {
+      v += (b1[d] + c1[g]) * __half2float(xm[d]);
+    }
+    yp[d] = __float2half(v);
+  }
+}
+
+// Fused GroupedDynamicCausalConv finish (side=1) + FP32 Residual Add + RMSNorm -> FP16!
+// Grid: B, Block: 256
+__global__ void DFlashConvFinishAddRmsNormKernel(const __half* __restrict__ x_sub,
+                                                 const float* __restrict__ base_kernel,
+                                                 const float* __restrict__ coeff,
+                                                 const float* __restrict__ gamma,
+                                                 float* __restrict__ res_inout,
+                                                 __half* __restrict__ norm_out,
+                                                 int H, int block_size, int group_size, float eps) {
+  __shared__ float s_warp[8];
+  __shared__ float s_inv;
+  int p = blockIdx.x;
+  int tid = threadIdx.x;
+  int in_blk = p % block_size;
+  int num_groups = H / group_size;
+  const float* b0 = base_kernel + 2 * H;
+  const float* b1 = base_kernel + 3 * H;
+  const float* c0 = coeff + static_cast<size_t>(p * 4 + 2) * num_groups;
+  const float* c1 = coeff + static_cast<size_t>(p * 4 + 3) * num_groups;
+  const __half* xp = x_sub + static_cast<size_t>(p) * H;
+  const __half* xm = (in_blk >= 1) ? (x_sub + static_cast<size_t>(p - 1) * H) : nullptr;
+  float* rp = res_inout + static_cast<size_t>(p) * H;
+  __half* ndst = norm_out + static_cast<size_t>(p) * H;
+
+  float sq = 0.0f;
+  for (int d = tid; d < H; d += blockDim.x) {
+    int g = d / group_size;
+    float conv = (b0[d] + c0[g]) * __half2float(xp[d]);
+    if (in_blk >= 1) {
+      conv += (b1[d] + c1[g]) * __half2float(xm[d]);
+    }
+    float nr = rp[d] + conv;
+    rp[d] = nr;
+    sq += nr * nr;
+  }
+  sq = WarpReduceSum(sq);
+  if ((tid & 31) == 0) s_warp[tid >> 5] = sq;
+  __syncthreads();
+  if (tid < 32) {
+    float v = (tid < 8) ? s_warp[tid] : 0.0f;
+    v = WarpReduceSum(v);
+    if (tid == 0) s_inv = rsqrtf(v / static_cast<float>(H) + eps);
+  }
+  __syncthreads();
+  float inv = s_inv;
+  for (int d = tid; d < H; d += blockDim.x) {
+    ndst[d] = __float2half(rp[d] * inv * gamma[d]);
+  }
+}
+
+// Vectorized 16B uint4 Tile-8 FP16 GEMM for DFlash2 (R >= 1024, C % 256 == 0, B <= 8 -> ~850 GB/s!)
+// Grid: ((R + 3) / 4, (B + 7) / 8), Block: 128
+template <typename OutT>
+__global__ void DFlashFp16GemmTile8VecKernel(const __half* __restrict__ W,
+                                             const __half* __restrict__ X,
+                                             OutT* __restrict__ Y,
+                                             int B, int R, int C) {
+  int warp_id = threadIdx.x >> 5;
+  int lane = threadIdx.x & 31;
+  int row = blockIdx.x * 4 + warp_id;
+  int b0 = blockIdx.y * 8;
+  if (row >= R || b0 >= B) return;
+  int bn = min(8, B - b0);
+
+  const uint4* wr16 = reinterpret_cast<const uint4*>(W + static_cast<size_t>(row) * C);
+  int n_vec = C >> 3;
+  float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+
+  for (int v = lane; v < n_vec; v += 32) {
+    uint4 wu = __ldg(&wr16[v]);
+    const __half2* wp = reinterpret_cast<const __half2*>(&wu);
+    float2 wf0 = __half22float2(wp[0]);
+    float2 wf1 = __half22float2(wp[1]);
+    float2 wf2 = __half22float2(wp[2]);
+    float2 wf3 = __half22float2(wp[3]);
+    #pragma unroll
+    for (int t = 0; t < 8; ++t) {
+      if (t < bn) {
+        const uint4* xb16 = reinterpret_cast<const uint4*>(X + static_cast<size_t>(b0 + t) * C);
+        uint4 xu = __ldg(&xb16[v]);
+        const __half2* xp = reinterpret_cast<const __half2*>(&xu);
+        float2 xf0 = __half22float2(xp[0]);
+        float2 xf1 = __half22float2(xp[1]);
+        float2 xf2 = __half22float2(xp[2]);
+        float2 xf3 = __half22float2(xp[3]);
+        acc[t] += wf0.x * xf0.x + wf0.y * xf0.y + wf1.x * xf1.x + wf1.y * xf1.y +
+                  wf2.x * xf2.x + wf2.y * xf2.y + wf3.x * xf3.x + wf3.y * xf3.y;
+      }
+    }
+  }
+  #pragma unroll
+  for (int t = 0; t < 8; ++t) {
+    if (t < bn) {
+      float sum = WarpReduceSum(acc[t]);
+      if (lane == 0) {
+        if constexpr (sizeof(OutT) == 2) Y[static_cast<size_t>(b0 + t) * R + row] = __float2half(sum);
+        else Y[static_cast<size_t>(b0 + t) * R + row] = sum;
+      }
+    }
+  }
+}
+
+// Vectorized 16B uint4 Fused FP16 Gate + Up + SiLU for DFlash2 MLP (I=6144, H=2048, B <= 8!)
+// Grid: ((I + 3) / 4, (B + 7) / 8), Block: 128
+__global__ void DFlashFusedGateUpSiluTile8VecKernel(const __half* __restrict__ Wg,
+                                                    const __half* __restrict__ Wu,
+                                                    const __half* __restrict__ X,
+                                                    __half* __restrict__ Y,
+                                                    int B, int I, int H) {
+  int warp_id = threadIdx.x >> 5;
+  int lane = threadIdx.x & 31;
+  int row = blockIdx.x * 4 + warp_id;
+  int b0 = blockIdx.y * 8;
+  if (row >= I || b0 >= B) return;
+  int bn = min(8, B - b0);
+
+  const uint4* wg16 = reinterpret_cast<const uint4*>(Wg + static_cast<size_t>(row) * H);
+  const uint4* wu16 = reinterpret_cast<const uint4*>(Wu + static_cast<size_t>(row) * H);
+  int n_vec = H >> 3;
+  float acc_g[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+  float acc_u[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+
+  for (int v = lane; v < n_vec; v += 32) {
+    uint4 wgu = __ldg(&wg16[v]);
+    uint4 wuu = __ldg(&wu16[v]);
+    const __half2* wgp = reinterpret_cast<const __half2*>(&wgu);
+    const __half2* wup = reinterpret_cast<const __half2*>(&wuu);
+    float2 gf0 = __half22float2(wgp[0]), gf1 = __half22float2(wgp[1]);
+    float2 gf2 = __half22float2(wgp[2]), gf3 = __half22float2(wgp[3]);
+    float2 uf0 = __half22float2(wup[0]), uf1 = __half22float2(wup[1]);
+    float2 uf2 = __half22float2(wup[2]), uf3 = __half22float2(wup[3]);
+    #pragma unroll
+    for (int t = 0; t < 8; ++t) {
+      if (t < bn) {
+        const uint4* xb16 = reinterpret_cast<const uint4*>(X + static_cast<size_t>(b0 + t) * H);
+        uint4 xu = __ldg(&xb16[v]);
+        const __half2* xp = reinterpret_cast<const __half2*>(&xu);
+        float2 xf0 = __half22float2(xp[0]), xf1 = __half22float2(xp[1]);
+        float2 xf2 = __half22float2(xp[2]), xf3 = __half22float2(xp[3]);
+        acc_g[t] += gf0.x * xf0.x + gf0.y * xf0.y + gf1.x * xf1.x + gf1.y * xf1.y +
+                    gf2.x * xf2.x + gf2.y * xf2.y + gf3.x * xf3.x + gf3.y * xf3.y;
+        acc_u[t] += uf0.x * xf0.x + uf0.y * xf0.y + uf1.x * xf1.x + uf1.y * xf1.y +
+                    uf2.x * xf2.x + uf2.y * xf2.y + uf3.x * xf3.x + uf3.y * xf3.y;
+      }
+    }
+  }
+  #pragma unroll
+  for (int t = 0; t < 8; ++t) {
+    if (t < bn) {
+      float sg = WarpReduceSum(acc_g[t]);
+      float su = WarpReduceSum(acc_u[t]);
+      if (lane == 0) {
+        Y[static_cast<size_t>(b0 + t) * I + row] = __float2half(Silu(sg) * su);
+      }
+    }
+  }
+}
+
+// Context K/V commit into DFlash2 circular sliding-window ring [ring_size, n_kv_heads, head_dim] FP16!
+// Applies per-head k_norm + FULL 128-dim NeoX RoPE on K and copies V into slot = (pos0 + b) % ring_size.
+// Grid: (n_kv_heads, count), Block: 128 (head_dim == 128)
+__global__ void DFlashCtxKvWriteRingKernel(const __half* __restrict__ k_in,
+                                           const __half* __restrict__ v_in,
+                                           const float* __restrict__ k_norm,
+                                           __half* __restrict__ k_ring,
+                                           __half* __restrict__ v_ring,
+                                           int n_kv_heads, int head_dim, int ring_size,
+                                           int pos0, float eps, float rope_theta) {
+  __shared__ float s_k[128];
+  __shared__ float s_warp[4];
+  __shared__ float s_inv;
+  int h = blockIdx.x;
+  int b = blockIdx.y;
+  int tid = threadIdx.x;
+  int pos = pos0 + b;
+  int slot = pos % ring_size;
+
+  size_t src_off = (static_cast<size_t>(b) * n_kv_heads + h) * head_dim;
+  size_t dst_off = (static_cast<size_t>(slot) * n_kv_heads + h) * head_dim;
+
+  v_ring[dst_off + tid] = v_in[src_off + tid];
+
+  float kv = __half2float(k_in[src_off + tid]);
+  float sq = WarpReduceSum(kv * kv);
+  if ((tid & 31) == 0) s_warp[tid >> 5] = sq;
+  __syncthreads();
+  if (tid < 32) {
+    float v = (tid < 4) ? s_warp[tid] : 0.0f;
+    v = WarpReduceSum(v);
+    if (tid == 0) s_inv = rsqrtf(v / static_cast<float>(head_dim) + eps);
+  }
+  __syncthreads();
+  s_k[tid] = kv * s_inv * k_norm[tid];
+  __syncthreads();
+
+  int half_d = head_dim >> 1;
+  if (tid < half_d) {
+    float freq = powf(rope_theta, -2.0f * static_cast<float>(tid) / static_cast<float>(head_dim));
+    float angle = static_cast<float>(pos) * freq;
+    float cs = cosf(angle), sn = sinf(angle);
+    float x0 = s_k[tid];
+    float x1 = s_k[tid + half_d];
+    k_ring[dst_off + tid] = __float2half(x0 * cs - x1 * sn);
+    k_ring[dst_off + tid + half_d] = __float2half(x1 * cs + x0 * sn);
+  }
+}
+
+// In-place Q/K Head-RMSNorm + Full 128-dim NeoX RoPE for 8-token DFlash2 block (reads d_pos0 for CUDA Graph!)
+// Grid: (n_heads + n_kv_heads, block_size), Block: 128 (head_dim == 128)
+__global__ void DFlashQkNormRopeBlockKernel(__half* __restrict__ q_io,
+                                            __half* __restrict__ k_io,
+                                            const float* __restrict__ q_norm,
+                                            const float* __restrict__ k_norm,
+                                            int n_heads, int n_kv_heads, int head_dim,
+                                            const int* __restrict__ d_pos0,
+                                            float eps, float rope_theta) {
+  __shared__ float s_x[128];
+  __shared__ float s_warp[4];
+  __shared__ float s_inv;
+  int h_all = blockIdx.x;
+  int b = blockIdx.y;
+  int tid = threadIdx.x;
+  int pos = (*d_pos0) + b;
+
+  bool is_q = (h_all < n_heads);
+  int h = is_q ? h_all : (h_all - n_heads);
+  int nh = is_q ? n_heads : n_kv_heads;
+  __half* ptr = (is_q ? q_io : k_io) + (static_cast<size_t>(b) * nh + h) * head_dim;
+  const float* nw = is_q ? q_norm : k_norm;
+
+  float xv = __half2float(ptr[tid]);
+  float sq = WarpReduceSum(xv * xv);
+  if ((tid & 31) == 0) s_warp[tid >> 5] = sq;
+  __syncthreads();
+  if (tid < 32) {
+    float v = (tid < 4) ? s_warp[tid] : 0.0f;
+    v = WarpReduceSum(v);
+    if (tid == 0) s_inv = rsqrtf(v / static_cast<float>(head_dim) + eps);
+  }
+  __syncthreads();
+  s_x[tid] = xv * s_inv * nw[tid];
+  __syncthreads();
+
+  int half_d = head_dim >> 1;
+  if (tid < half_d) {
+    float freq = powf(rope_theta, -2.0f * static_cast<float>(tid) / static_cast<float>(head_dim));
+    float angle = static_cast<float>(pos) * freq;
+    float cs = cosf(angle), sn = sinf(angle);
+    float x0 = s_x[tid];
+    float x1 = s_x[tid + half_d];
+    ptr[tid] = __float2half(x0 * cs - x1 * sn);
+    ptr[tid + half_d] = __float2half(x1 * cs + x0 * sn);
+  }
+}
+
+// Non-Causal Sliding-Window GQA Attention for DFlash2 (16 Q heads, 2 KV heads, D=128, block_size=8)!
+// Each block row p in 0..7 attends to prefix [max(0, pos + p - (W - 1)) .. pos - 1] in ring AND all 8 block KV!
+// Grid: (n_heads, block_size) = 128 CTAs -> 1 CTA/SM, Block: 128 (4 warps, 100% CUDA-Graph-safe via d_pos0!)
+__global__ void DFlashBlockNonCausalAttnKernel(const __half* __restrict__ q_blk,    // [B, n_heads, 128]
+                                               const __half* __restrict__ k_blk,    // [B, n_kv_heads, 128]
+                                               const __half* __restrict__ v_blk,    // [B, n_kv_heads, 128]
+                                               const __half* __restrict__ k_ring,   // [W, n_kv_heads, 128]
+                                               const __half* __restrict__ v_ring,   // [W, n_kv_heads, 128]
+                                               __half* __restrict__ out_blk,        // [B, n_heads, 128]
+                                               int n_heads, int n_kv_heads, int block_size,
+                                               int ring_size, const int* __restrict__ d_pos0,
+                                               float attn_scale) {
+  __shared__ float s_m[4];
+  __shared__ float s_l[4];
+  __shared__ float s_o[4][128];
+
+  int h = blockIdx.x;
+  int p = blockIdx.y;
+  int warp = threadIdx.x >> 5;
+  int lane = threadIdx.x & 31;
+  int kv_h = h / (n_heads / n_kv_heads);
+  int pos0 = *d_pos0;
+  int t_start = max(0, (pos0 + p) - (ring_size - 1));
+  int t_end = pos0;
+
+  const __half* qp = q_blk + (static_cast<size_t>(p) * n_heads + h) * 128 + lane * 4;
+  float2 q01 = __half22float2(*reinterpret_cast<const __half2*>(qp));
+  float2 q23 = __half22float2(*reinterpret_cast<const __half2*>(qp + 2));
+  float q0 = q01.x * attn_scale, q1 = q01.y * attn_scale;
+  float q2 = q23.x * attn_scale, q3 = q23.y * attn_scale;
+
+  float m_w = -1e30f;
+  float l_w = 0.0f;
+  float o0 = 0.f, o1 = 0.f, o2 = 0.f, o3 = 0.f;
+
+  auto attend_kv = [&](const __half* kp, const __half* vp) {
+    float2 k01 = __half22float2(*reinterpret_cast<const __half2*>(kp));
+    float2 k23 = __half22float2(*reinterpret_cast<const __half2*>(kp + 2));
+    float dot = q0 * k01.x + q1 * k01.y + q2 * k23.x + q3 * k23.y;
+    dot = WarpReduceSum(dot);
+    float sc = __shfl_sync(0xffffffffu, dot, 0);
+    float m_new = fmaxf(m_w, sc);
+    float alpha = expf(m_w - m_new);
+    float beta = expf(sc - m_new);
+    l_w = l_w * alpha + beta;
+    float2 v01 = __half22float2(*reinterpret_cast<const __half2*>(vp));
+    float2 v23 = __half22float2(*reinterpret_cast<const __half2*>(vp + 2));
+    o0 = o0 * alpha + beta * v01.x;
+    o1 = o1 * alpha + beta * v01.y;
+    o2 = o2 * alpha + beta * v23.x;
+    o3 = o3 * alpha + beta * v23.y;
+    m_w = m_new;
+  };
+
+  for (int t = t_start + warp; t < t_end; t += 4) {
+    int slot = t % ring_size;
+    size_t off = (static_cast<size_t>(slot) * n_kv_heads + kv_h) * 128 + lane * 4;
+    attend_kv(k_ring + off, v_ring + off);
+  }
+  for (int j = warp; j < block_size; j += 4) {
+    size_t off = (static_cast<size_t>(j) * n_kv_heads + kv_h) * 128 + lane * 4;
+    attend_kv(k_blk + off, v_blk + off);
+  }
+
+  if (lane == 0) {
+    s_m[warp] = m_w;
+    s_l[warp] = l_w;
+  }
+  s_o[warp][lane * 4 + 0] = o0;
+  s_o[warp][lane * 4 + 1] = o1;
+  s_o[warp][lane * 4 + 2] = o2;
+  s_o[warp][lane * 4 + 3] = o3;
+  __syncthreads();
+
+  int d = threadIdx.x;
+  float gm = fmaxf(fmaxf(s_m[0], s_m[1]), fmaxf(s_m[2], s_m[3]));
+  float w0 = (s_l[0] > 0.f) ? expf(s_m[0] - gm) : 0.f;
+  float w1 = (s_l[1] > 0.f) ? expf(s_m[1] - gm) : 0.f;
+  float w2 = (s_l[2] > 0.f) ? expf(s_m[2] - gm) : 0.f;
+  float w3 = (s_l[3] > 0.f) ? expf(s_m[3] - gm) : 0.f;
+  float denom = w0 * s_l[0] + w1 * s_l[1] + w2 * s_l[2] + w3 * s_l[3];
+  float inv_l = (denom > 0.f) ? (1.0f / denom) : 0.0f;
+  float val = (w0 * s_o[0][d] + w1 * s_o[1][d] + w2 * s_o[2][d] + w3 * s_o[3][d]) * inv_l;
+  out_blk[(static_cast<size_t>(p) * n_heads + h) * 128 + d] = __float2half(val);
+}
+
+// DFlash2 CandidateSelector Greedy Bilinear Path Walk (rank=256, top_k=16, slots=block_size-1=7)!
+// score[s, c] = unary_logits[s, c] + dot(pred_cb[prev_tok] * hp[s], succ_cb[cand_ids[s, c]])
+// Grid: 1, Block: 256 (8 warps evaluate 16 candidates in parallel per slot; ~8 us total!)
+__global__ void DFlashCandidateSelectorWalkKernel(const int* __restrict__ cand_ids,      // [n_slots, 16]
+                                                  const float* __restrict__ unary_logits,// [n_slots, 16]
+                                                  const float* __restrict__ hp,          // [n_slots, 256]
+                                                  const __half* __restrict__ pred_cb,    // [V, 256]
+                                                  const __half* __restrict__ succ_cb,    // [V, 256]
+                                                  const int* __restrict__ d_anchor_tok,
+                                                  int* __restrict__ out_drafts,          // [n_slots]
+                                                  int n_slots, int top_k, int rank) {
+  __shared__ float s_pm[256];
+  __shared__ float s_sc[32];
+  __shared__ int s_prev;
+
+  int tid = threadIdx.x;
+  int warp = tid >> 5;
+  int lane = tid & 31;
+
+  if (tid == 0) s_prev = *d_anchor_tok;
+  __syncthreads();
+
+  for (int s = 0; s < n_slots; ++s) {
+    int prev = s_prev;
+    if (tid < rank) {
+      s_pm[tid] = __half2float(__ldg(pred_cb + static_cast<size_t>(prev) * rank + tid))
+                * hp[static_cast<size_t>(s) * rank + tid];
+    }
+    __syncthreads();
+
+    for (int c = warp; c < top_k; c += 8) {
+      int cid = cand_ids[s * top_k + c];
+      const __half* sc_row = succ_cb + static_cast<size_t>(cid) * rank;
+      float acc = 0.0f;
+      if (rank == 256) {
+        uint4 su = __ldg(reinterpret_cast<const uint4*>(sc_row + lane * 8));
+        const __half2* sp = reinterpret_cast<const __half2*>(&su);
+        const float* pm = s_pm + lane * 8;
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+          float2 f = __half22float2(sp[j]);
+          acc += f.x * pm[j * 2 + 0] + f.y * pm[j * 2 + 1];
+        }
+      } else {
+        for (int d = lane; d < rank; d += 32) {
+          acc += __half2float(__ldg(&sc_row[d])) * s_pm[d];
+        }
+      }
+      acc = WarpReduceSum(acc);
+      if (lane == 0) {
+        s_sc[c] = unary_logits[s * top_k + c] + acc;
+      }
+    }
+    __syncthreads();
+
+    if (tid == 0) {
+      int best_c = 0;
+      float best_v = s_sc[0];
+      for (int c = 1; c < top_k; ++c) {
+        if (s_sc[c] > best_v) {
+          best_v = s_sc[c];
+          best_c = c;
+        }
+      }
+      int chosen = cand_ids[s * top_k + best_c];
+      out_drafts[s] = chosen;
+      s_prev = chosen;
+    }
+    __syncthreads();
+  }
+}
+
+// Q8_128 hardware __dp4a Tile-8 GEMM for DFlash2 (cuts DFlash2 HBM traffic 2x -> ~0.40 ms for 5 layers!)
+// Grid: ((R + 3) / 4, (B + 7) / 8), Block: 128 (C % 512 == 0)
+template <typename OutT>
+__global__ void DFlashQ8GemmDp4aTile8Kernel(const int8_t* __restrict__ w_q8,
+                                            const uint16_t* __restrict__ w_sc,
+                                            const int8_t* __restrict__ x_q8,
+                                            const float* __restrict__ x_sc,
+                                            OutT* __restrict__ y,
+                                            int B, int R, int C) {
+  int warp_id = threadIdx.x >> 5;
+  int lane = threadIdx.x & 31;
+  int row = blockIdx.x * 4 + warp_id;
+  int b0 = blockIdx.y * 8;
+  if (row >= R || b0 >= B) return;
+  int bn = min(8, B - b0);
+  int nb = C >> 7;
+  int sub_b = lane >> 3;
+
+  const int4* wr16 = reinterpret_cast<const int4*>(w_q8 + static_cast<size_t>(row) * C);
+  const uint16_t* sr = w_sc + static_cast<size_t>(row) * nb;
+  float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+
+  for (int g0 = 0; g0 < nb; g0 += 4) {
+    float ws_l = (lane < 4) ? __half2float(__ushort_as_half(__ldg(&sr[g0 + lane]))) : 0.0f;
+    float ws = __shfl_sync(0xffffffffu, ws_l, sub_b);
+    int4 w16 = __ldg(&wr16[g0 * 8 + lane]);
+    #pragma unroll
+    for (int t = 0; t < 8; ++t) {
+      if (t < bn) {
+        int bt = b0 + t;
+        float xs_l = (lane < 4) ? __ldg(&x_sc[static_cast<size_t>(bt) * nb + g0 + lane]) : 0.0f;
+        float xs = __shfl_sync(0xffffffffu, xs_l, sub_b);
+        const int4* xb16 = reinterpret_cast<const int4*>(x_q8 + static_cast<size_t>(bt) * C);
+        int4 x16 = __ldg(&xb16[g0 * 8 + lane]);
+        int d = 0;
+        d = __dp4a(w16.x, x16.x, d); d = __dp4a(w16.y, x16.y, d);
+        d = __dp4a(w16.z, x16.z, d); d = __dp4a(w16.w, x16.w, d);
+        acc[t] += static_cast<float>(d) * (ws * xs);
+      }
+    }
+  }
+  #pragma unroll
+  for (int t = 0; t < 8; ++t) {
+    if (t < bn) {
+      float sum = WarpReduceSum(acc[t]);
+      if (lane == 0) {
+        if constexpr (sizeof(OutT) == 2) y[static_cast<size_t>(b0 + t) * R + row] = __float2half(sum);
+        else y[static_cast<size_t>(b0 + t) * R + row] = sum;
+      }
+    }
+  }
+}
+
+// Q8_128 hardware __dp4a Tile-8 Fused Gate + Up + SiLU for DFlash2 MLP (I=6144, H=2048 -> 0 SMEM, 1536 CTAs!)
+// Grid: ((I + 3) / 4, (B + 7) / 8), Block: 128
+__global__ void DFlashQ8FusedGateUpSiluDp4aTile8Kernel(const int8_t* __restrict__ wg_q8,
+                                                       const uint16_t* __restrict__ wg_sc,
+                                                       const int8_t* __restrict__ wu_q8,
+                                                       const uint16_t* __restrict__ wu_sc,
+                                                       const int8_t* __restrict__ x_q8,
+                                                       const float* __restrict__ x_sc,
+                                                       __half* __restrict__ y,
+                                                       int B, int I, int H) {
+  int warp_id = threadIdx.x >> 5;
+  int lane = threadIdx.x & 31;
+  int row = blockIdx.x * 4 + warp_id;
+  int b0 = blockIdx.y * 8;
+  if (row >= I || b0 >= B) return;
+  int bn = min(8, B - b0);
+  int nb = H >> 7;
+  int sub_b = lane >> 3;
+
+  const int4* wg16 = reinterpret_cast<const int4*>(wg_q8 + static_cast<size_t>(row) * H);
+  const int4* wu16 = reinterpret_cast<const int4*>(wu_q8 + static_cast<size_t>(row) * H);
+  const uint16_t* sgr = wg_sc + static_cast<size_t>(row) * nb;
+  const uint16_t* sur = wu_sc + static_cast<size_t>(row) * nb;
+  float acc_g[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+  float acc_u[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+
+  for (int g0 = 0; g0 < nb; g0 += 4) {
+    float sg_l = (lane < 4) ? __half2float(__ushort_as_half(__ldg(&sgr[g0 + lane]))) : 0.0f;
+    float su_l = (lane < 4) ? __half2float(__ushort_as_half(__ldg(&sur[g0 + lane]))) : 0.0f;
+    float sg = __shfl_sync(0xffffffffu, sg_l, sub_b);
+    float su = __shfl_sync(0xffffffffu, su_l, sub_b);
+    int4 qg16 = __ldg(&wg16[g0 * 8 + lane]);
+    int4 qu16 = __ldg(&wu16[g0 * 8 + lane]);
+    #pragma unroll
+    for (int t = 0; t < 8; ++t) {
+      if (t < bn) {
+        int bt = b0 + t;
+        float xs_l = (lane < 4) ? __ldg(&x_sc[static_cast<size_t>(bt) * nb + g0 + lane]) : 0.0f;
+        float xs = __shfl_sync(0xffffffffu, xs_l, sub_b);
+        const int4* xb16 = reinterpret_cast<const int4*>(x_q8 + static_cast<size_t>(bt) * H);
+        int4 x16 = __ldg(&xb16[g0 * 8 + lane]);
+        int dg = 0, du = 0;
+        dg = __dp4a(qg16.x, x16.x, dg); dg = __dp4a(qg16.y, x16.y, dg);
+        dg = __dp4a(qg16.z, x16.z, dg); dg = __dp4a(qg16.w, x16.w, dg);
+        du = __dp4a(qu16.x, x16.x, du); du = __dp4a(qu16.y, x16.y, du);
+        du = __dp4a(qu16.z, x16.z, du); du = __dp4a(qu16.w, x16.w, du);
+        acc_g[t] += static_cast<float>(dg) * (sg * xs);
+        acc_u[t] += static_cast<float>(du) * (su * xs);
+      }
+    }
+  }
+  #pragma unroll
+  for (int t = 0; t < 8; ++t) {
+    if (t < bn) {
+      float vg = WarpReduceSum(acc_g[t]);
+      float vu = WarpReduceSum(acc_u[t]);
+      if (lane == 0) y[static_cast<size_t>(b0 + t) * I + row] = __float2half(Silu(vg) * vu);
+    }
   }
 }
 

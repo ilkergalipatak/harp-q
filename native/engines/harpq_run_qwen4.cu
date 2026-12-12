@@ -705,7 +705,7 @@ struct PleReader {
     if (!harpq::platform::IsValidDirectFile(fd)) return;
     if (!w_started) StartWorkers();
     int nh = std::max(1, static_cast<int>(n_heads));
-    bool use_prefill_pool = (B >= 16 && nh >= kPrefillThreads);
+    bool use_prefill_pool = (B >= 4 && nh >= kPrefillThreads);
     int active = use_prefill_pool ? kPrefillThreads : 1;
     {
       std::lock_guard<std::mutex> lk(w_mu);
@@ -1397,6 +1397,467 @@ struct ExpertManager {
   }
 };
 
+// ========================== DFLASH2 BLOCK-DIFFUSION DRAFTER ==========================
+// Pure C++17 Apache-2.0 loader & state for public HuggingFace DFlash2 checkpoints
+// (e.g. RadixArk/Qwen4-35B-A3B-Dflash2, incoai/Qwen4-35B-A3B-DFlash2).
+// Streams 790 MB model.safetensors directly to GPU in 4 MB chunks (zero Host RAM spike!).
+
+struct DFlash2Model {
+  bool loaded = false;
+  std::string dir;
+  int n_layers = 5;
+  int hidden = 2048;
+  int inter = 6144;
+  int n_heads = 16;
+  int n_kv_heads = 2;
+  int head_dim = 128;
+  int q_dim = 2048;
+  int kv_dim = 256;
+  int sliding_window = 2048;
+  int block_size = 8;
+  int mask_token_id = 248077;
+  int conv_kernel_size = 2;
+  int conv_group_size = 16;
+  int num_groups = 128;
+  int sel_rank = 256;
+  int sel_top_k = 16;
+  int vocab = 248320;
+  float rms_eps = 1e-6f;
+  float rope_theta = 10000000.0f;
+  float attn_scale = 0.0883883476f;
+  std::vector<int> target_layer_ids;
+  int n_taps = 5;
+  size_t vram_bytes = 0;
+
+  // Device weights (Q8_128 for large linear projections -> 2x less HBM traffic & -135 MB VRAM!)
+  int8_t* fc_q8 = nullptr;
+  uint16_t* fc_sc = nullptr;
+  float* hidden_norm_w = nullptr;
+  float* final_norm_w = nullptr;
+
+  struct LayerW {
+    float* input_ln = nullptr;
+    float* post_ln = nullptr;
+    float* attn_conv_base = nullptr;
+    __half* attn_conv_proj = nullptr;
+    int8_t* q_q8 = nullptr;
+    uint16_t* q_sc = nullptr;
+    __half* k_proj = nullptr;
+    __half* v_proj = nullptr;
+    int8_t* o_q8 = nullptr;
+    uint16_t* o_sc = nullptr;
+    float* q_norm = nullptr;
+    float* k_norm = nullptr;
+    float* mlp_conv_base = nullptr;
+    __half* mlp_conv_proj = nullptr;
+    int8_t* gate_q8 = nullptr;
+    uint16_t* gate_sc = nullptr;
+    int8_t* up_q8 = nullptr;
+    uint16_t* up_sc = nullptr;
+    int8_t* down_q8 = nullptr;
+    uint16_t* down_sc = nullptr;
+  };
+  std::vector<LayerW> layers;
+
+  // CandidateSelector weights
+  __half* sel_hidden_proj = nullptr;
+  __half* sel_pred_cb = nullptr;
+  __half* sel_succ_cb = nullptr;
+
+  // Circular sliding-window KV ring [n_layers, sliding_window, n_kv_heads, head_dim] FP16 (~10.5 MB total!)
+  __half* d_k_ring = nullptr;
+  __half* d_v_ring = nullptr;
+  size_t ring_layer_elems = 0;
+
+  // Cached <|MASK|> embedding + workspaces
+  __half* d_mask_emb = nullptr;
+  __half* d_aux = nullptr;          // [max_B, n_taps * hidden]
+  int8_t* d_df_q8 = nullptr;        // [max_B, max(n_taps * hidden, inter)]
+  float* d_df_xsc = nullptr;        // [max_B, max(n_taps * hidden, inter) / 128]
+  __half* d_ctx_fc = nullptr;       // [max_B, hidden]
+  __half* d_ctx_h = nullptr;        // [max_B, hidden]
+  __half* d_ctx_k = nullptr;        // [max_B, kv_dim]
+  __half* d_ctx_v = nullptr;        // [max_B, kv_dim]
+  float* d_blk_res = nullptr;       // [block_size, hidden]
+  __half* d_blk_hnorm = nullptr;    // [block_size, hidden]
+  __half* d_blk_hin = nullptr;      // [block_size, hidden]
+  float* d_blk_coeff = nullptr;     // [block_size, 4 * num_groups]
+  __half* d_blk_q = nullptr;        // [block_size, q_dim]
+  __half* d_blk_k = nullptr;        // [block_size, kv_dim]
+  __half* d_blk_v = nullptr;        // [block_size, kv_dim]
+  __half* d_blk_aout = nullptr;     // [block_size, q_dim]
+  __half* d_blk_sub = nullptr;      // [block_size, hidden]
+  __half* d_blk_mlp_mid = nullptr;  // [block_size, inter]
+  float* d_sel_hp = nullptr;        // [block_size - 1, sel_rank]
+  int* d_sel_cids = nullptr;        // [block_size - 1, sel_top_k]
+  float* d_sel_ulogs = nullptr;     // [block_size - 1, sel_top_k]
+  int* d_anchor_tok = nullptr;
+  int* d_drafts = nullptr;          // [block_size - 1]
+  int* h_anchor_tok = nullptr;
+  int* h_drafts = nullptr;
+  cudaGraphExec_t draft_graph = nullptr;
+
+  __half* LayerKRing(int dl) const { return d_k_ring + static_cast<size_t>(dl) * ring_layer_elems; }
+  __half* LayerVRing(int dl) const { return d_v_ring + static_cast<size_t>(dl) * ring_layer_elems; }
+
+  static size_t FindJsonKey(const std::string& s, const std::string& key, size_t start = 0) {
+    std::string needle = "\"" + key + "\"";
+    size_t p = start;
+    while ((p = s.find(needle, p)) != std::string::npos) {
+      size_t q = p + needle.size();
+      while (q < s.size() && (s[q] == ' ' || s[q] == '\t' || s[q] == '\n' || s[q] == '\r')) ++q;
+      if (q < s.size() && s[q] == ':') return q + 1;
+      p += needle.size();
+    }
+    return std::string::npos;
+  }
+
+  static int JsonInt(const std::string& s, const std::string& key, int def_val) {
+    size_t p = FindJsonKey(s, key);
+    if (p == std::string::npos) return def_val;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) ++p;
+    if (p >= s.size() || (s[p] != '-' && (s[p] < '0' || s[p] > '9'))) return def_val;
+    return static_cast<int>(std::strtoll(s.c_str() + p, nullptr, 10));
+  }
+
+  static double JsonDouble(const std::string& s, const std::string& key, double def_val) {
+    size_t p = FindJsonKey(s, key);
+    if (p == std::string::npos) return def_val;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) ++p;
+    if (p >= s.size() || (s[p] != '-' && s[p] != '.' && (s[p] < '0' || s[p] > '9'))) return def_val;
+    return std::strtod(s.c_str() + p, nullptr);
+  }
+
+  static std::vector<int> JsonIntArray(const std::string& s, const std::string& key) {
+    std::vector<int> out;
+    size_t p = FindJsonKey(s, key);
+    if (p == std::string::npos) return out;
+    size_t lb = s.find('[', p);
+    size_t rb = (lb != std::string::npos) ? s.find(']', lb) : std::string::npos;
+    if (lb == std::string::npos || rb == std::string::npos) return out;
+    std::string body = s.substr(lb + 1, rb - lb - 1);
+    for (char& c : body) if (c == ',' || c == '\n' || c == '\r' || c == '\t') c = ' ';
+    std::istringstream iss(body);
+    int v = 0;
+    while (iss >> v) out.push_back(v);
+    return out;
+  }
+
+  void Load(const std::string& df_dir, int target_H, int target_V, int max_B,
+            harpq::platform::DirectFile fd_emb, size_t emb_row_bytes, uint8_t* h_emb_io) {
+    dir = df_dir;
+    std::ifstream cf(df_dir + "/config.json");
+    if (!cf.good()) {
+      std::fprintf(stderr, "Missing %s/config.json\n", df_dir.c_str());
+      std::exit(1);
+    }
+    std::string cfg((std::istreambuf_iterator<char>(cf)), std::istreambuf_iterator<char>());
+    n_layers = JsonInt(cfg, "num_hidden_layers", 5);
+    hidden = JsonInt(cfg, "hidden_size", target_H);
+    inter = JsonInt(cfg, "intermediate_size", 6144);
+    n_heads = JsonInt(cfg, "num_attention_heads", 16);
+    n_kv_heads = JsonInt(cfg, "num_key_value_heads", 2);
+    head_dim = JsonInt(cfg, "head_dim", 128);
+    sliding_window = JsonInt(cfg, "sliding_window", 2048);
+    block_size = JsonInt(cfg, "block_size", 8);
+    mask_token_id = JsonInt(cfg, "mask_token_id", 248077);
+    conv_kernel_size = JsonInt(cfg, "conv_kernel_size", 2);
+    conv_group_size = JsonInt(cfg, "conv_group_size", 16);
+    sel_rank = JsonInt(cfg, "selector_rank", 256);
+    sel_top_k = JsonInt(cfg, "selector_top_k", 16);
+    vocab = JsonInt(cfg, "draft_vocab_size", target_V);
+    rms_eps = static_cast<float>(JsonDouble(cfg, "rms_norm_eps", 1e-6));
+    rope_theta = static_cast<float>(JsonDouble(cfg, "rope_theta", 10000000.0));
+    target_layer_ids = JsonIntArray(cfg, "target_layer_ids");
+    if (target_layer_ids.empty()) target_layer_ids = {19, 23, 27, 31, 35};
+    n_taps = static_cast<int>(target_layer_ids.size());
+    q_dim = n_heads * head_dim;
+    kv_dim = n_kv_heads * head_dim;
+    num_groups = hidden / conv_group_size;
+    attn_scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
+
+    if (hidden != target_H || head_dim != 128 || conv_kernel_size != 2 || sel_top_k != 16) {
+      std::fprintf(stderr, "Unsupported DFlash2 geometry (H=%d, head_dim=%d, conv_k=%d, top_k=%d)\n",
+                   hidden, head_dim, conv_kernel_size, sel_top_k);
+      std::exit(1);
+    }
+
+    // Read safetensors header
+    std::string st_path = df_dir + "/model.safetensors";
+    std::ifstream sf(st_path, std::ios::binary);
+    if (!sf.good()) {
+      std::fprintf(stderr, "Missing %s\n", st_path.c_str());
+      std::exit(1);
+    }
+    uint64_t hdr_len = 0;
+    sf.read(reinterpret_cast<char*>(&hdr_len), 8);
+    std::string hdr(hdr_len, '\0');
+    sf.read(&hdr[0], static_cast<std::streamsize>(hdr_len));
+    const uint64_t data_base = 8ULL + hdr_len;
+
+    // Reusable 4 MB streaming buffers (keeps Host Peak RSS completely flat!)
+    constexpr size_t kChunkElems = 2ULL * 1024ULL * 1024ULL;  // 2M elems = 4 MB BF16
+    std::vector<uint8_t> raw_chunk(kChunkElems * 4);
+    std::vector<uint16_t> f16_chunk(kChunkElems);
+    std::vector<float> f32_chunk(kChunkElems);
+
+    auto find_tensor = [&](const std::string& name, std::string& dtype_out, uint64_t& off0, uint64_t& off1) {
+      size_t p = FindJsonKey(hdr, name);
+      if (p == std::string::npos) {
+        std::fprintf(stderr, "Missing DFlash2 tensor '%s' in %s\n", name.c_str(), st_path.c_str());
+        std::exit(1);
+      }
+      size_t b0 = hdr.find('{', p);
+      size_t b1 = hdr.find('}', b0);
+      if (b0 == std::string::npos || b1 == std::string::npos) {
+        std::fprintf(stderr, "Malformed safetensors entry for '%s'\n", name.c_str());
+        std::exit(1);
+      }
+      std::string obj = hdr.substr(b0, b1 - b0 + 1);
+      size_t dp = FindJsonKey(obj, "dtype");
+      size_t dq1 = obj.find('"', dp);
+      size_t dq2 = obj.find('"', dq1 + 1);
+      dtype_out = obj.substr(dq1 + 1, dq2 - dq1 - 1);
+      size_t op = FindJsonKey(obj, "data_offsets");
+      size_t lb = obj.find('[', op);
+      size_t cm = obj.find(',', lb);
+      size_t rb = obj.find(']', cm);
+      off0 = std::strtoull(obj.c_str() + lb + 1, nullptr, 10);
+      off1 = std::strtoull(obj.c_str() + cm + 1, nullptr, 10);
+    };
+
+    auto load_f16 = [&](const std::string& name, size_t expect_elems) -> __half* {
+      std::string dt;
+      uint64_t o0 = 0, o1 = 0;
+      find_tensor(name, dt, o0, o1);
+      size_t esz = (dt == "F32") ? 4 : 2;
+      size_t n_el = static_cast<size_t>((o1 - o0) / esz);
+      if (n_el != expect_elems) {
+        std::fprintf(stderr, "DFlash2 tensor '%s' elem mismatch: got %zu expect %zu\n", name.c_str(), n_el, expect_elems);
+        std::exit(1);
+      }
+      __half* dp = nullptr;
+      CUDA_CHECK(cudaMalloc(&dp, n_el * sizeof(__half)));
+      vram_bytes += n_el * sizeof(__half);
+      sf.seekg(static_cast<std::streamoff>(data_base + o0));
+      for (size_t done = 0; done < n_el; done += kChunkElems) {
+        size_t cnt = std::min(kChunkElems, n_el - done);
+        sf.read(reinterpret_cast<char*>(raw_chunk.data()), static_cast<std::streamsize>(cnt * esz));
+        if (dt == "BF16") {
+          const uint16_t* src = reinterpret_cast<const uint16_t*>(raw_chunk.data());
+          for (size_t i = 0; i < cnt; ++i) f16_chunk[i] = F32ToFp16Bits(Bf16BitsToF32(src[i]));
+        } else if (dt == "F16") {
+          std::memcpy(f16_chunk.data(), raw_chunk.data(), cnt * 2);
+        } else if (dt == "F32") {
+          const float* src = reinterpret_cast<const float*>(raw_chunk.data());
+          for (size_t i = 0; i < cnt; ++i) f16_chunk[i] = F32ToFp16Bits(src[i]);
+        } else {
+          std::fprintf(stderr, "Unsupported DFlash2 dtype '%s' on '%s'\n", dt.c_str(), name.c_str());
+          std::exit(1);
+        }
+        CUDA_CHECK(cudaMemcpy(dp + done, f16_chunk.data(), cnt * sizeof(__half), cudaMemcpyHostToDevice));
+      }
+      return dp;
+    };
+
+    auto load_f32 = [&](const std::string& name, size_t expect_elems) -> float* {
+      std::string dt;
+      uint64_t o0 = 0, o1 = 0;
+      find_tensor(name, dt, o0, o1);
+      size_t esz = (dt == "F32") ? 4 : 2;
+      size_t n_el = static_cast<size_t>((o1 - o0) / esz);
+      if (n_el != expect_elems) {
+        std::fprintf(stderr, "DFlash2 tensor '%s' elem mismatch: got %zu expect %zu\n", name.c_str(), n_el, expect_elems);
+        std::exit(1);
+      }
+      float* dp = nullptr;
+      CUDA_CHECK(cudaMalloc(&dp, n_el * sizeof(float)));
+      vram_bytes += n_el * sizeof(float);
+      sf.seekg(static_cast<std::streamoff>(data_base + o0));
+      for (size_t done = 0; done < n_el; done += kChunkElems) {
+        size_t cnt = std::min(kChunkElems, n_el - done);
+        sf.read(reinterpret_cast<char*>(raw_chunk.data()), static_cast<std::streamsize>(cnt * esz));
+        if (dt == "BF16") {
+          const uint16_t* src = reinterpret_cast<const uint16_t*>(raw_chunk.data());
+          for (size_t i = 0; i < cnt; ++i) f32_chunk[i] = Bf16BitsToF32(src[i]);
+        } else if (dt == "F16") {
+          const uint16_t* src = reinterpret_cast<const uint16_t*>(raw_chunk.data());
+          for (size_t i = 0; i < cnt; ++i) f32_chunk[i] = Fp16BitsToF32(src[i]);
+        } else if (dt == "F32") {
+          std::memcpy(f32_chunk.data(), raw_chunk.data(), cnt * 4);
+        } else {
+          std::fprintf(stderr, "Unsupported DFlash2 dtype '%s' on '%s'\n", dt.c_str(), name.c_str());
+          std::exit(1);
+        }
+        CUDA_CHECK(cudaMemcpy(dp + done, f32_chunk.data(), cnt * sizeof(float), cudaMemcpyHostToDevice));
+      }
+      return dp;
+    };
+
+    auto load_q8 = [&](const std::string& name, size_t R, size_t C, int8_t** d_q8_out, uint16_t** d_sc_out) {
+      std::string dt;
+      uint64_t o0 = 0, o1 = 0;
+      find_tensor(name, dt, o0, o1);
+      size_t esz = (dt == "F32") ? 4 : 2;
+      size_t n_el = static_cast<size_t>((o1 - o0) / esz);
+      if (n_el != R * C || (C % 128) != 0) {
+        std::fprintf(stderr, "DFlash2 Q8 tensor '%s' mismatch: got %zu expect %zu x %zu\n", name.c_str(), n_el, R, C);
+        std::exit(1);
+      }
+      size_t nb = C / 128;
+      int8_t* dp_q8 = nullptr;
+      uint16_t* dp_sc = nullptr;
+      CUDA_CHECK(cudaMalloc(&dp_q8, R * C * sizeof(int8_t)));
+      CUDA_CHECK(cudaMalloc(&dp_sc, R * nb * sizeof(uint16_t)));
+      vram_bytes += R * C * sizeof(int8_t) + R * nb * sizeof(uint16_t);
+      size_t chunk_rows = std::max<size_t>(1, kChunkElems / C);
+      std::vector<int8_t> q8_buf(chunk_rows * C);
+      std::vector<uint16_t> sc_buf(chunk_rows * nb);
+      sf.seekg(static_cast<std::streamoff>(data_base + o0));
+      for (size_t r0 = 0; r0 < R; r0 += chunk_rows) {
+        size_t nr = std::min(chunk_rows, R - r0);
+        size_t cnt = nr * C;
+        sf.read(reinterpret_cast<char*>(raw_chunk.data()), static_cast<std::streamsize>(cnt * esz));
+        if (dt == "BF16") {
+          const uint16_t* src = reinterpret_cast<const uint16_t*>(raw_chunk.data());
+          for (size_t i = 0; i < cnt; ++i) f32_chunk[i] = Bf16BitsToF32(src[i]);
+        } else if (dt == "F16") {
+          const uint16_t* src = reinterpret_cast<const uint16_t*>(raw_chunk.data());
+          for (size_t i = 0; i < cnt; ++i) f32_chunk[i] = Fp16BitsToF32(src[i]);
+        } else if (dt == "F32") {
+          std::memcpy(f32_chunk.data(), raw_chunk.data(), cnt * 4);
+        } else {
+          std::fprintf(stderr, "Unsupported DFlash2 dtype '%s' on '%s'\n", dt.c_str(), name.c_str());
+          std::exit(1);
+        }
+        for (size_t r = 0; r < nr; ++r) {
+          const float* row = f32_chunk.data() + r * C;
+          int8_t* qdst = q8_buf.data() + r * C;
+          uint16_t* sdst = sc_buf.data() + r * nb;
+          for (size_t g = 0; g < nb; ++g) {
+            const float* grp = row + g * 128;
+            float mx = 0.0f;
+            for (int j = 0; j < 128; ++j) {
+              float a = std::fabs(grp[j]);
+              if (a > mx) mx = a;
+            }
+            float sc = mx * (1.0f / 127.0f);
+            float inv = (mx > 1e-12f) ? (127.0f / mx) : 0.0f;
+            sdst[g] = F32ToFp16Bits(sc);
+            int8_t* qg = qdst + g * 128;
+            for (int j = 0; j < 128; ++j) {
+              int qv = static_cast<int>(std::lrintf(grp[j] * inv));
+              qg[j] = static_cast<int8_t>(std::max(-127, std::min(127, qv)));
+            }
+          }
+        }
+        CUDA_CHECK(cudaMemcpy(dp_q8 + r0 * C, q8_buf.data(), cnt * sizeof(int8_t), cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(dp_sc + r0 * nb, sc_buf.data(), nr * nb * sizeof(uint16_t), cudaMemcpyHostToDevice));
+      }
+      *d_q8_out = dp_q8;
+      *d_sc_out = dp_sc;
+    };
+
+    load_q8("fc.weight", static_cast<size_t>(hidden), static_cast<size_t>(n_taps) * hidden, &fc_q8, &fc_sc);
+    hidden_norm_w = load_f32("hidden_norm.weight", static_cast<size_t>(hidden));
+    final_norm_w = load_f32("norm.weight", static_cast<size_t>(hidden));
+
+    layers.resize(n_layers);
+    for (int dl = 0; dl < n_layers; ++dl) {
+      std::string p = "layers." + std::to_string(dl) + ".";
+      auto& lw = layers[dl];
+      lw.input_ln = load_f32(p + "input_layernorm.weight", static_cast<size_t>(hidden));
+      lw.post_ln = load_f32(p + "post_attention_layernorm.weight", static_cast<size_t>(hidden));
+      lw.attn_conv_base = load_f32(p + "attention_conv.base_kernel", static_cast<size_t>(4) * hidden);
+      lw.attn_conv_proj = load_f16(p + "attention_conv.kernel_projection.weight", static_cast<size_t>(4) * num_groups * hidden);
+      load_q8(p + "self_attn.q_proj.weight", static_cast<size_t>(q_dim), static_cast<size_t>(hidden), &lw.q_q8, &lw.q_sc);
+      lw.k_proj = load_f16(p + "self_attn.k_proj.weight", static_cast<size_t>(kv_dim) * hidden);
+      lw.v_proj = load_f16(p + "self_attn.v_proj.weight", static_cast<size_t>(kv_dim) * hidden);
+      load_q8(p + "self_attn.o_proj.weight", static_cast<size_t>(hidden), static_cast<size_t>(q_dim), &lw.o_q8, &lw.o_sc);
+      lw.q_norm = load_f32(p + "self_attn.q_norm.weight", static_cast<size_t>(head_dim));
+      lw.k_norm = load_f32(p + "self_attn.k_norm.weight", static_cast<size_t>(head_dim));
+      lw.mlp_conv_base = load_f32(p + "mlp_conv.base_kernel", static_cast<size_t>(4) * hidden);
+      lw.mlp_conv_proj = load_f16(p + "mlp_conv.kernel_projection.weight", static_cast<size_t>(4) * num_groups * hidden);
+      load_q8(p + "mlp.gate_proj.weight", static_cast<size_t>(inter), static_cast<size_t>(hidden), &lw.gate_q8, &lw.gate_sc);
+      load_q8(p + "mlp.up_proj.weight", static_cast<size_t>(inter), static_cast<size_t>(hidden), &lw.up_q8, &lw.up_sc);
+      load_q8(p + "mlp.down_proj.weight", static_cast<size_t>(hidden), static_cast<size_t>(inter), &lw.down_q8, &lw.down_sc);
+    }
+
+    sel_hidden_proj = load_f16("candidate_selector.hidden_projection.weight", static_cast<size_t>(sel_rank) * hidden);
+    sel_pred_cb = load_f16("candidate_selector.predecessor_codebook", static_cast<size_t>(vocab) * sel_rank);
+    sel_succ_cb = load_f16("candidate_selector.successor_codebook", static_cast<size_t>(vocab) * sel_rank);
+
+    // Circular KV ring (fixed 10.5 MB VRAM regardless of 1M target context!)
+    ring_layer_elems = static_cast<size_t>(sliding_window) * n_kv_heads * head_dim;
+    size_t ring_bytes = static_cast<size_t>(n_layers) * ring_layer_elems * sizeof(__half);
+    CUDA_CHECK(cudaMalloc(&d_k_ring, ring_bytes));
+    CUDA_CHECK(cudaMalloc(&d_v_ring, ring_bytes));
+    CUDA_CHECK(cudaMemset(d_k_ring, 0, ring_bytes));
+    CUDA_CHECK(cudaMemset(d_v_ring, 0, ring_bytes));
+    vram_bytes += 2 * ring_bytes;
+
+    // Cache <|MASK|> token embedding ONCE in VRAM (4 KB!)
+    CUDA_CHECK(cudaMalloc(&d_mask_emb, static_cast<size_t>(hidden) * sizeof(__half)));
+    harpq::platform::PreadExactOrExit(fd_emb, h_emb_io, emb_row_bytes,
+                                      static_cast<uint64_t>(mask_token_id) * emb_row_bytes);
+    CUDA_CHECK(cudaMemcpy(d_mask_emb, h_emb_io, static_cast<size_t>(hidden) * sizeof(__half), cudaMemcpyHostToDevice));
+
+    // Workspaces
+    int n_slots = block_size - 1;
+    size_t df_q8_cols = static_cast<size_t>(std::max(n_taps * hidden, inter));
+    CUDA_CHECK(cudaMalloc(&d_aux, static_cast<size_t>(max_B) * n_taps * hidden * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_df_q8, static_cast<size_t>(max_B) * df_q8_cols * sizeof(int8_t)));
+    CUDA_CHECK(cudaMalloc(&d_df_xsc, static_cast<size_t>(max_B) * (df_q8_cols / 128) * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_ctx_fc, static_cast<size_t>(max_B) * hidden * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_ctx_h, static_cast<size_t>(max_B) * hidden * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_ctx_k, static_cast<size_t>(max_B) * kv_dim * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_ctx_v, static_cast<size_t>(max_B) * kv_dim * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_res, static_cast<size_t>(block_size) * hidden * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_blk_hnorm, static_cast<size_t>(block_size) * hidden * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_hin, static_cast<size_t>(block_size) * hidden * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_coeff, static_cast<size_t>(block_size) * 4 * num_groups * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_blk_q, static_cast<size_t>(block_size) * q_dim * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_k, static_cast<size_t>(block_size) * kv_dim * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_v, static_cast<size_t>(block_size) * kv_dim * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_aout, static_cast<size_t>(block_size) * q_dim * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_sub, static_cast<size_t>(block_size) * hidden * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_blk_mlp_mid, static_cast<size_t>(block_size) * inter * sizeof(__half)));
+    CUDA_CHECK(cudaMalloc(&d_sel_hp, static_cast<size_t>(n_slots) * sel_rank * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_sel_cids, static_cast<size_t>(n_slots) * sel_top_k * sizeof(int)));
+    CUDA_CHECK(cudaMalloc(&d_sel_ulogs, static_cast<size_t>(n_slots) * sel_top_k * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&d_anchor_tok, sizeof(int)));
+    CUDA_CHECK(cudaMalloc(&d_drafts, static_cast<size_t>(n_slots) * sizeof(int)));
+    CUDA_CHECK(cudaMallocHost(&h_anchor_tok, sizeof(int)));
+    CUDA_CHECK(cudaMallocHost(&h_drafts, static_cast<size_t>(n_slots) * sizeof(int)));
+    loaded = true;
+  }
+
+  void Destroy() {
+    if (!loaded) return;
+    if (draft_graph) cudaGraphExecDestroy(draft_graph);
+    cudaFree(fc_q8); cudaFree(fc_sc); cudaFree(hidden_norm_w); cudaFree(final_norm_w);
+    for (auto& lw : layers) {
+      cudaFree(lw.input_ln); cudaFree(lw.post_ln);
+      cudaFree(lw.attn_conv_base); cudaFree(lw.attn_conv_proj);
+      cudaFree(lw.q_q8); cudaFree(lw.q_sc); cudaFree(lw.k_proj); cudaFree(lw.v_proj); cudaFree(lw.o_q8); cudaFree(lw.o_sc);
+      cudaFree(lw.q_norm); cudaFree(lw.k_norm);
+      cudaFree(lw.mlp_conv_base); cudaFree(lw.mlp_conv_proj);
+      cudaFree(lw.gate_q8); cudaFree(lw.gate_sc); cudaFree(lw.up_q8); cudaFree(lw.up_sc);
+      cudaFree(lw.down_q8); cudaFree(lw.down_sc);
+    }
+    cudaFree(sel_hidden_proj); cudaFree(sel_pred_cb); cudaFree(sel_succ_cb);
+    cudaFree(d_k_ring); cudaFree(d_v_ring); cudaFree(d_mask_emb);
+    cudaFree(d_aux); cudaFree(d_df_q8); cudaFree(d_df_xsc); cudaFree(d_ctx_fc); cudaFree(d_ctx_h); cudaFree(d_ctx_k); cudaFree(d_ctx_v);
+    cudaFree(d_blk_res); cudaFree(d_blk_hnorm); cudaFree(d_blk_hin); cudaFree(d_blk_coeff);
+    cudaFree(d_blk_q); cudaFree(d_blk_k); cudaFree(d_blk_v); cudaFree(d_blk_aout);
+    cudaFree(d_blk_sub); cudaFree(d_blk_mlp_mid);
+    cudaFree(d_sel_hp); cudaFree(d_sel_cids); cudaFree(d_sel_ulogs);
+    cudaFree(d_anchor_tok); cudaFree(d_drafts);
+    cudaFreeHost(h_anchor_tok); cudaFreeHost(h_drafts);
+    loaded = false;
+  }
+};
+
 // ========================== PROMPT / GEN N-GRAM LOOKUP ==========================
 
 struct NgramDrafter {
@@ -1483,6 +1944,8 @@ void LaunchFp16Gemm(const __half* W, const __half* X, OutT* Y, int B, int R, int
     }
   } else if (R <= 512 && B <= 8) {
     Fp16Gemv8WarpTile8Kernel<OutT><<<dim3(R, (B + 7) / 8), 256, 0, stream>>>(W, X, Y, B, R, C);
+  } else if (B <= 8 && (C % 256 == 0)) {
+    DFlashFp16GemmTile8VecKernel<OutT><<<dim3((R + 3) / 4, (B + 7) / 8), 128, 0, stream>>>(W, X, Y, B, R, C);
   } else if (B == 1) {
     if (R <= 512) {
       Fp16GemmKernel<OutT, 2><<<dim3((R + 1) / 2, 1), 64, 0, stream>>>(W, X, Y, R, C);
@@ -1559,6 +2022,7 @@ int main(int argc, char** argv) {
   int mtp_steps = 0;
   float mtp_tau = 0.65f;
   bool mtp_adaptive = true;
+  std::string dflash2_dir;
   bool ngram_lookup = false;
   int ngram_max = 6;
   int dump_topk = 0;
@@ -1607,6 +2071,7 @@ int main(int argc, char** argv) {
     else if (a == "--mtp") mtp_steps = std::stoi(next());
     else if (a == "--mtp-tau") mtp_tau = std::stof(next());
     else if (a == "--no-mtp-adaptive") mtp_adaptive = false;
+    else if (a == "--dflash2-dir") dflash2_dir = next();
     else if (a == "--no-pruned-lm") use_pruned_lm = false;
     else if (a == "--no-wy-gdn") use_wy_gdn = false;
     else if (a == "--ngram-lookup") ngram_lookup = true;
@@ -1798,7 +2263,21 @@ int main(int argc, char** argv) {
   const size_t init_kv_pools = kv_grow ? std::min<size_t>(static_cast<size_t>(max_pools), (init_kv_seq + 3) / 4 + 4)
                                        : static_cast<size_t>(max_pools);
 
-  bool use_mtp = (mtp_steps > 0 && th.has_mtp != 0);
+  bool use_dflash2 = !dflash2_dir.empty();
+  bool use_mtp = (!use_dflash2 && mtp_steps > 0 && th.has_mtp != 0);
+  DFlash2Model df;
+  std::vector<int> df_tap_idx(L, -1);
+  if (use_dflash2) {
+    df.Load(dflash2_dir, H, V, max_B, fd_emb, emb_row_bytes, h_emb_io);
+    for (int ti = 0; ti < df.n_taps; ++ti) {
+      int cap_l = df.target_layer_ids[ti] + 1;
+      if (cap_l < 0 || cap_l >= L) {
+        std::fprintf(stderr, "Invalid DFlash2 target_layer_id %d for L=%d\n", df.target_layer_ids[ti], L);
+        return 1;
+      }
+      df_tap_idx[cap_l] = ti;
+    }
+  }
   MtpHeader mh{};
   std::vector<void*> d_mtp_secs;
   DevExpertDesc* d_mtp_exp_table = nullptr;
@@ -1901,8 +2380,10 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMalloc(&d_ple_conv_hist, static_cast<size_t>(ple_hist) * hc_dim * sizeof(float)));
   }
 
-  // Speculative verify snapshot buffers (only allocated when --mtp > 0 or --ngram-lookup!)
-  const int max_spec_verify = (use_mtp || ngram_lookup) ? (std::max(mtp_steps, ngram_max) + 1) : 0;
+  // Speculative verify snapshot buffers (only allocated when --mtp > 0, --dflash2-dir, or --ngram-lookup!)
+  const int max_spec_verify = (use_mtp || use_dflash2 || ngram_lookup)
+                                  ? std::max(use_dflash2 ? df.block_size : 0, std::max(mtp_steps, ngram_max) + 1)
+                                  : 0;
   float* d_gdn_state_snaps = nullptr;
   float* d_gdn_conv_snaps = nullptr;
   float* d_ple_hist_snaps = nullptr;
@@ -2144,14 +2625,24 @@ int main(int argc, char** argv) {
   std::unordered_map<uint64_t, cudaGraphExec_t> mtp_graphs;
   const int eff_mtp_lm_prefix = (mtp_lm_prefix > 0) ? mtp_lm_prefix : lm_prefix;
 
-  // Tiny 4096-entry (~16 MB) direct-mapped hot token-embedding cache (0 OS page cache, >85% hit rate!)
+  // Tiny 4096-entry (~16 MB) direct-mapped hot token-embedding cache + Linux AIO batched miss reader!
   constexpr uint32_t kEmbCacheSlots = 4096;
   constexpr uint32_t kEmbCacheMask = kEmbCacheSlots - 1;
   std::vector<int> emb_cache_tags(kEmbCacheSlots, -1);
   std::vector<uint16_t> emb_cache_vals(static_cast<size_t>(kEmbCacheSlots) * H, 0);
+  constexpr int kEmbAioQd = 64;
+  uint8_t* h_emb_aio_buf = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, static_cast<size_t>(kEmbAioQd) * emb_row_bytes));
+#ifdef __linux__
+  aio_context_t emb_aio_ctx = 0;
+  bool emb_aio_ready = (::syscall(SYS_io_setup, kEmbAioQd, &emb_aio_ctx) == 0);
+  std::vector<struct iocb> emb_iocbs(kEmbAioQd);
+  std::vector<struct iocb*> emb_iopt(kEmbAioQd);
+  std::vector<struct io_event> emb_evs(kEmbAioQd);
+#endif
 
   double prof_emb_ms = 0.0, prof_ple_wait_ms = 0.0, prof_gpu_ms = 0.0;
-  uint64_t prof_calls = 0;
+  double prof_df_draft_ms = 0.0, prof_df_commit_ms = 0.0;
+  uint64_t prof_calls = 0, prof_df_calls = 0;
 
   auto reset_states = [&]() {
     CUDA_CHECK(cudaMemsetAsync(d_gdn_state, 0, static_cast<size_t>(n_lin) * gdn_state_layer_elems * sizeof(float), stream));
@@ -2159,13 +2650,21 @@ int main(int argc, char** argv) {
     if (d_ple_conv_hist) {
       CUDA_CHECK(cudaMemsetAsync(d_ple_conv_hist, 0, static_cast<size_t>(ple_hist) * hc_dim * sizeof(float), stream));
     }
+    if (use_dflash2) {
+      size_t ring_bytes = static_cast<size_t>(df.n_layers) * df.ring_layer_elems * sizeof(__half);
+      CUDA_CHECK(cudaMemsetAsync(df.d_k_ring, 0, ring_bytes, stream));
+      CUDA_CHECK(cudaMemsetAsync(df.d_v_ring, 0, ring_bytes, stream));
+    }
     CUDA_CHECK(cudaStreamSynchronize(stream));
   };
   reset_states();
 
-  // Helper: demand-read batch of token embeddings via O_DIRECT + tiny 16 MB hot token cache
+  // Helper: demand-read batch of token embeddings via batched Linux AIO O_DIRECT + tiny 16 MB hot token cache
+  std::vector<std::pair<int, int>> emb_misses;
+  emb_misses.reserve(64);
   auto load_emb_batch = [&](const int* tokens, int B) {
     auto te0 = profile_decode ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    emb_misses.clear();
     for (int b = 0; b < B; ++b) {
       int tid = tokens[b];
       uint32_t slot = static_cast<uint32_t>(tid) & kEmbCacheMask;
@@ -2173,11 +2672,84 @@ int main(int argc, char** argv) {
       if (emb_cache_tags[slot] == tid) {
         std::memcpy(dst, emb_cache_vals.data() + static_cast<size_t>(slot) * H, static_cast<size_t>(H) * sizeof(uint16_t));
       } else {
-        harpq::platform::PreadExactOrExit(fd_emb, h_emb_io, emb_row_bytes,
-                                          static_cast<uint64_t>(tid) * emb_row_bytes);
-        std::memcpy(dst, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
-        emb_cache_tags[slot] = tid;
-        std::memcpy(emb_cache_vals.data() + static_cast<size_t>(slot) * H, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
+        emb_misses.push_back({b, tid});
+      }
+    }
+    size_t nm = emb_misses.size();
+    if (nm > 0) {
+#ifdef __linux__
+      if (emb_aio_ready && nm > 1) {
+        for (size_t base = 0; base < nm; base += kEmbAioQd) {
+          size_t wave = std::min(static_cast<size_t>(kEmbAioQd), nm - base);
+          for (size_t j = 0; j < wave; ++j) {
+            struct iocb& cb = emb_iocbs[j];
+            std::memset(&cb, 0, sizeof(cb));
+            cb.aio_fildes = static_cast<uint32_t>(fd_emb);
+            cb.aio_lio_opcode = IOCB_CMD_PREAD;
+            cb.aio_buf = reinterpret_cast<uint64_t>(h_emb_aio_buf + j * emb_row_bytes);
+            cb.aio_nbytes = emb_row_bytes;
+            cb.aio_offset = static_cast<int64_t>(static_cast<uint64_t>(emb_misses[base + j].second) * emb_row_bytes);
+            cb.aio_data = static_cast<uint64_t>(j);
+            emb_iopt[j] = &cb;
+          }
+          size_t sub = 0;
+          while (sub < wave) {
+            long rc = ::syscall(SYS_io_submit, emb_aio_ctx, static_cast<long>(wave - sub), &emb_iopt[sub]);
+            if (rc > 0) sub += static_cast<size_t>(rc);
+            else if (rc < 0 && errno == EINTR) continue;
+            else break;
+          }
+          size_t done = 0;
+          while (done < sub) {
+            long ne = ::syscall(SYS_io_getevents, emb_aio_ctx, 1L, static_cast<long>(sub - done), emb_evs.data(), nullptr);
+            if (ne < 0) {
+              if (errno == EINTR) continue;
+              break;
+            }
+            for (long ei = 0; ei < ne; ++ei) {
+              size_t j = static_cast<size_t>(emb_evs[ei].data);
+              int b = emb_misses[base + j].first;
+              int tid = emb_misses[base + j].second;
+              uint8_t* rp = h_emb_aio_buf + j * emb_row_bytes;
+              if (emb_evs[ei].res != static_cast<int64_t>(emb_row_bytes)) {
+                harpq::platform::PreadExactOrExit(fd_emb, rp, emb_row_bytes, static_cast<uint64_t>(tid) * emb_row_bytes);
+              }
+              uint16_t* dst = reinterpret_cast<uint16_t*>(h_emb_batch + static_cast<size_t>(b) * H);
+              std::memcpy(dst, rp, static_cast<size_t>(H) * sizeof(uint16_t));
+              uint32_t slot = static_cast<uint32_t>(tid) & kEmbCacheMask;
+              emb_cache_tags[slot] = tid;
+              std::memcpy(emb_cache_vals.data() + static_cast<size_t>(slot) * H, rp, static_cast<size_t>(H) * sizeof(uint16_t));
+            }
+            done += static_cast<size_t>(ne);
+          }
+          for (size_t j = sub; j < wave; ++j) {
+            int b = emb_misses[base + j].first;
+            int tid = emb_misses[base + j].second;
+            harpq::platform::PreadExactOrExit(fd_emb, h_emb_io, emb_row_bytes, static_cast<uint64_t>(tid) * emb_row_bytes);
+            uint16_t* dst = reinterpret_cast<uint16_t*>(h_emb_batch + static_cast<size_t>(b) * H);
+            std::memcpy(dst, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
+            uint32_t slot = static_cast<uint32_t>(tid) & kEmbCacheMask;
+            emb_cache_tags[slot] = tid;
+            std::memcpy(emb_cache_vals.data() + static_cast<size_t>(slot) * H, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
+          }
+        }
+      } else
+#endif
+      {
+        for (const auto& mv : emb_misses) {
+          int b = mv.first;
+          int tid = mv.second;
+          uint32_t slot = static_cast<uint32_t>(tid) & kEmbCacheMask;
+          uint16_t* dst = reinterpret_cast<uint16_t*>(h_emb_batch + static_cast<size_t>(b) * H);
+          if (emb_cache_tags[slot] == tid) {
+            std::memcpy(dst, emb_cache_vals.data() + static_cast<size_t>(slot) * H, static_cast<size_t>(H) * sizeof(uint16_t));
+          } else {
+            harpq::platform::PreadExactOrExit(fd_emb, h_emb_io, emb_row_bytes, static_cast<uint64_t>(tid) * emb_row_bytes);
+            std::memcpy(dst, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
+            emb_cache_tags[slot] = tid;
+            std::memcpy(emb_cache_vals.data() + static_cast<size_t>(slot) * H, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
+          }
+        }
       }
     }
     CUDA_CHECK(cudaMemcpyAsync(d_emb, h_emb_batch, static_cast<size_t>(B) * H * sizeof(__half),
@@ -2256,7 +2828,7 @@ int main(int argc, char** argv) {
                            const float* iq_nw, const float* ik_nw,
                            uint8_t* kc_q8, uint8_t* vc_q8,
                            float* idx_raw_ring, int8_t* idx_pool_q8, float* idx_pool_sc) {
-    // 1. Q projection (HQSP0001: G77 sm_89 INT8 Tensor Core when B >= 16, else FP16 fused GEMV/MultiToken!)
+    // 1. Q projection (HQSP0001: G77 sm_89 INT8 Tensor Core when B >= 16, else exact FP16 fused GEMV/MultiToken!)
     if (B >= 16) {
       CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_cur), d_signs, d_rot_q8, d_rot_xsc, B, H, H, true, stream));
       CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(d_rot_q8, d_rot_xsc, nullptr, u16(d_qsa_qfull), B, q_view, q_pref, stream));
@@ -2345,6 +2917,10 @@ int main(int argc, char** argv) {
                sec_u16(26) + l * hc_di_sc_l, sec_i8(27) + l * hc_di_q8_l,
                sec_u16(30) + l * hc_up_sc_l, sec_i8(31) + l * hc_up_q8_l,
                B, true, xn_ready);
+
+    if (use_dflash2 && df_tap_idx[l] >= 0) {
+      DFlashCopyAuxTapKernel<<<B, 256, 0, stream>>>(d_cur, df.d_aux, df.n_taps, df_tap_idx[l], H);
+    }
 
     int li = layer_lin_idx[l];
     if (li >= 0) {
@@ -2861,7 +3437,137 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaStreamSynchronize(stream));
   };
 
-  // Chunked prefill helper (double-buffered PLE prefetch + batched blk.40 MTP KV priming!)
+  // DFlash2 helper 1: Project newly committed target aux features into DFlash2 sliding-window KV ring!
+  auto dflash2_commit_ctx = [&](int pos0, int count, int aux_off) {
+    if (!use_dflash2 || count <= 0) return;
+    auto tc0 = profile_decode ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const __half* aux_src = df.d_aux + static_cast<size_t>(aux_off) * df.n_taps * H;
+    const int fc_C = df.n_taps * H;
+    QuantizeF16ToQ8_128Kernel<<<dim3(fc_C / 128, count), 32, 0, stream>>>(aux_src, df.d_df_q8, df.d_df_xsc, fc_C);
+    if (count >= 16) {
+      Q8_128MmaI8GemmKernel<3><<<dim3((count + 63) / 64, (H + 63) / 64), 128, 0, stream>>>(
+          df.fc_q8, df.fc_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_fc, nullptr, nullptr, count, H, fc_C, 0, 1.0f);
+    } else {
+      DFlashQ8GemmDp4aTile8Kernel<__half><<<dim3((H + 3) / 4, (count + 7) / 8), 128, 0, stream>>>(
+          df.fc_q8, df.fc_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_fc, count, H, fc_C);
+    }
+    DFlashRmsNormF16Kernel<<<count, 256, 0, stream>>>(df.d_ctx_fc, df.hidden_norm_w, df.d_ctx_h, H, df.rms_eps);
+    for (int dl = 0; dl < df.n_layers; ++dl) {
+      LaunchFp16Gemm<__half>(df.layers[dl].k_proj, df.d_ctx_h, df.d_ctx_k, count, df.kv_dim, H, stream);
+      LaunchFp16Gemm<__half>(df.layers[dl].v_proj, df.d_ctx_h, df.d_ctx_v, count, df.kv_dim, H, stream);
+      DFlashCtxKvWriteRingKernel<<<dim3(df.n_kv_heads, count), df.head_dim, 0, stream>>>(
+          df.d_ctx_k, df.d_ctx_v, df.layers[dl].k_norm,
+          df.LayerKRing(dl), df.LayerVRing(dl),
+          df.n_kv_heads, df.head_dim, df.sliding_window, pos0, df.rms_eps, df.rope_theta);
+    }
+    if (profile_decode) {
+      CUDA_CHECK(cudaStreamSynchronize(stream));
+      prof_df_commit_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tc0).count();
+    }
+  };
+
+  // DFlash2 helper 2: 1-pass parallel 7-token block-diffusion draft (captured in ONE single CUDA Graph!)
+  auto dflash2_draft = [&](int cur_tok, int pos, int want_k, int* drafts_out) {
+    auto td0 = profile_decode ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const int blk = df.block_size;
+    const int n_slots = blk - 1;
+    load_emb_batch(&cur_tok, 1);
+    set_device_pos0(pos);
+    *df.h_anchor_tok = cur_tok;
+    CUDA_CHECK(cudaMemcpyAsync(df.d_anchor_tok, df.h_anchor_tok, sizeof(int), cudaMemcpyHostToDevice, stream));
+
+    auto emit_df_draft = [&]() {
+      DFlashInitBlockInputNormKernel<<<blk, 256, 0, stream>>>(
+          d_emb, df.d_mask_emb, df.layers[0].input_ln, df.d_blk_res, df.d_blk_hnorm, H, df.rms_eps);
+      for (int dl = 0; dl < df.n_layers; ++dl) {
+        const auto& lw = df.layers[dl];
+        LaunchFp16Gemm<float>(lw.attn_conv_proj, df.d_blk_hnorm, df.d_blk_coeff, blk, 4 * df.num_groups, H, stream);
+        DFlashGroupedConvPrepareKernel<<<blk, 256, 0, stream>>>(
+            df.d_blk_hnorm, lw.attn_conv_base, df.d_blk_coeff, df.d_blk_hin, H, blk, df.conv_group_size);
+        QuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, stream>>>(df.d_blk_hin, df.d_df_q8, df.d_df_xsc, H);
+        DFlashQ8GemmDp4aTile8Kernel<__half><<<dim3((df.q_dim + 3) / 4, 1), 128, 0, stream>>>(
+            lw.q_q8, lw.q_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_q, blk, df.q_dim, H);
+        LaunchFp16Gemm<__half>(lw.k_proj, df.d_blk_hin, df.d_blk_k, blk, df.kv_dim, H, stream);
+        LaunchFp16Gemm<__half>(lw.v_proj, df.d_blk_hin, df.d_blk_v, blk, df.kv_dim, H, stream);
+        DFlashQkNormRopeBlockKernel<<<dim3(df.n_heads + df.n_kv_heads, blk), df.head_dim, 0, stream>>>(
+            df.d_blk_q, df.d_blk_k, lw.q_norm, lw.k_norm,
+            df.n_heads, df.n_kv_heads, df.head_dim, d_pos0, df.rms_eps, df.rope_theta);
+        DFlashBlockNonCausalAttnKernel<<<dim3(df.n_heads, blk), 128, 0, stream>>>(
+            df.d_blk_q, df.d_blk_k, df.d_blk_v, df.LayerKRing(dl), df.LayerVRing(dl),
+            df.d_blk_aout, df.n_heads, df.n_kv_heads, blk, df.sliding_window, d_pos0, df.attn_scale);
+        QuantizeF16ToQ8_128Kernel<<<dim3(df.q_dim / 128, blk), 32, 0, stream>>>(df.d_blk_aout, df.d_df_q8, df.d_df_xsc, df.q_dim);
+        DFlashQ8GemmDp4aTile8Kernel<__half><<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+            lw.o_q8, lw.o_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_sub, blk, H, df.q_dim);
+        DFlashConvFinishAddRmsNormKernel<<<blk, 256, 0, stream>>>(
+            df.d_blk_sub, lw.attn_conv_base, df.d_blk_coeff, lw.post_ln,
+            df.d_blk_res, df.d_blk_hnorm, H, blk, df.conv_group_size, df.rms_eps);
+
+        LaunchFp16Gemm<float>(lw.mlp_conv_proj, df.d_blk_hnorm, df.d_blk_coeff, blk, 4 * df.num_groups, H, stream);
+        DFlashGroupedConvPrepareKernel<<<blk, 256, 0, stream>>>(
+            df.d_blk_hnorm, lw.mlp_conv_base, df.d_blk_coeff, df.d_blk_hin, H, blk, df.conv_group_size);
+        QuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, stream>>>(df.d_blk_hin, df.d_df_q8, df.d_df_xsc, H);
+        DFlashQ8FusedGateUpSiluDp4aTile8Kernel<<<dim3((df.inter + 3) / 4, 1), 128, 0, stream>>>(
+            lw.gate_q8, lw.gate_sc, lw.up_q8, lw.up_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_mlp_mid, blk, df.inter, H);
+        QuantizeF16ToQ8_128Kernel<<<dim3(df.inter / 128, blk), 32, 0, stream>>>(df.d_blk_mlp_mid, df.d_df_q8, df.d_df_xsc, df.inter);
+        DFlashQ8GemmDp4aTile8Kernel<__half><<<dim3((H + 3) / 4, 1), 128, 0, stream>>>(
+            lw.down_q8, lw.down_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_sub, blk, H, df.inter);
+        const float* next_ln = (dl + 1 < df.n_layers) ? df.layers[dl + 1].input_ln : df.final_norm_w;
+        DFlashConvFinishAddRmsNormKernel<<<blk, 256, 0, stream>>>(
+            df.d_blk_sub, lw.mlp_conv_base, df.d_blk_coeff, next_ln,
+            df.d_blk_res, df.d_blk_hnorm, H, blk, df.conv_group_size, df.rms_eps);
+      }
+      // Target lm_head Top-16 unary candidates on masked rows 1..blk-1 (n_slots = 7)!
+      const __half* pred_h = df.d_blk_hnorm + static_cast<size_t>(H);
+      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(pred_h), d_signs, u16(d_rot), n_slots, H, H, true, stream));
+      if (pruned_lm_ready && n_slots <= pruned_lm_max_b) {
+        const uint32_t* lm_s0_u32 = reinterpret_cast<const uint32_t*>(sec_u8(61));
+        const uint32_t* lm_s1_u32 = (lm_prefix >= 2) ? reinterpret_cast<const uint32_t*>(sec_u8(62)) : nullptr;
+        const uint32_t* lm_s2_u32 = (lm_prefix >= 3) ? reinterpret_cast<const uint32_t*>(sec_u8(63)) : nullptr;
+        int base_pref = (lm_prefix >= 2) ? 2 : 1;
+        PrunedLmProgPrepXKernel<<<n_slots, 256, 0, stream>>>(d_rot, d_lm_prog_scratch, H);
+        PrunedLmProgP2Kernel<10><<<kPrunedLmCtas, 256, 0, stream>>>(
+            sec_u16(60), lm_s0_u32, lm_s1_u32, base_pref, n_slots, V, H, d_lm_prog_scratch, d_lm_est1);
+        PrunedLmProgSeedExactKernel<<<n_slots, 256, 0, stream>>>(
+            d_rot, sec_u16(60), lm_s0_u32, lm_s1_u32, lm_s2_u32, lm_prefix, H, d_lm_prog_scratch);
+        PrunedLmProgTop16FilterKernel<<<dim3(kPrunedLmCtas, n_slots), 256, 0, stream>>>(
+            d_rot, d_lm_est1, d_lm_norms, sec_u16(60), lm_s0_u32, lm_s1_u32, lm_s2_u32, lm_prefix, V, H, d_lm_prog_scratch);
+        PrunedLmProgTop16FinalizeKernel<<<n_slots, 256, 0, stream>>>(
+            d_lm_prog_scratch, df.d_sel_cids, df.d_sel_ulogs);
+      } else {
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            cu16(d_rot), nullptr, u16(d_logits), n_slots, lm_view, lm_prefix, stream));
+        Top16BatchF16Kernel<<<n_slots, 256, 0, stream>>>(d_logits, V, df.d_sel_cids, df.d_sel_ulogs);
+      }
+      LaunchFp16Gemm<float>(df.sel_hidden_proj, pred_h, df.d_sel_hp, n_slots, df.sel_rank, H, stream);
+      DFlashCandidateSelectorWalkKernel<<<1, 256, 0, stream>>>(
+          df.d_sel_cids, df.d_sel_ulogs, df.d_sel_hp, df.sel_pred_cb, df.sel_succ_cb,
+          df.d_anchor_tok, df.d_drafts, n_slots, df.sel_top_k, df.sel_rank);
+      CUDA_CHECK(cudaMemcpyAsync(df.h_drafts, df.d_drafts, n_slots * sizeof(int), cudaMemcpyDeviceToHost, stream));
+    };
+
+    if (use_cuda_graph) {
+      if (df.draft_graph == nullptr) {
+        CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
+        emit_df_draft();
+        cudaGraph_t dg = nullptr;
+        CUDA_CHECK(cudaStreamEndCapture(stream, &dg));
+        CUDA_CHECK(cudaGraphInstantiate(&df.draft_graph, dg, nullptr, nullptr, 0));
+        CUDA_CHECK(cudaGraphDestroy(dg));
+      }
+      CUDA_CHECK(cudaGraphLaunch(df.draft_graph, stream));
+    } else {
+      emit_df_draft();
+    }
+    CUDA_CHECK(cudaStreamSynchronize(stream));
+    int out_k = std::min(want_k, n_slots);
+    for (int k = 0; k < out_k; ++k) drafts_out[k] = df.h_drafts[k];
+    if (profile_decode) {
+      prof_df_draft_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - td0).count();
+      prof_df_calls++;
+    }
+  };
+
+  // Chunked prefill helper (double-buffered PLE prefetch + batched blk.40 MTP / DFlash2 KV priming!)
   float* d_prev_h_tail = nullptr;
   if (use_mtp) CUDA_CHECK(cudaMalloc(&d_prev_h_tail, static_cast<size_t>(hc_dim) * sizeof(float)));
 
@@ -2895,6 +3601,13 @@ int main(int argc, char** argv) {
           prev_last_pos = pos + nb - 1;
         }
         if (last) CUDA_CHECK(cudaStreamSynchronize(stream));
+      }
+      if (use_dflash2) {
+        int keep_start = std::max(pos, n - df.sliding_window);
+        if (keep_start < pos + nb) {
+          dflash2_commit_ctx(keep_start, (pos + nb) - keep_start, keep_start - pos);
+          if (last) CUDA_CHECK(cudaStreamSynchronize(stream));
+        }
       }
       cur_ple_buf = 1 - cur_ple_buf;
       next_ple_started = !last;
@@ -2973,7 +3686,7 @@ int main(int argc, char** argv) {
           int s_ng_probe = 0;
           bool has_ple_tbl_srv = (th.ple_layer_id >= 0 && th.ple_n_heads > 0);
           while (emitted < req_max_tokens && pos < max_seq - 1) {
-            if (!use_mtp && !ngram_lookup) {
+            if (!use_mtp && !use_dflash2 && !ngram_lookup) {
               forward_batch(&cur_tok, 1, pos, 1, false, false);
               hist_tokens.push_back(cur_tok);
               pos++;
@@ -2990,6 +3703,7 @@ int main(int argc, char** argv) {
             int drafts[8];
             int n_draft = 0;
             bool drafted_by_mtp = false;
+            bool drafted_by_df = false;
             bool ple_prefetched = false;
             int v_toks[10];
             v_toks[0] = cur_tok;
@@ -2998,10 +3712,19 @@ int main(int argc, char** argv) {
               hist_tokens.push_back(cur_tok);
               int ng_k = sng.Draft(hist_tokens, std::min(ngram_max, rem_toks), drafts);
               hist_tokens.pop_back();
-              bool take_ng = (!use_mtp && ng_k > 0) ||
-                             (ng_k >= 4) ||
-                             (ng_k >= 2 && (s_ema_ng >= s_ema_mtp * 0.85 || s_ng_probe >= 16));
+              bool take_ng = (!use_mtp && !use_dflash2 && ng_k > 0) ||
+                             (use_dflash2
+                                  ? ((ng_k >= 6) || (ng_k >= 4 && s_ema_ng >= s_ema_mtp * 0.90) || (ng_k >= 2 && s_ng_probe >= 24))
+                                  : ((ng_k >= 4) || (ng_k >= 2 && (s_ema_ng >= s_ema_mtp * 0.85 || s_ng_probe >= 16))));
               if (take_ng) n_draft = ng_k;
+            }
+            if (n_draft == 0 && use_dflash2 && rem_toks > 0) {
+              int want_k = std::min(df.block_size - 1, rem_toks);
+              if (want_k > 0) {
+                dflash2_draft(cur_tok, pos, want_k, drafts);
+                n_draft = want_k;
+                drafted_by_df = true;
+              }
             }
             if (n_draft == 0 && use_mtp && rem_toks > 0) {
               int want_k = std::min(mtp_steps, rem_toks);
@@ -3035,6 +3758,10 @@ int main(int argc, char** argv) {
             if (n_draft == 0) {
               if (use_mtp) mtp_prime_batch(&cur_tok, pos - 1, d_h_nextn, 1);
               forward_batch(&cur_tok, 1, pos, 1, use_mtp, false);
+              if (use_dflash2) {
+                dflash2_commit_ctx(pos, 1, 0);
+                CUDA_CHECK(cudaStreamSynchronize(stream));
+              }
               hist_tokens.push_back(cur_tok);
               pos++;
               cur_tok = h_next_toks_pinned[0];
@@ -3058,7 +3785,7 @@ int main(int argc, char** argv) {
             if (drafted_by_mtp) hist_tokens.resize(pre_v_hist);
             int n_acc = 0;
             while (n_acc < n_draft && h_next_toks_pinned[n_acc] == drafts[n_acc]) n_acc++;
-            if (drafted_by_mtp) {
+            if (drafted_by_mtp || drafted_by_df) {
               s_ema_mtp = 0.8 * s_ema_mtp + 0.2 * static_cast<double>(n_acc);
               s_ng_probe++;
             } else {
@@ -3066,6 +3793,9 @@ int main(int argc, char** argv) {
               s_ng_probe = 0;
             }
             if (n_acc < n_draft) restore_snapshot(n_acc);
+            if (use_dflash2) {
+              dflash2_commit_ctx(pos, n_acc + 1, 0);
+            }
             if (use_mtp) {
               if (!drafted_by_mtp) mtp_prime_batch(&v_toks[0], pos - 1, d_prev_h_tail, 1);
               if (n_acc > 0) {
@@ -3073,8 +3803,8 @@ int main(int argc, char** argv) {
                 CUDA_CHECK(cudaMemcpyAsync(d_h_nextn, d_h_nextn + static_cast<size_t>(n_acc) * hc_dim,
                                            hc_dim * sizeof(float), cudaMemcpyDeviceToDevice, stream));
               }
+              CUDA_CHECK(cudaStreamSynchronize(stream));
             }
-            CUDA_CHECK(cudaStreamSynchronize(stream));
             int old_hist = static_cast<int>(hist_tokens.size());
             bool hit_stop = false;
             for (int k = 0; k <= n_acc; ++k) {
@@ -3097,6 +3827,7 @@ int main(int argc, char** argv) {
           }
         }
       }
+      CUDA_CHECK(cudaStreamSynchronize(stream));
       double dec_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rd0).count();
       int dec_steps = std::max(0, emitted - 1);
       double tok_s = (dec_steps > 0 && dec_ms > 0.0) ? (dec_steps * 1000.0 / dec_ms) : 0.0;
@@ -3110,7 +3841,8 @@ int main(int argc, char** argv) {
                   tok_s, cur_vram_gb, cur_rss_gb);
       std::fflush(stdout);
     }
-    mgr.Shutdown();
+    df.Destroy();
+  mgr.Shutdown();
     ple_reader.Close();
     harpq::platform::CloseDirectFile(fd_emb);
     return 0;
@@ -3559,6 +4291,10 @@ int main(int argc, char** argv) {
   for (int i = 0; i < warmup_tokens && pos < max_seq - 1; ++i) {
     if (use_mtp) mtp_prime_batch(&cur_tok, pos - 1, d_h_nextn, 1);
     forward_batch(&cur_tok, 1, pos, 1, use_mtp, false);
+    if (use_dflash2) {
+      dflash2_commit_ctx(pos, 1, 0);
+      CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
     hist_tokens.push_back(cur_tok);
     pos++;
     cur_tok = h_next_toks_pinned[0];
@@ -3570,21 +4306,21 @@ int main(int argc, char** argv) {
   mgr.stats.Reset();
   ple_reader.odirect_bytes.store(0);
   ple_reader.row_reads.store(0);
-  prof_emb_ms = prof_ple_wait_ms = prof_gpu_ms = 0.0;
-  prof_calls = 0;
+  prof_emb_ms = prof_ple_wait_ms = prof_gpu_ms = prof_df_draft_ms = prof_df_commit_ms = 0.0;
+  prof_calls = prof_df_calls = 0;
 
-  // Timed steady-state decode (supports plain, confidence-gated MTP6, and adaptive suffix/MTP hybrid!)
+  // Timed steady-state decode (supports plain, DFlash2 block-diffusion, confidence-gated MTP6, and n-gram hybrid!)
   uint64_t spec_proposed = 0;
   uint64_t spec_accepted = 0;
   uint64_t spec_verify_calls = 0;
   double ema_ng_acc = 2.5;
-  double ema_mtp_acc = 2.5;
+  double ema_mtp_acc = use_dflash2 ? 4.0 : 2.5;
   int rounds_since_ng_probe = 0;
 
   auto t_dec0 = std::chrono::steady_clock::now();
   int produced = 0;
   while (produced < gen_tokens && pos < max_seq - 1) {
-    if (!use_mtp && !ngram_lookup) {
+    if (!use_mtp && !use_dflash2 && !ngram_lookup) {
       forward_batch(&cur_tok, 1, pos, 1, false, false);
       hist_tokens.push_back(cur_tok);
       pos++;
@@ -3597,21 +4333,32 @@ int main(int argc, char** argv) {
     int drafts[8];
     int n_draft = 0;
     bool drafted_by_mtp = false;
+    bool drafted_by_df = false;
     bool ple_prefetched = false;
     int v_toks[10];
     v_toks[0] = cur_tok;
     bool has_ple_tbl = (th.ple_layer_id >= 0 && th.ple_n_heads > 0);
-    // 1. Adaptive suffix n-gram lookup vs confidence-gated MTP6 arbitration
+    // 1. Adaptive suffix n-gram lookup vs DFlash2 / MTP6 arbitration
     if (ngram_lookup) {
       hist_tokens.push_back(cur_tok);
       int ng_k = ng.Draft(hist_tokens, std::min(ngram_max, max_seq - pos - 2), drafts);
       hist_tokens.pop_back();
-      bool take_ng = (!use_mtp && ng_k > 0) ||
-                     (ng_k >= 4) ||
-                     (ng_k >= 2 && (ema_ng_acc >= ema_mtp_acc * 0.85 || rounds_since_ng_probe >= 16));
+      bool take_ng = (!use_mtp && !use_dflash2 && ng_k > 0) ||
+                     (use_dflash2
+                          ? ((ng_k >= 6) || (ng_k >= 4 && ema_ng_acc >= ema_mtp_acc * 0.90) || (ng_k >= 2 && rounds_since_ng_probe >= 24))
+                          : ((ng_k >= 4) || (ng_k >= 2 && (ema_ng_acc >= ema_mtp_acc * 0.85 || rounds_since_ng_probe >= 16))));
       if (take_ng) n_draft = ng_k;
     }
-    // 2. Confidence-gated native blk.40 MTP (1..mtp_steps, gated by tau) WITH OVERLAPPED AIO PLE PREFETCH!
+    // 2a. Native DFlash2 parallel block-diffusion drafter (7 drafts in 1 CUDA Graph!)
+    if (n_draft == 0 && use_dflash2) {
+      int want_k = std::min(df.block_size - 1, max_seq - pos - 2);
+      if (want_k > 0) {
+        dflash2_draft(cur_tok, pos, want_k, drafts);
+        n_draft = want_k;
+        drafted_by_df = true;
+      }
+    }
+    // 2b. Confidence-gated native blk.40 MTP (1..mtp_steps, gated by tau) WITH OVERLAPPED AIO PLE PREFETCH!
     if (n_draft == 0 && use_mtp) {
       int want_k = std::min(mtp_steps, max_seq - pos - 2);
       if (want_k > 0) {
@@ -3647,6 +4394,10 @@ int main(int argc, char** argv) {
     if (n_draft == 0) {
       if (use_mtp) mtp_prime_batch(&cur_tok, pos - 1, d_h_nextn, 1);
       forward_batch(&cur_tok, 1, pos, 1, use_mtp, false);
+      if (use_dflash2) {
+        dflash2_commit_ctx(pos, 1, 0);
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+      }
       hist_tokens.push_back(cur_tok);
       pos++;
       cur_tok = h_next_toks_pinned[0];
@@ -3677,7 +4428,7 @@ int main(int argc, char** argv) {
       n_acc++;
     }
     spec_accepted += static_cast<uint64_t>(n_acc);
-    if (drafted_by_mtp) {
+    if (drafted_by_mtp || drafted_by_df) {
       ema_mtp_acc = 0.8 * ema_mtp_acc + 0.2 * static_cast<double>(n_acc);
       rounds_since_ng_probe++;
     } else {
@@ -3689,6 +4440,10 @@ int main(int argc, char** argv) {
     if (n_acc < n_draft) {
       restore_snapshot(n_acc);
     }
+    // Commit newly accepted tokens' target aux hidden states into DFlash2 sliding-window KV ring!
+    if (use_dflash2) {
+      dflash2_commit_ctx(pos, n_acc + 1, 0);
+    }
     // Keep blk.40 MTP KV 100% exact with true backbone hidden states (even across mixed n-gram + MTP3)!
     if (use_mtp) {
       if (!drafted_by_mtp) {
@@ -3699,8 +4454,8 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaMemcpyAsync(d_h_nextn, d_h_nextn + static_cast<size_t>(n_acc) * hc_dim,
                                    hc_dim * sizeof(float), cudaMemcpyDeviceToDevice, stream));
       }
+      CUDA_CHECK(cudaStreamSynchronize(stream));
     }
-    CUDA_CHECK(cudaStreamSynchronize(stream));
 
     // Advance history and emit all accepted tokens + 1 bonus token from backbone!
     int old_hist = static_cast<int>(hist_tokens.size());
@@ -3719,6 +4474,7 @@ int main(int argc, char** argv) {
     if (ngram_lookup) ng.IndexUpTo(hist_tokens, std::max(2, old_hist - 2));
   }
 
+  CUDA_CHECK(cudaStreamSynchronize(stream));
   auto t_dec1 = std::chrono::steady_clock::now();
   double decode_wall_ms = std::chrono::duration<double, std::milli>(t_dec1 - t_dec0).count();
   double steady_tok_s = (produced * 1000.0) / std::max(decode_wall_ms, 1e-6);
@@ -3737,10 +4493,11 @@ int main(int argc, char** argv) {
                             + mtp_k_vmm.CommittedTotalBytes() + mtp_v_vmm.CommittedTotalBytes()
                             + mtp_idx_q8_vmm.CommittedTotalBytes() + mtp_idx_sc_vmm.CommittedTotalBytes();
   std::printf(
-      "[harpq_run_qwen4 %-14s ctx=%zu/%d kv=%s%s mtp=%d ng=%d plm=%d aio=%d] prefill=%7.1f tok/s | decode=%6.2f tok/s | "
+      "[harpq_run_qwen4 %-14s ctx=%zu/%d kv=%s%s %s ng=%d plm=%d aio=%d] prefill=%7.1f tok/s | decode=%6.2f tok/s | "
       "VRAM=%.2f GB (KV=%.2f GB) | HostRSS=%.3f GB (comb=%.2f GB) | spec_acc=%.1f%% (%llu/%llu, %.2f t/r) | PLE_OD=%.1f MB | boot=%.2fs\n",
       mode.c_str(), prompt_ids.size(), max_seq, kv_quant.c_str(), (kv_grow && vmm.available) ? "+vmm" : "",
-      use_mtp ? mtp_steps : 0, ngram_lookup ? 1 : 0,
+      use_dflash2 ? "df2=1" : (std::string("mtp=") + std::to_string(use_mtp ? mtp_steps : 0)).c_str(),
+      ngram_lookup ? 1 : 0,
       pruned_lm_ready ? 1 : 0, ple_reader.aio_any_active ? 1 : 0,
       prefill_tok_s, steady_tok_s, vram_used_gb, static_cast<double>(kv_committed_bytes) / (1024.0 * 1024.0 * 1024.0),
       peak_rss_gb, vram_used_gb + peak_rss_gb,
@@ -3748,9 +4505,11 @@ int main(int argc, char** argv) {
       spec_verify_calls ? (static_cast<double>(spec_accepted + spec_verify_calls) / static_cast<double>(spec_verify_calls)) : 1.0,
       static_cast<double>(ple_reader.odirect_bytes.load()) / 1e6, boot_ms / 1000.0);
   if (profile_decode && prof_calls > 0) {
-    std::printf("  [Profile %llu calls] emb_ms=%.3f | ple_wait_ms=%.3f | gpu_graph_ms=%.3f | ple_hits=%llu/%llu | ple_dedup=%llu\n",
+    std::printf("  [Profile %llu calls] emb_ms=%.3f | ple_wait_ms=%.3f | gpu_graph_ms=%.3f | df_draft_ms=%.3f | df_commit_ms=%.3f | ple_hits=%llu/%llu | ple_dedup=%llu\n",
                 static_cast<unsigned long long>(prof_calls),
                 prof_emb_ms / prof_calls, prof_ple_wait_ms / prof_calls, prof_gpu_ms / prof_calls,
+                prof_df_calls ? (prof_df_draft_ms / prof_df_calls) : 0.0,
+                prof_df_calls ? (prof_df_commit_ms / prof_df_calls) : 0.0,
                 static_cast<unsigned long long>(ple_reader.cache_hits.load()),
                 static_cast<unsigned long long>(ple_reader.cache_hits.load() + ple_reader.row_reads.load()),
                 static_cast<unsigned long long>(ple_reader.dedup_hits.load()));
@@ -3787,6 +4546,8 @@ int main(int argc, char** argv) {
     jf << "  \"boot_crc32c_verified\": " << boot_crc_total << ",\n";
     jf << "  \"mtp_steps\": " << (use_mtp ? mtp_steps : 0) << ",\n";
     jf << "  \"mtp_tau\": " << mtp_tau << ",\n";
+    jf << "  \"dflash2\": " << (use_dflash2 ? "true" : "false") << ",\n";
+    jf << "  \"dflash2_vram_gb\": " << (static_cast<double>(df.vram_bytes) / 1e9) << ",\n";
     jf << "  \"pruned_lm\": " << (pruned_lm_ready ? "true" : "false") << ",\n";
     jf << "  \"ple_aio\": " << (ple_reader.aio_any_active ? "true" : "false") << ",\n";
     jf << "  \"ple_dedup_hits\": " << ple_reader.dedup_hits.load() << ",\n";
@@ -3806,10 +4567,15 @@ int main(int argc, char** argv) {
     jf << "]\n}\n";
   }
 
+  df.Destroy();
   mgr.Shutdown();
   ple_reader.Close();
+#ifdef __linux__
+  if (emb_aio_ready) ::syscall(SYS_io_destroy, emb_aio_ctx);
+#endif
   harpq::platform::CloseDirectFile(fd_emb);
   harpq::platform::AlignedFree(h_emb_io);
+  harpq::platform::AlignedFree(h_emb_aio_buf);
   cudaFreeHost(h_emb_batch);
   if (h_ple_batch[0]) cudaFreeHost(h_ple_batch[0]);
   if (h_ple_batch[1]) cudaFreeHost(h_ple_batch[1]);

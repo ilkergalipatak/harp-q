@@ -403,6 +403,32 @@ class ModelPackInfo:
         }
 
 
+_QWEN4_KV_BLOCK_BYTES: dict[str, tuple[int, int]] = {
+    "q8_0": (34, 34),
+    "k8v4": (34, 18),
+    "q4_0": (18, 18),
+    "k4v2": (18, 10),
+    "rht2": (10, 10),
+    "seal2": (10, 10),
+}
+
+
+def _qwen4_kv_bytes_per_token(manifest: dict[str, Any], kv_quant: str = "q8_0") -> int:
+    qkey = kv_quant.strip().lower()
+    if qkey not in _QWEN4_KV_BLOCK_BYTES:
+        raise PreflightError(
+            f"Unsupported --kv-quant {kv_quant!r}; choose from {sorted(_QWEN4_KV_BLOCK_BYTES)}"
+        )
+    kb, vb = _QWEN4_KV_BLOCK_BYTES[qkey]
+    n_layers = int(manifest["n_layers"])
+    n_full_layers = int(manifest.get("n_full_layers", max(1, n_layers // 4)))
+    n_kv_heads = int(manifest["n_kv_heads"])
+    head_dim = int(manifest["head_dim"])
+    n_blocks = max(1, head_dim // 32)
+    # Compressed K + V cache plus pooled Q8_128 indexer keys (33 B/tok/layer)
+    return n_full_layers * (n_kv_heads * n_blocks * (kb + vb) + 33)
+
+
 def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
     """Inspect a HARP-Q streaming model pack directory and compute memory footprints."""
     pdir = Path(pack_dir)
@@ -438,11 +464,9 @@ def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
     elif fmt == "HQQW4001":
         head_dim = int(manifest["head_dim"])
         n_kv_heads = int(manifest["n_kv_heads"])
-        n_full_layers = int(manifest.get("n_full_layers", max(1, n_layers // 4)))
         q_dim = n_heads * head_dim
         kv_dim = n_kv_heads * head_dim
-        # Q8_0 quantized QSA KV cache (34 bytes per 32 elems) + pooled indexer keys (64 B/tok/layer)
-        kv_bytes_per_token = n_full_layers * (2 * n_kv_heads * (head_dim // 32) * 34 + 64)
+        kv_bytes_per_token = _qwen4_kv_bytes_per_token(manifest, "q8_0")
     else:
         q_dim = int(manifest["q_dim"])
         kv_dim = int(manifest["kv_dim"])
@@ -917,7 +941,12 @@ def plan_execution(
     protect_ends: int = 4,
     max_gap: int = 1,
     ple_table: Path | str | None = None,
+    ple_cache_mb: int | None = None,
+    kv_quant: str | None = None,
+    kv_grow: bool = False,
     mtp: int = 0,
+    mtp_tau: float | None = None,
+    dflash2_dir: Path | str | None = None,
     ngram_lookup: bool = False,
     trunk_prefix: int | None = None,
     native_build: Path | str | None = None,
@@ -925,8 +954,8 @@ def plan_execution(
     require_binary: bool = True,
 ) -> ExecutionPlan:
     """Validate host + pack prerequisites and compute exact small-PC engine launch flags."""
-    if max_seq < 64 or max_seq > 524288:
-        raise PreflightError(f"--max-seq must be between 64 and 524288, got {max_seq}")
+    if max_seq < 64 or max_seq > 1048576:
+        raise PreflightError(f"--max-seq must be between 64 and 1048576, got {max_seq}")
 
     info = inspect_model_pack(pack_dir)
     if info.format != "HQQW4001" and max_seq > 131072:
@@ -940,7 +969,12 @@ def plan_execution(
             "Use an HQDN0001 pack or run on Linux with io_uring enabled."
         )
 
-    kv_gb = (info.kv_bytes_per_token * max_seq) / 1e9
+    eff_kv_quant = (kv_quant.strip().lower() if kv_quant else "q8_0")
+    if info.format == "HQQW4001":
+        kv_bpt = _qwen4_kv_bytes_per_token(info.manifest, eff_kv_quant)
+    else:
+        kv_bpt = info.kv_bytes_per_token
+    kv_gb = (kv_bpt * max_seq) / 1e9
     requested_vram = parse_size_gb(vram_budget)
     if requested_vram is None:
         if res.gpu_free_vram_gb is not None and res.gpu_free_vram_gb > 1.0:
@@ -1023,8 +1057,18 @@ def plan_execution(
         if info.format == "HQQW4001":
             if ple_table is not None:
                 args.extend(["--ple-table", str(ple_table)])
-            if mtp > 0:
+            if ple_cache_mb is not None:
+                args.extend(["--ple-cache-mb", str(int(ple_cache_mb))])
+            if kv_quant is not None:
+                args.extend(["--kv-quant", eff_kv_quant])
+            if kv_grow:
+                args.append("--kv-grow")
+            if dflash2_dir is not None:
+                args.extend(["--dflash2-dir", str(dflash2_dir)])
+            elif mtp > 0:
                 args.extend(["--mtp", str(mtp)])
+            if mtp_tau is not None:
+                args.extend(["--mtp-tau", f"{float(mtp_tau):.4g}"])
             if ngram_lookup:
                 args.append("--ngram-lookup")
             if trunk_prefix is not None:

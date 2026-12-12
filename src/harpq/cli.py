@@ -435,6 +435,9 @@ def _model_inspect(arguments: argparse.Namespace) -> int:
             prefix=arguments.prefix,
             spec_mode=arguments.spec_mode,
             active_frac=arguments.active_frac,
+            kv_quant=getattr(arguments, "kv_quant", None),
+            kv_grow=getattr(arguments, "kv_grow", False),
+            dflash2_dir=getattr(arguments, "dflash2_dir", None),
             native_build=arguments.native_build,
             host=host,
             require_binary=False,
@@ -515,7 +518,12 @@ def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSessi
         protect_ends=getattr(arguments, "protect_ends", 4),
         max_gap=getattr(arguments, "max_gap", 1),
         ple_table=getattr(arguments, "ple_table", None),
+        ple_cache_mb=getattr(arguments, "ple_cache_mb", None),
+        kv_quant=getattr(arguments, "kv_quant", None),
+        kv_grow=getattr(arguments, "kv_grow", False),
         mtp=getattr(arguments, "mtp", 0),
+        mtp_tau=getattr(arguments, "mtp_tau", None),
+        dflash2_dir=getattr(arguments, "dflash2_dir", None),
         ngram_lookup=getattr(arguments, "ngram_lookup", False),
         trunk_prefix=getattr(arguments, "trunk_prefix", None),
         native_build=arguments.native_build,
@@ -774,6 +782,9 @@ def build_parser() -> argparse.ArgumentParser:
     minspect.add_argument("--prefix", type=int, choices=(1, 2), default=None, help="dense prefix override (1 or 2)")
     minspect.add_argument("--spec-mode", choices=("none", "lookup"), default="none")
     minspect.add_argument("--active-frac", type=float, default=0.4, help="HQDN0002 active neuron fraction")
+    minspect.add_argument("--kv-quant", choices=("q8_0", "k8v4", "q4_0", "k4v2", "rht2", "seal2"), default=None, help="Qwen4 QSA KV cache quantization (default: q8_0; rht2 fits 1M context)")
+    minspect.add_argument("--kv-grow", action="store_true", help="enable CUDA VMM elastic KV slab allocation (Qwen4)")
+    minspect.add_argument("--dflash2-dir", type=Path, default=None, help="optional DFlash2 parallel block-diffusion drafter directory (Qwen4)")
     minspect.add_argument("--native-build", type=Path, help="directory containing compiled HARP-Q CUDA binaries")
     minspect.add_argument("--json", action="store_true", help="emit JSON output")
     minspect.set_defaults(handler=_model_inspect)
@@ -808,7 +819,12 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--draft-vram", default="auto", help="VRAM budget for draft pack (e.g. 2G, 5G, auto)")
         p.add_argument("--draft-prefix", type=int, choices=(1, 2), default=None, help="draft precision prefix override (1=2-bit, 2=4-bit)")
         p.add_argument("--ple-table", type=Path, default=None, help="optional Qwen4 PLE n-gram table path override (O_DIRECT zero-VRAM)")
-        p.add_argument("--mtp", type=int, default=0, help="native MTP draft depth (0..3 for Qwen4 blk.40)")
+        p.add_argument("--ple-cache-mb", type=int, default=None, help="Qwen4 per-head host FP16 PLE cache size in MiB (default: 32)")
+        p.add_argument("--kv-quant", choices=("q8_0", "k8v4", "q4_0", "k4v2", "rht2", "seal2"), default=None, help="Qwen4 QSA KV cache quantization (q8_0|k8v4|q4_0|k4v2|rht2|seal2)")
+        p.add_argument("--kv-grow", action="store_true", help="enable CUDA VMM elastic KV slab allocation up to 1M context (Qwen4)")
+        p.add_argument("--mtp", type=int, default=0, help="native MTP draft depth (0..8 for Qwen4 blk.40)")
+        p.add_argument("--mtp-tau", type=float, default=None, help="confidence gating threshold for adaptive MTP (default: 0.65)")
+        p.add_argument("--dflash2-dir", type=Path, default=None, help="optional DFlash2 parallel block-diffusion drafter directory (Qwen4)")
         p.add_argument("--ngram-lookup", action="store_true", help="enable zero-cost prompt/gen n-gram lookup drafting (Qwen4)")
         p.add_argument("--trunk-prefix", type=int, choices=(1, 2, 3), default=None, help="Qwen4 attention/lm_head prefix override (2 or 3)")
 
