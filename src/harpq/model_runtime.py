@@ -4,6 +4,7 @@ Handles the standalone small-PC streaming formats:
   - ``HQMOE001`` (zero-Host-RAM-mirror Qwen3 MoE streaming -> ``harpq_run_moe``)
   - ``HQGOE001`` (zero-Host-RAM-mirror gpt-oss MoE g=32    -> ``harpq_run_gptoss``)
   - ``HQGLM001`` (zero-Host-RAM-mirror GLM-5.3 MoE+MLA     -> ``harpq_run_glm5``)
+  - ``HQQW4001`` (zero-Host-RAM-mirror Qwen4-35B-A3B hybrid-> ``harpq_run_qwen4``)
   - ``HQDN0001`` (pipelined dense layer streaming          -> ``harpq_run_dense_stream``)
   - ``HQDN0002`` (exact-sector per-neuron io_uring         -> ``harpq_run_dense_neuron``)
 """
@@ -362,6 +363,8 @@ class ModelPackInfo:
             return "harpq_run_gptoss"
         if self.format == "HQGLM001":
             return "harpq_run_glm5"
+        if self.format == "HQQW4001":
+            return "harpq_run_qwen4"
         if self.format == "HQDN0001":
             return "harpq_run_dense_stream"
         if self.format == "HQDN0002":
@@ -415,10 +418,10 @@ def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
         raise PreflightError(f"Corrupt manifest.json in {pdir}: {exc}") from exc
 
     fmt = str(manifest.get("format", ""))
-    if fmt not in ("HQMOE001", "HQGOE001", "HQGLM001", "HQDN0001", "HQDN0002"):
+    if fmt not in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001", "HQDN0001", "HQDN0002"):
         raise PreflightError(
             f"Unsupported pack format {fmt!r} in {pdir} "
-            "(expected HQMOE001, HQGOE001, HQGLM001, HQDN0001, or HQDN0002)."
+            "(expected HQMOE001, HQGOE001, HQGLM001, HQQW4001, HQDN0001, or HQDN0002)."
         )
 
     n_layers = int(manifest["n_layers"])
@@ -432,6 +435,14 @@ def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
         head_dim = qk_head
         n_kv_heads = 1
         kv_bytes_per_token = n_layers * kv_dim * 2  # Compressed latent MLA K=V cache (FP16)
+    elif fmt == "HQQW4001":
+        head_dim = int(manifest["head_dim"])
+        n_kv_heads = int(manifest["n_kv_heads"])
+        n_full_layers = int(manifest.get("n_full_layers", max(1, n_layers // 4)))
+        q_dim = n_heads * head_dim
+        kv_dim = n_kv_heads * head_dim
+        # Q8_0 quantized QSA KV cache (34 bytes per 32 elems) + pooled indexer keys (64 B/tok/layer)
+        kv_bytes_per_token = n_full_layers * (2 * n_kv_heads * (head_dim // 32) * 34 + 64)
     else:
         q_dim = int(manifest["q_dim"])
         kv_dim = int(manifest["kv_dim"])
@@ -510,6 +521,26 @@ def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
         all_p2_bytes = stage_files.get("experts_s0.bin", 0) + stage_files.get("experts_s1.bin", 0)
         rec_vram_gb = min((trunk_bytes + all_p2_bytes) / 1e9 + kv_2k_gb + 1.35, 22.0)
         host_rss_gb = 0.40
+    elif fmt == "HQQW4001":
+        trunk_path = pdir / "trunk_qwen4.bin"
+        signs_path = pdir / "rht_signs.bin"
+        if not trunk_path.is_file():
+            raise FileNotFoundError(f"Missing required trunk file: {trunk_path}")
+        if not signs_path.is_file():
+            raise FileNotFoundError(f"Missing required RHT sign file: {signs_path}")
+        trunk_bytes = trunk_path.stat().st_size
+        for st, fname in ((0, "experts_s0.bin"), (1, "experts_s1.bin"), (2, "experts_s2.bin")):
+            fp = pdir / fname
+            if fp.is_file():
+                stage_files[fname] = fp.stat().st_size
+                avail_stages.append(st)
+        if 0 not in avail_stages:
+            raise FileNotFoundError(f"Missing mandatory base stage file: {pdir / 'experts_s0.bin'}")
+        kv_2k_gb = (kv_bytes_per_token * 2048) / 1e9
+        min_vram_gb = (trunk_bytes / 1e9) + kv_2k_gb + 1.65
+        all_p2_bytes = stage_files.get("experts_s0.bin", 0) + stage_files.get("experts_s1.bin", 0)
+        rec_vram_gb = min((trunk_bytes + all_p2_bytes) / 1e9 + kv_2k_gb + 1.50, 22.0)
+        host_rss_gb = 0.35
     elif fmt == "HQDN0001":
         trunk_path = pdir / "trunk_dense.bin"
         signs_path = pdir / "rht_signs_max.bin"
@@ -657,6 +688,8 @@ def verify_model_pack(
         trunk_name = "trunk_gptoss.bin"
     elif info.format == "HQGLM001":
         trunk_name = "trunk_glm5.bin"
+    elif info.format == "HQQW4001":
+        trunk_name = "trunk_qwen4.bin"
     else:
         trunk_name = "trunk_dense.bin"
     trunk_path = pdir / trunk_name
@@ -687,6 +720,10 @@ def verify_model_pack(
                     if full_hdr_bytes > SECTOR_ALIGN:
                         ft.seek(0)
                         hdr = ft.read(full_hdr_bytes)
+                elif info.format == "HQQW4001":
+                    fields = struct.unpack_from("<8s25Ii9I2Q4f5I", hdr, 0)
+                    n_sec = int(fields[46])
+                    sec_table_off = 640
                 else:
                     fields = struct.unpack_from("<8sIIIIIIIIIIffIII", hdr, 0)
                     n_sec = int(fields[15])
@@ -708,7 +745,7 @@ def verify_model_pack(
                     trunk_checked += 1
 
     # Verify stage packets (sampled by default; exhaustive when deep=True)
-    if info.format in ("HQMOE001", "HQGOE001", "HQGLM001"):
+    if info.format in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001"):
         n_dense_lead = int(info.manifest.get("n_dense_layers", 0)) if info.format == "HQGLM001" else 0
         n_moe_layers = int(info.manifest.get("n_moe_layers", info.n_layers - n_dense_lead))
         total_experts = n_moe_layers * info.n_experts
@@ -717,7 +754,7 @@ def verify_model_pack(
             (0, "experts_s0.bin", b"HQE0", int(info.manifest["exp_s0_pkt_bytes"])),
             (1, "experts_s1.bin", b"HQE1", int(info.manifest["exp_s1_pkt_bytes"])),
         ]
-        if info.format == "HQMOE001" and "exp_s2_pkt_bytes" in info.manifest:
+        if info.format in ("HQMOE001", "HQQW4001") and int(info.manifest.get("exp_s2_pkt_bytes", 0)) > 0:
             stage_specs.append((2, "experts_s2.bin", b"HQE2", int(info.manifest["exp_s2_pkt_bytes"])))
         for st, fname, emagic, pkt_bytes in stage_specs:
             fp = pdir / fname
@@ -879,15 +916,21 @@ def plan_execution(
     active_frac: float = 0.4,
     protect_ends: int = 4,
     max_gap: int = 1,
+    ple_table: Path | str | None = None,
+    mtp: int = 0,
+    ngram_lookup: bool = False,
+    trunk_prefix: int | None = None,
     native_build: Path | str | None = None,
     host: HostResources | None = None,
     require_binary: bool = True,
 ) -> ExecutionPlan:
     """Validate host + pack prerequisites and compute exact small-PC engine launch flags."""
-    if max_seq < 64 or max_seq > 131072:
-        raise PreflightError(f"--max-seq must be between 64 and 131072, got {max_seq}")
+    if max_seq < 64 or max_seq > 524288:
+        raise PreflightError(f"--max-seq must be between 64 and 524288, got {max_seq}")
 
     info = inspect_model_pack(pack_dir)
+    if info.format != "HQQW4001" and max_seq > 131072:
+        raise PreflightError(f"--max-seq must be between 64 and 131072 for {info.format}, got {max_seq}")
     res = host if host is not None else query_host_resources(info.pack_dir)
     warnings: list[str] = []
 
@@ -932,7 +975,7 @@ def plan_execution(
     est_vram_gb = 0.0
     est_ssd_gb_tok = 0.0
 
-    if info.format in ("HQMOE001", "HQGOE001", "HQGLM001"):
+    if info.format in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001"):
         trunk_gb = info.trunk_bytes / 1e9
         base_overhead_gb = trunk_gb + kv_gb + (1.05 if info.format in ("HQGOE001", "HQGLM001") else 1.35)
         avail_exp_gb = target_vram_gb - base_overhead_gb
@@ -960,7 +1003,7 @@ def plan_execution(
             else:
                 engine_mode = "paged_p1"
         else:
-            if info.format == "HQGOE001":
+            if info.format in ("HQGOE001", "HQQW4001"):
                 valid_moe_modes = {"resident_p1", "resident_p2", "paged_p1", "paged_p2", "prog_p1_hot_p2", "paged_prog_p1_p2"}
             elif info.format == "HQGLM001":
                 valid_moe_modes = {"resident_p1", "resident_p2", "paged_p1", "paged_p2", "paged_prog_p1_p2"}
@@ -977,6 +1020,15 @@ def plan_execution(
         args.extend(["--mode", engine_mode])
         if info.format == "HQGLM001":
             args.append("--batch-prefill")
+        if info.format == "HQQW4001":
+            if ple_table is not None:
+                args.extend(["--ple-table", str(ple_table)])
+            if mtp > 0:
+                args.extend(["--mtp", str(mtp)])
+            if ngram_lookup:
+                args.append("--ngram-lookup")
+            if trunk_prefix is not None:
+                args.extend(["--trunk-prefix", str(trunk_prefix), "--lm-prefix", str(trunk_prefix)])
         vram_expert_mb = max(512, int(avail_exp_gb * 1024))
         if engine_mode == "resident_p2":
             est_vram_gb = base_overhead_gb + s0_gb + s1_gb
@@ -985,7 +1037,11 @@ def plan_execution(
             est_vram_gb = base_overhead_gb + s0_gb
             est_ssd_gb_tok = 0.0
         elif engine_mode == "prog_p1_hot_p2":
-            args.extend(["--vram-expert-mb", str(vram_expert_mb)])
+            if info.format == "HQQW4001":
+                s1_mb = max(512, int(max(0.5, avail_exp_gb - s0_gb) * 1024))
+                args.extend(["--vram-s1-mb", str(s1_mb)])
+            else:
+                args.extend(["--vram-expert-mb", str(vram_expert_mb)])
             est_vram_gb = min(target_vram_gb, base_overhead_gb + s0_gb + s1_gb)
             est_ssd_gb_tok = 0.0
         elif engine_mode == "prog_p2_hot_p3":

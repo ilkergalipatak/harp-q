@@ -37,7 +37,7 @@ harpq doctor
 
 ### Native Windows (PowerShell, no WSL2 required)
 
-All 5 core engines (`harpq_run`, `harpq_run_dense_stream`, `harpq_run_moe`, `harpq_run_gptoss`, `harpq_run_glm5`) plus `harpq_sym_gemv.dll` build natively on Windows using `CreateFileA(FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED)` for zero-Host-RAM-mirror NVMe streaming. *(Only `harpq_run_dense_neuron` uses Linux `io_uring` and is automatically skipped on Windows.)*
+All 6 core engines (`harpq_run`, `harpq_run_dense_stream`, `harpq_run_moe`, `harpq_run_qwen4`, `harpq_run_gptoss`, `harpq_run_glm5`) plus `harpq_sym_gemv.dll` build natively on Windows using `CreateFileA(FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED)` for zero-Host-RAM-mirror NVMe streaming. *(Only `harpq_run_dense_neuron` uses Linux `io_uring` and is automatically skipped on Windows.)*
 
 ```powershell
 # 1. Install Python package & `harpq` command (zero mandatory deps)
@@ -69,7 +69,7 @@ ctest --test-dir build --output-on-failure
 # Preview architecture detection, recommended format, and estimated disk size:
 harpq pack /path/to/model.gguf -o ./model.hq --dry-run
 
-# Auto-pack (supports Llama/Mistral/DeepSeek dense, Qwen3 MoE, gpt-oss MoE, GLM-5.3 MoE+MLA):
+# Auto-pack (supports Llama/Mistral/DeepSeek dense, Qwen3 MoE, Qwen4 Hybrid MoE+PLE, gpt-oss MoE, GLM-5.3 MoE+MLA):
 harpq pack /path/to/model.gguf -o ./model.hq
 
 # Dense per-neuron Linux io_uring sparse format (requires hidden % 4096 == 0, e.g. 7B / 70B):
@@ -153,6 +153,24 @@ curl -N http://127.0.0.1:11434/api/chat \
 ---
 
 ## 6. Model-Specific Recipes
+
+### `Qwen4-35B-A3B` (`35B` Hybrid GDN+QSA + `20B` PLE N-gram Table, up to `450K+` Context)
+
+```bash
+# Pack from split GGUF (references 21.76 GB ngram-Q8_0 shard via O_DIRECT with zero VRAM/RAM mirror):
+harpq pack /path/to/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf -o ./qwen4-35b.hqqw4
+
+# Serve on 24 GB GPU with adaptive blk.40 MTP3 + n-gram lookup (Ollama + vLLM/OpenAI unified):
+harpq serve ./qwen4-35b.hqqw4 --vram 24G --max-seq 131072 --mtp 3 --ngram-lookup \
+  --trunk-prefix 2 --api-preset ollama --served-model-name qwen4-35b-a3b
+
+# 450K context (450,560 tokens, Q8_0 KV) inside 24 GB VRAM + 0.33 GB Host RAM (zero stalls):
+harpq serve ./qwen4-35b.hqqw4 --vram 24G --mode prog_p1_hot_p2 --max-seq 450560 \
+  --mtp 3 --ngram-lookup --trunk-prefix 2 --api-preset vllm --served-model-name qwen4-35b-a3b
+
+# Small-PC 8 GB GPU mode (~8.1 GB VRAM + 0.30 GB Host RAM, 1.2s boot, ~23 tok/s):
+harpq serve ./qwen4-35b.hqqw4 --vram 8G --mode paged_p2 --max-seq 4096 --trunk-prefix 2
+```
 
 ### DeepSeek-R1-70B (`70.6B` Dense, `141 GB` BF16)
 

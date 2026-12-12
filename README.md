@@ -8,11 +8,11 @@ HARP-Q (*Hierarchy-Aware Residual Progressive Quantization*) stores model weight
 
 ## Key Capabilities
 
-- **Zero Host-RAM Weight Mirror:** Stream `DeepSeek-R1-70B` (`141 GB` BF16) in `3.8 GB` VRAM + `0.53 GB` RAM, `gpt-oss:120b` (`234 GB` BF16) in `4.2–12.4 GB` VRAM + `0.24 GB` RAM, and **`GLM-5.3` (`744B`, `1,488 GB` BF16)** in **`15.7 GB` VRAM + `0.27 GB` RAM**.
+- **Zero Host-RAM Weight Mirror:** Stream `DeepSeek-R1-70B` (`141 GB` BF16) in `3.8 GB` VRAM + `0.53 GB` RAM, `Qwen4-35B-A3B` (`56.4B` w/ 20B PLE) up to **`450K` context** in `21.7 GB` VRAM + **`0.33 GB` RAM** (`70.5×` less RAM than `llama.cpp`), `gpt-oss:120b` (`234 GB` BF16) in `4.2–12.4 GB` VRAM + `0.24 GB` RAM, and **`GLM-5.3` (`744B`, `1,488 GB` BF16)** in **`15.7 GB` VRAM + `0.27 GB` RAM**.
 - **Single-Pack Progressive Precision (`2+2+2+2`):** Base 2-bit stage (`p1`) is always executable; residual stages (`p2`–`p4`) refine quality in place and fall back safely on corrupt or missing optional packets without crashing.
 - **Ada `sm_89` Pipelined Tensor Core Engines:** Custom 2-stage `cp.async` FP16 & INT8 (`mma.m16n8k32.s8`) + fused `RHT-128→Q8_128` prefill (**`285.1 TFLOP/s`** warp-split zero-spill `Gate+Up+SiLU`, `244.7 TFLOP/s` GEMM), in-register FlashAttention-2 (`1.13 ms`), Split-K FlashGQA, and resident/paged MoE + absorbed-MLA runtimes.
 - **Zero-Dependency Runtime & vLLM/OpenAI + Ollama Server:** `harpq run`, `harpq chat`, `harpq serve` (simultaneous OpenAI/vLLM `/v1/*`, `/tokenize`, `/metrics` and Ollama `/api/chat`, `/api/generate`, `/api/tags`, `/api/ps` endpoints), GGUF BPE/SentencePiece tokenization, and SSE/NDJSON streaming run on bare Python 3.11+ stdlib (no PyTorch, no `transformers`, no FastAPI needed at runtime).
-- **100% Lossless Speculative Decoding:** Pair a small resident draft pack (`--draft-pack`) with a large streamed dense model, or attach GLM-5.3's native `blk.78` MTP sidecar (`HQMTP001`).
+- **100% Lossless Speculative Decoding:** Pair a small resident draft pack (`--draft-pack`) with a large streamed dense model, attach GLM-5.3's native `blk.78` MTP sidecar (`HQMTP001`), or run Qwen4-35B-A3B's native `blk.40` adaptive `MTP3` (`HQMTP401`) + prompt/generation n-gram lookup.
 
 ---
 
@@ -23,6 +23,7 @@ HARP-Q (*Hierarchy-Aware Residual Progressive Quantization*) stores model weight
 | **Mistral-7B** (`d=16..2048` decode) | `7.24B` (`14.5 GB`) | `HQSP0001` | `4.4 GB` + `0.44 GB` | **`194.5 tok/s`** (`q4tier`, `+18.4%` vs `llama.cpp Q4_K_M`) |
 | **Mistral-7B** (`pp=512` prefill, ABBA) | `7.24B` (`14.5 GB`) | `HQSP0001` | `4.4 GB` + `0.44 GB` | **`13,868–17,362 tok/s`** (**`+10% to +38%`** vs `llama.cpp FA1`, `≤ 0.026%` PPL Δ) |
 | **Qwen3-Coder-30B-A3B** (MoE) | `30.5B` (`61.1 GB`) | `HQMOE001` | `11.9 GB` + `0.20 GB` | **`142.9 tok/s`** (`prog_p1_hot_p2`, `3.71×` vs Colibri `12G`) |
+| **Qwen4-35B-A3B** (Hybrid GDN+QSA+PLE) | `56.4B` (`35B`+`20B` PLE) | `HQQW4001`+`HQMTP401` | **`8.1–21.7 GB` + `0.33 GB`** | **`174–180 tok/s`** plain · **`220–341.6 tok/s`** (`MTP3`+n-gram) · **`252.1 tok/s`** live SSE · **`167.0 tok/s` @ 128K** · **`102.5 tok/s` @ 440K** (`70.5×` less RAM than `llama.cpp`) |
 | **DeepSeek-R1-70B** (Dense) | `70.6B` (`141 GB`) | `HQDN0001` | `3.8 GB` + `0.53 GB` | `0.16 tok/s` (`4G` standalone) · **`1.27 tok/s`** (`--draft-pack 8B`) |
 | **OpenAI gpt-oss:120b** (MoE) | `116.8B` (`234 GB`) | `HQGOE001` | `4.2–19.6 GB` + `0.24 GB` | **`3.59–10.81 tok/s`** (`paged_prog`) · **`33.36 tok/s`** (`p1`) |
 | **GLM-5.3** (MoE + MLA, 1× GPU) | `744B` (`1,488 GB`) | `HQGLM001` | **`15.7 GB` + `0.27 GB`** | **`0.63–0.89 tok/s`** (`3.76 s` boot, `2.80×` faster TTFT, live SSE) |
@@ -58,7 +59,7 @@ make build CUDA_ARCH=89
 make install-native
 ```
 
-**Native Windows (PowerShell)** — builds all 5 cross-platform CUDA engines (`harpq_run`, `dense_stream`, `moe`, `gptoss`, `glm5`) with `FILE_FLAG_NO_BUFFERING` direct NVMe I/O + `harpq_sym_gemv.dll` (requires Visual Studio Build Tools C++, CUDA Toolkit 11.8+, and CMake 3.24+; only `harpq_run_dense_neuron` is Linux `io_uring`-only):
+**Native Windows (PowerShell)** — builds all 6 cross-platform CUDA engines (`harpq_run`, `dense_stream`, `moe`, `gptoss`, `glm5`, `qwen4`) with `FILE_FLAG_NO_BUFFERING` direct NVMe I/O + `harpq_sym_gemv.dll` (requires Visual Studio Build Tools C++, CUDA Toolkit 11.8+, and CMake 3.24+; only `harpq_run_dense_neuron` is Linux `io_uring`-only):
 
 ```powershell
 cmake -S . -B build -DHARPQ_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
@@ -78,7 +79,7 @@ harpq doctor
 ### Pack, Inspect, and Verify a GGUF Model
 
 ```bash
-# Auto-detects architecture (Dense, Qwen3 MoE, gpt-oss MoE, GLM-5.3 MoE+MLA) & exports tokenizer:
+# Auto-detects architecture (Dense, Qwen3 MoE, Qwen4 Hybrid MoE+PLE, gpt-oss MoE, GLM-5.3 MoE+MLA) & exports tokenizer:
 harpq pack /path/to/model.gguf -o ./my-model.hq
 
 # Inspect model geometry and preview VRAM/RAM/SSD plan for a specific VRAM budget:
@@ -136,7 +137,7 @@ See [examples/python_api.py](examples/python_api.py), [examples/openai_client.py
 │   ├── CMakeLists.txt       # Native library & engine targets
 │   ├── include/harpq/       # Public C++17 / CUDA headers
 │   ├── src/                 # Progressive codec, CRC32C, sm_89 GEMV/MMA kernels, C API
-│   ├── engines/             # 6 standalone CUDA runtimes (dense, io_uring, MoE, gpt-oss, GLM-5.3)
+│   ├── engines/             # 7 standalone CUDA runtimes (dense, io_uring, MoE, Qwen4, gpt-oss, GLM-5.3)
 │   └── tests/               # CUDA kernel parity test
 ├── src/harpq/
 │   ├── __init__.py          # Public Python SDK (`HarpqModel`, sessions, server, tokenizer)
@@ -145,7 +146,7 @@ See [examples/python_api.py](examples/python_api.py), [examples/openai_client.py
 │   ├── engine_session.py    # Warm persistent & lossless speculative engine sessions
 │   ├── model_runtime.py     # Pack inspector, SSE4.2 verifier, VRAM budget planner
 │   ├── gguf_tokenizer.py    # Pure-Python GGUF BPE/SentencePiece tokenizer & streaming decoder
-│   ├── packers/             # Built-in GGUF packers (Dense, Neuron, Qwen3, gpt-oss, GLM-5.3, MTP)
+│   ├── packers/             # Built-in GGUF packers (Dense, Neuron, Qwen3, Qwen4, gpt-oss, GLM-5.3, MTP)
 │   └── ...                  # Core progressive quantization, Hadamard rotation, CRC32C
 └── tests/                   # Core unit tests (CLI/server, tokenizer, formats, progressive codec)
 ```
@@ -155,7 +156,7 @@ See [examples/python_api.py](examples/python_api.py), [examples/openai_client.py
 ## Documentation
 
 - [Quickstart & Deployment Guide](docs/QUICKSTART.md)
-- [On-Disk Pack Formats (`HQSP`, `HQDN`, `HQMOE`, `HQGOE`, `HQGLM`, `HQMTP`)](docs/FORMATS.md)
+- [On-Disk Pack Formats (`HQSP`, `HQDN`, `HQMOE`, `HQQW4`, `HQGOE`, `HQGLM`, `HQMTP`)](docs/FORMATS.md)
 - [Python SDK, vLLM/OpenAI & Ollama API](docs/PYTHON_API.md)
 
 ## License

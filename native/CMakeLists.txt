@@ -96,6 +96,7 @@ if(HARPQ_HAS_CUDA)
   harpq_add_cuda_engine(harpq_run_moe          engines/harpq_run_moe.cu)
   harpq_add_cuda_engine(harpq_run_gptoss       engines/harpq_run_gptoss.cu)
   harpq_add_cuda_engine(harpq_run_glm5         engines/harpq_run_glm5.cu)
+  harpq_add_cuda_engine(harpq_run_qwen4        engines/harpq_run_qwen4.cu)
 
   set(_HARPQ_INSTALL_ENGINES
     harpq_run
@@ -103,6 +104,7 @@ if(HARPQ_HAS_CUDA)
     harpq_run_moe
     harpq_run_gptoss
     harpq_run_glm5
+    harpq_run_qwen4
   )
 
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

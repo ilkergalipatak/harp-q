@@ -7,6 +7,7 @@ PACKER_MODULES: dict[str, str] = {
     "HQGOE001": "harpq.packers.gptoss_moe",
     "HQGLM001": "harpq.packers.glm5_moe",
     "HQMTP001": "harpq.packers.glm5_mtp",
+    "HQQW4001": "harpq.packers.qwen4_moe",
     "HQDN0001": "harpq.packers.dense_llama",
     "HQDN0002": "harpq.packers.dense_neuron",
 }

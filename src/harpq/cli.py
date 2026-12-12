@@ -36,6 +36,7 @@ _NATIVE_ENGINES = (
     "harpq_run_moe",
     "harpq_run_gptoss",
     "harpq_run_glm5",
+    "harpq_run_qwen4",
 )
 
 
@@ -266,12 +267,16 @@ def _pack(arguments: argparse.Namespace) -> int:
             target_fmt = "HQGOE001"
         elif hdr.architecture == "glm-dsa":
             target_fmt = "HQGLM001"
+        elif hdr.architecture in ("qwen4exp", "qwen4_moe"):
+            target_fmt = "HQQW4001"
         else:
             target_fmt = "HQMOE001"
     elif fmt_req == "gptoss":
         target_fmt = "HQGOE001"
     elif fmt_req == "glm5":
         target_fmt = "HQGLM001"
+    elif fmt_req == "qwen4":
+        target_fmt = "HQQW4001"
     elif fmt_req == "dense":
         target_fmt = "HQDN0001"
     elif fmt_req == "dense-neuron":
@@ -288,7 +293,7 @@ def _pack(arguments: argparse.Namespace) -> int:
         print(json.dumps({"error": f"Unknown format {fmt_req}"}), file=sys.stderr)
         return 2
 
-    if target_fmt in ("HQMOE001", "HQGOE001", "HQGLM001") and not hdr.is_moe:
+    if target_fmt in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001") and not hdr.is_moe:
         print(json.dumps({"error": f"{gguf_path} is a dense model ({hdr.architecture}), not MoE."}), file=sys.stderr)
         return 2
     if target_fmt in ("HQDN0001", "HQDN0002") and hdr.is_moe:
@@ -509,6 +514,10 @@ def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSessi
         active_frac=getattr(arguments, "active_frac", 0.4),
         protect_ends=getattr(arguments, "protect_ends", 4),
         max_gap=getattr(arguments, "max_gap", 1),
+        ple_table=getattr(arguments, "ple_table", None),
+        mtp=getattr(arguments, "mtp", 0),
+        ngram_lookup=getattr(arguments, "ngram_lookup", False),
+        trunk_prefix=getattr(arguments, "trunk_prefix", None),
         native_build=arguments.native_build,
         require_binary=True,
     )
@@ -728,7 +737,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pack_cmd.add_argument("gguf", help="path to source .gguf model file")
     pack_cmd.add_argument("--output", "-o", required=True, help="output HARP-Q pack directory")
-    pack_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "glm5", "dense", "dense-neuron"), default="auto")
+    pack_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "glm5", "qwen4", "dense", "dense-neuron"), default="auto")
     pack_cmd.add_argument("--reuse-emb-from", type=Path, help="optional existing pack dir to reuse embeddings (HQDN0002)")
     pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GPU packing")
     pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for GPU packing")
@@ -798,6 +807,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--draft-k", type=int, default=8, help="tokens drafted per target verification pass (with --draft-pack)")
         p.add_argument("--draft-vram", default="auto", help="VRAM budget for draft pack (e.g. 2G, 5G, auto)")
         p.add_argument("--draft-prefix", type=int, choices=(1, 2), default=None, help="draft precision prefix override (1=2-bit, 2=4-bit)")
+        p.add_argument("--ple-table", type=Path, default=None, help="optional Qwen4 PLE n-gram table path override (O_DIRECT zero-VRAM)")
+        p.add_argument("--mtp", type=int, default=0, help="native MTP draft depth (0..3 for Qwen4 blk.40)")
+        p.add_argument("--ngram-lookup", action="store_true", help="enable zero-cost prompt/gen n-gram lookup drafting (Qwen4)")
+        p.add_argument("--trunk-prefix", type=int, choices=(1, 2, 3), default=None, help="Qwen4 attention/lm_head prefix override (2 or 3)")
 
     run_cmd = subparsers.add_parser("run", help="run a single prompt against a HARP-Q model pack")
     _add_runtime_args(run_cmd)

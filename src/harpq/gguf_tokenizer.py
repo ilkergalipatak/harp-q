@@ -31,9 +31,9 @@ _GGUF_SCALAR_FMT: dict[int, tuple[str, int]] = {
     12: ("<d", 8),  # FLOAT64
 }
 
-_MOE_ARCHS = frozenset({"qwen3moe", "qwen2moe", "mixtral", "deepseek2", "glm4moe", "gptoss", "glm-dsa"})
+_MOE_ARCHS = frozenset({"qwen3moe", "qwen2moe", "qwen4exp", "qwen4_moe", "mixtral", "deepseek2", "glm4moe", "gptoss", "glm-dsa"})
 _SUPPORTED_DENSE_ARCHS = frozenset({"llama", "mistral", "qwen2", "qwen3"})
-_SUPPORTED_MOE_ARCHS = frozenset({"qwen3moe", "gptoss", "glm-dsa"})
+_SUPPORTED_MOE_ARCHS = frozenset({"qwen3moe", "gptoss", "glm-dsa", "qwen4exp", "qwen4_moe"})
 
 _BYTE_TOKEN_RE = re.compile(r"^<0x([0-9A-Fa-f]{2})>$")
 # Pre-tokenizer closely matching Llama-3 / Qwen2 / Qwen3 Tiktoken regex using stdlib `re`
@@ -235,6 +235,10 @@ def inspect_gguf_header(gguf_path: Path | str) -> GgufHeaderInfo:
             rec_fmt = "HQGLM001"
             supported = True
             note = "Supported GLM-5.3 MoE+MLA architecture -> HQGLM001 zero-Host-RAM-mirror progressive pack (no MTP head)"
+        elif arch in ("qwen4exp", "qwen4_moe"):
+            rec_fmt = "HQQW4001"
+            supported = True
+            note = "Supported Qwen4 hybrid DeltaNet+QSA+HC+PLE+MoE architecture -> HQQW4001 progressive pack (with Q8_0 KV & blk.40 MTP)"
         elif arch in _SUPPORTED_MOE_ARCHS:
             rec_fmt = "HQMOE001"
             supported = True
@@ -483,7 +487,7 @@ class GgufTokenizer:
         model_type = str(kv.get("tokenizer.ggml.model", "gpt2")).lower()
         arch = str(kv.get("general.architecture", "")).lower()
         # Qwen ChatML models typically do not prepend BOS automatically.
-        default_add_bos = arch not in ("qwen2", "qwen3", "qwen3moe", "qwen2moe")
+        default_add_bos = arch not in ("qwen2", "qwen3", "qwen3moe", "qwen2moe", "qwen4exp", "qwen4_moe")
         return cls(
             model_type=model_type,
             tokens=list(tokens),

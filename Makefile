@@ -13,7 +13,8 @@ ENGINE_BINS := \
 	$(BUILD_DIR)/bin/harpq_run_dense_neuron \
 	$(BUILD_DIR)/bin/harpq_run_moe \
 	$(BUILD_DIR)/bin/harpq_run_gptoss \
-	$(BUILD_DIR)/bin/harpq_run_glm5
+	$(BUILD_DIR)/bin/harpq_run_glm5 \
+	$(BUILD_DIR)/bin/harpq_run_qwen4
 
 .PHONY: help build build-cmake build-nvcc build-cpu install install-native test doctor wheel clean
 

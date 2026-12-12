@@ -48,6 +48,25 @@ with HarpqModel(
     print(f"avg_tokens_per_pass={res.avg_tokens_per_pass:.2f} | {res.steady_tok_s:.2f} tok/s")
 ```
 
+### Qwen4-35B-A3B (`HQQW4001`, Adaptive `MTP3` + N-gram Lookup, up to `450K` Context)
+
+```python
+from harpq import HarpqModel
+
+with HarpqModel(
+    "./qwen4-35b.hqqw4",
+    vram="24G",
+    mode="prog_p1_hot_p2",   # or "resident_p2", "resident_p1" (12G), "paged_p2" (8G)
+    max_seq=450560,          # Q8_0 KV + kpool=4 Top-512 sparse indexer
+    mtp=3,                   # native blk.40 adaptive MTP3
+    ngram_lookup=True,       # zero-cost prompt/gen n-gram lookup
+    trunk_prefix=2,          # 4.125 bpw RHT-128 attention/lm_head
+) as model:
+    res = model.chat("Implement a thread-safe LRU cache in Python.", max_tokens=256)
+    print(res.text)
+    print(f"{res.steady_tok_s:.1f} tok/s | VRAM {res.gpu_vram_used_gb:.2f} GB | RAM {res.host_peak_rss_gb:.3f} GB")
+```
+
 ### Pack Inspection & Verification from Python
 
 ```python
