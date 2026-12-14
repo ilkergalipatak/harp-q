@@ -66,6 +66,21 @@ _LIST_SKIP_DIRS = {
     "manuscript",
     ".mypy_cache",
     ".pytest_cache",
+    "appdata",
+    "local settings",
+    "application data",
+    "cookies",
+    "nethood",
+    "printhood",
+    "recent",
+    "sendto",
+    "start menu",
+    "templates",
+    "onedrive",
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
 }
 
 
@@ -424,7 +439,11 @@ def _discover_model_packs(roots: Sequence[Path], *, max_depth: int = 3) -> list[
 
     def _scan(cur: Path, depth: int) -> None:
         mpath = cur / "manifest.json"
-        if mpath.is_file():
+        try:
+            has_manifest = mpath.is_file()
+        except OSError:
+            has_manifest = False
+        if has_manifest:
             try:
                 key = str(cur.resolve()).lower()
             except OSError:
@@ -443,7 +462,7 @@ def _discover_model_packs(roots: Sequence[Path], *, max_depth: int = 3) -> list[
                         entry["extras"] = extras
                         found.append(entry)
                         return  # Don't descend inside a valid pack directory
-                    except (FileNotFoundError, PreflightError, ValueError):
+                    except (FileNotFoundError, PreflightError, ValueError, OSError):
                         pass
         if depth >= max_depth:
             return
@@ -452,15 +471,22 @@ def _discover_model_packs(roots: Sequence[Path], *, max_depth: int = 3) -> list[
         except OSError:
             return
         for child in entries:
-            if not child.is_dir():
+            name_low = child.name.lower()
+            if name_low in _LIST_SKIP_DIRS or child.name.startswith("."):
                 continue
-            if child.name in _LIST_SKIP_DIRS or child.name.startswith("."):
+            try:
+                if child.is_symlink() or not child.is_dir():
+                    continue
+            except OSError:
                 continue
             _scan(child, depth + 1)
 
     for root in roots:
-        if root.is_dir():
-            _scan(root, 0)
+        try:
+            if root.is_dir():
+                _scan(root, 0)
+        except OSError:
+            continue
 
     found.sort(key=lambda item: (str(item.get("model_name", "")).lower(), str(item.get("pack_dir", ""))))
     return found
