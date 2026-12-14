@@ -536,6 +536,11 @@ struct PleReader {
   std::vector<struct iocb> aio_iocbs[kPrefillThreads];
   std::vector<struct iocb*> aio_ptrs[kPrefillThreads];
   std::vector<struct io_event> aio_events[kPrefillThreads];
+#elif defined(_WIN32)
+  harpq::platform::DirectFile win_fd[kPrefillThreads]{};
+  HANDLE win_iocp[kPrefillThreads]{};
+  std::vector<OVERLAPPED> win_ovs[kPrefillThreads];
+  std::vector<OVERLAPPED_ENTRY> win_entries[kPrefillThreads];
 #endif
 
   // Per-worker reusable scratch (zero heap allocations on hot path!)
@@ -609,6 +614,24 @@ struct PleReader {
       } else {
         aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, aio_slot_bytes));
       }
+#elif defined(_WIN32)
+      win_fd[w] = harpq::platform::OpenDirectReadOnly(table_path);
+      win_iocp[w] = nullptr;
+      if (harpq::platform::IsValidDirectFile(win_fd[w])) {
+        win_iocp[w] = ::CreateIoCompletionPort(win_fd[w], nullptr, 0, 1);
+      }
+      if (win_iocp[w] != nullptr) {
+        aio_ready[w] = true;
+        aio_any_active = true;
+        aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, static_cast<size_t>(kAioQd) * aio_slot_bytes));
+        win_ovs[w].resize(kAioQd);
+        win_entries[w].resize(kAioQd);
+      } else {
+        if (harpq::platform::IsValidDirectFile(win_fd[w])) {
+          harpq::platform::CloseDirectFile(win_fd[w]);
+        }
+        aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, aio_slot_bytes));
+      }
 #else
       aio_bufs[w] = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, aio_slot_bytes));
 #endif
@@ -624,6 +647,15 @@ struct PleReader {
         aio_ctx[w] = 0;
         aio_ready[w] = false;
       }
+#elif defined(_WIN32)
+      if (win_iocp[w] != nullptr) {
+        ::CloseHandle(win_iocp[w]);
+        win_iocp[w] = nullptr;
+      }
+      if (harpq::platform::IsValidDirectFile(win_fd[w])) {
+        harpq::platform::CloseDirectFile(win_fd[w]);
+      }
+      aio_ready[w] = false;
 #endif
       if (aio_bufs[w]) {
         harpq::platform::AlignedFree(aio_bufs[w]);
@@ -910,6 +942,60 @@ struct PleReader {
               commit_miss(pm, base_buf + j * aio_slot_bytes);
             }
             done += static_cast<size_t>(ne);
+          }
+        }
+      } else
+#elif defined(_WIN32)
+      if (aio_ready[w]) {
+        auto& ovs = win_ovs[w];
+        auto& entries = win_entries[w];
+        uint8_t* base_buf = aio_bufs[w];
+        for (size_t base = 0; base < M; base += kAioQd) {
+          size_t wave = std::min(static_cast<size_t>(kAioQd), M - base);
+          for (size_t j = 0; j < wave; ++j) {
+            const auto& pm = misses[base + j];
+            OVERLAPPED& ov = ovs[j];
+            std::memset(&ov, 0, sizeof(ov));
+            ov.Offset = static_cast<DWORD>(pm.aligned_off & 0xFFFFFFFFULL);
+            ov.OffsetHigh = static_cast<DWORD>(pm.aligned_off >> 32);
+            BOOL ok = ::ReadFile(
+                win_fd[w],
+                base_buf + j * aio_slot_bytes,
+                static_cast<DWORD>(pm.read_len),
+                nullptr,
+                &ov);
+            if (!ok && ::GetLastError() != ERROR_IO_PENDING) {
+              std::fprintf(stderr, "PLE Win32 ReadFile async failed (err=%lu)\n",
+                           static_cast<unsigned long>(::GetLastError()));
+              std::exit(1);
+            }
+            local_od_bytes += pm.read_len;
+          }
+          local_reads += wave;
+          size_t done = 0;
+          while (done < wave) {
+            ULONG got = 0;
+            BOOL gok = ::GetQueuedCompletionStatusEx(
+                win_iocp[w],
+                entries.data(),
+                static_cast<ULONG>(wave - done),
+                &got,
+                INFINITE,
+                FALSE);
+            if (!gok || got == 0) {
+              std::fprintf(stderr, "PLE GetQueuedCompletionStatusEx failed (err=%lu)\n",
+                           static_cast<unsigned long>(::GetLastError()));
+              std::exit(1);
+            }
+            for (ULONG ei = 0; ei < got; ++ei) {
+              size_t j = static_cast<size_t>(entries[ei].lpOverlapped - ovs.data());
+              const auto& pm = misses[base + j];
+              if (entries[ei].dwNumberOfBytesTransferred != static_cast<DWORD>(pm.read_len)) {
+                harpq::platform::PreadExactOrExit(fd, base_buf + j * aio_slot_bytes, pm.read_len, pm.aligned_off);
+              }
+              commit_miss(pm, base_buf + j * aio_slot_bytes);
+            }
+            done += static_cast<size_t>(got);
           }
         }
       } else
@@ -2794,6 +2880,14 @@ int main(int argc, char** argv) {
   std::vector<struct iocb> emb_iocbs(kEmbAioQd);
   std::vector<struct iocb*> emb_iopt(kEmbAioQd);
   std::vector<struct io_event> emb_evs(kEmbAioQd);
+#elif defined(_WIN32)
+  harpq::platform::DirectFile fd_emb_win = harpq::platform::OpenDirectReadOnly(pack_dir + "/token_embd_f16.bin");
+  HANDLE emb_win_iocp = harpq::platform::IsValidDirectFile(fd_emb_win)
+                            ? ::CreateIoCompletionPort(fd_emb_win, nullptr, 0, 1)
+                            : nullptr;
+  bool emb_aio_ready = (emb_win_iocp != nullptr);
+  std::vector<OVERLAPPED> emb_win_ovs(kEmbAioQd);
+  std::vector<OVERLAPPED_ENTRY> emb_win_entries(kEmbAioQd);
 #endif
 
   double prof_emb_ms = 0.0, prof_ple_wait_ms = 0.0, prof_gpu_ms = 0.0;
@@ -2887,6 +2981,61 @@ int main(int argc, char** argv) {
             uint32_t slot = static_cast<uint32_t>(tid) & kEmbCacheMask;
             emb_cache_tags[slot] = tid;
             std::memcpy(emb_cache_vals.data() + static_cast<size_t>(slot) * H, h_emb_io, static_cast<size_t>(H) * sizeof(uint16_t));
+          }
+        }
+      } else
+#elif defined(_WIN32)
+      if (emb_aio_ready && nm > 1) {
+        for (size_t base = 0; base < nm; base += kEmbAioQd) {
+          size_t wave = std::min(static_cast<size_t>(kEmbAioQd), nm - base);
+          for (size_t j = 0; j < wave; ++j) {
+            OVERLAPPED& ov = emb_win_ovs[j];
+            std::memset(&ov, 0, sizeof(ov));
+            uint64_t off = static_cast<uint64_t>(emb_misses[base + j].second) * emb_row_bytes;
+            ov.Offset = static_cast<DWORD>(off & 0xFFFFFFFFULL);
+            ov.OffsetHigh = static_cast<DWORD>(off >> 32);
+            BOOL ok = ::ReadFile(
+                fd_emb_win,
+                h_emb_aio_buf + j * emb_row_bytes,
+                static_cast<DWORD>(emb_row_bytes),
+                nullptr,
+                &ov);
+            if (!ok && ::GetLastError() != ERROR_IO_PENDING) {
+              std::fprintf(stderr, "EMB Win32 ReadFile async failed (err=%lu)\n",
+                           static_cast<unsigned long>(::GetLastError()));
+              std::exit(1);
+            }
+          }
+          size_t done = 0;
+          while (done < wave) {
+            ULONG got = 0;
+            BOOL gok = ::GetQueuedCompletionStatusEx(
+                emb_win_iocp,
+                emb_win_entries.data(),
+                static_cast<ULONG>(wave - done),
+                &got,
+                INFINITE,
+                FALSE);
+            if (!gok || got == 0) {
+              std::fprintf(stderr, "EMB GetQueuedCompletionStatusEx failed (err=%lu)\n",
+                           static_cast<unsigned long>(::GetLastError()));
+              std::exit(1);
+            }
+            for (ULONG ei = 0; ei < got; ++ei) {
+              size_t j = static_cast<size_t>(emb_win_entries[ei].lpOverlapped - emb_win_ovs.data());
+              int b = emb_misses[base + j].first;
+              int tid = emb_misses[base + j].second;
+              uint8_t* rp = h_emb_aio_buf + j * emb_row_bytes;
+              if (emb_win_entries[ei].dwNumberOfBytesTransferred != static_cast<DWORD>(emb_row_bytes)) {
+                harpq::platform::PreadExactOrExit(fd_emb, rp, emb_row_bytes, static_cast<uint64_t>(tid) * emb_row_bytes);
+              }
+              uint16_t* dst = reinterpret_cast<uint16_t*>(h_emb_batch + static_cast<size_t>(b) * H);
+              std::memcpy(dst, rp, static_cast<size_t>(H) * sizeof(uint16_t));
+              uint32_t slot = static_cast<uint32_t>(tid) & kEmbCacheMask;
+              emb_cache_tags[slot] = tid;
+              std::memcpy(emb_cache_vals.data() + static_cast<size_t>(slot) * H, rp, static_cast<size_t>(H) * sizeof(uint16_t));
+            }
+            done += static_cast<size_t>(got);
           }
         }
       } else
@@ -4731,6 +4880,9 @@ int main(int argc, char** argv) {
   ple_reader.Close();
 #ifdef __linux__
   if (emb_aio_ready) ::syscall(SYS_io_destroy, emb_aio_ctx);
+#elif defined(_WIN32)
+  if (emb_win_iocp != nullptr) ::CloseHandle(emb_win_iocp);
+  harpq::platform::CloseDirectFile(fd_emb_win);
 #endif
   harpq::platform::CloseDirectFile(fd_emb);
   harpq::platform::AlignedFree(h_emb_io);
