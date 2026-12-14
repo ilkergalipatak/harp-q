@@ -437,6 +437,30 @@ class HttpServerCalibrationAndAsyncTests(unittest.TestCase):
         self.assertEqual(hdrs["x-harpq-queue-policy"], "sjf")
         self.assertIn("queue_wait_ms", resp["harpq_metrics"])
 
+        # 3b. Omitted max_tokens & Ollama num_predict=-1 inherit default_max_tokens (clamped by cap, NOT hardcoded 256)
+        st_om, _, resp_om = _http_req(
+            f"{self.base}/v1/chat/completions",
+            method="POST",
+            headers=self.auth,
+            payload={"messages": [{"role": "user", "content": "hi"}]},
+        )
+        self.assertEqual(st_om, 200)
+        assert isinstance(resp_om, dict)
+        self.assertEqual(resp_om["choices"][0]["message"]["content"], "ok(max=64)")
+
+        # With cap raised to 0 (unlimited), Ollama num_predict=-1 uses min(262144, max_seq=8192) -> 8192
+        _http_req(f"{self.base}/v1/harpq/config", method="POST", headers=self.auth, payload={"max_tokens_cap": 0})
+        st_ol, _, resp_ol = _http_req(
+            f"{self.base}/api/chat",
+            method="POST",
+            headers=self.auth,
+            payload={"messages": [{"role": "user", "content": "hi"}], "stream": False, "options": {"num_predict": -1}},
+        )
+        self.assertEqual(st_ol, 200)
+        assert isinstance(resp_ol, dict)
+        self.assertEqual(resp_ol["message"]["content"], "ok(max=8192)")
+        _http_req(f"{self.base}/v1/harpq/config", method="POST", headers=self.auth, payload={"max_tokens_cap": 64})
+
         # 4. Hot-recalibrate max_queue_size=0 via POST /v1/harpq/config and verify 429 + Retry-After
         st, _, upd = _http_req(
             f"{self.base}/v1/harpq/config",

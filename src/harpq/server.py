@@ -174,10 +174,12 @@ class HarpqHttpServer(ThreadingHTTPServer):
         served_model_name: str | None = None,
         api_key: str | None = None,
         scheduler_config: SchedulerConfig | None = None,
+        default_max_tokens: int | None = None,
     ) -> None:
         self.session = session
         self.model_id = (served_model_name or "").strip() or session.plan.pack_info.model_name
         self.api_key = (api_key or "").strip() or None
+        self._explicit_default_max_tokens = int(default_max_tokens) if default_max_tokens and default_max_tokens > 0 else None
         self.created_at = int(time.time())
         self.created_iso = _utc_iso_now()
         pack = session.plan.pack_info
@@ -194,6 +196,18 @@ class HarpqHttpServer(ThreadingHTTPServer):
         self.scheduler = RequestScheduler(cfg, max_hw_concurrent=max(hw_concurrent, cfg.max_concurrent))
         self.async_jobs = AsyncJobManager(self.scheduler)
         super().__init__(server_address, _HarpqRequestHandler)
+
+    def default_max_tokens(self) -> int:
+        """Default generation budget when client omits max_tokens or sends Ollama num_predict=-1."""
+        max_seq = max(1, int(getattr(self.session.plan, "max_seq", 4096) or 4096))
+        cap = int(self.scheduler.config.max_tokens_cap)
+        if self._explicit_default_max_tokens is not None:
+            base = min(self._explicit_default_max_tokens, max_seq)
+        elif cap > 0:
+            base = min(cap, max_seq)
+        else:
+            base = min(262144, max_seq)
+        return self.scheduler.clamp_max_tokens(max(1, base))
 
     def ollama_model_name(self) -> str:
         return self.model_id if ":" in self.model_id else f"{self.model_id}:latest"
@@ -668,7 +682,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            max_tokens = _resolve_max_tokens(body, default=128)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
             priority = _parse_priority(body)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
@@ -797,7 +811,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
     def _handle_chat_completions(self, body: dict[str, Any]) -> None:
         try:
             messages = _normalize_messages(body.get("messages"))
-            max_tokens = _resolve_max_tokens(body, default=256)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
             priority = _parse_priority(body)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
@@ -952,7 +966,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            max_tokens = _resolve_max_tokens(body, default=128)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
             priority = _parse_priority(body)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
@@ -1036,7 +1050,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
     def _handle_async_chat_completions(self, body: dict[str, Any]) -> None:
         try:
             messages = _normalize_messages(body.get("messages"))
-            max_tokens = _resolve_max_tokens(body, default=256)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
             priority = _parse_priority(body)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
@@ -1217,7 +1231,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
         options = body.get("options") if isinstance(body.get("options"), dict) else {}
         try:
-            max_tokens = _resolve_max_tokens(body, default=256)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
             priority = _parse_priority(body)
         except ValueError as exc:
             self._send_ollama_error(400, str(exc))
@@ -1352,7 +1366,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         options = body.get("options") if isinstance(body.get("options"), dict) else {}
         try:
             messages = _normalize_messages(raw_messages)
-            max_tokens = _resolve_max_tokens(body, default=256)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
             priority = _parse_priority(body)
         except ValueError as exc:
             self._send_ollama_error(400, str(exc))
@@ -1469,6 +1483,7 @@ def create_server(
     served_model_name: str | None = None,
     api_key: str | None = None,
     scheduler_config: SchedulerConfig | None = None,
+    default_max_tokens: int | None = None,
 ) -> HarpqHttpServer:
     return HarpqHttpServer(
         (host, port),
@@ -1476,4 +1491,5 @@ def create_server(
         served_model_name=served_model_name,
         api_key=api_key,
         scheduler_config=scheduler_config,
+        default_max_tokens=default_max_tokens,
     )

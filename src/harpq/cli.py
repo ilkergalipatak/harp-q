@@ -1266,6 +1266,7 @@ def _serve_model(arguments: argparse.Namespace) -> int:
             served_model_name=arguments.served_model_name,
             api_key=api_key,
             scheduler_config=sched_cfg,
+            default_max_tokens=getattr(arguments, "default_max_tokens", None),
         )
         actual_host, actual_port = httpd.server_address[:2]
         base_url = f"http://{actual_host}:{actual_port}"
@@ -1509,6 +1510,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help="hard upper cap clamped onto requested max_tokens to prevent GPU monopolization (0 = unlimited)",
+    )
+    serve_cmd.add_argument(
+        "--default-max-tokens",
+        type=int,
+        default=None,
+        help="default max generated tokens when client omits max_tokens / num_predict=-1 (default: min(262144, max_seq, max_tokens_cap))",
     )
     serve_cmd.add_argument(
         "--async-max-jobs",
