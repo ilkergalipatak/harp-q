@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from . import __version__
 from .engine_session import MultiGpuReplicaSession, NativeEngineSession, SpeculativeEngineSession
@@ -39,6 +42,485 @@ _NATIVE_ENGINES = (
     "harpq_run_glm5",
     "harpq_run_qwen4",
 )
+
+
+_SUPPORTED_PACK_FORMATS = (
+    "HQMOE001",
+    "HQGOE001",
+    "HQGLM001",
+    "HQQW4001",
+    "HQDN0001",
+    "HQDN0002",
+)
+
+_LIST_SKIP_DIRS = {
+    ".git",
+    ".hg",
+    ".svn",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "node_modules",
+    "build",
+    "dist",
+    "manuscript",
+    ".mypy_cache",
+    ".pytest_cache",
+}
+
+
+def _format_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i, cell in enumerate(row):
+            if i < len(widths):
+                widths[i] = max(widths[i], len(cell))
+    lines = ["  ".join(h.ljust(widths[i]) for i, h in enumerate(headers)).rstrip()]
+    for row in rows:
+        lines.append("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
+    return "\n".join(lines)
+
+
+def _discover_running_processes() -> list[dict[str, Any]]:
+    """Discover local running HARP-Q native engine workers and serve/run/chat processes."""
+    my_pid = os.getpid()
+    procs: list[dict[str, Any]] = []
+    if os.name == "nt":
+        ps_cmd = (
+            "Get-CimInstance Win32_Process | "
+            "Where-Object { $_.Name -like 'harpq*' -or ($_.CommandLine -and $_.CommandLine -match 'harpq') } | "
+            "Select-Object ProcessId, Name, WorkingSetSize, CommandLine | ConvertTo-Json -Compress"
+        )
+        try:
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=4.0,
+            ).strip()
+        except Exception:
+            return []
+        if not out:
+            return []
+        try:
+            raw = json.loads(out)
+        except json.JSONDecodeError:
+            return []
+        items = raw if isinstance(raw, list) else [raw]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            pid = int(item.get("ProcessId") or 0)
+            if pid <= 0 or pid == my_pid:
+                continue
+            name = str(item.get("Name") or "")
+            cmd = str(item.get("CommandLine") or "")
+            low_name = name.lower()
+            low_cmd = cmd.lower()
+            if "powershell" in low_name or "win32_process" in low_cmd:
+                continue
+            if not (
+                low_name.startswith("harpq_run")
+                or low_name in ("harpq.exe", "harpq")
+                or ("harpq" in low_cmd and any(k in low_cmd for k in (" serve ", " run ", " chat ", "harpq.cli")))
+            ):
+                continue
+            if " ps" in low_cmd or " list" in low_cmd or " ls" in low_cmd:
+                continue
+            ws = float(item.get("WorkingSetSize") or 0)
+            kind = "engine" if low_name.startswith("harpq_run") else "server" if " serve" in low_cmd else "cli"
+            procs.append(
+                {
+                    "pid": pid,
+                    "name": name,
+                    "kind": kind,
+                    "ram_gb": round(ws / (1024.0**3), 3),
+                    "cmdline": cmd,
+                }
+            )
+        return procs
+
+    try:
+        out = subprocess.check_output(
+            ["ps", "-eo", "pid=,rss=,comm=,args="],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3.0,
+        )
+    except Exception:
+        return []
+    for line in out.splitlines():
+        parts = line.strip().split(None, 3)
+        if len(parts) < 4:
+            continue
+        try:
+            pid = int(parts[0])
+            rss_kb = float(parts[1])
+        except ValueError:
+            continue
+        if pid == my_pid:
+            continue
+        comm, args = parts[2], parts[3]
+        low_comm = comm.lower()
+        low_args = args.lower()
+        if "harpq_run" in low_comm or "harpq_run" in low_args:
+            kind = "engine"
+        elif ("harpq" in low_args) and any(k in low_args for k in (" serve", " run", " chat")):
+            if any(k in low_args for k in (" ps", " list", " ls")):
+                continue
+            kind = "server" if " serve" in low_args else "cli"
+        else:
+            continue
+        procs.append(
+            {
+                "pid": pid,
+                "name": Path(comm).name,
+                "kind": kind,
+                "ram_gb": round(rss_kb / (1024.0 * 1024.0), 3),
+                "cmdline": args,
+            }
+        )
+    return procs
+
+
+def _extract_serve_ports(procs: Sequence[dict[str, Any]]) -> list[int]:
+    ports: list[int] = []
+    for p in procs:
+        if p.get("kind") != "server":
+            continue
+        cmd = str(p.get("cmdline") or "")
+        m = re.search(r"--port(?:=|\s+)(\d+)", cmd)
+        if m:
+            port = int(m.group(1))
+        elif "--api-preset vllm" in cmd or "--api-preset=vllm" in cmd:
+            port = 8000
+        elif "--api-preset ollama" in cmd or "--api-preset=ollama" in cmd:
+            port = 11434
+        else:
+            port = 8080
+        if port not in ports:
+            ports.append(port)
+    return ports
+
+
+def _http_get_json(url: str, *, api_key: str | None = None, timeout_s: float = 0.8) -> dict[str, Any] | None:
+    headers = {"User-Agent": f"harpq-cli/{__version__}"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            if resp.status != 200:
+                return None
+            parsed = json.loads(resp.read().decode("utf-8"))
+            return parsed if isinstance(parsed, dict) else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
+def _probe_harpq_server(base_url: str, *, api_key: str | None = None, timeout_s: float = 0.8) -> dict[str, Any] | None:
+    clean = base_url.rstrip("/")
+    health = _http_get_json(f"{clean}/health", api_key=api_key, timeout_s=timeout_s)
+    if not isinstance(health, dict):
+        return None
+    # Distinguish HARP-Q /health from unrelated local servers (e.g., Ollama / vLLM / generic apps)
+    if not any(k in health for k in ("engine_mode", "gpu_vram_used_gb", "scheduler")) or "model" not in health:
+        return None
+    tel = _http_get_json(f"{clean}/v1/harpq/telemetry", api_key=api_key, timeout_s=timeout_s)
+    entry: dict[str, Any] = {
+        "endpoint": clean,
+        "status": health.get("status", "ok"),
+        "model": health.get("model", "unknown"),
+        "format": health.get("format", ""),
+        "engine_mode": health.get("engine_mode", ""),
+        "gpu_ids": health.get("gpu_ids", []),
+        "gpu_count": int(health.get("gpu_count", len(health.get("gpu_ids", [])) or 1)),
+        "multi_gpu_strategy": health.get("multi_gpu_strategy", "single"),
+        "gpu_vram_used_gb": float(health.get("gpu_vram_used_gb", 0.0)),
+        "host_peak_rss_gb": float(health.get("host_peak_rss_gb", 0.0)),
+        "scheduler": health.get("scheduler") or {},
+        "async_jobs": health.get("async_jobs") or {},
+    }
+    if isinstance(tel, dict):
+        entry["max_seq"] = tel.get("max_seq")
+        entry["total_requests"] = int(tel.get("total_requests", 0))
+        entry["total_completion_tokens"] = int(tel.get("total_completion_tokens", 0))
+        last_req = tel.get("last_request")
+        if isinstance(last_req, dict):
+            entry["last_tok_s"] = float(last_req.get("steady_tok_s", 0.0))
+            entry["last_ttft_ms"] = float(last_req.get("ttft_ms", 0.0))
+        if isinstance(tel.get("scheduler"), dict):
+            entry["scheduler"] = tel["scheduler"]
+        if isinstance(tel.get("async_jobs"), dict):
+            entry["async_jobs"] = tel["async_jobs"]
+    return entry
+
+
+def _ps(arguments: argparse.Namespace) -> int:
+    api_key = getattr(arguments, "api_key", None) or os.environ.get("HARPQ_API_KEY") or None
+    explicit_url = getattr(arguments, "url", None) or os.environ.get("HARPQ_HOST") or None
+    timeout_s = float(getattr(arguments, "timeout", 0.8))
+
+    procs = [] if explicit_url else _discover_running_processes()
+    candidate_urls: list[str] = []
+    if explicit_url:
+        candidate_urls.append(explicit_url.rstrip("/"))
+    else:
+        seen_ports: set[int] = set()
+        for port in [*_extract_serve_ports(procs), 8001, 8080, 8000, 11434]:
+            if port not in seen_ports:
+                seen_ports.add(port)
+                candidate_urls.append(f"http://127.0.0.1:{port}")
+
+    servers: list[dict[str, Any]] = []
+    for url in candidate_urls:
+        info = _probe_harpq_server(url, api_key=api_key, timeout_s=timeout_s if not explicit_url else max(timeout_s, 3.0))
+        if info is not None:
+            servers.append(info)
+
+    report = {
+        "servers": servers,
+        "processes": procs,
+    }
+    if arguments.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
+
+    if not servers and not procs:
+        if explicit_url:
+            print(f"No running HARP-Q server responding at {explicit_url}.")
+        else:
+            print("No running HARP-Q models or servers detected.")
+        return 0
+
+    if servers:
+        rows: list[list[str]] = []
+        for s in servers:
+            gpu_ids = s.get("gpu_ids") or []
+            strat = s.get("multi_gpu_strategy", "single")
+            gpu_col = f"{strat} {gpu_ids}" if gpu_ids else strat
+            sched = s.get("scheduler") or {}
+            if sched:
+                slots = f"{sched.get('in_flight', 0)}/{sched.get('max_concurrent', 1)}"
+                queue = f"{sched.get('queued', 0)}/{sched.get('max_queue_size', 0)}"
+                policy = str(sched.get("queue_policy", "fifo"))
+            else:
+                slots, queue, policy = "-", "-", "-"
+            rows.append(
+                [
+                    str(s["model"]),
+                    str(s["format"]),
+                    str(s["engine_mode"]),
+                    gpu_col,
+                    f"{s['gpu_vram_used_gb']:.2f} GB",
+                    f"{s['host_peak_rss_gb']:.2f} GB",
+                    slots,
+                    queue,
+                    policy,
+                    str(s["endpoint"]),
+                ]
+            )
+        print(
+            _format_table(
+                ("NAME", "FORMAT", "MODE", "GPUS", "VRAM", "HOST RAM", "SLOTS", "QUEUE", "POLICY", "ENDPOINT"),
+                rows,
+            )
+        )
+        for s in servers:
+            parts: list[str] = []
+            if s.get("max_seq"):
+                parts.append(f"max_seq={s['max_seq']}")
+            if "total_requests" in s:
+                parts.append(f"requests={s['total_requests']}")
+            if s.get("last_tok_s"):
+                parts.append(f"last={s['last_tok_s']:.1f} tok/s")
+            jobs = s.get("async_jobs") or {}
+            if jobs.get("total", 0) > 0:
+                parts.append(
+                    f"async(run={jobs.get('running', 0)}, queued={jobs.get('queued', 0)}, "
+                    f"done={jobs.get('completed', 0)}, canceled={jobs.get('canceled', 0)})"
+                )
+            if parts:
+                print(f"  [{s['model']}] " + " | ".join(parts))
+
+    engine_procs = [p for p in procs if p.get("kind") == "engine"]
+    if procs and (arguments.verbose or not servers):
+        if servers:
+            print("")
+        prows = [
+            [
+                str(p["pid"]),
+                str(p["kind"]),
+                str(p["name"]),
+                f"{p['ram_gb']:.3f} GB",
+                (str(p["cmdline"])[:84] + "...") if len(str(p["cmdline"])) > 87 else str(p["cmdline"]),
+            ]
+            for p in procs
+        ]
+        print(_format_table(("PID", "KIND", "PROCESS", "RAM", "COMMAND"), prows))
+    elif engine_procs:
+        total_ram = sum(float(p.get("ram_gb", 0.0)) for p in engine_procs)
+        print(f"  Native workers: {len(engine_procs)} active process(es) ({total_ram:.2f} GB RAM; use 'harpq ps -v' for PIDs)")
+    return 0
+
+
+def _default_model_search_dirs() -> list[Path]:
+    raw_dirs: list[Path] = []
+    env_dirs = os.environ.get("HARPQ_MODELS_DIR", "").strip()
+    if env_dirs:
+        for chunk in env_dirs.split(os.pathsep):
+            if chunk.strip():
+                raw_dirs.append(Path(chunk.strip()).expanduser())
+    raw_dirs.append(Path.cwd())
+    if os.name == "nt":
+        raw_dirs.append(Path("C:/harpq_models"))
+    else:
+        raw_dirs.append(Path("/work"))
+    home = Path.home()
+    raw_dirs.extend([home / "harpq_models", home / "models", home / ".harpq" / "models"])
+
+    out: list[Path] = []
+    seen: set[str] = set()
+    for d in raw_dirs:
+        try:
+            if not d.is_dir():
+                continue
+            key = str(d.resolve()).lower()
+        except OSError:
+            continue
+        if key not in seen:
+            seen.add(key)
+            out.append(d)
+    return out
+
+
+def _detect_pack_extras(pack_dir: Path, fmt: str) -> list[str]:
+    extras: list[str] = []
+    if (pack_dir / "mtp_qwen4.bin").is_file() or (pack_dir / "mtp_glm5.bin").is_file():
+        extras.append("MTP")
+    parent = pack_dir.parent
+    if fmt == "HQQW4001" and parent.is_dir():
+        has_ple = False
+        has_dflash = False
+        try:
+            for item in parent.iterdir():
+                lname = item.name.lower()
+                if item.is_file() and lname.endswith(".gguf") and ("ngram" in lname or "ple" in lname):
+                    has_ple = True
+                elif item.is_dir() and "dflash" in lname and (item / "config.json").is_file():
+                    has_dflash = True
+        except OSError:
+            pass
+        if has_ple:
+            extras.append("PLE")
+        if has_dflash:
+            extras.append("DFlash2")
+    return extras
+
+
+def _discover_model_packs(roots: Sequence[Path], *, max_depth: int = 3) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    seen_packs: set[str] = set()
+
+    def _scan(cur: Path, depth: int) -> None:
+        mpath = cur / "manifest.json"
+        if mpath.is_file():
+            try:
+                key = str(cur.resolve()).lower()
+            except OSError:
+                key = str(cur)
+            if key not in seen_packs:
+                try:
+                    raw = json.loads(mpath.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    raw = None
+                if isinstance(raw, dict) and raw.get("format") in _SUPPORTED_PACK_FORMATS:
+                    try:
+                        info = inspect_model_pack(cur)
+                        seen_packs.add(key)
+                        extras = _detect_pack_extras(cur, info.format)
+                        entry = info.to_dict()
+                        entry["extras"] = extras
+                        found.append(entry)
+                        return  # Don't descend inside a valid pack directory
+                    except (FileNotFoundError, PreflightError, ValueError):
+                        pass
+        if depth >= max_depth:
+            return
+        try:
+            entries = sorted(cur.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            return
+        for child in entries:
+            if not child.is_dir():
+                continue
+            if child.name in _LIST_SKIP_DIRS or child.name.startswith("."):
+                continue
+            _scan(child, depth + 1)
+
+    for root in roots:
+        if root.is_dir():
+            _scan(root, 0)
+
+    found.sort(key=lambda item: (str(item.get("model_name", "")).lower(), str(item.get("pack_dir", ""))))
+    return found
+
+
+def _list_models(arguments: argparse.Namespace) -> int:
+    if arguments.dirs:
+        roots = [Path(d).expanduser() for d in arguments.dirs]
+    else:
+        roots = _default_model_search_dirs()
+
+    packs = _discover_model_packs(roots, max_depth=max(0, int(arguments.depth)))
+    if arguments.json:
+        print(
+            json.dumps(
+                {
+                    "search_dirs": [str(r) for r in roots],
+                    "count": len(packs),
+                    "models": packs,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    if not packs:
+        searched = ", ".join(str(r) for r in roots) if roots else "(none)"
+        print(f"No HARP-Q model packs found in: {searched}")
+        print("Hint: pass a folder ('harpq list <DIR>') or set HARPQ_MODELS_DIR.")
+        return 0
+
+    rows: list[list[str]] = []
+    for p in packs:
+        geom = f"{p['n_layers']}L"
+        if p.get("n_experts"):
+            geom += f" {p['n_experts']}E (top-{p['top_k']})"
+        else:
+            geom += f" H={p['hidden']}"
+        extras = "+".join(p.get("extras") or []) or "-"
+        rows.append(
+            [
+                str(p["model_name"]),
+                str(p["format"]),
+                geom,
+                f"{p['disk_gb']:.2f} GB",
+                f"{p['min_vram_gb']:.2f} GB",
+                f"{p['recommended_vram_gb']:.2f} GB",
+                "yes" if p.get("has_tokenizer") else "no",
+                extras,
+                str(p["pack_dir"]),
+            ]
+        )
+    print(
+        _format_table(
+            ("NAME", "FORMAT", "GEOMETRY", "DISK", "MIN VRAM", "REC VRAM", "TOK", "EXTRAS", "PATH"),
+            rows,
+        )
+    )
+    return 0
 
 
 def _doctor(arguments: argparse.Namespace) -> int:
@@ -805,6 +1287,27 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--json", action="store_true", help="emit machine-readable output")
     doctor.add_argument("--native-build", type=Path, help="explicit directory containing compiled native binaries")
     doctor.set_defaults(handler=_doctor)
+
+    ps_cmd = subparsers.add_parser(
+        "ps",
+        help="show running HARP-Q API servers, active models, GPU pool, VRAM/RAM usage, and queue state",
+    )
+    ps_cmd.add_argument("--url", default=None, help="explicit HARP-Q server URL to inspect (or set HARPQ_HOST)")
+    ps_cmd.add_argument("--api-key", default=None, help="optional Bearer API key for /v1/harpq/telemetry (or HARPQ_API_KEY)")
+    ps_cmd.add_argument("--timeout", type=float, default=0.8, help="HTTP probe timeout in seconds (default: 0.8)")
+    ps_cmd.add_argument("--verbose", "-v", action="store_true", help="also list individual native engine worker PIDs")
+    ps_cmd.add_argument("--json", action="store_true", help="emit machine-readable JSON output")
+    ps_cmd.set_defaults(handler=_ps)
+
+    list_cmd = subparsers.add_parser(
+        "list",
+        aliases=["ls"],
+        help="list available HARP-Q model packs on disk (searches HARPQ_MODELS_DIR and standard model folders)",
+    )
+    list_cmd.add_argument("dirs", nargs="*", help="optional directories to scan for HARP-Q model packs")
+    list_cmd.add_argument("--depth", type=int, default=3, help="maximum directory scan depth (default: 3)")
+    list_cmd.add_argument("--json", action="store_true", help="emit machine-readable JSON output")
+    list_cmd.set_defaults(handler=_list_models)
 
     pack_cmd = subparsers.add_parser(
         "pack",
