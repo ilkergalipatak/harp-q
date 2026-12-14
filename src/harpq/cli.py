@@ -25,6 +25,7 @@ from .model_runtime import (
     verify_model_pack,
 )
 from .packers import PACKER_MODULES
+from .scheduler import SchedulerConfig
 from .server import create_server
 
 _DEFAULT_RHT_SEED = 20261207
@@ -727,27 +728,58 @@ def _serve_model(arguments: argparse.Namespace) -> int:
 
     with session:
         tel = session.telemetry()
+        hw_concurrent = (
+            max(1, int(tel.get("active_replicas", tel.get("gpu_count", 1))))
+            if tel.get("multi_gpu_strategy") == "replica"
+            else 1
+        )
+        req_concurrent = int(getattr(arguments, "max_concurrent", 0) or 0)
+        eff_concurrent = hw_concurrent if req_concurrent <= 0 else min(req_concurrent, hw_concurrent)
+        try:
+            sched_cfg = SchedulerConfig(
+                max_concurrent=eff_concurrent,
+                max_queue_size=int(arguments.max_queue_size),
+                queue_timeout_s=float(arguments.queue_timeout),
+                queue_policy=str(arguments.queue_policy),
+                max_per_client=int(arguments.max_per_client),
+                max_tokens_cap=int(arguments.max_tokens_cap),
+                async_max_jobs=int(arguments.async_max_jobs),
+                async_job_ttl_s=float(arguments.async_ttl),
+                allow_webhooks=bool(arguments.allow_webhooks),
+            )
+        except ValueError as exc:
+            print(json.dumps({"error": f"Invalid scheduler calibration: {exc}"}), file=sys.stderr)
+            return 2
+
         httpd = create_server(
             arguments.host,
             port,
             session,
             served_model_name=arguments.served_model_name,
             api_key=api_key,
+            scheduler_config=sched_cfg,
         )
         actual_host, actual_port = httpd.server_address[:2]
         base_url = f"http://{actual_host}:{actual_port}"
         auth_note = "enabled (Bearer / X-API-Key)" if api_key else "disabled (local open)"
         gpu_note = f"{tel.get('multi_gpu_strategy', 'single')} | GPUs {tel.get('gpu_ids', [])}"
+        cap_note = f"{sched_cfg.max_tokens_cap}" if sched_cfg.max_tokens_cap > 0 else "unlimited"
+        client_note = f"{sched_cfg.max_per_client}" if sched_cfg.max_per_client > 0 else "unlimited"
         print(
             f"HARP-Q OpenAI/vLLM + Ollama-compatible server listening on {base_url}\n"
             f"  Model:       {httpd.model_id} (Ollama tag: {httpd.ollama_model_name()}) | "
             f"{tel['format']}, mode={tel['engine_mode']}\n"
             f"  GPUs:        {gpu_note}\n"
+            f"  Scheduler:   policy={sched_cfg.queue_policy} | max_concurrent={sched_cfg.max_concurrent} | "
+            f"max_queue={sched_cfg.max_queue_size} | timeout={sched_cfg.queue_timeout_s:.0f}s | "
+            f"max_per_client={client_note} | max_tokens_cap={cap_note}\n"
             f"  Memory:      VRAM {tel['gpu_vram_used_gb']:.2f} GB | Host RAM {tel['host_peak_rss_gb']:.3f} GB "
             f"(combined {tel['combined_vram_plus_ram_gb']:.2f} GB)\n"
             f"  Auth:        {auth_note}\n"
-            f"  OpenAI/vLLM: {base_url}/v1  (GET /health, /version, /metrics, /v1/models | "
-            f"POST /v1/chat/completions, /v1/completions, /tokenize, /detokenize)\n"
+            f"  OpenAI/vLLM: {base_url}/v1  (GET /health, /version, /metrics, /v1/models, /v1/harpq/config | "
+            f"POST /v1/chat/completions, /v1/completions, /v1/harpq/config, /tokenize, /detokenize)\n"
+            f"  Async Jobs:  {base_url}/v1/async  (POST /v1/async/chat/completions, /v1/async/completions | "
+            f"GET/DELETE /v1/async/jobs/{{id}})\n"
             f"  Ollama API:  {base_url}     (GET /, /api/tags, /api/ps, /api/version | "
             f"POST /api/chat, /api/generate, /api/show)",
             flush=True,
@@ -912,6 +944,59 @@ def build_parser() -> argparse.ArgumentParser:
         "--api-key",
         default=None,
         help="optional Bearer / X-API-Key required for /v1/* and /api/* requests (or set HARPQ_API_KEY)",
+    )
+    serve_cmd.add_argument(
+        "--max-concurrent",
+        type=int,
+        default=0,
+        help="maximum concurrent GPU generation slots (0 = auto-match active replica count)",
+    )
+    serve_cmd.add_argument(
+        "--max-queue-size",
+        type=int,
+        default=32,
+        help="maximum requests allowed to wait in scheduler queue before returning 429 Too Many Requests (default: 32)",
+    )
+    serve_cmd.add_argument(
+        "--queue-timeout",
+        type=float,
+        default=60.0,
+        help="seconds a queued request waits before returning 503 Service Unavailable (default: 60.0)",
+    )
+    serve_cmd.add_argument(
+        "--queue-policy",
+        choices=("fifo", "sjf", "fair"),
+        default="fifo",
+        help="multi-user queue dispatch policy: fifo | sjf (shortest-job-first with aging) | fair (per-client round-robin)",
+    )
+    serve_cmd.add_argument(
+        "--max-per-client",
+        type=int,
+        default=0,
+        help="maximum active+queued requests per client ID/IP (0 = unlimited)",
+    )
+    serve_cmd.add_argument(
+        "--max-tokens-cap",
+        type=int,
+        default=0,
+        help="hard upper cap clamped onto requested max_tokens to prevent GPU monopolization (0 = unlimited)",
+    )
+    serve_cmd.add_argument(
+        "--async-max-jobs",
+        type=int,
+        default=256,
+        help="maximum async jobs retained in memory (default: 256)",
+    )
+    serve_cmd.add_argument(
+        "--async-ttl",
+        type=float,
+        default=3600.0,
+        help="seconds finished async jobs are retained before eviction (default: 3600)",
+    )
+    serve_cmd.add_argument(
+        "--allow-webhooks",
+        action="store_true",
+        help="allow per-job webhook_url callbacks on /v1/async/* completion (SSRF-guarded)",
     )
     serve_cmd.set_defaults(handler=_serve_model)
 

@@ -10,10 +10,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from .engine_session import GenerationResult, NativeEngineSession, SpeculativeEngineSession
+from .engine_session import (
+    GenerationResult,
+    MultiGpuReplicaSession,
+    NativeEngineSession,
+    SpeculativeEngineSession,
+)
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufHeaderInfo, GgufTokenizer, inspect_gguf_header
 from .model_runtime import (
     ExecutionPlan,
+    GpuDevice,
     HostResources,
     ModelPackInfo,
     PackVerificationReport,
@@ -25,6 +31,7 @@ from .model_runtime import (
     query_host_resources,
     verify_model_pack,
 )
+from .scheduler import AsyncJobManager, RequestScheduler, SchedulerConfig
 from .server import HarpqHttpServer, create_server
 
 __version__ = "0.1.0"
@@ -152,6 +159,7 @@ class HarpqModel:
         port: int = 8080,
         served_model_name: str | None = None,
         api_key: str | None = None,
+        scheduler_config: SchedulerConfig | None = None,
     ) -> HarpqHttpServer:
         """Create a ready-to-serve OpenAI/vLLM + Ollama-compatible HTTP server for this model."""
         return create_server(
@@ -160,6 +168,7 @@ class HarpqModel:
             self._session,
             served_model_name=served_model_name,
             api_key=api_key,
+            scheduler_config=scheduler_config,
         )
 
     def generate(
@@ -234,6 +243,7 @@ __all__ = [
     "__version__",
     "HarpqModel",
     "NativeEngineSession",
+    "MultiGpuReplicaSession",
     "SpeculativeEngineSession",
     "GenerationResult",
     "GgufTokenizer",
@@ -242,6 +252,7 @@ __all__ = [
     "TOKENIZER_FILENAME",
     "ModelPackInfo",
     "ExecutionPlan",
+    "GpuDevice",
     "HostResources",
     "PackVerificationReport",
     "PreflightError",
@@ -251,6 +262,9 @@ __all__ = [
     "query_host_resources",
     "find_native_binary",
     "find_native_library",
+    "SchedulerConfig",
+    "RequestScheduler",
+    "AsyncJobManager",
     "HarpqHttpServer",
     "create_server",
 ]

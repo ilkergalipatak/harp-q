@@ -12,8 +12,14 @@ Exposed endpoints:
     - ``GET      /v1/models``
     - ``GET      /v1/models/{model_id}``
     - ``GET      /v1/harpq/telemetry``
+    - ``GET/POST /v1/harpq/config``       (Live multi-user concurrency calibration)
     - ``POST     /v1/chat/completions``   (JSON & ``stream: true`` SSE)
     - ``POST     /v1/completions``        (JSON & ``stream: true`` SSE)
+    - ``POST     /v1/async/chat/completions`` (``202 Accepted`` non-blocking job)
+    - ``POST     /v1/async/completions``      (``202 Accepted`` non-blocking job)
+    - ``GET      /v1/async/jobs``             (List async jobs & counts)
+    - ``GET      /v1/async/jobs/{job_id}``    (Poll async job status / partial / result)
+    - ``DELETE   /v1/async/jobs/{job_id}``    (Cancel queued or running async job)
     - ``POST     /tokenize``              (vLLM tokenize prompt or messages)
     - ``POST     /detokenize``            (vLLM detokenize token IDs)
 
@@ -39,6 +45,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .engine_session import GenerationResult, MultiGpuReplicaSession, NativeEngineSession, SpeculativeEngineSession
+from .scheduler import (
+    AsyncJobManager,
+    AsyncJobRecord,
+    ExecutionLease,
+    RequestScheduler,
+    SchedulerConfig,
+    SchedulerError,
+)
 
 _SERVER_VERSION = "0.1.0"
 
@@ -103,6 +117,16 @@ def _resolve_max_tokens(body: dict[str, Any], default: int) -> int:
     return default
 
 
+def _parse_priority(body: dict[str, Any]) -> int:
+    raw = body.get("priority")
+    if raw is None:
+        return 0
+    if isinstance(raw, bool):
+        raise ValueError("'priority' must be an integer, not bool")
+    val = int(raw)
+    return max(-100, min(100, val))
+
+
 def _format_param_size(pack_info: Any) -> str:
     # Rough human parameter estimate from geometry (used for Ollama `details.parameter_size`)
     n_layers = int(getattr(pack_info, "n_layers", 0))
@@ -149,6 +173,7 @@ class HarpqHttpServer(ThreadingHTTPServer):
         *,
         served_model_name: str | None = None,
         api_key: str | None = None,
+        scheduler_config: SchedulerConfig | None = None,
     ) -> None:
         self.session = session
         self.model_id = (served_model_name or "").strip() or session.plan.pack_info.model_name
@@ -158,6 +183,16 @@ class HarpqHttpServer(ThreadingHTTPServer):
         pack = session.plan.pack_info
         digest_src = f"{self.model_id}:{pack.format}:{pack.disk_bytes}:{pack.n_layers}:{pack.hidden}"
         self.model_digest = hashlib.sha256(digest_src.encode("utf-8")).hexdigest()
+
+        tel = session.telemetry()
+        hw_concurrent = (
+            max(1, int(tel.get("active_replicas", tel.get("gpu_count", 1))))
+            if tel.get("multi_gpu_strategy") == "replica"
+            else 1
+        )
+        cfg = scheduler_config if scheduler_config is not None else SchedulerConfig(max_concurrent=hw_concurrent)
+        self.scheduler = RequestScheduler(cfg, max_hw_concurrent=max(hw_concurrent, cfg.max_concurrent))
+        self.async_jobs = AsyncJobManager(self.scheduler)
         super().__init__(server_address, _HarpqRequestHandler)
 
     def ollama_model_name(self) -> str:
@@ -209,8 +244,45 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
     def _send_cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, HEAD, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Client-ID")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, HEAD, OPTIONS")
+
+    def _client_id(self) -> str:
+        for hdr in ("X-Client-ID", "CF-Connecting-IP", "X-Real-IP"):
+            val = self.headers.get(hdr, "").strip()
+            if val:
+                return val
+        xff = self.headers.get("X-Forwarded-For", "").strip()
+        if xff:
+            first = xff.split(",", 1)[0].strip()
+            if first:
+                return first
+        if self.client_address and self.client_address[0]:
+            return str(self.client_address[0])
+        return "anonymous"
+
+    @staticmethod
+    def _estimate_cost(prompt_text: str, max_tokens: int) -> int:
+        return max(1, (len(prompt_text) // 4) + max(0, int(max_tokens)))
+
+    def _scheduler_headers(self, lease: ExecutionLease) -> dict[str, str]:
+        st = self.server.scheduler.telemetry()
+        return {
+            "X-HARPQ-Queue-Wait-Ms": f"{lease.queue_wait_ms:.2f}",
+            "X-HARPQ-Queue-Policy": str(st["queue_policy"]),
+            "X-HARPQ-In-Flight": f"{st['in_flight']}/{st['max_concurrent']}",
+        }
+
+    def _send_scheduler_error(self, exc: SchedulerError, *, ollama: bool = False) -> None:
+        headers = {"Retry-After": str(exc.retry_after_s)}
+        if ollama:
+            self._send_json(exc.http_status, {"error": str(exc)}, extra_headers=headers)
+        else:
+            self._send_json(
+                exc.http_status,
+                {"error": {"message": str(exc), "type": exc.error_type}},
+                extra_headers=headers,
+            )
 
     def _check_auth(self) -> bool:
         expected = self.server.api_key
@@ -233,10 +305,19 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def _send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
         self.send_response(status)
         self._send_cors()
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -294,6 +375,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/health":
             tel = self.server.session.telemetry()
+            sched = self.server.scheduler.telemetry()
             self._send_json(
                 200,
                 {
@@ -306,6 +388,17 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     "multi_gpu_strategy": tel.get("multi_gpu_strategy", "single"),
                     "gpu_vram_used_gb": tel["gpu_vram_used_gb"],
                     "host_peak_rss_gb": tel["host_peak_rss_gb"],
+                    "scheduler": {
+                        "max_concurrent": sched["max_concurrent"],
+                        "in_flight": sched["in_flight"],
+                        "queued": sched["queued"],
+                        "max_queue_size": sched["max_queue_size"],
+                        "queue_policy": sched["queue_policy"],
+                        "queue_timeout_s": sched["queue_timeout_s"],
+                        "max_per_client": sched["max_per_client"],
+                        "max_tokens_cap": sched["max_tokens_cap"],
+                    },
+                    "async_jobs": self.server.async_jobs.summary(),
                 },
             )
             return
@@ -334,7 +427,36 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 self._send_error_json(404, f"Model '{req_id}' not found", "not_found_error")
             return
         if path == "/v1/harpq/telemetry":
-            self._send_json(200, self.server.session.telemetry())
+            tel = dict(self.server.session.telemetry())
+            tel["scheduler"] = self.server.scheduler.telemetry()
+            tel["async_jobs"] = self.server.async_jobs.summary()
+            self._send_json(200, tel)
+            return
+        if path == "/v1/harpq/config":
+            self._send_json(200, self.server.scheduler.config.to_dict())
+            return
+        if path == "/v1/async/jobs":
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:
+                limit = int(qs.get("limit", ["50"])[0])
+            except ValueError:
+                limit = 50
+            self._send_json(
+                200,
+                {
+                    "object": "list",
+                    "data": self.server.async_jobs.list_jobs(limit=limit),
+                    "summary": self.server.async_jobs.summary(),
+                },
+            )
+            return
+        if path.startswith("/v1/async/jobs/"):
+            job_id = urllib.parse.unquote(path[len("/v1/async/jobs/") :]).strip("/")
+            snap = self.server.async_jobs.get_snapshot(job_id)
+            if snap is None:
+                self._send_error_json(404, f"Async job '{job_id}' not found", "not_found_error")
+            else:
+                self._send_json(200, snap)
             return
         if path == "/api/tags":
             self._handle_ollama_tags()
@@ -343,6 +465,20 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             self._handle_ollama_ps()
             return
 
+        self._send_error_json(404, f"Unknown endpoint: {path}", "not_found_error")
+
+    def do_DELETE(self) -> None:
+        path = self.path.split("?", 1)[0]
+        if not self._check_auth():
+            return
+        if path.startswith("/v1/async/jobs/"):
+            job_id = urllib.parse.unquote(path[len("/v1/async/jobs/") :]).strip("/")
+            snap = self.server.async_jobs.cancel(job_id)
+            if snap is None:
+                self._send_error_json(404, f"Async job '{job_id}' not found", "not_found_error")
+            else:
+                self._send_json(200, snap)
+            return
         self._send_error_json(404, f"Unknown endpoint: {path}", "not_found_error")
 
     def do_POST(self) -> None:
@@ -366,6 +502,15 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/v1/chat/completions":
             self._handle_chat_completions(body)
+            return
+        if path == "/v1/async/chat/completions":
+            self._handle_async_chat_completions(body)
+            return
+        if path == "/v1/async/completions":
+            self._handle_async_completions(body)
+            return
+        if path == "/v1/harpq/config":
+            self._handle_update_config(body)
             return
         if path == "/tokenize":
             self._handle_vllm_tokenize(body)
@@ -408,9 +553,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------
     def _handle_prometheus_metrics(self) -> None:
         tel = self.server.session.telemetry()
+        sched = self.server.scheduler.telemetry()
+        jobs = self.server.async_jobs.summary()
         last = tel.get("last_request") or {}
         model_lbl = self.server.model_id.replace("\\", "\\\\").replace('"', '\\"')
         fmt_lbl = str(tel["format"]).replace('"', '\\"')
+        pol_lbl = str(sched["queue_policy"]).replace('"', '\\"')
         lines = [
             "# HELP harpq_gpu_vram_used_bytes Active GPU VRAM allocated by HARP-Q engine.",
             "# TYPE harpq_gpu_vram_used_bytes gauge",
@@ -436,8 +584,39 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             "# HELP harpq_last_ttft_seconds Time to first token of last request (seconds).",
             "# TYPE harpq_last_ttft_seconds gauge",
             f'harpq_last_ttft_seconds{{model="{model_lbl}"}} {float(last.get("ttft_ms", 0.0)) / 1000.0:.6f}',
+            "# HELP harpq_requests_in_flight Currently executing generation requests.",
+            "# TYPE harpq_requests_in_flight gauge",
+            f'harpq_requests_in_flight{{model="{model_lbl}",policy="{pol_lbl}"}} {int(sched["in_flight"])}',
+            "# HELP harpq_requests_queued Requests currently waiting in the scheduler queue.",
+            "# TYPE harpq_requests_queued gauge",
+            f'harpq_requests_queued{{model="{model_lbl}",policy="{pol_lbl}"}} {int(sched["queued"])}',
+            "# HELP harpq_requests_max_concurrent Maximum parallel requests admitted by scheduler.",
+            "# TYPE harpq_requests_max_concurrent gauge",
+            f'harpq_requests_max_concurrent{{model="{model_lbl}"}} {int(sched["max_concurrent"])}',
+            "# HELP harpq_requests_rejected_total Requests rejected by backpressure or timeout.",
+            "# TYPE harpq_requests_rejected_total counter",
+            f'harpq_requests_rejected_total{{model="{model_lbl}",reason="queue_full"}} {int(sched["rejected_queue_full_total"])}',
+            f'harpq_requests_rejected_total{{model="{model_lbl}",reason="client_limit"}} {int(sched["rejected_client_limit_total"])}',
+            f'harpq_requests_rejected_total{{model="{model_lbl}",reason="timeout"}} {int(sched["timed_out_total"])}',
+            "# HELP harpq_queue_wait_milliseconds_avg Mean scheduler wait time in milliseconds.",
+            "# TYPE harpq_queue_wait_milliseconds_avg gauge",
+            f'harpq_queue_wait_milliseconds_avg{{model="{model_lbl}"}} {float(sched["avg_queue_wait_ms"]):.3f}',
+            "# HELP harpq_async_jobs_active Active (queued + running) asynchronous jobs.",
+            "# TYPE harpq_async_jobs_active gauge",
+            f'harpq_async_jobs_active{{model="{model_lbl}"}} {int(jobs["queued"] + jobs["running"])}',
         ]
         self._send_text(200, "\n".join(lines) + "\n", content_type="text/plain; version=0.0.4; charset=utf-8")
+
+    def _handle_update_config(self, body: dict[str, Any]) -> None:
+        if not body:
+            self._send_json(200, {"status": "unchanged", "config": self.server.scheduler.config.to_dict()})
+            return
+        try:
+            updated = self.server.scheduler.update_config(body)
+        except (ValueError, TypeError) as exc:
+            self._send_error_json(400, str(exc))
+            return
+        self._send_json(200, {"status": "updated", "config": updated})
 
     def _handle_vllm_tokenize(self, body: dict[str, Any]) -> None:
         tok = self.server.session.tokenizer
@@ -490,9 +669,11 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
         try:
             max_tokens = _resolve_max_tokens(body, default=128)
+            priority = _parse_priority(body)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
             return
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
         stream = bool(body.get("stream", False))
         spec_mode = str(body.get("spec_mode", "default"))
         raw_spec_k = body.get("spec_k")
@@ -502,60 +683,92 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         created = int(time.time())
         fingerprint = f"fp_harpq_{self.server.session.plan.pack_info.format.lower()}"
 
-        if not stream:
+        try:
+            lease = self.server.scheduler.acquire(
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt, max_tokens),
+                priority=priority,
+            )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc)
+            return
+
+        with lease:
+            sched_headers = self._scheduler_headers(lease)
+            if not stream:
+                try:
+                    res = self.server.session.generate(
+                        prompt_text=prompt,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
+                    )
+                except Exception as exc:
+                    self._send_error_json(500, str(exc), "engine_error")
+                    return
+                metrics = res.to_dict()
+                metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                self._send_json(
+                    200,
+                    {
+                        "id": comp_id,
+                        "object": "text_completion",
+                        "created": created,
+                        "model": self.server.model_id,
+                        "system_fingerprint": fingerprint,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "text": res.text,
+                                "logprobs": None,
+                                "finish_reason": res.finish_reason,
+                            }
+                        ],
+                        "usage": {
+                            "prompt_tokens": res.prompt_tokens,
+                            "completion_tokens": res.completion_tokens,
+                            "total_tokens": res.prompt_tokens + res.completion_tokens,
+                        },
+                        "harpq_metrics": metrics,
+                    },
+                    extra_headers=sched_headers,
+                )
+                return
+
+            self.send_response(200)
+            self._send_cors()
+            for hk, hv in sched_headers.items():
+                self.send_header(hk, hv)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
             try:
-                res = self.server.session.generate(
+                final_res: GenerationResult | None = None
+                for delta, res in self.server.session.generate_stream(
                     prompt_text=prompt,
                     max_tokens=max_tokens,
                     stop_strings=stop_strs,
                     spec_mode=spec_mode,
                     spec_k=spec_k,
-                )
-            except Exception as exc:
-                self._send_error_json(500, str(exc), "engine_error")
-                return
-            self._send_json(
-                200,
-                {
-                    "id": comp_id,
-                    "object": "text_completion",
-                    "created": created,
-                    "model": self.server.model_id,
-                    "system_fingerprint": fingerprint,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "text": res.text,
-                            "logprobs": None,
-                            "finish_reason": res.finish_reason,
-                        }
-                    ],
-                    "usage": {
-                        "prompt_tokens": res.prompt_tokens,
-                        "completion_tokens": res.completion_tokens,
-                        "total_tokens": res.prompt_tokens + res.completion_tokens,
-                    },
-                    "harpq_metrics": res.to_dict(),
-                },
-            )
-            return
-
-        self.send_response(200)
-        self._send_cors()
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        try:
-            final_res: GenerationResult | None = None
-            for delta, res in self.server.session.generate_stream(
-                prompt_text=prompt,
-                max_tokens=max_tokens,
-                stop_strings=stop_strs,
-                spec_mode=spec_mode,
-                spec_k=spec_k,
-            ):
-                if delta:
+                ):
+                    if delta:
+                        self._write_sse(
+                            {
+                                "id": comp_id,
+                                "object": "text_completion",
+                                "created": created,
+                                "model": self.server.model_id,
+                                "system_fingerprint": fingerprint,
+                                "choices": [{"index": 0, "text": delta, "logprobs": None, "finish_reason": None}],
+                            }
+                        )
+                    if res is not None:
+                        final_res = res
+                if final_res is not None:
+                    metrics = final_res.to_dict()
+                    metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     self._write_sse(
                         {
                             "id": comp_id,
@@ -563,45 +776,34 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             "created": created,
                             "model": self.server.model_id,
                             "system_fingerprint": fingerprint,
-                            "choices": [{"index": 0, "text": delta, "logprobs": None, "finish_reason": None}],
+                            "choices": [{"index": 0, "text": "", "logprobs": None, "finish_reason": final_res.finish_reason}],
+                            "usage": {
+                                "prompt_tokens": final_res.prompt_tokens,
+                                "completion_tokens": final_res.completion_tokens,
+                                "total_tokens": final_res.prompt_tokens + final_res.completion_tokens,
+                            },
+                            "harpq_metrics": metrics,
                         }
                     )
-                if res is not None:
-                    final_res = res
-            if final_res is not None:
-                self._write_sse(
-                    {
-                        "id": comp_id,
-                        "object": "text_completion",
-                        "created": created,
-                        "model": self.server.model_id,
-                        "system_fingerprint": fingerprint,
-                        "choices": [{"index": 0, "text": "", "logprobs": None, "finish_reason": final_res.finish_reason}],
-                        "usage": {
-                            "prompt_tokens": final_res.prompt_tokens,
-                            "completion_tokens": final_res.completion_tokens,
-                            "total_tokens": final_res.prompt_tokens + final_res.completion_tokens,
-                        },
-                        "harpq_metrics": final_res.to_dict(),
-                    }
-                )
-            self._write_sse("[DONE]")
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception as exc:
-            try:
-                self._write_sse({"error": {"message": str(exc), "type": "engine_error"}})
+                self._write_sse("[DONE]")
             except (BrokenPipeError, ConnectionResetError):
                 return
+            except Exception as exc:
+                try:
+                    self._write_sse({"error": {"message": str(exc), "type": "engine_error"}})
+                except (BrokenPipeError, ConnectionResetError):
+                    return
 
     def _handle_chat_completions(self, body: dict[str, Any]) -> None:
         try:
             messages = _normalize_messages(body.get("messages"))
             max_tokens = _resolve_max_tokens(body, default=256)
+            priority = _parse_priority(body)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
             return
 
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
         stream = bool(body.get("stream", False))
         spec_mode = str(body.get("spec_mode", "default"))
         raw_spec_k = body.get("spec_k")
@@ -612,83 +814,68 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         created = int(time.time())
         fingerprint = f"fp_harpq_{self.server.session.plan.pack_info.format.lower()}"
 
-        if not stream:
-            try:
-                res = self.server.session.generate(
-                    prompt_text=prompt_text,
-                    max_tokens=max_tokens,
-                    stop_strings=stop_strs,
-                    spec_mode=spec_mode,
-                    spec_k=spec_k,
-                )
-            except Exception as exc:
-                self._send_error_json(500, str(exc), "engine_error")
-                return
-            self._send_json(
-                200,
-                {
-                    "id": chat_id,
-                    "object": "chat.completion",
-                    "created": created,
-                    "model": self.server.model_id,
-                    "system_fingerprint": fingerprint,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {"role": "assistant", "content": res.text},
-                            "logprobs": None,
-                            "finish_reason": res.finish_reason,
-                        }
-                    ],
-                    "usage": {
-                        "prompt_tokens": res.prompt_tokens,
-                        "completion_tokens": res.completion_tokens,
-                        "total_tokens": res.prompt_tokens + res.completion_tokens,
-                    },
-                    "harpq_metrics": res.to_dict(),
-                },
+        try:
+            lease = self.server.scheduler.acquire(
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt_text, max_tokens),
+                priority=priority,
             )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc)
             return
 
-        self.send_response(200)
-        self._send_cors()
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        try:
-            self._write_sse(
-                {
-                    "id": chat_id,
-                    "object": "chat.completion.chunk",
-                    "created": created,
-                    "model": self.server.model_id,
-                    "system_fingerprint": fingerprint,
-                    "choices": [{"index": 0, "delta": {"role": "assistant"}, "logprobs": None, "finish_reason": None}],
-                }
-            )
-            final_res: GenerationResult | None = None
-            for delta, res in self.server.session.generate_stream(
-                prompt_text=prompt_text,
-                max_tokens=max_tokens,
-                stop_strings=stop_strs,
-                spec_mode=spec_mode,
-                spec_k=spec_k,
-            ):
-                if delta:
-                    self._write_sse(
-                        {
-                            "id": chat_id,
-                            "object": "chat.completion.chunk",
-                            "created": created,
-                            "model": self.server.model_id,
-                            "system_fingerprint": fingerprint,
-                            "choices": [{"index": 0, "delta": {"content": delta}, "logprobs": None, "finish_reason": None}],
-                        }
+        with lease:
+            sched_headers = self._scheduler_headers(lease)
+            if not stream:
+                try:
+                    res = self.server.session.generate(
+                        prompt_text=prompt_text,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
                     )
-                if res is not None:
-                    final_res = res
-            if final_res is not None:
+                except Exception as exc:
+                    self._send_error_json(500, str(exc), "engine_error")
+                    return
+                metrics = res.to_dict()
+                metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                self._send_json(
+                    200,
+                    {
+                        "id": chat_id,
+                        "object": "chat.completion",
+                        "created": created,
+                        "model": self.server.model_id,
+                        "system_fingerprint": fingerprint,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {"role": "assistant", "content": res.text},
+                                "logprobs": None,
+                                "finish_reason": res.finish_reason,
+                            }
+                        ],
+                        "usage": {
+                            "prompt_tokens": res.prompt_tokens,
+                            "completion_tokens": res.completion_tokens,
+                            "total_tokens": res.prompt_tokens + res.completion_tokens,
+                        },
+                        "harpq_metrics": metrics,
+                    },
+                    extra_headers=sched_headers,
+                )
+                return
+
+            self.send_response(200)
+            self._send_cors()
+            for hk, hv in sched_headers.items():
+                self.send_header(hk, hv)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
                 self._write_sse(
                     {
                         "id": chat_id,
@@ -696,23 +883,248 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         "created": created,
                         "model": self.server.model_id,
                         "system_fingerprint": fingerprint,
-                        "choices": [{"index": 0, "delta": {}, "logprobs": None, "finish_reason": final_res.finish_reason}],
-                        "usage": {
-                            "prompt_tokens": final_res.prompt_tokens,
-                            "completion_tokens": final_res.completion_tokens,
-                            "total_tokens": final_res.prompt_tokens + final_res.completion_tokens,
-                        },
-                        "harpq_metrics": final_res.to_dict(),
+                        "choices": [{"index": 0, "delta": {"role": "assistant"}, "logprobs": None, "finish_reason": None}],
                     }
                 )
-            self._write_sse("[DONE]")
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception as exc:
-            try:
-                self._write_sse({"error": {"message": str(exc), "type": "engine_error"}})
+                final_res: GenerationResult | None = None
+                for delta, res in self.server.session.generate_stream(
+                    prompt_text=prompt_text,
+                    max_tokens=max_tokens,
+                    stop_strings=stop_strs,
+                    spec_mode=spec_mode,
+                    spec_k=spec_k,
+                ):
+                    if delta:
+                        self._write_sse(
+                            {
+                                "id": chat_id,
+                                "object": "chat.completion.chunk",
+                                "created": created,
+                                "model": self.server.model_id,
+                                "system_fingerprint": fingerprint,
+                                "choices": [{"index": 0, "delta": {"content": delta}, "logprobs": None, "finish_reason": None}],
+                            }
+                        )
+                    if res is not None:
+                        final_res = res
+                if final_res is not None:
+                    metrics = final_res.to_dict()
+                    metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                    self._write_sse(
+                        {
+                            "id": chat_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": self.server.model_id,
+                            "system_fingerprint": fingerprint,
+                            "choices": [{"index": 0, "delta": {}, "logprobs": None, "finish_reason": final_res.finish_reason}],
+                            "usage": {
+                                "prompt_tokens": final_res.prompt_tokens,
+                                "completion_tokens": final_res.completion_tokens,
+                                "total_tokens": final_res.prompt_tokens + final_res.completion_tokens,
+                            },
+                            "harpq_metrics": metrics,
+                        }
+                    )
+                self._write_sse("[DONE]")
             except (BrokenPipeError, ConnectionResetError):
                 return
+            except Exception as exc:
+                try:
+                    self._write_sse({"error": {"message": str(exc), "type": "engine_error"}})
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+
+    # ------------------------------------------------------------------
+    # Asynchronous non-blocking job endpoints (/v1/async/*)
+    # ------------------------------------------------------------------
+    def _handle_async_completions(self, body: dict[str, Any]) -> None:
+        raw_prompt = body.get("prompt")
+        if isinstance(raw_prompt, list) and len(raw_prompt) == 1 and isinstance(raw_prompt[0], str):
+            prompt = raw_prompt[0]
+        elif isinstance(raw_prompt, str):
+            prompt = raw_prompt
+        else:
+            self._send_error_json(400, "'prompt' must be a non-empty string (or single-element list)")
+            return
+        if not prompt:
+            self._send_error_json(400, "'prompt' must be a non-empty string")
+            return
+
+        try:
+            max_tokens = _resolve_max_tokens(body, default=128)
+            priority = _parse_priority(body)
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
+        spec_mode = str(body.get("spec_mode", "default"))
+        raw_spec_k = body.get("spec_k")
+        spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
+        stop_strs = _normalize_stop_strings(body.get("stop"))
+        webhook_url = body.get("webhook_url")
+        if webhook_url is not None and not isinstance(webhook_url, str):
+            self._send_error_json(400, "'webhook_url' must be a string")
+            return
+        metadata = body.get("metadata") if isinstance(body.get("metadata"), dict) else None
+        comp_id = f"cmpl-{uuid.uuid4().hex[:16]}"
+        created = int(time.time())
+        fingerprint = f"fp_harpq_{self.server.session.plan.pack_info.format.lower()}"
+        session = self.server.session
+        async_jobs = self.server.async_jobs
+        model_id = self.server.model_id
+
+        def _runner(rec: AsyncJobRecord, lease: ExecutionLease) -> dict[str, Any]:
+            final_res: GenerationResult | None = None
+            chunks: list[str] = []
+            for delta, res in session.generate_stream(
+                prompt_text=prompt,
+                max_tokens=max_tokens,
+                stop_strings=stop_strs,
+                spec_mode=spec_mode,
+                spec_k=spec_k,
+            ):
+                if delta:
+                    chunks.append(delta)
+                    async_jobs.record_progress(rec, delta, 1)
+                if res is not None:
+                    final_res = res
+                if rec.cancel_event.is_set():
+                    break
+            text = final_res.text if final_res is not None else "".join(chunks)
+            prompt_toks = final_res.prompt_tokens if final_res is not None else 0
+            comp_toks = final_res.completion_tokens if final_res is not None else rec.generated_tokens
+            finish_reason = final_res.finish_reason if final_res is not None else "stop"
+            metrics = final_res.to_dict() if final_res is not None else {}
+            metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+            return {
+                "id": comp_id,
+                "object": "text_completion",
+                "created": created,
+                "model": model_id,
+                "system_fingerprint": fingerprint,
+                "choices": [{"index": 0, "text": text, "logprobs": None, "finish_reason": finish_reason}],
+                "usage": {
+                    "prompt_tokens": prompt_toks,
+                    "completion_tokens": comp_toks,
+                    "total_tokens": prompt_toks + comp_toks,
+                },
+                "harpq_metrics": metrics,
+            }
+
+        try:
+            rec = async_jobs.submit(
+                kind="completion",
+                model=model_id,
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt, max_tokens),
+                priority=priority,
+                webhook_url=webhook_url,
+                metadata=metadata,
+                runner=_runner,
+            )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc)
+            return
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        snap = async_jobs.get_snapshot(rec.job_id) or rec.to_dict()
+        self._send_json(202, snap, extra_headers={"Location": f"/v1/async/jobs/{rec.job_id}"})
+
+    def _handle_async_chat_completions(self, body: dict[str, Any]) -> None:
+        try:
+            messages = _normalize_messages(body.get("messages"))
+            max_tokens = _resolve_max_tokens(body, default=256)
+            priority = _parse_priority(body)
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
+        spec_mode = str(body.get("spec_mode", "default"))
+        raw_spec_k = body.get("spec_k")
+        spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
+        stop_strs = _normalize_stop_strings(body.get("stop"))
+        webhook_url = body.get("webhook_url")
+        if webhook_url is not None and not isinstance(webhook_url, str):
+            self._send_error_json(400, "'webhook_url' must be a string")
+            return
+        metadata = body.get("metadata") if isinstance(body.get("metadata"), dict) else None
+        prompt_text = self.server.session.tokenizer.format_chat_prompt(messages)
+        chat_id = f"chatcmpl-{uuid.uuid4().hex[:16]}"
+        created = int(time.time())
+        fingerprint = f"fp_harpq_{self.server.session.plan.pack_info.format.lower()}"
+        session = self.server.session
+        async_jobs = self.server.async_jobs
+        model_id = self.server.model_id
+
+        def _runner(rec: AsyncJobRecord, lease: ExecutionLease) -> dict[str, Any]:
+            final_res: GenerationResult | None = None
+            chunks: list[str] = []
+            for delta, res in session.generate_stream(
+                prompt_text=prompt_text,
+                max_tokens=max_tokens,
+                stop_strings=stop_strs,
+                spec_mode=spec_mode,
+                spec_k=spec_k,
+            ):
+                if delta:
+                    chunks.append(delta)
+                    async_jobs.record_progress(rec, delta, 1)
+                if res is not None:
+                    final_res = res
+                if rec.cancel_event.is_set():
+                    break
+            text = final_res.text if final_res is not None else "".join(chunks)
+            prompt_toks = final_res.prompt_tokens if final_res is not None else 0
+            comp_toks = final_res.completion_tokens if final_res is not None else rec.generated_tokens
+            finish_reason = final_res.finish_reason if final_res is not None else "stop"
+            metrics = final_res.to_dict() if final_res is not None else {}
+            metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+            return {
+                "id": chat_id,
+                "object": "chat.completion",
+                "created": created,
+                "model": model_id,
+                "system_fingerprint": fingerprint,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": text},
+                        "logprobs": None,
+                        "finish_reason": finish_reason,
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": prompt_toks,
+                    "completion_tokens": comp_toks,
+                    "total_tokens": prompt_toks + comp_toks,
+                },
+                "harpq_metrics": metrics,
+            }
+
+        try:
+            rec = async_jobs.submit(
+                kind="chat_completion",
+                model=model_id,
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt_text, max_tokens),
+                priority=priority,
+                webhook_url=webhook_url,
+                metadata=metadata,
+                runner=_runner,
+            )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc)
+            return
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        snap = async_jobs.get_snapshot(rec.job_id) or rec.to_dict()
+        self._send_json(202, snap, extra_headers={"Location": f"/v1/async/jobs/{rec.job_id}"})
 
     # ------------------------------------------------------------------
     # Ollama REST API endpoints (/api/tags, /api/ps, /api/show, /api/generate, /api/chat)
@@ -806,10 +1218,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         options = body.get("options") if isinstance(body.get("options"), dict) else {}
         try:
             max_tokens = _resolve_max_tokens(body, default=256)
+            priority = _parse_priority(body)
         except ValueError as exc:
             self._send_ollama_error(400, str(exc))
             return
 
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
         # Ollama defaults stream=True when omitted
         stream = bool(body.get("stream", True))
         raw_mode = bool(body.get("raw", False))
@@ -831,75 +1245,93 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         model_label = str(body.get("model") or self.server.ollama_model_name())
         t0 = time.monotonic_ns()
 
-        if not stream:
+        try:
+            lease = self.server.scheduler.acquire(
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt_text, max_tokens),
+                priority=priority,
+            )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc, ollama=True)
+            return
+
+        with lease:
+            sched_headers = self._scheduler_headers(lease)
+            if not stream:
+                try:
+                    res = self.server.session.generate(
+                        prompt_text=prompt_text,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
+                    )
+                except Exception as exc:
+                    self._send_ollama_error(500, str(exc))
+                    return
+                metrics = res.to_dict()
+                metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                payload: dict[str, Any] = {
+                    "model": model_label,
+                    "created_at": _utc_iso_now(),
+                    "response": res.text,
+                    "done": True,
+                    "done_reason": res.finish_reason,
+                    **_ollama_timing_fields(res, time.monotonic_ns() - t0),
+                    "harpq_metrics": metrics,
+                }
+                self._send_json(200, payload, extra_headers=sched_headers)
+                return
+
+            self.send_response(200)
+            self._send_cors()
+            for hk, hv in sched_headers.items():
+                self.send_header(hk, hv)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
             try:
-                res = self.server.session.generate(
+                final_res: GenerationResult | None = None
+                for delta, res in self.server.session.generate_stream(
                     prompt_text=prompt_text,
                     max_tokens=max_tokens,
                     stop_strings=stop_strs,
                     spec_mode=spec_mode,
                     spec_k=spec_k,
-                )
-            except Exception as exc:
-                self._send_ollama_error(500, str(exc))
-                return
-            payload: dict[str, Any] = {
-                "model": model_label,
-                "created_at": _utc_iso_now(),
-                "response": res.text,
-                "done": True,
-                "done_reason": res.finish_reason,
-                **_ollama_timing_fields(res, time.monotonic_ns() - t0),
-                "harpq_metrics": res.to_dict(),
-            }
-            self._send_json(200, payload)
-            return
-
-        self.send_response(200)
-        self._send_cors()
-        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        try:
-            final_res: GenerationResult | None = None
-            for delta, res in self.server.session.generate_stream(
-                prompt_text=prompt_text,
-                max_tokens=max_tokens,
-                stop_strings=stop_strs,
-                spec_mode=spec_mode,
-                spec_k=spec_k,
-            ):
-                if delta:
+                ):
+                    if delta:
+                        self._write_ndjson(
+                            {
+                                "model": model_label,
+                                "created_at": _utc_iso_now(),
+                                "response": delta,
+                                "done": False,
+                            }
+                        )
+                    if res is not None:
+                        final_res = res
+                if final_res is not None:
+                    metrics = final_res.to_dict()
+                    metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     self._write_ndjson(
                         {
                             "model": model_label,
                             "created_at": _utc_iso_now(),
-                            "response": delta,
-                            "done": False,
+                            "response": "",
+                            "done": True,
+                            "done_reason": final_res.finish_reason,
+                            **_ollama_timing_fields(final_res, time.monotonic_ns() - t0),
+                            "harpq_metrics": metrics,
                         }
                     )
-                if res is not None:
-                    final_res = res
-            if final_res is not None:
-                self._write_ndjson(
-                    {
-                        "model": model_label,
-                        "created_at": _utc_iso_now(),
-                        "response": "",
-                        "done": True,
-                        "done_reason": final_res.finish_reason,
-                        **_ollama_timing_fields(final_res, time.monotonic_ns() - t0),
-                        "harpq_metrics": final_res.to_dict(),
-                    }
-                )
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception as exc:
-            try:
-                self._write_ndjson({"error": str(exc), "done": True})
             except (BrokenPipeError, ConnectionResetError):
                 return
+            except Exception as exc:
+                try:
+                    self._write_ndjson({"error": str(exc), "done": True})
+                except (BrokenPipeError, ConnectionResetError):
+                    return
 
     def _handle_ollama_chat(self, body: dict[str, Any]) -> None:
         raw_messages = body.get("messages")
@@ -921,10 +1353,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         try:
             messages = _normalize_messages(raw_messages)
             max_tokens = _resolve_max_tokens(body, default=256)
+            priority = _parse_priority(body)
         except ValueError as exc:
             self._send_ollama_error(400, str(exc))
             return
 
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
         # Ollama defaults stream=True when omitted
         stream = bool(body.get("stream", True))
         stop_strs = _normalize_stop_strings(body.get("stop") or options.get("stop"))
@@ -935,77 +1369,96 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         model_label = str(body.get("model") or self.server.ollama_model_name())
         t0 = time.monotonic_ns()
 
-        if not stream:
+        try:
+            lease = self.server.scheduler.acquire(
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt_text, max_tokens),
+                priority=priority,
+            )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc, ollama=True)
+            return
+
+        with lease:
+            sched_headers = self._scheduler_headers(lease)
+            if not stream:
+                try:
+                    res = self.server.session.generate(
+                        prompt_text=prompt_text,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
+                    )
+                except Exception as exc:
+                    self._send_ollama_error(500, str(exc))
+                    return
+                metrics = res.to_dict()
+                metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                self._send_json(
+                    200,
+                    {
+                        "model": model_label,
+                        "created_at": _utc_iso_now(),
+                        "message": {"role": "assistant", "content": res.text},
+                        "done": True,
+                        "done_reason": res.finish_reason,
+                        **_ollama_timing_fields(res, time.monotonic_ns() - t0),
+                        "harpq_metrics": metrics,
+                    },
+                    extra_headers=sched_headers,
+                )
+                return
+
+            self.send_response(200)
+            self._send_cors()
+            for hk, hv in sched_headers.items():
+                self.send_header(hk, hv)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
             try:
-                res = self.server.session.generate(
+                final_res: GenerationResult | None = None
+                for delta, res in self.server.session.generate_stream(
                     prompt_text=prompt_text,
                     max_tokens=max_tokens,
                     stop_strings=stop_strs,
                     spec_mode=spec_mode,
                     spec_k=spec_k,
-                )
-            except Exception as exc:
-                self._send_ollama_error(500, str(exc))
-                return
-            self._send_json(
-                200,
-                {
-                    "model": model_label,
-                    "created_at": _utc_iso_now(),
-                    "message": {"role": "assistant", "content": res.text},
-                    "done": True,
-                    "done_reason": res.finish_reason,
-                    **_ollama_timing_fields(res, time.monotonic_ns() - t0),
-                    "harpq_metrics": res.to_dict(),
-                },
-            )
-            return
-
-        self.send_response(200)
-        self._send_cors()
-        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        try:
-            final_res: GenerationResult | None = None
-            for delta, res in self.server.session.generate_stream(
-                prompt_text=prompt_text,
-                max_tokens=max_tokens,
-                stop_strings=stop_strs,
-                spec_mode=spec_mode,
-                spec_k=spec_k,
-            ):
-                if delta:
+                ):
+                    if delta:
+                        self._write_ndjson(
+                            {
+                                "model": model_label,
+                                "created_at": _utc_iso_now(),
+                                "message": {"role": "assistant", "content": delta},
+                                "done": False,
+                            }
+                        )
+                    if res is not None:
+                        final_res = res
+                if final_res is not None:
+                    metrics = final_res.to_dict()
+                    metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     self._write_ndjson(
                         {
                             "model": model_label,
                             "created_at": _utc_iso_now(),
-                            "message": {"role": "assistant", "content": delta},
-                            "done": False,
+                            "message": {"role": "assistant", "content": ""},
+                            "done": True,
+                            "done_reason": final_res.finish_reason,
+                            **_ollama_timing_fields(final_res, time.monotonic_ns() - t0),
+                            "harpq_metrics": metrics,
                         }
                     )
-                if res is not None:
-                    final_res = res
-            if final_res is not None:
-                self._write_ndjson(
-                    {
-                        "model": model_label,
-                        "created_at": _utc_iso_now(),
-                        "message": {"role": "assistant", "content": ""},
-                        "done": True,
-                        "done_reason": final_res.finish_reason,
-                        **_ollama_timing_fields(final_res, time.monotonic_ns() - t0),
-                        "harpq_metrics": final_res.to_dict(),
-                    }
-                )
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception as exc:
-            try:
-                self._write_ndjson({"error": str(exc), "done": True})
             except (BrokenPipeError, ConnectionResetError):
                 return
+            except Exception as exc:
+                try:
+                    self._write_ndjson({"error": str(exc), "done": True})
+                except (BrokenPipeError, ConnectionResetError):
+                    return
 
 
 def create_server(
@@ -1015,10 +1468,12 @@ def create_server(
     *,
     served_model_name: str | None = None,
     api_key: str | None = None,
+    scheduler_config: SchedulerConfig | None = None,
 ) -> HarpqHttpServer:
     return HarpqHttpServer(
         (host, port),
         session,
         served_model_name=served_model_name,
         api_key=api_key,
+        scheduler_config=scheduler_config,
     )

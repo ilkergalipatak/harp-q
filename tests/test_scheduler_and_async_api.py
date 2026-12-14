@@ -1,0 +1,651 @@
+"""Deterministic unit & HTTP integration tests for HARP-Q multi-user scheduler, calibration, and async job API."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterator
+
+from harpq import cli
+from harpq.engine_session import GenerationResult
+from harpq.scheduler import (
+    ClientLimitError,
+    QueueFullError,
+    QueueTimeoutError,
+    RequestCanceledError,
+    RequestScheduler,
+    SchedulerConfig,
+)
+from harpq.server import create_server
+
+
+def _http_req(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], dict[str, Any] | str]:
+    hdrs = dict(headers or {})
+    data: bytes | None = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            raw = resp.read().decode("utf-8")
+            ctype = resp.headers.get("Content-Type", "")
+            out_hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            if "application/json" in ctype:
+                return resp.status, out_hdrs, json.loads(raw)
+            return resp.status, out_hdrs, raw
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8")
+        out_hdrs = {k.lower(): v for k, v in exc.headers.items()}
+        try:
+            body: dict[str, Any] | str = json.loads(raw)
+        except Exception:
+            body = raw
+        return exc.code, out_hdrs, body
+
+
+@dataclass
+class _FakePackInfo:
+    pack_dir: Path = Path("/tmp/fake_pack")
+    format: str = "HQQW4001"
+    model_name: str = "Qwen4-Test"
+    disk_bytes: int = 123456
+    n_layers: int = 4
+    hidden: int = 256
+    inter: int = 512
+    n_heads: int = 4
+    n_kv_heads: int = 2
+    vocab: int = 1024
+    n_experts: int = 8
+    top_k: int = 2
+    manifest: dict[str, Any] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.manifest is None:
+            self.manifest = {"architecture": "qwen4exp"}
+
+
+@dataclass
+class _FakePlan:
+    pack_info: _FakePackInfo
+    engine_mode: str = "resident_p2"
+    vram_budget_gb: float = 20.0
+    max_seq: int = 8192
+
+
+class _FakeTokenizer:
+    architecture = "qwen4exp"
+
+    def format_chat_prompt(self, messages: list[dict[str, str]]) -> str:
+        return "\n".join(f"{m['role']}: {m['content']}" for m in messages) + "\nassistant:"
+
+    def encode(self, text: str, add_bos: bool | None = None) -> list[int]:
+        return [ord(c) % 256 for c in text]
+
+    def decode(self, tokens: list[int], skip_special_tokens: bool = True) -> str:
+        return "".join(chr(t) for t in tokens)
+
+    def detect_chat_style(self) -> str:
+        return "chatml"
+
+
+class _ControllableFakeSession:
+    """Thread-safe fake warm session allowing exact deterministic gating of generation steps."""
+
+    def __init__(self, *, gpu_count: int = 1, strategy: str = "single") -> None:
+        self.plan = _FakePlan(pack_info=_FakePackInfo())
+        self.tokenizer = _FakeTokenizer()
+        self.gpu_count = gpu_count
+        self.strategy = strategy
+        self.lock = threading.Lock()
+        self.calls: list[dict[str, Any]] = []
+        self.started_event = threading.Event()
+        self.release_event = threading.Event()
+        self.release_event.set()
+        self.stream_mid_event = threading.Event()
+        self.stream_continue_event = threading.Event()
+        self.stream_continue_event.set()
+        self.total_requests = 0
+
+    def telemetry(self) -> dict[str, Any]:
+        return {
+            "ready": True,
+            "model_name": self.plan.pack_info.model_name,
+            "format": self.plan.pack_info.format,
+            "engine_mode": self.plan.engine_mode,
+            "vram_budget_gb": self.plan.vram_budget_gb,
+            "max_seq": self.plan.max_seq,
+            "gpu_ids": list(range(self.gpu_count)),
+            "gpu_count": self.gpu_count,
+            "active_replicas": self.gpu_count if self.strategy == "replica" else 1,
+            "multi_gpu_strategy": self.strategy,
+            "gpu_vram_used_gb": 19.5,
+            "host_peak_rss_gb": 0.29,
+            "combined_vram_plus_ram_gb": 19.79,
+            "total_requests": self.total_requests,
+            "total_prompt_tokens": self.total_requests * 10,
+            "total_completion_tokens": self.total_requests * 4,
+            "last_request": {"steady_tok_s": 250.0, "ttft_ms": 12.0},
+        }
+
+    def generate(
+        self,
+        *,
+        prompt_text: str,
+        max_tokens: int = 128,
+        stop_strings: list[str] | None = None,
+        spec_mode: str = "default",
+        spec_k: int = 0,
+    ) -> GenerationResult:
+        with self.lock:
+            self.calls.append({"prompt": prompt_text, "max_tokens": max_tokens})
+        self.started_event.set()
+        self.release_event.wait(timeout=5.0)
+        with self.lock:
+            self.total_requests += 1
+        return GenerationResult(
+            request_id="req-test",
+            text=f"ok(max={max_tokens})",
+            token_ids=[1, 2, 3],
+            prompt_tokens=10,
+            completion_tokens=3,
+            finish_reason="stop",
+            ttft_ms=10.0,
+            steady_tok_s=240.0,
+            steady_odirect_gb_per_tok=0.0,
+            gpu_vram_used_gb=19.5,
+            host_peak_rss_gb=0.29,
+        )
+
+    def generate_stream(
+        self,
+        *,
+        prompt_text: str,
+        max_tokens: int = 128,
+        stop_strings: list[str] | None = None,
+        spec_mode: str = "default",
+        spec_k: int = 0,
+    ) -> Iterator[tuple[str, GenerationResult | None]]:
+        with self.lock:
+            self.calls.append({"prompt": prompt_text, "max_tokens": max_tokens, "stream": True})
+        self.started_event.set()
+        yield "Hello ", None
+        self.stream_mid_event.set()
+        self.stream_continue_event.wait(timeout=5.0)
+        yield "HARP-Q!", None
+        with self.lock:
+            self.total_requests += 1
+        final = GenerationResult(
+            request_id="req-stream",
+            text="Hello HARP-Q!",
+            token_ids=[1, 2],
+            prompt_tokens=8,
+            completion_tokens=2,
+            finish_reason="stop",
+            ttft_ms=9.0,
+            steady_tok_s=260.0,
+            steady_odirect_gb_per_tok=0.0,
+            gpu_vram_used_gb=19.5,
+            host_peak_rss_gb=0.29,
+        )
+        yield "", final
+
+
+class SchedulerUnitTests(unittest.TestCase):
+    def test_scheduler_backpressure_queue_full_client_limit_and_timeout(self) -> None:
+        sched = RequestScheduler(
+            SchedulerConfig(
+                max_concurrent=1,
+                max_queue_size=2,
+                queue_timeout_s=0.12,
+                max_per_client=2,
+            )
+        )
+        lease0 = sched.acquire(client_id="alice", est_cost=100)
+        try:
+            queued_alice = threading.Event()
+            alice_err: list[BaseException] = []
+
+            def _wait_alice() -> None:
+                try:
+                    with sched.acquire(
+                        client_id="alice",
+                        est_cost=100,
+                        timeout_s=1.0,
+                        on_admitted_or_queued=queued_alice.set,
+                    ):
+                        pass
+                except BaseException as exc:
+                    alice_err.append(exc)
+
+            t1 = threading.Thread(target=_wait_alice)
+            t1.start()
+            self.assertTrue(queued_alice.wait(timeout=2.0))
+
+            # Alice already has 2 (1 in_flight + 1 queued) -> 3rd hits ClientLimitError (429)
+            with self.assertRaises(ClientLimitError) as cm_client:
+                sched.acquire(client_id="alice", est_cost=10)
+            self.assertEqual(cm_client.exception.http_status, 429)
+
+            # Bob can still take queue slot #2 (with cancel event)
+            cancel_bob = threading.Event()
+            queued_bob = threading.Event()
+            bob_err: list[BaseException] = []
+
+            def _wait_bob() -> None:
+                try:
+                    with sched.acquire(
+                        client_id="bob",
+                        est_cost=100,
+                        timeout_s=2.0,
+                        cancel_event=cancel_bob,
+                        on_admitted_or_queued=queued_bob.set,
+                    ):
+                        pass
+                except BaseException as exc:
+                    bob_err.append(exc)
+
+            t2 = threading.Thread(target=_wait_bob)
+            t2.start()
+            self.assertTrue(queued_bob.wait(timeout=2.0))
+
+            # Queue is now full (2/2) -> Carol hits QueueFullError (429) immediately
+            with self.assertRaises(QueueFullError) as cm_full:
+                sched.acquire(client_id="carol", est_cost=10)
+            self.assertEqual(cm_full.exception.http_status, 429)
+            self.assertGreaterEqual(cm_full.exception.retry_after_s, 1)
+
+            # Cancel Bob while queued -> raises RequestCanceledError cleanly and frees a queue slot
+            cancel_bob.set()
+            sched.wake_waiters()
+            t2.join(timeout=2.0)
+            self.assertEqual(len(bob_err), 1)
+            self.assertIsInstance(bob_err[0], RequestCanceledError)
+
+            # Carol can now enqueue and hits QueueTimeoutError (503) after 0.12s
+            with self.assertRaises(QueueTimeoutError) as cm_to:
+                sched.acquire(client_id="carol", est_cost=10)
+            self.assertEqual(cm_to.exception.http_status, 503)
+        finally:
+            lease0.release()
+
+        t1.join(timeout=2.0)
+        self.assertEqual(alice_err, [])
+        tel = sched.telemetry()
+        self.assertEqual(tel["in_flight"], 0)
+        self.assertEqual(tel["queued"], 0)
+        self.assertEqual(tel["rejected_client_limit_total"], 1)
+        self.assertEqual(tel["rejected_queue_full_total"], 1)
+        self.assertEqual(tel["timed_out_total"], 1)
+        self.assertEqual(tel["canceled_queued_total"], 1)
+
+    def test_scheduler_sjf_priority_and_fair_policies(self) -> None:
+        # 1. SJF + explicit priority ordering
+        sjf = RequestScheduler(SchedulerConfig(max_concurrent=1, max_queue_size=8, queue_policy="sjf"))
+        order: list[str] = []
+        holder = sjf.acquire(client_id="init", est_cost=10)
+
+        specs = [
+            ("huge_normal", "u1", 4096, 0),
+            ("med_normal", "u2", 512, 0),
+            ("tiny_normal", "u3", 32, 0),
+            ("huge_vip", "u4", 8192, 10),
+        ]
+        threads = []
+        for label, cid, cost, prio in specs:
+            qev = threading.Event()
+
+            def _run(lbl: str = label, c: str = cid, ec: int = cost, p: int = prio, ev: threading.Event = qev) -> None:
+                with sjf.acquire(client_id=c, est_cost=ec, priority=p, on_admitted_or_queued=ev.set):
+                    order.append(lbl)
+
+            th = threading.Thread(target=_run)
+            th.start()
+            self.assertTrue(qev.wait(timeout=2.0))
+            threads.append(th)
+
+        holder.release()
+        for th in threads:
+            th.join(timeout=2.0)
+
+        self.assertEqual(order, ["huge_vip", "tiny_normal", "med_normal", "huge_normal"])
+
+        # 2. Fair round-robin across clients (Client B beats Client A's stacked burst)
+        fair = RequestScheduler(SchedulerConfig(max_concurrent=1, max_queue_size=8, queue_policy="fair"))
+        fair_order: list[str] = []
+        hold_a = fair.acquire(client_id="client_a", est_cost=100)
+        fair_specs = [("a1", "client_a"), ("a2", "client_a"), ("b1", "client_b")]
+        fthreads = []
+        for label, cid in fair_specs:
+            qev = threading.Event()
+
+            def _run_f(lbl: str = label, c: str = cid, ev: threading.Event = qev) -> None:
+                with fair.acquire(client_id=c, est_cost=100, on_admitted_or_queued=ev.set):
+                    fair_order.append(lbl)
+
+            th = threading.Thread(target=_run_f)
+            th.start()
+            self.assertTrue(qev.wait(timeout=2.0))
+            fthreads.append(th)
+
+        hold_a.release()
+        for th in fthreads:
+            th.join(timeout=2.0)
+
+        # Client B has never been served (last_served=0 < client_a's 1) so b1 jumps ahead of a1, a2!
+        self.assertEqual(fair_order[0], "b1")
+        self.assertEqual(set(fair_order[1:]), {"a1", "a2"})
+
+    def test_scheduler_hot_recalibration_and_validation(self) -> None:
+        sched = RequestScheduler(SchedulerConfig(max_concurrent=2, max_queue_size=16), max_hw_concurrent=3)
+        updated = sched.update_config(
+            {
+                "max_concurrent": 3,
+                "max_queue_size": 8,
+                "queue_timeout_s": 15.5,
+                "queue_policy": "fair",
+                "max_per_client": 2,
+                "max_tokens_cap": 1024,
+            }
+        )
+        self.assertEqual(updated["max_concurrent"], 3)
+        self.assertEqual(updated["max_queue_size"], 8)
+        self.assertEqual(updated["queue_policy"], "fair")
+        self.assertEqual(sched.clamp_max_tokens(4096), 1024)
+        self.assertEqual(sched.clamp_max_tokens(256), 256)
+
+        with self.assertRaises(ValueError):
+            sched.update_config({"max_concurrent": 4})  # exceeds hw_concurrent=3
+        with self.assertRaises(ValueError):
+            sched.update_config({"queue_policy": "invalid"})
+        with self.assertRaises(ValueError):
+            sched.update_config({"max_queue_size": True})
+        with self.assertRaises(ValueError):
+            sched.update_config({"unknown_knob": 1})
+
+
+class HttpServerCalibrationAndAsyncTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.session = _ControllableFakeSession(gpu_count=1, strategy="single")
+        self.server = create_server(
+            "127.0.0.1",
+            0,
+            self.session,  # type: ignore[arg-type]
+            served_model_name="qwen4-test",
+            api_key="secret-tok",
+            scheduler_config=SchedulerConfig(
+                max_concurrent=1,
+                max_queue_size=2,
+                queue_timeout_s=2.0,
+                queue_policy="sjf",
+                max_tokens_cap=64,
+            ),
+        )
+        self.port = self.server.server_address[1]
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.auth = {"Authorization": "Bearer secret-tok"}
+        self.thr = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thr.start()
+
+    def tearDown(self) -> None:
+        self.session.release_event.set()
+        self.session.stream_continue_event.set()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thr.join(timeout=2.0)
+
+    def test_http_calibration_backpressure_headers_and_metrics(self) -> None:
+        # 1. GET /health exposes scheduler & async_jobs summaries without auth
+        st, _h, health = _http_req(f"{self.base}/health")
+        self.assertEqual(st, 200)
+        assert isinstance(health, dict)
+        self.assertEqual(health["scheduler"]["queue_policy"], "sjf")
+        self.assertEqual(health["scheduler"]["max_tokens_cap"], 64)
+        self.assertEqual(health["async_jobs"]["total"], 0)
+
+        # 2. GET /v1/harpq/config requires auth & returns exact config
+        st_unauth, _, _ = _http_req(f"{self.base}/v1/harpq/config")
+        self.assertEqual(st_unauth, 401)
+        st, _, cfg = _http_req(f"{self.base}/v1/harpq/config", headers=self.auth)
+        self.assertEqual(st, 200)
+        assert isinstance(cfg, dict)
+        self.assertEqual(cfg["max_tokens_cap"], 64)
+
+        # 3. max_tokens_cap clamping + scheduler headers on /v1/chat/completions
+        st, hdrs, resp = _http_req(
+            f"{self.base}/v1/chat/completions",
+            method="POST",
+            headers=self.auth,
+            payload={"messages": [{"role": "user", "content": "hi"}], "max_tokens": 9999},
+        )
+        self.assertEqual(st, 200)
+        assert isinstance(resp, dict)
+        self.assertEqual(resp["choices"][0]["message"]["content"], "ok(max=64)")
+        self.assertIn("x-harpq-queue-wait-ms", hdrs)
+        self.assertEqual(hdrs["x-harpq-queue-policy"], "sjf")
+        self.assertIn("queue_wait_ms", resp["harpq_metrics"])
+
+        # 4. Hot-recalibrate max_queue_size=0 via POST /v1/harpq/config and verify 429 + Retry-After
+        st, _, upd = _http_req(
+            f"{self.base}/v1/harpq/config",
+            method="POST",
+            headers=self.auth,
+            payload={"max_queue_size": 0, "max_tokens_cap": 32},
+        )
+        self.assertEqual(st, 200)
+        assert isinstance(upd, dict)
+        self.assertEqual(upd["config"]["max_queue_size"], 0)
+        self.assertEqual(upd["config"]["max_tokens_cap"], 32)
+
+        self.session.started_event.clear()
+        self.session.release_event.clear()
+        res1: list[tuple[int, dict[str, str], Any]] = []
+
+        def _req1() -> None:
+            res1.append(
+                _http_req(
+                    f"{self.base}/v1/completions",
+                    method="POST",
+                    headers={**self.auth, "X-Client-ID": "user-1"},
+                    payload={"prompt": "hello", "max_tokens": 500},
+                )
+            )
+
+        t1 = threading.Thread(target=_req1)
+        t1.start()
+        self.assertTrue(self.session.started_event.wait(timeout=2.0))
+
+        # Second concurrent request must fail fast with 429 + Retry-After
+        st2, hdrs2, body2 = _http_req(
+            f"{self.base}/v1/completions",
+            method="POST",
+            headers={**self.auth, "X-Client-ID": "user-2"},
+            payload={"prompt": "hello2", "max_tokens": 16},
+        )
+        self.assertEqual(st2, 429)
+        self.assertIn("retry-after", hdrs2)
+        assert isinstance(body2, dict)
+        self.assertEqual(body2["error"]["type"], "rate_limit_error")
+
+        # Restore queue=2 and timeout=0.08 to verify 503 timeout while req1 still holds GPU
+        st, _, _ = _http_req(
+            f"{self.base}/v1/harpq/config",
+            method="POST",
+            headers=self.auth,
+            payload={"max_queue_size": 2, "queue_timeout_s": 0.08},
+        )
+        self.assertEqual(st, 200)
+
+        st3, hdrs3, body3 = _http_req(
+            f"{self.base}/v1/completions",
+            method="POST",
+            headers={**self.auth, "X-Client-ID": "user-3"},
+            payload={"prompt": "hello3", "max_tokens": 16},
+        )
+        self.assertEqual(st3, 503)
+        self.assertIn("retry-after", hdrs3)
+        assert isinstance(body3, dict)
+        self.assertEqual(body3["error"]["type"], "server_overloaded_error")
+
+        # Release req1 and check Prometheus /metrics
+        self.session.release_event.set()
+        t1.join(timeout=2.0)
+        self.assertEqual(res1[0][0], 200)
+        self.assertEqual(res1[0][2]["choices"][0]["text"], "ok(max=32)")
+
+        st_m, _, metrics_txt = _http_req(f"{self.base}/metrics", headers=self.auth)
+        self.assertEqual(st_m, 200)
+        assert isinstance(metrics_txt, str)
+        self.assertIn("harpq_requests_in_flight", metrics_txt)
+        self.assertIn('reason="queue_full"} 1', metrics_txt)
+        self.assertIn('reason="timeout"} 1', metrics_txt)
+        self.assertIn("harpq_async_jobs_active", metrics_txt)
+
+    def test_http_async_jobs_submit_poll_live_partial_and_cancel(self) -> None:
+        # Hold stream midway so we can inspect live running partial_text and cancel a queued second job
+        self.session.stream_mid_event.clear()
+        self.session.stream_continue_event.clear()
+
+        # Webhook disabled by default -> 400
+        st_wh, _, _ = _http_req(
+            f"{self.base}/v1/async/chat/completions",
+            method="POST",
+            headers=self.auth,
+            payload={
+                "messages": [{"role": "user", "content": "hi"}],
+                "webhook_url": "https://example.com/hook",
+            },
+        )
+        self.assertEqual(st_wh, 400)
+
+        # Submit Job 1 -> 202 Accepted
+        st1, hdrs1, job1 = _http_req(
+            f"{self.base}/v1/async/chat/completions",
+            method="POST",
+            headers={**self.auth, "X-Client-ID": "async-u1"},
+            payload={
+                "messages": [{"role": "user", "content": "Merhaba"}],
+                "max_tokens": 128,
+                "metadata": {"trace": "t1"},
+            },
+        )
+        self.assertEqual(st1, 202)
+        assert isinstance(job1, dict)
+        j1_id = job1["id"]
+        self.assertEqual(hdrs1.get("location"), f"/v1/async/jobs/{j1_id}")
+        self.assertEqual(job1["metadata"], {"trace": "t1"})
+
+        # Wait until Job 1 emits first chunk
+        self.assertTrue(self.session.stream_mid_event.wait(timeout=2.0))
+        st_p, _, snap1 = _http_req(f"{self.base}/v1/async/jobs/{j1_id}", headers=self.auth)
+        self.assertEqual(st_p, 200)
+        assert isinstance(snap1, dict)
+        self.assertEqual(snap1["status"], "running")
+        self.assertEqual(snap1["partial_text"], "Hello ")
+        self.assertGreaterEqual(snap1["generated_tokens"], 1)
+
+        # Submit Job 2 while Job 1 is running -> 202 Accepted (queued)
+        st2, _, job2 = _http_req(
+            f"{self.base}/v1/async/completions",
+            method="POST",
+            headers={**self.auth, "X-Client-ID": "async-u2"},
+            payload={"prompt": "queued job", "max_tokens": 16},
+        )
+        self.assertEqual(st2, 202)
+        assert isinstance(job2, dict)
+        j2_id = job2["id"]
+        self.assertEqual(job2["status"], "queued")
+
+        # Cancel Job 2 via DELETE -> canceled immediately and never runs
+        st_del, _, del_snap = _http_req(
+            f"{self.base}/v1/async/jobs/{j2_id}",
+            method="DELETE",
+            headers=self.auth,
+        )
+        self.assertEqual(st_del, 200)
+        assert isinstance(del_snap, dict)
+        self.assertEqual(del_snap["status"], "canceled")
+
+        # Release Job 1 -> polls to completed with full OpenAI response
+        calls_before = len(self.session.calls)
+        self.session.stream_continue_event.set()
+        final_snap: dict[str, Any] = {}
+        for _ in range(50):
+            _, _, cur = _http_req(f"{self.base}/v1/async/jobs/{j1_id}", headers=self.auth)
+            assert isinstance(cur, dict)
+            final_snap = cur
+            if cur["status"] == "completed":
+                break
+            time.sleep(0.02)
+        self.assertEqual(final_snap.get("status"), "completed")
+        self.assertEqual(final_snap["response"]["object"], "chat.completion")
+        self.assertEqual(final_snap["response"]["choices"][0]["message"]["content"], "Hello HARP-Q!")
+        self.assertIn("queue_wait_ms", final_snap["response"]["harpq_metrics"])
+        # Job 2 never touched the engine!
+        self.assertEqual(len(self.session.calls), calls_before)
+
+        # GET /v1/async/jobs lists both jobs with accurate summary
+        st_lst, _, lst = _http_req(f"{self.base}/v1/async/jobs", headers=self.auth)
+        self.assertEqual(st_lst, 200)
+        assert isinstance(lst, dict)
+        self.assertEqual(lst["summary"]["completed"], 1)
+        self.assertEqual(lst["summary"]["canceled"], 1)
+
+        # SSRF guard blocks loopback webhook even when allow_webhooks is enabled
+        from harpq.scheduler import _validate_webhook_url
+
+        with self.assertRaises(ValueError):
+            _validate_webhook_url("http://127.0.0.1:8080/internal")
+        with self.assertRaises(ValueError):
+            _validate_webhook_url("http://169.254.169.254/latest/meta-data/")
+
+    def test_cli_serve_calibration_flags_parse(self) -> None:
+        parser = cli.build_parser()
+        args = parser.parse_args(
+            [
+                "serve",
+                "/tmp/pack",
+                "--max-concurrent",
+                "3",
+                "--max-queue-size",
+                "48",
+                "--queue-timeout",
+                "45",
+                "--queue-policy",
+                "sjf",
+                "--max-per-client",
+                "4",
+                "--max-tokens-cap",
+                "4096",
+                "--async-max-jobs",
+                "512",
+                "--async-ttl",
+                "1800",
+                "--allow-webhooks",
+            ]
+        )
+        self.assertEqual(args.max_concurrent, 3)
+        self.assertEqual(args.max_queue_size, 48)
+        self.assertEqual(args.queue_timeout, 45.0)
+        self.assertEqual(args.queue_policy, "sjf")
+        self.assertEqual(args.max_per_client, 4)
+        self.assertEqual(args.max_tokens_cap, 4096)
+        self.assertEqual(args.async_max_jobs, 512)
+        self.assertEqual(args.async_ttl, 1800.0)
+        self.assertTrue(args.allow_webhooks)
+
+
+if __name__ == "__main__":
+    unittest.main()
