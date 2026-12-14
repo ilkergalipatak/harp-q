@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import __version__
-from .engine_session import NativeEngineSession, SpeculativeEngineSession
+from .engine_session import MultiGpuReplicaSession, NativeEngineSession, SpeculativeEngineSession
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer, inspect_gguf_header
 from .hardware import basic_profile
 from .integrity import ChecksumMismatchError, IntegrityError
@@ -49,6 +49,7 @@ def _doctor(arguments: argparse.Namespace) -> int:
         numpy_version = "not-installed (optional; only needed for packing/quant)"
 
     profile = basic_profile()
+    host_res = query_host_resources()
     engines = {
         name: (str(p) if (p := find_native_binary(name, native_build=arguments.native_build)) else None)
         for name in _NATIVE_ENGINES
@@ -58,8 +59,11 @@ def _doctor(arguments: argparse.Namespace) -> int:
     report = {
         "harpq_version": __version__,
         "profile": profile.to_dict(),
+        "host": host_res.to_dict(),
         "numpy": numpy_version,
-        "cuda_available": profile.cuda_available,
+        "cuda_available": host_res.cuda_available,
+        "gpu_count": host_res.gpu_count,
+        "gpus": [g.to_dict() for g in host_res.effective_gpus],
         "io_uring_available": profile.io_uring_available,
         "native_engines": engines,
         "native_engines_ready": engines_found,
@@ -70,9 +74,17 @@ def _doctor(arguments: argparse.Namespace) -> int:
     else:
         p = report["profile"]
         print(f"HARP-Q {report['harpq_version']}")
-        print(f"Host:           {p['platform']} ({p['machine']})")
+        print(f"Host:           {p['platform']} ({p['machine']}) | RAM {host_res.available_ram_gb:.1f}/{host_res.total_ram_gb:.1f} GB")
         print(f"Python / NumPy: {p['python']} / {report['numpy']}")
-        print(f"CUDA visible:   {p['cuda_available']}")
+        print(
+            f"CUDA GPUs:      {host_res.gpu_count} detected"
+            + (f" ({host_res.total_free_vram_gb:.1f}/{host_res.total_vram_gb:.1f} GB VRAM free)" if host_res.gpu_count else " (none)")
+        )
+        for g in host_res.effective_gpus:
+            print(
+                f"  - GPU {g.index}: {g.name} | {g.free_vram_gb:.2f}/{g.total_vram_gb:.2f} GB free "
+                f"(used {g.used_vram_gb:.2f} GB, util {g.utilization_pct:.0f}%)"
+            )
         print(f"io_uring:       {p['io_uring_available']}")
         print(f"Shared lib:     {report['native_shared_lib'] or 'NOT FOUND (libharpq_sym_gemv.so)'}")
         print(f"CUDA engines:   {engines_found}/{len(_NATIVE_ENGINES)} ready")
@@ -438,6 +450,10 @@ def _model_inspect(arguments: argparse.Namespace) -> int:
             kv_quant=getattr(arguments, "kv_quant", None),
             kv_grow=getattr(arguments, "kv_grow", False),
             dflash2_dir=getattr(arguments, "dflash2_dir", None),
+            gpus=getattr(arguments, "gpus", "auto"),
+            multi_gpu_strategy=getattr(arguments, "multi_gpu_strategy", "auto"),
+            max_gpus=getattr(arguments, "max_gpus", None),
+            for_serving=getattr(arguments, "for_serving", False),
             native_build=arguments.native_build,
             host=host,
             require_binary=False,
@@ -465,8 +481,13 @@ def _model_inspect(arguments: argparse.Namespace) -> int:
             f"Small-PC mem: min VRAM ~{info.min_vram_gb:.2f} GB | recommended ~{info.recommended_vram_gb:.2f} GB | "
             f"Host RAM ~{info.estimated_host_rss_gb:.2f} GB"
         )
+        gpu_summary = (
+            f"{plan.multi_gpu_strategy} on GPUs {list(plan.gpu_ids)}"
+            if plan.gpu_ids
+            else f"{plan.multi_gpu_strategy} (no CUDA GPU probed)"
+        )
         print(
-            f"Planned run:  mode={plan.engine_mode} | budget={plan.vram_budget_gb:.2f} GB VRAM | "
+            f"Planned run:  mode={plan.engine_mode} | GPUs={gpu_summary} | budget={plan.vram_budget_gb:.2f} GB VRAM | "
             f"max_seq={plan.max_seq} (KV={plan.estimated_kv_gb:.2f} GB) | "
             f"est SSD={plan.estimated_ssd_gb_per_tok:.2f} GB/tok"
         )
@@ -505,7 +526,11 @@ def _model_verify(arguments: argparse.Namespace) -> int:
     return 0 if report.verified else 1
 
 
-def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSession | SpeculativeEngineSession:
+def _build_session_from_args(
+    arguments: argparse.Namespace,
+    *,
+    for_serving: bool = False,
+) -> NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession:
     plan = plan_execution(
         arguments.pack_dir,
         vram_budget=arguments.vram,
@@ -526,6 +551,10 @@ def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSessi
         dflash2_dir=getattr(arguments, "dflash2_dir", None),
         ngram_lookup=getattr(arguments, "ngram_lookup", False),
         trunk_prefix=getattr(arguments, "trunk_prefix", None),
+        gpus=getattr(arguments, "gpus", "auto"),
+        multi_gpu_strategy=getattr(arguments, "multi_gpu_strategy", "auto"),
+        max_gpus=getattr(arguments, "max_gpus", None),
+        for_serving=for_serving,
         native_build=arguments.native_build,
         require_binary=True,
     )
@@ -537,6 +566,8 @@ def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSessi
             vram_budget=getattr(arguments, "draft_vram", "auto"),
             max_seq=arguments.max_seq,
             prefix=getattr(arguments, "draft_prefix", None),
+            gpus=getattr(arguments, "gpus", "auto"),
+            multi_gpu_strategy="single",
             native_build=arguments.native_build,
             require_binary=True,
         )
@@ -548,6 +579,8 @@ def _build_session_from_args(arguments: argparse.Namespace) -> NativeEngineSessi
             draft_tok,
             draft_k=getattr(arguments, "draft_k", 8),
         )
+    if plan.multi_gpu_strategy == "replica" and len(plan.replica_gpu_ids) >= 2:
+        return MultiGpuReplicaSession(plan, tok, replica_gpu_ids=plan.replica_gpu_ids)
     return NativeEngineSession(plan, tok)
 
 
@@ -683,7 +716,7 @@ def _chat_model(arguments: argparse.Namespace) -> int:
 
 def _serve_model(arguments: argparse.Namespace) -> int:
     try:
-        session = _build_session_from_args(arguments)
+        session = _build_session_from_args(arguments, for_serving=True)
     except (FileNotFoundError, PreflightError, ValueError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 2
@@ -704,10 +737,12 @@ def _serve_model(arguments: argparse.Namespace) -> int:
         actual_host, actual_port = httpd.server_address[:2]
         base_url = f"http://{actual_host}:{actual_port}"
         auth_note = "enabled (Bearer / X-API-Key)" if api_key else "disabled (local open)"
+        gpu_note = f"{tel.get('multi_gpu_strategy', 'single')} | GPUs {tel.get('gpu_ids', [])}"
         print(
             f"HARP-Q OpenAI/vLLM + Ollama-compatible server listening on {base_url}\n"
             f"  Model:       {httpd.model_id} (Ollama tag: {httpd.ollama_model_name()}) | "
             f"{tel['format']}, mode={tel['engine_mode']}\n"
+            f"  GPUs:        {gpu_note}\n"
             f"  Memory:      VRAM {tel['gpu_vram_used_gb']:.2f} GB | Host RAM {tel['host_peak_rss_gb']:.3f} GB "
             f"(combined {tel['combined_vram_plus_ram_gb']:.2f} GB)\n"
             f"  Auth:        {auth_note}\n"
@@ -785,6 +820,10 @@ def build_parser() -> argparse.ArgumentParser:
     minspect.add_argument("--kv-quant", choices=("q8_0", "k8v4", "q4_0", "k4v2", "rht2", "seal2"), default=None, help="Qwen4 QSA KV cache quantization (default: q8_0; rht2 fits 1M context)")
     minspect.add_argument("--kv-grow", action="store_true", help="enable CUDA VMM elastic KV slab allocation (Qwen4)")
     minspect.add_argument("--dflash2-dir", type=Path, default=None, help="optional DFlash2 parallel block-diffusion drafter directory (Qwen4)")
+    minspect.add_argument("--gpus", default="auto", help="GPU selection: auto (detect all free GPUs), all, or comma-separated IDs (e.g. 0,1,2,3)")
+    minspect.add_argument("--multi-gpu-strategy", choices=("auto", "single", "pipeline", "replica"), default="auto", help="multi-GPU execution strategy")
+    minspect.add_argument("--max-gpus", type=int, default=None, help="optional cap on auto-selected GPU count")
+    minspect.add_argument("--for-serving", action="store_true", help="preview serving plan (enables auto multi-GPU replica pool when model fits on 1 GPU)")
     minspect.add_argument("--native-build", type=Path, help="directory containing compiled HARP-Q CUDA binaries")
     minspect.add_argument("--json", action="store_true", help="emit JSON output")
     minspect.set_defaults(handler=_model_inspect)
@@ -827,6 +866,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dflash2-dir", type=Path, default=None, help="optional DFlash2 parallel block-diffusion drafter directory (Qwen4)")
         p.add_argument("--ngram-lookup", action="store_true", help="enable zero-cost prompt/gen n-gram lookup drafting (Qwen4)")
         p.add_argument("--trunk-prefix", type=int, choices=(1, 2, 3), default=None, help="Qwen4 attention/lm_head prefix override (2 or 3)")
+        p.add_argument("--gpus", default="auto", help="GPU selection: auto (detect all free GPUs), all, or comma-separated IDs (e.g. 0,1,2,3)")
+        p.add_argument("--multi-gpu-strategy", choices=("auto", "single", "pipeline", "replica"), default="auto", help="multi-GPU strategy: auto | single | pipeline | replica")
+        p.add_argument("--max-gpus", type=int, default=None, help="optional cap on auto-selected GPU count")
 
     run_cmd = subparsers.add_parser("run", help="run a single prompt against a HARP-Q model pack")
     _add_runtime_args(run_cmd)

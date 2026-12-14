@@ -990,6 +990,15 @@ struct ExpertManager {
   uint64_t tick = 1;
   size_t vram_bytes_allocated = 0;
 
+  // Optional L2 Peer-GPU VRAM Expert Cache (--peer-gpus 1,2,...)
+  struct PeerLoc { int dev = -1; uint8_t* ptr = nullptr; };
+  struct PeerAlloc { int dev = -1; uint8_t* ptr = nullptr; size_t bytes = 0; };
+  std::vector<PeerAlloc> peer_allocs;
+  std::vector<PeerLoc> peer_s0;
+  std::vector<PeerLoc> peer_s1;
+  uint64_t peer_l2_hits = 0;
+  size_t peer_vram_bytes = 0;
+
   // Pinned O_DIRECT worker buffers (8 workers x max(s0_pkt, s1_pkt))
   uint8_t* h_stage_bufs[kWorkers]{};
   size_t stage_buf_sz = 0;
@@ -998,7 +1007,8 @@ struct ExpertManager {
   RuntimeStats stats;
 
   void Init(const std::string& pack_dir, const TrunkHeader& th, const std::string& run_mode,
-            size_t vram_expert_mb, size_t vram_s1_mb) {
+            size_t vram_expert_mb, size_t vram_s1_mb,
+            const std::vector<int>& peer_gpus = {}, size_t peer_vram_mb = 21504) {
     mode = run_mode;
     n_layers = static_cast<int>(th.n_layers);
     n_experts = static_cast<int>(th.n_experts);
@@ -1138,6 +1148,77 @@ struct ExpertManager {
     }
 
     CUDA_CHECK(cudaMemcpy(d_table, h_table.data(), total_experts * sizeof(DevExpertDesc), cudaMemcpyHostToDevice));
+
+    // Optional L2 Peer-GPU VRAM Expert Preload (zero Host-RAM mirror, 32-expert O_DIRECT+CRC32C streaming)
+    if (!peer_gpus.empty() && (IsPaged() || IsProg()) && peer_vram_mb >= 256) {
+      bool want_s0 = IsPaged();
+      bool want_s1 = (mode == "paged_p2" || mode == "paged_prog_p1_p2" || IsProg());
+      if (want_s0) peer_s0.assign(total_experts, PeerLoc{-1, nullptr});
+      if (want_s1) peer_s1.assign(total_experts, PeerLoc{-1, nullptr});
+
+      const size_t cap_per_peer = peer_vram_mb * 1024ULL * 1024ULL;
+      std::vector<size_t> peer_rem(peer_gpus.size(), cap_per_peer);
+      size_t cur_p = 0;
+
+      auto preload_stage_to_peers = [&](harpq::platform::DirectFile fd, size_t pkt_sz, size_t pay_sz,
+                                        std::vector<PeerLoc>& locs, int stage_idx) {
+        constexpr int kChunk = 32;
+        uint8_t* h_io = static_cast<uint8_t*>(harpq::platform::AlignedAlloc(kAlign, static_cast<size_t>(kChunk) * pkt_sz));
+        uint8_t* h_pay = nullptr;
+        CUDA_CHECK(cudaHostAlloc(&h_pay, static_cast<size_t>(kChunk) * pay_sz, cudaHostAllocPortable));
+
+        int g = 0;
+        while (g < total_experts && cur_p < peer_gpus.size()) {
+          int can_fit = static_cast<int>(peer_rem[cur_p] / pay_sz);
+          if (can_fit <= 0) {
+            cur_p++;
+            continue;
+          }
+          int take = std::min(total_experts - g, can_fit);
+          size_t alloc_b = static_cast<size_t>(take) * pay_sz;
+          int pdev = peer_gpus[cur_p];
+          CUDA_CHECK(cudaSetDevice(pdev));
+          uint8_t* d_slab = nullptr;
+          CUDA_CHECK(cudaMalloc(&d_slab, alloc_b));
+          peer_allocs.push_back(PeerAlloc{pdev, d_slab, alloc_b});
+          peer_vram_bytes += alloc_b;
+          peer_rem[cur_p] -= alloc_b;
+
+          for (int off = 0; off < take; off += kChunk) {
+            int ng = std::min(kChunk, take - off);
+            size_t nb = static_cast<size_t>(ng) * pkt_sz;
+            harpq::platform::PreadExactOrExit(fd, h_io, nb, static_cast<uint64_t>(g + off) * pkt_sz);
+            stats.odirect_reads.fetch_add(1, std::memory_order_relaxed);
+            stats.odirect_bytes.fetch_add(nb, std::memory_order_relaxed);
+            for (int i = 0; i < ng; ++i) {
+              const uint8_t* pkt = h_io + static_cast<size_t>(i) * pkt_sz;
+              ExpertPktHeader ph;
+              std::memcpy(&ph, pkt, sizeof(ph));
+              const uint8_t* pay = pkt + 64;
+              uint32_t crc = ComputeCrc32c(pay, ph.payload_bytes);
+              if (crc != ph.crc32c || ph.payload_bytes != pay_sz) {
+                std::fprintf(stderr, "CRC32C mismatch on peer preload expert gid=%d stage=%d\n",
+                             g + off + i, stage_idx);
+                std::exit(1);
+              }
+              stats.crc32c_verified.fetch_add(1, std::memory_order_relaxed);
+              std::memcpy(h_pay + static_cast<size_t>(i) * pay_sz, pay, pay_sz);
+              locs[g + off + i] = PeerLoc{pdev, d_slab + static_cast<size_t>(off + i) * pay_sz};
+            }
+            CUDA_CHECK(cudaMemcpy(d_slab + static_cast<size_t>(off) * pay_sz, h_pay,
+                                  static_cast<size_t>(ng) * pay_sz, cudaMemcpyHostToDevice));
+          }
+          g += take;
+          if (peer_rem[cur_p] < pay_sz) cur_p++;
+        }
+        CUDA_CHECK(cudaSetDevice(0));
+        cudaFreeHost(h_pay);
+        harpq::platform::AlignedFree(h_io);
+      };
+
+      if (want_s0) preload_stage_to_peers(fd_s0, s0_pkt, s0_pay, peer_s0, 0);
+      if (want_s1) preload_stage_to_peers(fd_s1, s1_pkt, s1_pay, peer_s1, 1);
+    }
   }
 
   bool IsPaged() const {
@@ -1251,13 +1332,24 @@ struct ExpertManager {
         }
       }
 
-      // Parallel O_DIRECT s0 read
+      // Fetch s0 misses: prefer L2 Peer-GPU VRAM (0 SSD reads!), fall back to parallel O_DIRECT SSD
       std::vector<std::thread> ths;
       std::vector<bool> ok0(nm, false);
+      std::vector<bool> from_peer0(nm, false);
       for (size_t i = 0; i < nm; ++i) {
-        ths.emplace_back([&, i]() {
-          ok0[i] = ReadVerifyPacket(fd_s0, miss_s0[m0 + i], 0, s0_pkt, s0_pay, h_stage_bufs[i]);
-        });
+        int g = miss_s0[m0 + i];
+        bool use_peer = (!peer_s0.empty() && peer_s0[g].ptr != nullptr && !(g == tamper_gid && tamper_stage == 0));
+        if (use_peer) {
+          from_peer0[i] = true;
+          ok0[i] = true;
+          uint8_t* dst0 = d_pool_s0 + static_cast<size_t>(slots_s0[i]) * s0_pay;
+          CUDA_CHECK(cudaMemcpyPeerAsync(dst0, 0, peer_s0[g].ptr, peer_s0[g].dev, s0_pay, stream));
+          peer_l2_hits++;
+        } else {
+          ths.emplace_back([&, i]() {
+            ok0[i] = ReadVerifyPacket(fd_s0, miss_s0[m0 + i], 0, s0_pkt, s0_pay, h_stage_bufs[i]);
+          });
+        }
       }
       for (auto& t : ths) t.join();
       for (size_t i = 0; i < nm; ++i) {
@@ -1267,27 +1359,42 @@ struct ExpertManager {
         }
         int g = miss_s0[m0 + i];
         uint8_t* dst0 = d_pool_s0 + static_cast<size_t>(slots_s0[i]) * s0_pay;
-        CUDA_CHECK(cudaMemcpyAsync(dst0, h_stage_bufs[i] + 64, s0_pay, cudaMemcpyHostToDevice, stream));
+        if (!from_peer0[i]) {
+          CUDA_CHECK(cudaMemcpyAsync(dst0, h_stage_bufs[i] + 64, s0_pay, cudaMemcpyHostToDevice, stream));
+        }
         h_table[g].s0_pay = dst0;
         h_table[g].prefix = 1;
       }
       CUDA_CHECK(cudaStreamSynchronize(stream));
 
-      // If paged_p2, also read s1 (fail-closed fallback to p1 if s1 CRC fails!)
+      // If paged_p2, also fetch s1 (prefer L2 Peer-GPU VRAM; fail-closed fallback to p1 if SSD s1 CRC fails!)
       if (mode == "paged_p2") {
         ths.clear();
         std::vector<bool> ok1(nm, false);
+        std::vector<bool> from_peer1(nm, false);
         for (size_t i = 0; i < nm; ++i) {
-          ths.emplace_back([&, i]() {
-            ok1[i] = ReadVerifyPacket(fd_s1, miss_s0[m0 + i], 1, s1_pkt, s1_pay, h_stage_bufs[i]);
-          });
+          int g = miss_s0[m0 + i];
+          bool use_peer = (!peer_s1.empty() && peer_s1[g].ptr != nullptr && !(g == tamper_gid && tamper_stage == 1));
+          if (use_peer) {
+            from_peer1[i] = true;
+            ok1[i] = true;
+            uint8_t* dst1 = d_pool_s1 + static_cast<size_t>(slots_s1[i]) * s1_pay;
+            CUDA_CHECK(cudaMemcpyPeerAsync(dst1, 0, peer_s1[g].ptr, peer_s1[g].dev, s1_pay, stream));
+            peer_l2_hits++;
+          } else {
+            ths.emplace_back([&, i]() {
+              ok1[i] = ReadVerifyPacket(fd_s1, miss_s0[m0 + i], 1, s1_pkt, s1_pay, h_stage_bufs[i]);
+            });
+          }
         }
         for (auto& t : ths) t.join();
         for (size_t i = 0; i < nm; ++i) {
           int g = miss_s0[m0 + i];
           if (ok1[i]) {
             uint8_t* dst1 = d_pool_s1 + static_cast<size_t>(slots_s1[i]) * s1_pay;
-            CUDA_CHECK(cudaMemcpyAsync(dst1, h_stage_bufs[i] + 64, s1_pay, cudaMemcpyHostToDevice, stream));
+            if (!from_peer1[i]) {
+              CUDA_CHECK(cudaMemcpyAsync(dst1, h_stage_bufs[i] + 64, s1_pay, cudaMemcpyHostToDevice, stream));
+            }
             h_table[g].s1_pay = dst1;
             h_table[g].prefix = 2;
           } else {
@@ -1332,17 +1439,30 @@ struct ExpertManager {
       }
       std::vector<std::thread> ths;
       std::vector<bool> ok1(nm, false);
+      std::vector<bool> from_peer1(nm, false);
       for (size_t i = 0; i < nm; ++i) {
-        ths.emplace_back([&, i]() {
-          ok1[i] = ReadVerifyPacket(fd_s1, gids[m0 + i], 1, s1_pkt, s1_pay, h_stage_bufs[i]);
-        });
+        int g = gids[m0 + i];
+        bool use_peer = (!peer_s1.empty() && peer_s1[g].ptr != nullptr && !(g == tamper_gid && tamper_stage == 1));
+        if (use_peer) {
+          from_peer1[i] = true;
+          ok1[i] = true;
+          uint8_t* dst1 = d_pool_s1 + static_cast<size_t>(slots[i]) * s1_pay;
+          CUDA_CHECK(cudaMemcpyPeerAsync(dst1, 0, peer_s1[g].ptr, peer_s1[g].dev, s1_pay, stream));
+          peer_l2_hits++;
+        } else {
+          ths.emplace_back([&, i]() {
+            ok1[i] = ReadVerifyPacket(fd_s1, gids[m0 + i], 1, s1_pkt, s1_pay, h_stage_bufs[i]);
+          });
+        }
       }
       for (auto& t : ths) t.join();
       for (size_t i = 0; i < nm; ++i) {
         int g = gids[m0 + i];
         if (ok1[i] && h_table[g].s0_pay != nullptr) {
           uint8_t* dst1 = d_pool_s1 + static_cast<size_t>(slots[i]) * s1_pay;
-          CUDA_CHECK(cudaMemcpyAsync(dst1, h_stage_bufs[i] + 64, s1_pay, cudaMemcpyHostToDevice, stream));
+          if (!from_peer1[i]) {
+            CUDA_CHECK(cudaMemcpyAsync(dst1, h_stage_bufs[i] + 64, s1_pay, cudaMemcpyHostToDevice, stream));
+          }
           h_table[g].s1_pay = dst1;
           h_table[g].prefix = 2;
           stats.bg_promotions++;
@@ -1396,6 +1516,16 @@ struct ExpertManager {
     if (harpq::platform::IsValidDirectFile(fd_s0)) harpq::platform::CloseDirectFile(fd_s0);
     if (harpq::platform::IsValidDirectFile(fd_s1)) harpq::platform::CloseDirectFile(fd_s1);
     if (harpq::platform::IsValidDirectFile(fd_s2)) harpq::platform::CloseDirectFile(fd_s2);
+    for (const auto& pa : peer_allocs) {
+      if (pa.ptr) {
+        cudaSetDevice(pa.dev);
+        cudaFree(pa.ptr);
+      }
+    }
+    if (!peer_allocs.empty()) {
+      cudaSetDevice(0);
+      peer_allocs.clear();
+    }
     if (d_table) cudaFree(d_table);
     if (d_res_s0) cudaFree(d_res_s0);
     if (d_res_s1) cudaFree(d_res_s1);
@@ -2035,6 +2165,8 @@ int main(int argc, char** argv) {
   int dump_topk = 0;
   size_t vram_expert_mb = 6144;
   size_t vram_s1_mb = 5120;
+  std::string peer_gpus_csv;
+  size_t peer_vram_mb = 21504;
   size_t ple_cache_mb = 32;
   std::string kv_quant = "q8_0";  // q8_0 | k8v4 | q4_0 | k4v2 | rht2 (alias seal2)
   bool kv_grow = false;
@@ -2075,6 +2207,8 @@ int main(int argc, char** argv) {
     else if (a == "--mtp-lm-prefix") mtp_lm_prefix = std::stoi(next());
     else if (a == "--vram-expert-mb") vram_expert_mb = std::stoull(next());
     else if (a == "--vram-s1-mb") vram_s1_mb = std::stoull(next());
+    else if (a == "--peer-gpus") peer_gpus_csv = next();
+    else if (a == "--peer-vram-mb") peer_vram_mb = std::stoull(next());
     else if (a == "--mtp") mtp_steps = std::stoi(next());
     else if (a == "--mtp-tau") mtp_tau = std::stof(next());
     else if (a == "--no-mtp-adaptive") mtp_adaptive = false;
@@ -2341,7 +2475,22 @@ int main(int argc, char** argv) {
 
   // 5. Initialize Vertical x Horizontal ExpertManager
   ExpertManager mgr;
-  mgr.Init(pack_dir, th, mode, vram_expert_mb, vram_s1_mb);
+  std::vector<int> peer_gpus;
+  if (!peer_gpus_csv.empty()) {
+    int avail_devs = 0;
+    CUDA_CHECK(cudaGetDeviceCount(&avail_devs));
+    std::stringstream pss(peer_gpus_csv);
+    std::string tok;
+    while (std::getline(pss, tok, ',')) {
+      if (tok.empty()) continue;
+      int dev = std::stoi(tok);
+      if (dev > 0 && dev < avail_devs &&
+          std::find(peer_gpus.begin(), peer_gpus.end(), dev) == peer_gpus.end()) {
+        peer_gpus.push_back(dev);
+      }
+    }
+  }
+  mgr.Init(pack_dir, th, mode, vram_expert_mb, vram_s1_mb, peer_gpus, peer_vram_mb);
 
   // 6. Allocate Compressed QSA KV caches + Indexer caches (VMM elastic slabs when --kv-grow!)
   VmmSlabArray k_vmm, v_vmm, idx_q8_vmm, idx_sc_vmm;
@@ -4542,6 +4691,9 @@ int main(int argc, char** argv) {
     jf << "  \"trunk_vram_gb\": " << (static_cast<double>(trunk_vram_bytes) / 1e9) << ",\n";
     jf << "  \"mtp_vram_gb\": " << (static_cast<double>(mtp_vram_bytes) / 1e9) << ",\n";
     jf << "  \"expert_vram_gb\": " << (static_cast<double>(mgr.vram_bytes_allocated) / 1e9) << ",\n";
+    jf << "  \"peer_gpu_count\": " << peer_gpus.size() << ",\n";
+    jf << "  \"peer_vram_gb\": " << (static_cast<double>(mgr.peer_vram_bytes) / 1e9) << ",\n";
+    jf << "  \"peer_l2_hits\": " << mgr.peer_l2_hits << ",\n";
     jf << "  \"host_peak_rss_gb\": " << peak_rss_gb << ",\n";
     jf << "  \"host_boot_rss_gb\": " << boot_rss_gb << ",\n";
     jf << "  \"host_cur_rss_gb\": " << cur_rss_gb << ",\n";

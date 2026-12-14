@@ -38,7 +38,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .engine_session import GenerationResult, NativeEngineSession, SpeculativeEngineSession
+from .engine_session import GenerationResult, MultiGpuReplicaSession, NativeEngineSession, SpeculativeEngineSession
 
 _SERVER_VERSION = "0.1.0"
 
@@ -145,7 +145,7 @@ class HarpqHttpServer(ThreadingHTTPServer):
     def __init__(
         self,
         server_address: tuple[str, int],
-        session: NativeEngineSession | SpeculativeEngineSession,
+        session: NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession,
         *,
         served_model_name: str | None = None,
         api_key: str | None = None,
@@ -192,6 +192,9 @@ class HarpqHttpServer(ThreadingHTTPServer):
                 "engine_mode": tel["engine_mode"],
                 "vram_budget_gb": tel["vram_budget_gb"],
                 "max_seq": tel["max_seq"],
+                "gpu_ids": tel.get("gpu_ids", []),
+                "gpu_count": tel.get("gpu_count", 1),
+                "multi_gpu_strategy": tel.get("multi_gpu_strategy", "single"),
                 "gpu_vram_used_gb": tel["gpu_vram_used_gb"],
                 "host_peak_rss_gb": tel["host_peak_rss_gb"],
             },
@@ -298,6 +301,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     "model": self.server.model_id,
                     "format": tel["format"],
                     "engine_mode": tel["engine_mode"],
+                    "gpu_ids": tel.get("gpu_ids", []),
+                    "gpu_count": tel.get("gpu_count", 1),
+                    "multi_gpu_strategy": tel.get("multi_gpu_strategy", "single"),
                     "gpu_vram_used_gb": tel["gpu_vram_used_gb"],
                     "host_peak_rss_gb": tel["host_peak_rss_gb"],
                 },
@@ -424,6 +430,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             "# HELP harpq_last_decode_tokens_per_second Decode speed of last request (tok/s).",
             "# TYPE harpq_last_decode_tokens_per_second gauge",
             f'harpq_last_decode_tokens_per_second{{model="{model_lbl}"}} {float(last.get("steady_tok_s", 0.0)):.4f}',
+            "# HELP harpq_gpu_count Active GPUs allocated by HARP-Q engine.",
+            "# TYPE harpq_gpu_count gauge",
+            f'harpq_gpu_count{{model="{model_lbl}",strategy="{tel.get("multi_gpu_strategy", "single")}"}} {int(tel.get("gpu_count", 1))}',
             "# HELP harpq_last_ttft_seconds Time to first token of last request (seconds).",
             "# TYPE harpq_last_ttft_seconds gauge",
             f'harpq_last_ttft_seconds{{model="{model_lbl}"}} {float(last.get("ttft_ms", 0.0)) / 1000.0:.6f}',
@@ -1002,7 +1011,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 def create_server(
     host: str,
     port: int,
-    session: NativeEngineSession | SpeculativeEngineSession,
+    session: NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession,
     *,
     served_model_name: str | None = None,
     api_key: str | None = None,

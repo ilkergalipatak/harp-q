@@ -8,11 +8,14 @@ in real time across CLI chat turns and OpenAI-compatible HTTP/SSE requests.
 from __future__ import annotations
 
 import json
+import os
+import queue
 import subprocess
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from typing import Any, Iterator, Sequence
 
 from .gguf_tokenizer import GgufTokenizer
@@ -101,6 +104,8 @@ class NativeEngineSession:
             if self.is_running:
                 return dict(self._ready_event)
             cmd = [str(self.plan.binary_path), *self.plan.engine_args, "--serve-stdio"]
+            env_overrides = getattr(self.plan, "env_overrides", None)
+            proc_env = {**os.environ, **env_overrides} if env_overrides else None
             self._proc = subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE,
@@ -110,6 +115,7 @@ class NativeEngineSession:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
+                env=proc_env,
             )
             assert self._proc.stdout is not None
             assert self._proc.stderr is not None
@@ -420,6 +426,9 @@ class NativeEngineSession:
             "binary_name": self.plan.binary_name,
             "vram_budget_gb": round(self.plan.vram_budget_gb, 2),
             "max_seq": self.plan.max_seq,
+            "gpu_ids": list(getattr(self.plan, "gpu_ids", ())),
+            "gpu_count": int(getattr(self.plan, "gpu_count", 1)),
+            "multi_gpu_strategy": str(getattr(self.plan, "multi_gpu_strategy", "single")),
             "cold_boot_ms": round(float(ready.get("cold_boot_ms", 0.0)), 2),
             "gpu_vram_used_gb": round(vram, 4),
             "host_peak_rss_gb": round(rss, 4),
@@ -742,10 +751,189 @@ class SpeculativeEngineSession:
             "binary_name": self.plan.binary_name,
             "vram_budget_gb": round(self.plan.vram_budget_gb + self.draft_plan.vram_budget_gb, 2),
             "max_seq": min(self.plan.max_seq, self.draft_plan.max_seq),
+            "gpu_ids": list(getattr(self.plan, "gpu_ids", ())),
+            "gpu_count": int(getattr(self.plan, "gpu_count", 1)),
+            "multi_gpu_strategy": str(getattr(self.plan, "multi_gpu_strategy", "single")),
             "cold_boot_ms": round(t_tel["cold_boot_ms"] + d_tel["cold_boot_ms"], 2),
             "gpu_vram_used_gb": round(vram, 4),
             "host_peak_rss_gb": round(rss, 4),
             "combined_vram_plus_ram_gb": round(vram + rss, 4),
+            "uptime_s": round(time.time() - self._started_at, 2) if self._started_at else 0.0,
+            "total_requests": self._total_requests,
+            "total_prompt_tokens": self._total_prompt_tokens,
+            "total_completion_tokens": self._total_completion_tokens,
+            "last_request": self._last_metrics,
+        }
+
+
+class MultiGpuReplicaSession:
+    """Thread-safe parallel multi-GPU worker pool wrapping one warm ``NativeEngineSession`` per GPU.
+
+    Implements the exact same interface as ``NativeEngineSession`` so ``harpq serve``
+    automatically scales concurrent OpenAI/vLLM and Ollama requests across every detected GPU
+    with zero cross-GPU communication overhead.
+    """
+
+    def __init__(
+        self,
+        plan: ExecutionPlan,
+        tokenizer: GgufTokenizer,
+        *,
+        replica_gpu_ids: Sequence[int] | None = None,
+        boot_timeout_s: float = 180.0,
+    ) -> None:
+        raw_ids = tuple(int(g) for g in (replica_gpu_ids if replica_gpu_ids is not None else (plan.replica_gpu_ids or plan.gpu_ids)))
+        if len(raw_ids) < 2:
+            raise PreflightError(f"MultiGpuReplicaSession requires at least 2 GPUs, got {raw_ids}")
+        self.plan = plan
+        self.tokenizer = tokenizer
+        self.replica_gpu_ids = raw_ids
+        self.boot_timeout_s = boot_timeout_s
+
+        self._workers: list[tuple[int, NativeEngineSession]] = []
+        for idx, gpu_id in enumerate(raw_ids):
+            vram_i = plan.per_gpu_vram_gb[idx] if idx < len(plan.per_gpu_vram_gb) else plan.vram_budget_gb
+            child_env = dict(plan.env_overrides)
+            child_env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+            child_plan = replace(
+                plan,
+                vram_budget_gb=vram_i,
+                gpu_ids=(gpu_id,),
+                multi_gpu_strategy="single",
+                replica_gpu_ids=(),
+                per_gpu_vram_gb=(vram_i,),
+                env_overrides=child_env,
+            )
+            self._workers.append((gpu_id, NativeEngineSession(child_plan, tokenizer, boot_timeout_s=boot_timeout_s)))
+
+        self._pool: queue.Queue[tuple[int, NativeEngineSession]] = queue.Queue()
+        self._state_lock = threading.Lock()
+        self._started = False
+        self._started_at: float | None = None
+        self._total_requests = 0
+        self._total_prompt_tokens = 0
+        self._total_completion_tokens = 0
+        self._last_metrics: dict[str, Any] | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self._started and all(w.is_running for _, w in self._workers)
+
+    def start(self) -> dict[str, Any]:
+        with self._state_lock:
+            if self.is_running:
+                return self.telemetry()
+
+            def _boot(item: tuple[int, NativeEngineSession]) -> tuple[int, dict[str, Any]]:
+                gid, sess = item
+                return gid, sess.start()
+
+            boot_results: dict[int, dict[str, Any]] = {}
+            try:
+                with ThreadPoolExecutor(max_workers=len(self._workers)) as ex:
+                    futs = [ex.submit(_boot, item) for item in self._workers]
+                    for fut in futs:
+                        gid, ev = fut.result()
+                        boot_results[gid] = ev
+            except Exception:
+                for _, sess in self._workers:
+                    try:
+                        sess.close()
+                    except Exception:
+                        pass
+                raise
+
+            while not self._pool.empty():
+                try:
+                    self._pool.get_nowait()
+                except queue.Empty:
+                    break
+            for item in self._workers:
+                self._pool.put(item)
+            self._started = True
+            self._started_at = time.time()
+            return {"event": "ready", "replicas": len(self._workers), "gpu_ids": list(self.replica_gpu_ids), "per_gpu": boot_results}
+
+    def close(self) -> None:
+        with self._state_lock:
+            self._started = False
+            with ThreadPoolExecutor(max_workers=len(self._workers)) as ex:
+                list(ex.map(lambda item: item[1].close(), self._workers))
+
+    def __enter__(self) -> "MultiGpuReplicaSession":
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def generate_stream(self, **kwargs: Any) -> Iterator[tuple[str, GenerationResult | None]]:
+        if not self._started:
+            self.start()
+        gpu_id, worker = self._pool.get()
+        gen = worker.generate_stream(**kwargs)
+        try:
+            for delta, res in gen:
+                if res is not None:
+                    with self._state_lock:
+                        self._total_requests += 1
+                        self._total_prompt_tokens += res.prompt_tokens
+                        self._total_completion_tokens += res.completion_tokens
+                        m = res.to_dict()
+                        m["gpu_id"] = gpu_id
+                        self._last_metrics = m
+                yield delta, res
+        finally:
+            try:
+                gen.close()
+            finally:
+                self._pool.put((gpu_id, worker))
+
+    def generate(self, **kwargs: Any) -> GenerationResult:
+        final: GenerationResult | None = None
+        for _delta, res in self.generate_stream(**kwargs):
+            if res is not None:
+                final = res
+        assert final is not None
+        return final
+
+    def telemetry(self) -> dict[str, Any]:
+        per_gpu = []
+        tot_vram = 0.0
+        tot_rss = 0.0
+        max_boot_ms = 0.0
+        for gid, w in self._workers:
+            wt = w.telemetry()
+            tot_vram += float(wt["gpu_vram_used_gb"])
+            tot_rss += float(wt["host_peak_rss_gb"])
+            max_boot_ms = max(max_boot_ms, float(wt["cold_boot_ms"]))
+            per_gpu.append(
+                {
+                    "gpu_id": gid,
+                    "ready": wt["ready"],
+                    "gpu_vram_used_gb": wt["gpu_vram_used_gb"],
+                    "host_peak_rss_gb": wt["host_peak_rss_gb"],
+                    "total_requests": wt["total_requests"],
+                }
+            )
+        return {
+            "ready": self.is_running,
+            "model_name": self.plan.pack_info.model_name,
+            "format": self.plan.pack_info.format,
+            "engine_mode": f"{self.plan.engine_mode} (x{len(self._workers)} GPUs)",
+            "binary_name": self.plan.binary_name,
+            "vram_budget_gb": round(sum(self.plan.per_gpu_vram_gb) if self.plan.per_gpu_vram_gb else self.plan.vram_budget_gb * len(self._workers), 2),
+            "max_seq": self.plan.max_seq,
+            "gpu_ids": list(self.replica_gpu_ids),
+            "gpu_count": len(self._workers),
+            "active_replicas": len(self._workers),
+            "idle_replicas": self._pool.qsize(),
+            "multi_gpu_strategy": "replica",
+            "per_gpu": per_gpu,
+            "cold_boot_ms": round(max_boot_ms, 2),
+            "gpu_vram_used_gb": round(tot_vram, 4),
+            "host_peak_rss_gb": round(tot_rss, 4),
+            "combined_vram_plus_ram_gb": round(tot_vram + tot_rss, 4),
             "uptime_s": round(time.time() - self._started_at, 2) if self._started_at else 0.0,
             "total_requests": self._total_requests,
             "total_prompt_tokens": self._total_prompt_tokens,

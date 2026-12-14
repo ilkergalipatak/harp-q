@@ -66,6 +66,29 @@ def parse_size_gb(spec: str | float | int | None) -> float | None:
 
 
 @dataclass(frozen=True)
+class GpuDevice:
+    index: int
+    name: str
+    total_vram_gb: float
+    free_vram_gb: float
+    utilization_pct: float = 0.0
+
+    @property
+    def used_vram_gb(self) -> float:
+        return max(0.0, self.total_vram_gb - self.free_vram_gb)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "index": self.index,
+            "name": self.name,
+            "total_vram_gb": round(self.total_vram_gb, 3),
+            "free_vram_gb": round(self.free_vram_gb, 3),
+            "used_vram_gb": round(self.used_vram_gb, 3),
+            "utilization_pct": round(self.utilization_pct, 1),
+        }
+
+
+@dataclass(frozen=True)
 class HostResources:
     platform_name: str
     machine: str
@@ -77,8 +100,37 @@ class HostResources:
     gpu_name: str | None = None
     gpu_total_vram_gb: float | None = None
     gpu_free_vram_gb: float | None = None
+    gpus: tuple[GpuDevice, ...] = ()
+
+    @property
+    def effective_gpus(self) -> tuple[GpuDevice, ...]:
+        if self.gpus:
+            return self.gpus
+        if self.gpu_name is not None or self.gpu_total_vram_gb is not None:
+            return (
+                GpuDevice(
+                    index=0,
+                    name=self.gpu_name or "CUDA GPU",
+                    total_vram_gb=float(self.gpu_total_vram_gb or 0.0),
+                    free_vram_gb=float(self.gpu_free_vram_gb or self.gpu_total_vram_gb or 0.0),
+                ),
+            )
+        return ()
+
+    @property
+    def gpu_count(self) -> int:
+        return len(self.effective_gpus)
+
+    @property
+    def total_vram_gb(self) -> float:
+        return sum(g.total_vram_gb for g in self.effective_gpus)
+
+    @property
+    def total_free_vram_gb(self) -> float:
+        return sum(g.free_vram_gb for g in self.effective_gpus)
 
     def to_dict(self) -> dict[str, Any]:
+        eff = self.effective_gpus
         return {
             "platform": self.platform_name,
             "machine": self.machine,
@@ -90,6 +142,10 @@ class HostResources:
             "gpu_name": self.gpu_name,
             "gpu_total_vram_gb": round(self.gpu_total_vram_gb, 3) if self.gpu_total_vram_gb is not None else None,
             "gpu_free_vram_gb": round(self.gpu_free_vram_gb, 3) if self.gpu_free_vram_gb is not None else None,
+            "gpu_count": len(eff),
+            "total_vram_gb": round(sum(g.total_vram_gb for g in eff), 3),
+            "total_free_vram_gb": round(sum(g.free_vram_gb for g in eff), 3),
+            "gpus": [g.to_dict() for g in eff],
         }
 
 
@@ -137,35 +193,111 @@ def _query_host_ram_gb() -> tuple[float, float]:
         return 0.0, 0.0
 
 
-def _query_nvidia_vram() -> tuple[str | None, float | None, float | None]:
+def _query_nvidia_gpus() -> tuple[GpuDevice, ...]:
+    """Auto-detect all visible NVIDIA GPUs via nvidia-smi, honoring CUDA_VISIBLE_DEVICES if set."""
     if shutil.which("nvidia-smi") is None:
-        return None, None, None
+        return ()
     try:
         out = subprocess.check_output(
             [
                 "nvidia-smi",
-                "--query-gpu=name,memory.total,memory.free",
+                "--query-gpu=index,name,memory.total,memory.free,utilization.gpu",
                 "--format=csv,noheader,nounits",
             ],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=5,
         )
-        lines = [ln.strip() for ln in out.strip().splitlines() if ln.strip()]
-        if not lines:
-            return None, None, None
-        dev_idx = 0
+        all_gpus: dict[int, GpuDevice] = {}
+        ordered_all: list[GpuDevice] = []
+        for ln in out.strip().splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            parts = [p.strip() for p in ln.split(",")]
+            if len(parts) < 4:
+                continue
+            try:
+                idx = int(parts[0])
+                name = parts[1]
+                tot_gb = float(parts[2]) / 1024.0
+                free_gb = float(parts[3]) / 1024.0
+                util = float(parts[4]) if len(parts) >= 5 and parts[4].replace(".", "", 1).isdigit() else 0.0
+            except ValueError:
+                continue
+            dev = GpuDevice(index=idx, name=name, total_vram_gb=tot_gb, free_vram_gb=free_gb, utilization_pct=util)
+            all_gpus[idx] = dev
+            ordered_all.append(dev)
+        if not ordered_all:
+            return ()
+
         vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-        if vis and vis.split(",")[0].isdigit():
-            cand = int(vis.split(",")[0])
-            if 0 <= cand < len(lines):
-                dev_idx = cand
-        parts = [p.strip() for p in lines[dev_idx].split(",")]
-        if len(parts) >= 3:
-            return parts[0], float(parts[1]) / 1024.0, float(parts[2]) / 1024.0
+        if vis:
+            if vis in ("-1", "none", "NoDevFiles"):
+                return ()
+            tokens = [t.strip() for t in vis.split(",") if t.strip()]
+            if tokens and all(t.isdigit() for t in tokens):
+                selected: list[GpuDevice] = []
+                for t in tokens:
+                    g = all_gpus.get(int(t))
+                    if g is not None and g not in selected:
+                        selected.append(g)
+                if selected:
+                    return tuple(selected)
+        return tuple(ordered_all)
     except (OSError, subprocess.SubprocessError, ValueError):
+        return ()
+
+
+def _query_nvidia_vram() -> tuple[str | None, float | None, float | None]:
+    gpus = _query_nvidia_gpus()
+    if not gpus:
         return None, None, None
-    return None, None, None
+    first = gpus[0]
+    return first.name, first.total_vram_gb, first.free_vram_gb
+
+
+def parse_gpu_spec(
+    spec: str | Sequence[int] | None,
+    available: Sequence[GpuDevice],
+) -> tuple[list[GpuDevice], bool]:
+    """Resolve ``--gpus`` ('auto', 'all', '0', '0,2,3', or [0, 2]) against detected GPUs.
+
+    Returns ``(selected_gpus, is_explicit)``.
+    """
+    if spec is None:
+        return list(available), False
+    if isinstance(spec, str):
+        norm = spec.strip().lower()
+        if not norm or norm in ("auto", "all"):
+            return list(available), (norm == "all")
+        raw_tokens = [t.strip() for t in norm.split(",") if t.strip()]
+        if not raw_tokens or not all(t.isdigit() for t in raw_tokens):
+            raise PreflightError(f"Invalid --gpus specification {spec!r}; use 'auto', 'all', or comma-separated indices (e.g. '0,1,2').")
+        wanted = [int(t) for t in raw_tokens]
+    else:
+        wanted = [int(x) for x in spec]
+
+    # Deduplicate preserving requested order
+    dedup: list[int] = []
+    for idx in wanted:
+        if idx < 0:
+            raise PreflightError(f"GPU index must be >= 0, got {idx}")
+        if idx not in dedup:
+            dedup.append(idx)
+
+    if not available:
+        # Offline/CPU planning with explicit GPU indices: synthesize uniform placeholders
+        return [GpuDevice(index=idx, name=f"CUDA GPU {idx}", total_vram_gb=0.0, free_vram_gb=0.0) for idx in dedup], True
+
+    by_idx = {g.index: g for g in available}
+    chosen: list[GpuDevice] = []
+    for idx in dedup:
+        if idx not in by_idx:
+            avail_csv = ",".join(str(g.index) for g in available)
+            raise PreflightError(f"Requested GPU {idx} not found among visible GPUs ({avail_csv}).")
+        chosen.append(by_idx[idx])
+    return chosen, True
 
 
 def query_host_resources(disk_path: Path | str | None = None) -> HostResources:
@@ -178,18 +310,22 @@ def query_host_resources(disk_path: Path | str | None = None) -> HostResources:
         free_disk_gb = shutil.disk_usage(check_path).free / 1e9
     except OSError:
         free_disk_gb = 0.0
-    gpu_name, gpu_total, gpu_free = _query_nvidia_vram()
+    gpus = _query_nvidia_gpus()
+    gpu_name = gpus[0].name if gpus else None
+    gpu_total = gpus[0].total_vram_gb if gpus else None
+    gpu_free = gpus[0].free_vram_gb if gpus else None
     return HostResources(
         platform_name=platform.system(),
         machine=platform.machine(),
         total_ram_gb=total_ram,
         available_ram_gb=avail_ram,
         free_disk_gb=free_disk_gb,
-        cuda_available=bool(prof.cuda_available or gpu_name is not None),
+        cuda_available=bool(prof.cuda_available or len(gpus) > 0),
         io_uring_available=bool(prof.io_uring_available),
         gpu_name=gpu_name,
         gpu_total_vram_gb=gpu_total,
         gpu_free_vram_gb=gpu_free,
+        gpus=gpus,
     )
 
 
@@ -894,6 +1030,9 @@ def verify_model_pack(
     )
 
 
+_PIPELINE_SUPPORTED_FORMATS = frozenset({"HQGLM001", "HQDN0001", "HQQW4001"})
+
+
 @dataclass(frozen=True)
 class ExecutionPlan:
     pack_info: ModelPackInfo
@@ -908,6 +1047,15 @@ class ExecutionPlan:
     estimated_kv_gb: float
     estimated_ssd_gb_per_tok: float
     warnings: list[str]
+    gpu_ids: tuple[int, ...] = ()
+    multi_gpu_strategy: str = "single"
+    replica_gpu_ids: tuple[int, ...] = ()
+    per_gpu_vram_gb: tuple[float, ...] = ()
+    env_overrides: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def gpu_count(self) -> int:
+        return max(1, len(self.gpu_ids))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -924,8 +1072,36 @@ class ExecutionPlan:
             "estimated_host_rss_gb": round(self.estimated_host_rss_gb, 3),
             "estimated_kv_gb": round(self.estimated_kv_gb, 3),
             "estimated_ssd_gb_per_tok": round(self.estimated_ssd_gb_per_tok, 3),
+            "gpu_ids": list(self.gpu_ids),
+            "gpu_count": self.gpu_count,
+            "multi_gpu_strategy": self.multi_gpu_strategy,
+            "replica_gpu_ids": list(self.replica_gpu_ids),
+            "per_gpu_vram_gb": [round(x, 2) for x in self.per_gpu_vram_gb],
+            "env_overrides": dict(self.env_overrides),
             "warnings": list(self.warnings),
         }
+
+
+def _gpu_actual_free_gb(gpu: GpuDevice, fallback_gb: float) -> float:
+    if gpu.free_vram_gb > 0.0:
+        return max(0.0, gpu.free_vram_gb - 0.6)
+    return fallback_gb
+
+
+def _gpu_usable_vram_gb(
+    gpu: GpuDevice,
+    requested_per_gpu: float | None,
+    fallback_gb: float,
+    *,
+    cap_to_free: bool = False,
+) -> float:
+    actual_free = _gpu_actual_free_gb(gpu, fallback_gb)
+    if requested_per_gpu is not None:
+        return min(requested_per_gpu, actual_free) if (cap_to_free and gpu.free_vram_gb > 0.0) else requested_per_gpu
+    if gpu.free_vram_gb > 1.0:
+        # Leave 0.6 GB safety margin below reported free VRAM
+        return max(2.0, gpu.free_vram_gb - 0.6)
+    return fallback_gb
 
 
 def plan_execution(
@@ -949,13 +1125,25 @@ def plan_execution(
     dflash2_dir: Path | str | None = None,
     ngram_lookup: bool = False,
     trunk_prefix: int | None = None,
+    gpus: str | Sequence[int] | None = "auto",
+    multi_gpu_strategy: str = "auto",
+    max_gpus: int | None = None,
+    for_serving: bool = False,
     native_build: Path | str | None = None,
     host: HostResources | None = None,
     require_binary: bool = True,
 ) -> ExecutionPlan:
-    """Validate host + pack prerequisites and compute exact small-PC engine launch flags."""
+    """Validate host + pack prerequisites and compute exact small-PC / multi-GPU launch flags."""
     if max_seq < 64 or max_seq > 1048576:
         raise PreflightError(f"--max-seq must be between 64 and 1048576, got {max_seq}")
+
+    norm_strategy = (multi_gpu_strategy or "auto").strip().lower()
+    if norm_strategy not in ("auto", "single", "pipeline", "replica"):
+        raise PreflightError(
+            f"Unsupported --multi-gpu-strategy {multi_gpu_strategy!r}; choose from auto, single, pipeline, replica."
+        )
+    if max_gpus is not None and max_gpus < 1:
+        raise PreflightError(f"--max-gpus must be >= 1, got {max_gpus}")
 
     info = inspect_model_pack(pack_dir)
     if info.format != "HQQW4001" and max_seq > 131072:
@@ -976,24 +1164,170 @@ def plan_execution(
         kv_bpt = info.kv_bytes_per_token
     kv_gb = (kv_bpt * max_seq) / 1e9
     requested_vram = parse_size_gb(vram_budget)
-    if requested_vram is None:
-        if res.gpu_free_vram_gb is not None and res.gpu_free_vram_gb > 1.0:
-            # Leave 0.6 GB safety margin below reported free VRAM
-            target_vram_gb = max(2.0, res.gpu_free_vram_gb - 0.6)
-        else:
-            target_vram_gb = info.recommended_vram_gb
-    else:
-        target_vram_gb = requested_vram
-        if res.gpu_free_vram_gb is not None and target_vram_gb > res.gpu_free_vram_gb + 0.25:
-            warnings.append(
-                f"Requested --vram {target_vram_gb:.1f} GB exceeds currently free GPU VRAM "
-                f"({res.gpu_free_vram_gb:.1f} GB)."
-            )
 
-    if res.available_ram_gb > 0 and res.available_ram_gb < info.estimated_host_rss_gb + 0.25:
+    # ---- Step 1: Auto-detect / filter GPUs ----
+    detected_gpus = res.effective_gpus
+    candidates, is_explicit_gpus = parse_gpu_spec(gpus, detected_gpus)
+    if not is_explicit_gpus and len(candidates) > 1:
+        # In automatic mode, prefer idle GPUs (< 0.5 GB used) when at least one is idle,
+        # so HARP-Q never steals VRAM from unrelated workloads (e.g., background services).
+        idle_cands = [g for g in candidates if g.used_vram_gb < 0.5 and (g.free_vram_gb == 0.0 or g.free_vram_gb >= 2.0)]
+        if idle_cands:
+            candidates = idle_cands
+        else:
+            viable = [g for g in candidates if g.free_vram_gb == 0.0 or g.free_vram_gb >= 2.0]
+            if viable:
+                candidates = viable
+        # Deterministic ordering: most free VRAM first, tie-break by lowest index
+        candidates.sort(key=lambda g: (-round(g.free_vram_gb, 2), g.index))
+    if max_gpus is not None:
+        candidates = candidates[:max_gpus]
+
+    # ---- Step 2: Estimate single-GPU minimum & full-resident footprints ----
+    if info.format in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001"):
+        trunk_gb = info.trunk_bytes / 1e9
+        dflash_gb = 0.65 if (info.format == "HQQW4001" and dflash2_dir is not None) else 0.0
+        base_overhead_gb = trunk_gb + kv_gb + dflash_gb + (1.05 if info.format in ("HQGOE001", "HQGLM001") else 1.35)
+        s0_gb = info.stage_files.get("experts_s0.bin", 0) / 1e9
+        s1_gb = info.stage_files.get("experts_s1.bin", 0) / 1e9
+        s2_gb = info.stage_files.get("experts_s2.bin", 0) / 1e9
+        has_s1 = 1 in info.available_stages
+        has_s2 = 2 in info.available_stages
+        full_resident_gb = base_overhead_gb + s0_gb + (s1_gb if has_s1 else 0.0)
+        min_single_gb = base_overhead_gb + 0.55
+    elif info.format == "HQDN0001":
+        use_prefix = prefix if prefix is not None else (2 if 1 in info.available_stages else 1)
+        if use_prefix not in (1, 2):
+            raise PreflightError(f"HQDN0001 supports --prefix 1 or 2, got {use_prefix}")
+        if use_prefix == 2 and 1 not in info.available_stages:
+            raise PreflightError(f"--prefix 2 requires layers_s1.bin in {info.pack_dir}")
+        layer_pkt = int(info.manifest["layer_s0_pkt_bytes"]) + (
+            int(info.manifest["layer_s1_pkt_bytes"]) if use_prefix == 2 else 0
+        )
+        per_layer_gb = layer_pkt / 1e9
+        scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
+        min_req_dn1 = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
+        full_resident_gb = min_req_dn1 + info.n_layers * per_layer_gb
+        min_single_gb = min_req_dn1
+    else:  # HQDN0002
+        core_pkt = int(info.manifest["core_pkt_bytes"])
+        neur_rec = int(info.manifest["neuron_rec_bytes"])
+        per_core_gb = core_pkt / 1e9
+        neur_layer_gb = (info.inter * neur_rec) / 1e9
+        scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
+        min_req_dn2 = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_core_gb + neur_layer_gb + scratch_gb + 1.05
+        full_resident_gb = min_req_dn2 + info.n_layers * per_core_gb
+        min_single_gb = min_req_dn2
+
+    # ---- Step 3: Select multi-GPU strategy ('single', 'pipeline', or 'replica') ----
+    chosen_strategy = "single"
+    chosen_gpus: list[GpuDevice] = candidates[:1]
+
+    if len(candidates) >= 2:
+        b0 = _gpu_usable_vram_gb(candidates[0], requested_vram, info.recommended_vram_gb)
+        if norm_strategy == "single":
+            chosen_strategy = "single"
+            chosen_gpus = candidates[:1]
+        elif norm_strategy == "pipeline":
+            if info.format not in _PIPELINE_SUPPORTED_FORMATS:
+                raise PreflightError(
+                    f"Native multi-GPU layer pipeline is currently supported for {sorted(_PIPELINE_SUPPORTED_FORMATS)}, "
+                    f"not {info.format}. Use --multi-gpu-strategy replica or single."
+                )
+            chosen_strategy = "pipeline"
+            chosen_gpus = list(candidates)
+        elif norm_strategy == "replica":
+            eligible = [
+                g for g in candidates
+                if _gpu_usable_vram_gb(g, requested_vram, info.recommended_vram_gb) >= min_single_gb
+            ]
+            if len(eligible) >= 2:
+                chosen_strategy = "replica"
+                chosen_gpus = eligible
+            else:
+                warnings.append(
+                    f"Only {len(eligible)} GPU(s) have >= {min_single_gb:.2f} GB usable VRAM for independent replicas; "
+                    f"falling back to single GPU."
+                )
+                chosen_strategy = "single"
+                chosen_gpus = candidates[:1]
+        else:  # norm_strategy == "auto"
+            needs_multi_gpu_vram = full_resident_gb > (b0 + 0.25)
+            # For HQQW4001 with --kv-grow, a single GPU fits 512K-1M smoothly unless even weights/base exceed 1 GPU
+            if info.format == "HQQW4001" and kv_grow and (base_overhead_gb - kv_gb + s0_gb + (s1_gb if has_s1 else 0.0) + 0.5) <= b0:
+                # Only trigger auto-pipeline on Qwen4 when full KV + weights exceed 1 GPU AND user isn't serving replicas
+                if for_serving:
+                    needs_multi_gpu_vram = False
+            if needs_multi_gpu_vram and info.format in _PIPELINE_SUPPORTED_FORMATS:
+                chosen_strategy = "pipeline"
+                if is_explicit_gpus:
+                    chosen_gpus = list(candidates)
+                else:
+                    # Pick the minimum number of GPUs (>= 2) whose aggregate usable VRAM covers full_resident_gb
+                    picked: list[GpuDevice] = []
+                    agg = 0.0
+                    for g in candidates:
+                        picked.append(g)
+                        agg += _gpu_usable_vram_gb(g, requested_vram, info.recommended_vram_gb) - (0.75 if len(picked) > 1 else 0.0)
+                        if len(picked) >= 2 and agg >= full_resident_gb + 0.5:
+                            break
+                    chosen_gpus = picked if len(picked) >= 2 else list(candidates[:2])
+            elif for_serving:
+                # Model fits in 1 GPU -> automatically spin up parallel warm replicas across all qualifying free GPUs!
+                # Always respect each GPU's ACTUAL free VRAM so --vram 23.5G + --gpus auto never overbooks a busy GPU.
+                replica_need_gb = min(full_resident_gb, b0) if not (info.format == "HQQW4001" and kv_grow) else min_single_gb
+                if info.format == "HQQW4001" and kv_grow:
+                    replica_need_gb = min(b0, (base_overhead_gb - kv_gb) + s0_gb + (s1_gb if has_s1 else 0.0) + 0.25)
+                eligible = [
+                    g for g in candidates
+                    if _gpu_usable_vram_gb(g, requested_vram, info.recommended_vram_gb, cap_to_free=(not is_explicit_gpus))
+                    >= max(min_single_gb if not kv_grow else 4.0, replica_need_gb - 0.5)
+                ]
+                if len(eligible) >= 2:
+                    chosen_strategy = "replica"
+                    chosen_gpus = eligible
+                else:
+                    chosen_strategy = "single"
+                    chosen_gpus = eligible[:1] if eligible else candidates[:1]
+            else:
+                chosen_strategy = "single"
+                chosen_gpus = candidates[:1]
+    elif norm_strategy == "pipeline":
+        warnings.append("Only 1 GPU detected; running in single-GPU mode instead of multi-GPU pipeline.")
+    elif norm_strategy == "replica":
+        warnings.append("Only 1 GPU detected; running 1 worker instead of multi-GPU replica pool.")
+
+    # ---- Step 4: Compute per-GPU budgets, env_overrides, and Host RAM check ----
+    if chosen_gpus:
+        per_gpu_budgets = tuple(_gpu_usable_vram_gb(g, requested_vram, info.recommended_vram_gb) for g in chosen_gpus)
+        primary_gpu = chosen_gpus[0]
+        target_vram_gb = per_gpu_budgets[0] if chosen_strategy != "replica" else min(per_gpu_budgets)
+        if requested_vram is not None and primary_gpu.free_vram_gb > 0 and target_vram_gb > primary_gpu.free_vram_gb + 0.25:
+            warnings.append(
+                f"Requested --vram {target_vram_gb:.1f} GB exceeds currently free GPU {primary_gpu.index} VRAM "
+                f"({primary_gpu.free_vram_gb:.1f} GB)."
+            )
+    else:
+        per_gpu_budgets = ()
+        if requested_vram is None:
+            if res.gpu_free_vram_gb is not None and res.gpu_free_vram_gb > 1.0:
+                target_vram_gb = max(2.0, res.gpu_free_vram_gb - 0.6)
+            else:
+                target_vram_gb = info.recommended_vram_gb
+        else:
+            target_vram_gb = requested_vram
+            if res.gpu_free_vram_gb is not None and target_vram_gb > res.gpu_free_vram_gb + 0.25:
+                warnings.append(
+                    f"Requested --vram {target_vram_gb:.1f} GB exceeds currently free GPU VRAM "
+                    f"({res.gpu_free_vram_gb:.1f} GB)."
+                )
+
+    rss_mult = len(chosen_gpus) if chosen_strategy == "replica" else (1.0 + 0.35 * max(0, len(chosen_gpus) - 1) if chosen_strategy == "pipeline" else 1.0)
+    est_host_rss_gb = info.estimated_host_rss_gb * rss_mult
+    if res.available_ram_gb > 0 and res.available_ram_gb < est_host_rss_gb + 0.25:
         raise PreflightError(
             f"Insufficient available Host RAM ({res.available_ram_gb:.2f} GB) for HARP-Q staging "
-            f"(needs ~{info.estimated_host_rss_gb + 0.25:.2f} GB)."
+            f"(needs ~{est_host_rss_gb + 0.25:.2f} GB)."
         )
 
     binary_name = info.engine_binary_name
@@ -1005,33 +1339,54 @@ def plan_execution(
         )
 
     args: list[str] = ["--pack-dir", str(info.pack_dir), "--max-seq", str(max_seq)]
+    env_overrides: dict[str, str] = {}
+    gpu_ids = tuple(g.index for g in chosen_gpus)
+    replica_gpu_ids: tuple[int, ...] = gpu_ids if chosen_strategy == "replica" else ()
+
+    is_pipeline = chosen_strategy == "pipeline" and len(chosen_gpus) >= 2
+    n_pipe_devs = len(chosen_gpus) if is_pipeline else 1
+    peer_vram_gb = min(per_gpu_budgets[1:]) if is_pipeline else 0.0
+    # Aggregate usable VRAM across pipeline GPUs (accounting for ~0.75 GB CUDA runtime overhead per peer GPU)
+    aggregate_vram_gb = (
+        target_vram_gb + sum(max(0.5, b - 0.75) for b in per_gpu_budgets[1:])
+        if is_pipeline
+        else target_vram_gb
+    )
+
+    if is_pipeline:
+        env_overrides["CUDA_VISIBLE_DEVICES"] = ",".join(str(idx) for idx in gpu_ids)
+        peer_rel_csv = ",".join(str(i) for i in range(1, n_pipe_devs))
+        args.extend(["--peer-gpus", peer_rel_csv, "--peer-vram-mb", str(max(512, int(peer_vram_gb * 1024)))])
+    elif chosen_strategy == "single" and chosen_gpus and (chosen_gpus[0].index != 0 or is_explicit_gpus):
+        env_overrides["CUDA_VISIBLE_DEVICES"] = str(chosen_gpus[0].index)
+
     engine_mode = mode
     est_vram_gb = 0.0
     est_ssd_gb_tok = 0.0
 
     if info.format in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001"):
-        trunk_gb = info.trunk_bytes / 1e9
-        base_overhead_gb = trunk_gb + kv_gb + (1.05 if info.format in ("HQGOE001", "HQGLM001") else 1.35)
-        avail_exp_gb = target_vram_gb - base_overhead_gb
-        s0_gb = info.stage_files.get("experts_s0.bin", 0) / 1e9
-        s1_gb = info.stage_files.get("experts_s1.bin", 0) / 1e9
-        s2_gb = info.stage_files.get("experts_s2.bin", 0) / 1e9
-        has_s1 = 1 in info.available_stages
-        has_s2 = 2 in info.available_stages
+        # For pipeline execution, expert/layer memory pools span ALL pipeline GPUs!
+        # HQGLM001 splits trunk+KV across all pipeline GPUs; HQQW4001 keeps trunk+KV on GPU 0 and offloads L2 experts to peer GPUs.
+        avail_exp_gb = aggregate_vram_gb - base_overhead_gb
+        gpu0_overhead_gb = (base_overhead_gb / n_pipe_devs) if (is_pipeline and info.format == "HQGLM001") else base_overhead_gb
+        avail_exp_gpu0_gb = target_vram_gb - gpu0_overhead_gb
 
-        if avail_exp_gb < 0.50:
+        if avail_exp_gb < 0.50 or (is_pipeline and info.format == "HQQW4001" and avail_exp_gpu0_gb < 0.50):
             raise PreflightError(
-                f"VRAM budget ({target_vram_gb:.2f} GB) is too small for {info.model_name} at max_seq={max_seq}. "
+                f"VRAM budget ({aggregate_vram_gb:.2f} GB) is too small for {info.model_name} at max_seq={max_seq}. "
                 f"Minimum required VRAM is ~{base_overhead_gb + 0.55:.2f} GB (trunk={trunk_gb:.2f} GB, KV={kv_gb:.2f} GB)."
             )
 
         if mode == "auto":
-            if has_s1 and avail_exp_gb >= (s0_gb + s1_gb):
+            if info.format == "HQQW4001" and is_pipeline and has_s1 and avail_exp_gpu0_gb < (s0_gb + s1_gb):
+                # Peer-GPU L2 expert VRAM offload: GPU 0 holds trunk + KV + hot L1 pool; Peer GPUs hold all 4-bit experts!
+                engine_mode = "paged_p2"
+            elif has_s1 and avail_exp_gb >= (s0_gb + s1_gb):
                 engine_mode = "resident_p2"
             elif has_s1 and info.format != "HQGLM001" and avail_exp_gb >= (s0_gb + 1.0):
                 engine_mode = "prog_p1_hot_p2"
             elif has_s1:
-                engine_mode = "paged_p2"
+                engine_mode = "paged_prog_p1_p2" if (info.format == "HQGLM001" and is_pipeline) else "paged_p2"
             elif avail_exp_gb >= s0_gb:
                 engine_mode = "resident_p1"
             else:
@@ -1073,12 +1428,12 @@ def plan_execution(
                 args.append("--ngram-lookup")
             if trunk_prefix is not None:
                 args.extend(["--trunk-prefix", str(trunk_prefix), "--lm-prefix", str(trunk_prefix)])
-        vram_expert_mb = max(512, int(avail_exp_gb * 1024))
+        vram_expert_mb = max(512, int(max(0.5, avail_exp_gpu0_gb) * 1024))
         if engine_mode == "resident_p2":
-            est_vram_gb = base_overhead_gb + s0_gb + s1_gb
+            est_vram_gb = base_overhead_gb + s0_gb + s1_gb + (0.75 * (n_pipe_devs - 1))
             est_ssd_gb_tok = 0.0
         elif engine_mode == "resident_p1":
-            est_vram_gb = base_overhead_gb + s0_gb
+            est_vram_gb = base_overhead_gb + s0_gb + (0.75 * (n_pipe_devs - 1))
             est_ssd_gb_tok = 0.0
         elif engine_mode == "prog_p1_hot_p2":
             if info.format == "HQQW4001":
@@ -1086,15 +1441,15 @@ def plan_execution(
                 args.extend(["--vram-s1-mb", str(s1_mb)])
             else:
                 args.extend(["--vram-expert-mb", str(vram_expert_mb)])
-            est_vram_gb = min(target_vram_gb, base_overhead_gb + s0_gb + s1_gb)
+            est_vram_gb = min(aggregate_vram_gb, base_overhead_gb + s0_gb + s1_gb)
             est_ssd_gb_tok = 0.0
         elif engine_mode == "prog_p2_hot_p3":
             args.extend(["--vram-expert-mb", str(vram_expert_mb)])
-            est_vram_gb = min(target_vram_gb, base_overhead_gb + s0_gb + s1_gb + s2_gb)
+            est_vram_gb = min(aggregate_vram_gb, base_overhead_gb + s0_gb + s1_gb + s2_gb)
             est_ssd_gb_tok = 0.0
         else:
             args.extend(["--vram-expert-mb", str(vram_expert_mb)])
-            est_vram_gb = target_vram_gb
+            est_vram_gb = aggregate_vram_gb
             pkt0 = int(info.manifest["exp_s0_pkt_bytes"])
             pkt1 = int(info.manifest.get("exp_s1_pkt_bytes", 0))
             if engine_mode == "paged_p2":
@@ -1108,25 +1463,13 @@ def plan_execution(
             est_ssd_gb_tok = (info.n_layers * info.top_k * pkt * miss_est) / 1e9
 
     elif info.format == "HQDN0001":
-        use_prefix = prefix if prefix is not None else (2 if 1 in info.available_stages else 1)
-        if use_prefix not in (1, 2):
-            raise PreflightError(f"HQDN0001 supports --prefix 1 or 2, got {use_prefix}")
-        if use_prefix == 2 and 1 not in info.available_stages:
-            raise PreflightError(f"--prefix 2 requires layers_s1.bin in {info.pack_dir}")
-        layer_pkt = int(info.manifest["layer_s0_pkt_bytes"]) + (
-            int(info.manifest["layer_s1_pkt_bytes"]) if use_prefix == 2 else 0
-        )
-        per_layer_gb = layer_pkt / 1e9
-        # Include CUDA runtime + --serve-stdio max_batch=128 activation scratchpad so actual VRAM stays <= target
-        scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
-        min_req = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
-        if target_vram_gb < min_req:
+        if aggregate_vram_gb < min_req_dn1:
             raise PreflightError(
-                f"VRAM budget ({target_vram_gb:.2f} GB) is below minimum required ({min_req:.2f} GB) "
+                f"VRAM budget ({aggregate_vram_gb:.2f} GB) is below minimum required ({min_req_dn1:.2f} GB) "
                 f"for {info.model_name} (prefix=p{use_prefix}, max_seq={max_seq})."
             )
-        resident_layers = max(0, min(info.n_layers, int((target_vram_gb - min_req) / max(1e-6, per_layer_gb))))
-        engine_mode = f"dense_p{use_prefix}_res{resident_layers}"
+        resident_layers = max(0, min(info.n_layers, int((aggregate_vram_gb - min_req_dn1) / max(1e-6, per_layer_gb))))
+        engine_mode = f"dense_p{use_prefix}_res{resident_layers}" + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
         args.extend([
             "--prefix", str(use_prefix),
             "--resident-layers", str(resident_layers),
@@ -1134,24 +1477,18 @@ def plan_execution(
         ])
         if spec_mode and spec_mode != "none":
             args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
-        est_vram_gb = min_req + resident_layers * per_layer_gb
+        est_vram_gb = min_req_dn1 + resident_layers * per_layer_gb + (0.75 * (n_pipe_devs - 1))
         est_ssd_gb_tok = (info.n_layers - resident_layers) * per_layer_gb
 
     else:  # HQDN0002
         if not (0.10 <= active_frac <= 1.0):
             raise PreflightError(f"--active-frac must be in [0.10, 1.0], got {active_frac}")
-        core_pkt = int(info.manifest["core_pkt_bytes"])
-        neur_rec = int(info.manifest["neuron_rec_bytes"])
-        per_core_gb = core_pkt / 1e9
-        neur_layer_gb = (info.inter * neur_rec) / 1e9
-        scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
-        min_req = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_core_gb + neur_layer_gb + scratch_gb + 1.05
-        if target_vram_gb < min_req:
+        if target_vram_gb < min_req_dn2:
             raise PreflightError(
-                f"VRAM budget ({target_vram_gb:.2f} GB) is below minimum required ({min_req:.2f} GB) "
+                f"VRAM budget ({target_vram_gb:.2f} GB) is below minimum required ({min_req_dn2:.2f} GB) "
                 f"for HQDN0002 {info.model_name} (max_seq={max_seq})."
             )
-        res_core = max(0, min(info.n_layers, int((target_vram_gb - min_req) / max(1e-6, per_core_gb))))
+        res_core = max(0, min(info.n_layers, int((target_vram_gb - min_req_dn2) / max(1e-6, per_core_gb))))
         engine_mode = f"neuron_act{int(round(active_frac * 100))}_core{res_core}"
         args.extend([
             "--resident-core-layers", str(res_core),
@@ -1161,7 +1498,7 @@ def plan_execution(
         ])
         if spec_mode and spec_mode != "none":
             args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
-        est_vram_gb = min_req + res_core * per_core_gb
+        est_vram_gb = min_req_dn2 + res_core * per_core_gb
         dense_layers = min(info.n_layers, 2 * protect_ends)
         sparse_layers = max(0, info.n_layers - dense_layers)
         gap_factor = 1.19 if (max_gap >= 1 and active_frac < 0.99) else 1.0
@@ -1174,13 +1511,18 @@ def plan_execution(
         pack_info=info,
         binary_path=binary_path,
         binary_name=binary_name,
-        vram_budget_gb=target_vram_gb,
+        vram_budget_gb=aggregate_vram_gb if is_pipeline else target_vram_gb,
         max_seq=max_seq,
         engine_mode=engine_mode,
         engine_args=args,
         estimated_vram_gb=est_vram_gb,
-        estimated_host_rss_gb=info.estimated_host_rss_gb,
+        estimated_host_rss_gb=est_host_rss_gb,
         estimated_kv_gb=kv_gb,
         estimated_ssd_gb_per_tok=est_ssd_gb_tok,
         warnings=warnings,
+        gpu_ids=gpu_ids,
+        multi_gpu_strategy=chosen_strategy,
+        replica_gpu_ids=replica_gpu_ids,
+        per_gpu_vram_gb=per_gpu_budgets,
+        env_overrides=env_overrides,
     )
