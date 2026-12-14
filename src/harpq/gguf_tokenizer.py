@@ -642,7 +642,7 @@ class GgufTokenizer:
         if token_id < 0 or token_id >= len(self.tokens):
             return b""
         tok = self.tokens[token_id]
-        if skip_special_tokens and tok in self._special_tokens:
+        if skip_special_tokens and tok in self._special_tokens and tok not in ("<think>", "</think>"):
             return b""
         if self.model_type == "llama":
             m = _BYTE_TOKEN_RE.match(tok)

@@ -228,47 +228,69 @@ class NativeEngineSession:
             stop_strs = [s for s in (stop_strings or ()) if s]
             stopped_by_str = False
             done_ev: dict[str, Any] | None = None
+            got_error = False
 
-            while True:
-                raw_line = self._proc.stdout.readline()
-                if not raw_line:
-                    err = self._proc.stderr.read().strip() if self._proc.stderr else ""
-                    rc = self._proc.wait()
-                    self._proc = None
-                    raise RuntimeError(f"Native engine terminated unexpectedly (rc={rc}): {err}")
-                raw_line = raw_line.strip()
-                if not raw_line:
-                    continue
-                ev = json.loads(raw_line)
-                kind = ev.get("event")
-                if kind == "error":
-                    raise RuntimeError(str(ev.get("error") or ev.get("message") or "unknown native engine error"))
-                if kind == "token":
-                    tid = int(ev["token_id"])
-                    generated_ids.append(tid)
-                    if not stopped_by_str:
-                        delta = decoder.push(tid)
-                        if delta:
-                            emitted_text_parts.append(delta)
-                            if stop_strs:
-                                joined = "".join(emitted_text_parts)
-                                cut_idx = -1
-                                for ss in stop_strs:
-                                    idx = joined.find(ss)
-                                    if idx >= 0 and (cut_idx < 0 or idx < cut_idx):
-                                        cut_idx = idx
-                                if cut_idx >= 0:
-                                    already = len(joined) - len(delta)
-                                    keep = max(0, cut_idx - already)
-                                    if keep > 0:
-                                        yield delta[:keep], None
-                                    emitted_text_parts = [joined[:cut_idx]]
-                                    stopped_by_str = True
-                                    continue
-                            yield delta, None
-                elif kind == "done":
-                    done_ev = ev
-                    break
+            try:
+                while True:
+                    raw_line = self._proc.stdout.readline()
+                    if not raw_line:
+                        err = self._proc.stderr.read().strip() if self._proc.stderr else ""
+                        rc = self._proc.wait()
+                        self._proc = None
+                        got_error = True
+                        raise RuntimeError(f"Native engine terminated unexpectedly (rc={rc}): {err}")
+                    raw_line = raw_line.strip()
+                    if not raw_line:
+                        continue
+                    ev = json.loads(raw_line)
+                    kind = ev.get("event")
+                    if kind == "error":
+                        got_error = True
+                        raise RuntimeError(str(ev.get("error") or ev.get("message") or "unknown native engine error"))
+                    if kind == "token":
+                        tid = int(ev["token_id"])
+                        generated_ids.append(tid)
+                        if not stopped_by_str:
+                            delta = decoder.push(tid)
+                            if delta:
+                                emitted_text_parts.append(delta)
+                                if stop_strs:
+                                    joined = "".join(emitted_text_parts)
+                                    cut_idx = -1
+                                    for ss in stop_strs:
+                                        idx = joined.find(ss)
+                                        if idx >= 0 and (cut_idx < 0 or idx < cut_idx):
+                                            cut_idx = idx
+                                    if cut_idx >= 0:
+                                        already = len(joined) - len(delta)
+                                        keep = max(0, cut_idx - already)
+                                        if keep > 0:
+                                            yield delta[:keep], None
+                                        emitted_text_parts = [joined[:cut_idx]]
+                                        stopped_by_str = True
+                                        continue
+                                yield delta, None
+                    elif kind == "done":
+                        done_ev = ev
+                        break
+            finally:
+                # If the caller aborts mid-stream (e.g., SSE client disconnect),
+                # drain stdout until the current REQ emits its terminal event so
+                # leftover tokens never bleed into the next request.
+                if done_ev is None and not got_error and self._proc is not None and self._proc.stdout is not None:
+                    try:
+                        while True:
+                            drain_line = self._proc.stdout.readline()
+                            if not drain_line:
+                                break
+                            drain_line = drain_line.strip()
+                            if not drain_line:
+                                continue
+                            drain_ev = json.loads(drain_line)
+                            if drain_ev.get("event") in ("done", "error"):
+                                break
+                    except Exception:
+                        self._terminate_unlocked()
 
             tail = "" if stopped_by_str else decoder.flush()
             if tail:

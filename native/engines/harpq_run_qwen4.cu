@@ -119,23 +119,30 @@ struct CudaVmmLoader {
   void Init() {
     available = false;
     CUDA_CHECK(cudaGetDevice(&dev_id));
+#if defined(__linux__) || defined(_WIN32)
 #ifdef __linux__
     void* lib = ::dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
     if (!lib) return;
+    auto load_sym = [&](const char* name) -> void* { return ::dlsym(lib, name); };
+#else
+    HMODULE lib = ::LoadLibraryA("nvcuda.dll");
+    if (!lib) return;
+    auto load_sym = [&](const char* name) -> void* { return reinterpret_cast<void*>(::GetProcAddress(lib, name)); };
+#endif
     using FnAttr = int (*)(int*, int, int);
-    auto fn_attr = reinterpret_cast<FnAttr>(::dlsym(lib, "cuDeviceGetAttribute"));
+    auto fn_attr = reinterpret_cast<FnAttr>(load_sym("cuDeviceGetAttribute"));
     int vmm_sup = 0;
     if (!fn_attr || fn_attr(&vmm_sup, 102 /* CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED */, dev_id) != 0 || !vmm_sup) {
       return;
     }
-    fn_gran = reinterpret_cast<FnGran>(::dlsym(lib, "cuMemGetAllocationGranularity"));
-    fn_res  = reinterpret_cast<FnRes>(::dlsym(lib, "cuMemAddressReserve"));
-    fn_free = reinterpret_cast<FnFree>(::dlsym(lib, "cuMemAddressFree"));
-    fn_crt  = reinterpret_cast<FnCrt>(::dlsym(lib, "cuMemCreate"));
-    fn_rel  = reinterpret_cast<FnRel>(::dlsym(lib, "cuMemRelease"));
-    fn_map  = reinterpret_cast<FnMap>(::dlsym(lib, "cuMemMap"));
-    fn_unm  = reinterpret_cast<FnUnm>(::dlsym(lib, "cuMemUnmap"));
-    fn_acc  = reinterpret_cast<FnAcc>(::dlsym(lib, "cuMemSetAccess"));
+    fn_gran = reinterpret_cast<FnGran>(load_sym("cuMemGetAllocationGranularity"));
+    fn_res  = reinterpret_cast<FnRes>(load_sym("cuMemAddressReserve"));
+    fn_free = reinterpret_cast<FnFree>(load_sym("cuMemAddressFree"));
+    fn_crt  = reinterpret_cast<FnCrt>(load_sym("cuMemCreate"));
+    fn_rel  = reinterpret_cast<FnRel>(load_sym("cuMemRelease"));
+    fn_map  = reinterpret_cast<FnMap>(load_sym("cuMemMap"));
+    fn_unm  = reinterpret_cast<FnUnm>(load_sym("cuMemUnmap"));
+    fn_acc  = reinterpret_cast<FnAcc>(load_sym("cuMemSetAccess"));
     if (!fn_gran || !fn_res || !fn_free || !fn_crt || !fn_rel || !fn_map || !fn_unm || !fn_acc) return;
     prop = MemProp{1, 0, MemLoc{1, dev_id}, nullptr, 0};  // PINNED, DEVICE
     acc  = AccessDesc{MemLoc{1, dev_id}, 3};              // PROT_READWRITE

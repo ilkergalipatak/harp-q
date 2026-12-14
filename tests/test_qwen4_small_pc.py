@@ -393,6 +393,93 @@ class Qwen4SmallPcTests(unittest.TestCase):
             self.assertFalse(rep_bad.verified)
             self.assertTrue(any("CRC32C mismatch" in e for e in rep_bad.errors))
 
+    def test_think_tags_preserved_and_aborted_stream_drains_cleanly(self) -> None:
+        import io
+        import json
+        from types import SimpleNamespace
+        from harpq.engine_session import NativeEngineSession
+        from harpq.gguf_tokenizer import GgufTokenizer
+
+        tok = GgufTokenizer(
+            model_type="gpt2",
+            model_name="qwen4-test",
+            tokens=["<|endoftext|>", "<think>", "</think>", "A", "B", "C", "D"],
+            token_types=[3, 3, 3, 1, 1, 1, 1],
+            merges=[],
+            scores=None,
+            bos_token_id=0,
+            eos_token_id=0,
+            add_bos_token=False,
+        )
+        # Reasoning boundary markers stay visible while BOS/EOS stay suppressed
+        self.assertEqual(tok.decode([0, 1, 3, 2, 4, 0], skip_special_tokens=True), "<think>A</think>B")
+
+        class _FakeProc:
+            def __init__(self) -> None:
+                self._buf = io.StringIO()
+                self._req_idx = 0
+                self.stdout = self._buf
+                self.stderr = io.StringIO()
+                self.stdin = self
+
+            def poll(self) -> None:
+                return None
+
+            def write(self, line: str) -> int:
+                if line.startswith("REQ "):
+                    req_id = line.split()[1]
+                    self._req_idx += 1
+                    pos = self._buf.tell()
+                    self._buf.seek(0, io.SEEK_END)
+                    toks = [3, 4, 5] if self._req_idx == 1 else [6]
+                    for step, tid in enumerate(toks):
+                        self._buf.write(json.dumps({"event": "token", "id": req_id, "token_id": tid, "step": step}) + "\n")
+                    self._buf.write(
+                        json.dumps({
+                            "event": "done",
+                            "id": req_id,
+                            "prompt_tokens": 1,
+                            "gen_tokens": len(toks),
+                            "finish_reason": "stop",
+                        }) + "\n"
+                    )
+                    self._buf.seek(pos)
+                return len(line)
+
+            def flush(self) -> None:
+                pass
+
+            def wait(self, timeout: float | None = None) -> int:
+                return 0
+
+            def close(self) -> None:
+                pass
+
+        plan = SimpleNamespace(
+            pack_info=SimpleNamespace(pack_dir=Path("/tmp"), format="HQQW4001", model_name="qwen4-test"),
+            binary_name="harpq_run_qwen4",
+            binary_path=Path("/tmp/fake_harpq_run_qwen4"),
+            engine_mode="resident_p2",
+            vram_budget_gb=24.0,
+            max_seq=1024,
+            engine_args=[],
+        )
+        sess = NativeEngineSession(plan, tok)  # type: ignore[arg-type]
+        sess._proc = _FakeProc()  # type: ignore[assignment]
+
+        # Abort request 1 after 1 token (simulates SSE client disconnect)
+        gen = sess.generate_stream(prompt_ids=[3], max_tokens=3)
+        delta1, res1 = next(gen)
+        self.assertEqual(delta1, "A")
+        self.assertIsNone(res1)
+        gen.close()
+
+        # Request 2 MUST receive ONLY its own token ("D"), with zero bleed-over from request 1
+        res2 = sess.generate(prompt_ids=[3], max_tokens=3)
+        self.assertEqual(res2.text, "D")
+        self.assertEqual(res2.token_ids, [6])
+        sess._proc = None
+
 
 if __name__ == "__main__":
     unittest.main()

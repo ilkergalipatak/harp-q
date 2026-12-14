@@ -111,7 +111,7 @@ if(HARPQ_HAS_CUDA)
     harpq_add_cuda_engine(harpq_run_dense_neuron engines/harpq_run_dense_neuron.cu)
     list(APPEND _HARPQ_INSTALL_ENGINES harpq_run_dense_neuron)
   else()
-    message(STATUS "Skipping harpq_run_dense_neuron (requires Linux io_uring; all 5 other engines enabled)")
+    message(STATUS "Skipping harpq_run_dense_neuron (requires Linux io_uring; all 6 other engines enabled)")
   endif()
 
   if(BUILD_TESTING)

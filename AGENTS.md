@@ -61,6 +61,8 @@ tests must report an explicit skip reason. CPU reference tests must pass on both
 4. Update `docs/HANDOFF.md` before moving the task between machines.
 5. Record performance claims with hardware, driver, CUDA, filesystem, model, batch, context,
    warm-up, and measurement settings.
+6. For each experiment, failure, competitor finding or change of direction, append a dated
+   evidence-and-next-step entry to `docs/PROJE_GUNLUGU.md`; keep its current decision in sync.
 
 ## Linux phase gate
 
