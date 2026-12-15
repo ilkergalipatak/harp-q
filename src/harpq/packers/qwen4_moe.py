@@ -1539,39 +1539,45 @@ def _pack_mtp_block_safetensors(
     add_hqsp("attn_q", st.read_f32_gpu_or_np(f"{p}.self_attn.q_proj.weight", use_cuda=use_cuda), stages=2)
     add_hqsp("attn_o", st.read_f32_gpu_or_np(f"{p}.self_attn.o_proj.weight", use_cuda=use_cuda), stages=2)
 
-    # 41..42: 256 routed experts of mtp.layers.0
-    gu = st.read_f32_gpu_or_np(f"{p}.mlp.experts.gate_up_proj", use_cuda=use_cuda)
-    assert tuple(gu.shape) == (n_experts, 2 * exp_inter, hidden), f"MTP gate_up_proj shape {gu.shape}"
-    w_gate = gu[:, :exp_inter, :].contiguous() if use_cuda else np.ascontiguousarray(gu[:, :exp_inter, :])
-    w_up = gu[:, exp_inter:, :].contiguous() if use_cuda else np.ascontiguousarray(gu[:, exp_inter:, :])
-    del gu
-    w_down = st.read_f32_gpu_or_np(f"{p}.mlp.experts.down_proj", use_cuda=use_cuda)
-    assert tuple(w_down.shape) == (n_experts, hidden, exp_inter), f"MTP down_proj shape {w_down.shape}"
-
-    g_sc, g_s0, g_s1, _ = q.quantize_hqsp0001(w_gate.reshape(n_experts * exp_inter, hidden), stages=2)
-    u_sc, u_s0, u_s1, _ = q.quantize_hqsp0001(w_up.reshape(n_experts * exp_inter, hidden), stages=2)
-    d_sc, d_s0, d_s1, _ = q.quantize_hqsp0001(w_down.reshape(n_experts * hidden, exp_inter), stages=2)
-    del w_gate, w_up, w_down
-
-    g_sc = g_sc.reshape(n_experts, exp_inter, hidden // 128)
-    g_s0 = g_s0.reshape(n_experts, exp_inter, hidden // 4)
-    g_s1 = g_s1.reshape(n_experts, exp_inter, hidden // 4)
-    u_sc = u_sc.reshape(n_experts, exp_inter, hidden // 128)
-    u_s0 = u_s0.reshape(n_experts, exp_inter, hidden // 4)
-    u_s1 = u_s1.reshape(n_experts, exp_inter, hidden // 4)
-    d_sc = d_sc.reshape(n_experts, hidden, exp_inter // 128)
-    d_s0 = d_s0.reshape(n_experts, hidden, exp_inter // 4)
-    d_s1 = d_s1.reshape(n_experts, hidden, exp_inter // 4)
+    # 41..42: 256 routed experts of mtp.layers.0 (chunked by 64 experts -> <1 GB peak VRAM!)
+    gu_np = st.read_f32(f"{p}.mlp.experts.gate_up_proj")
+    assert tuple(gu_np.shape) == (n_experts, 2 * exp_inter, hidden), f"MTP gate_up_proj shape {gu_np.shape}"
+    down_np = st.read_f32(f"{p}.mlp.experts.down_proj")
+    assert tuple(down_np.shape) == (n_experts, hidden, exp_inter), f"MTP down_proj shape {down_np.shape}"
 
     exp_s0_blob = bytearray()
     exp_s1_blob = bytearray()
-    for e in range(n_experts):
-        exp_s0_blob += (
-            g_sc[e].tobytes() + g_s0[e].tobytes() +
-            u_sc[e].tobytes() + u_s0[e].tobytes() +
-            d_sc[e].tobytes() + d_s0[e].tobytes()
-        )
-        exp_s1_blob += g_s1[e].tobytes() + u_s1[e].tobytes() + d_s1[e].tobytes()
+    chunk_e = 64
+    for e0 in range(0, n_experts, chunk_e):
+        e1 = min(n_experts, e0 + chunk_e)
+        ec = e1 - e0
+        w_gate = np.ascontiguousarray(gu_np[e0:e1, :exp_inter, :])
+        w_up = np.ascontiguousarray(gu_np[e0:e1, exp_inter:, :])
+        w_down = np.ascontiguousarray(down_np[e0:e1])
+
+        g_sc, g_s0, g_s1, _ = q.quantize_hqsp0001(w_gate.reshape(ec * exp_inter, hidden), stages=2)
+        u_sc, u_s0, u_s1, _ = q.quantize_hqsp0001(w_up.reshape(ec * exp_inter, hidden), stages=2)
+        d_sc, d_s0, d_s1, _ = q.quantize_hqsp0001(w_down.reshape(ec * hidden, exp_inter), stages=2)
+        del w_gate, w_up, w_down
+
+        g_sc = g_sc.reshape(ec, exp_inter, hidden // 128)
+        g_s0 = g_s0.reshape(ec, exp_inter, hidden // 4)
+        g_s1 = g_s1.reshape(ec, exp_inter, hidden // 4)
+        u_sc = u_sc.reshape(ec, exp_inter, hidden // 128)
+        u_s0 = u_s0.reshape(ec, exp_inter, hidden // 4)
+        u_s1 = u_s1.reshape(ec, exp_inter, hidden // 4)
+        d_sc = d_sc.reshape(ec, hidden, exp_inter // 128)
+        d_s0 = d_s0.reshape(ec, hidden, exp_inter // 4)
+        d_s1 = d_s1.reshape(ec, hidden, exp_inter // 4)
+
+        for k in range(ec):
+            exp_s0_blob += (
+                g_sc[k].tobytes() + g_s0[k].tobytes() +
+                u_sc[k].tobytes() + u_s0[k].tobytes() +
+                d_sc[k].tobytes() + d_s0[k].tobytes()
+            )
+            exp_s1_blob += g_s1[k].tobytes() + u_s1[k].tobytes() + d_s1[k].tobytes()
+    del gu_np, down_np
 
     add("mtp_exp_s0", bytes(exp_s0_blob))
     add("mtp_exp_s1", bytes(exp_s1_blob))
@@ -2049,11 +2055,11 @@ def pack_qwen4_safetensors(
             add(f"{role}_s1", np.ascontiguousarray(np.stack(s1_l)).tobytes())
             add(f"{role}_s2", np.ascontiguousarray(np.stack(s2_l)).tobytes())
 
-        # lm_head in HQSP0001 s0+s1+s2 (chunked by 32768 rows)
+        # lm_head in HQSP0001 s0+s1+s2 (chunked by 16384 rows -> <500 MB peak VRAM)
         lm_name = "lm_head.weight" if st.has("lm_head.weight") else emb_name
         assert st.shape(lm_name) == (vocab, hidden), f"lm_head shape {st.shape(lm_name)}"
         lm_sc_p, lm_s0_p, lm_s1_p, lm_s2_p = [], [], [], []
-        for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=32768):
+        for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=16384):
             nr = w_sub.shape[0]
             if nr % 128 != 0:
                 pad_r = align_up(nr, 128) - nr
@@ -2136,65 +2142,74 @@ def pack_qwen4_safetensors(
         buf_s2 = bytearray(exp_s2_pkt) if stages >= 3 else None
 
         fs2 = p_s2.open("wb") if p_s2 is not None else None
+        chunk_e = 64
         try:
             with p_s0.open("wb") as fs0, p_s1.open("wb") as fs1:
                 for l in range(n_layers):
                     t_l = time.perf_counter()
                     ep = f"{lm_prefix}layers.{l}.mlp.experts"
-                    gu = st.read_f32_gpu_or_np(f"{ep}.gate_up_proj", use_cuda=quant._use_cuda)
-                    assert tuple(gu.shape) == (n_experts, 2 * exp_inter, hidden), f"L{l} gate_up_proj shape {gu.shape}"
-                    w_gate = gu[:, :exp_inter, :].contiguous() if quant._use_cuda else np.ascontiguousarray(gu[:, :exp_inter, :])
-                    w_up = gu[:, exp_inter:, :].contiguous() if quant._use_cuda else np.ascontiguousarray(gu[:, exp_inter:, :])
-                    del gu
-                    w_down = st.read_f32_gpu_or_np(f"{ep}.down_proj", use_cuda=quant._use_cuda)
-                    assert tuple(w_down.shape) == (n_experts, hidden, exp_inter), f"L{l} down_proj shape {w_down.shape}"
+                    gu_np = st.read_f32(f"{ep}.gate_up_proj")
+                    assert tuple(gu_np.shape) == (n_experts, 2 * exp_inter, hidden), f"L{l} gate_up_proj shape {gu_np.shape}"
+                    down_np = st.read_f32(f"{ep}.down_proj")
+                    assert tuple(down_np.shape) == (n_experts, hidden, exp_inter), f"L{l} down_proj shape {down_np.shape}"
 
-                    g_sc, g_s0, g_s1, g_s2 = quant.quantize_hqsp0001(w_gate.reshape(n_experts * exp_inter, hidden), stages=stages)
-                    u_sc, u_s0, u_s1, u_s2 = quant.quantize_hqsp0001(w_up.reshape(n_experts * exp_inter, hidden), stages=stages)
-                    d_sc, d_s0, d_s1, d_s2 = quant.quantize_hqsp0001(w_down.reshape(n_experts * hidden, exp_inter), stages=stages)
-                    del w_gate, w_up, w_down
+                    for e0 in range(0, n_experts, chunk_e):
+                        e1 = min(n_experts, e0 + chunk_e)
+                        ec = e1 - e0
+                        w_gate = np.ascontiguousarray(gu_np[e0:e1, :exp_inter, :])
+                        w_up = np.ascontiguousarray(gu_np[e0:e1, exp_inter:, :])
+                        w_down = np.ascontiguousarray(down_np[e0:e1])
 
-                    g_sc = g_sc.reshape(n_experts, exp_inter, hidden // 128)
-                    g_s0 = g_s0.reshape(n_experts, exp_inter, hidden // 4)
-                    g_s1 = g_s1.reshape(n_experts, exp_inter, hidden // 4)
-                    u_sc = u_sc.reshape(n_experts, exp_inter, hidden // 128)
-                    u_s0 = u_s0.reshape(n_experts, exp_inter, hidden // 4)
-                    u_s1 = u_s1.reshape(n_experts, exp_inter, hidden // 4)
-                    d_sc = d_sc.reshape(n_experts, hidden, exp_inter // 128)
-                    d_s0 = d_s0.reshape(n_experts, hidden, exp_inter // 4)
-                    d_s1 = d_s1.reshape(n_experts, hidden, exp_inter // 4)
-                    if stages >= 3:
-                        g_s2 = g_s2.reshape(n_experts, exp_inter, hidden // 4)
-                        u_s2 = u_s2.reshape(n_experts, exp_inter, hidden // 4)
-                        d_s2 = d_s2.reshape(n_experts, hidden, exp_inter // 4)
+                        g_sc, g_s0, g_s1, g_s2 = quant.quantize_hqsp0001(w_gate.reshape(ec * exp_inter, hidden), stages=stages)
+                        u_sc, u_s0, u_s1, u_s2 = quant.quantize_hqsp0001(w_up.reshape(ec * exp_inter, hidden), stages=stages)
+                        d_sc, d_s0, d_s1, d_s2 = quant.quantize_hqsp0001(w_down.reshape(ec * hidden, exp_inter), stages=stages)
+                        del w_gate, w_up, w_down
 
-                    for e in range(n_experts):
-                        gid = l * n_experts + e
-                        pay0 = (
-                            g_sc[e].tobytes() + g_s0[e].tobytes() +
-                            u_sc[e].tobytes() + u_s0[e].tobytes() +
-                            d_sc[e].tobytes() + d_s0[e].tobytes()
-                        )
-                        assert len(pay0) == exp_s0_payload
-                        c0 = crc32c_fn(pay0)
-                        struct.pack_into("<4sIIIIII", buf_s0, 0, b"HQE0", gid, l, e, 0, len(pay0), c0)
-                        buf_s0[64 : 64 + len(pay0)] = pay0
-                        fs0.write(buf_s0)
+                        g_sc = g_sc.reshape(ec, exp_inter, hidden // 128)
+                        g_s0 = g_s0.reshape(ec, exp_inter, hidden // 4)
+                        g_s1 = g_s1.reshape(ec, exp_inter, hidden // 4)
+                        u_sc = u_sc.reshape(ec, exp_inter, hidden // 128)
+                        u_s0 = u_s0.reshape(ec, exp_inter, hidden // 4)
+                        u_s1 = u_s1.reshape(ec, exp_inter, hidden // 4)
+                        d_sc = d_sc.reshape(ec, hidden, exp_inter // 128)
+                        d_s0 = d_s0.reshape(ec, hidden, exp_inter // 4)
+                        d_s1 = d_s1.reshape(ec, hidden, exp_inter // 4)
+                        if stages >= 3:
+                            g_s2 = g_s2.reshape(ec, exp_inter, hidden // 4)
+                            u_s2 = u_s2.reshape(ec, exp_inter, hidden // 4)
+                            d_s2 = d_s2.reshape(ec, hidden, exp_inter // 4)
 
-                        pay1 = g_s1[e].tobytes() + u_s1[e].tobytes() + d_s1[e].tobytes()
-                        assert len(pay1) == exp_s1_payload
-                        c1 = crc32c_fn(pay1)
-                        struct.pack_into("<4sIIIIII", buf_s1, 0, b"HQE1", gid, l, e, 1, len(pay1), c1)
-                        buf_s1[64 : 64 + len(pay1)] = pay1
-                        fs1.write(buf_s1)
+                        for k in range(ec):
+                            e = e0 + k
+                            gid = l * n_experts + e
+                            pay0 = (
+                                g_sc[k].tobytes() + g_s0[k].tobytes() +
+                                u_sc[k].tobytes() + u_s0[k].tobytes() +
+                                d_sc[k].tobytes() + d_s0[k].tobytes()
+                            )
+                            assert len(pay0) == exp_s0_payload
+                            c0 = crc32c_fn(pay0)
+                            struct.pack_into("<4sIIIIII", buf_s0, 0, b"HQE0", gid, l, e, 0, len(pay0), c0)
+                            buf_s0[64 : 64 + len(pay0)] = pay0
+                            fs0.write(buf_s0)
 
-                        if fs2 is not None and buf_s2 is not None:
-                            pay2 = g_s2[e].tobytes() + u_s2[e].tobytes() + d_s2[e].tobytes()
-                            assert len(pay2) == exp_s2_payload
-                            c2 = crc32c_fn(pay2)
-                            struct.pack_into("<4sIIIIII", buf_s2, 0, b"HQE2", gid, l, e, 2, len(pay2), c2)
-                            buf_s2[64 : 64 + len(pay2)] = pay2
-                            fs2.write(buf_s2)
+                            pay1 = g_s1[k].tobytes() + u_s1[k].tobytes() + d_s1[k].tobytes()
+                            assert len(pay1) == exp_s1_payload
+                            c1 = crc32c_fn(pay1)
+                            struct.pack_into("<4sIIIIII", buf_s1, 0, b"HQE1", gid, l, e, 1, len(pay1), c1)
+                            buf_s1[64 : 64 + len(pay1)] = pay1
+                            fs1.write(buf_s1)
+
+                            if fs2 is not None and buf_s2 is not None:
+                                pay2 = g_s2[k].tobytes() + u_s2[k].tobytes() + d_s2[k].tobytes()
+                                assert len(pay2) == exp_s2_payload
+                                c2 = crc32c_fn(pay2)
+                                struct.pack_into("<4sIIIIII", buf_s2, 0, b"HQE2", gid, l, e, 2, len(pay2), c2)
+                                buf_s2[64 : 64 + len(pay2)] = pay2
+                                fs2.write(buf_s2)
+                    del gu_np, down_np
+                    if quant._use_cuda and quant._torch is not None:
+                        quant._torch.cuda.empty_cache()
 
                     if (l + 1) % 8 == 0 or l == 0 or l == n_layers - 1:
                         print(f"    Layer {l+1:2d}/{n_layers} packed ({time.perf_counter()-t_l:.2f}s)", flush=True)
