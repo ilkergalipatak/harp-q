@@ -399,6 +399,15 @@ class LiveTelemetryBus:
             if slot is None:
                 slot = {"gpu_id": gid}
                 self._gpu_slots[gid] = slot
+            prev_experts = [int(x) for x in (slot.get("experts") or [])]
+            if experts:
+                prev_set = set(prev_experts)
+                cur_set = set(experts)
+                experts_in = [e for e in experts if e not in prev_set]
+                experts_kept = [e for e in experts if e in prev_set]
+                experts_out = [e for e in prev_experts if e not in cur_set]
+            else:
+                experts_in, experts_kept, experts_out = [], [], []
             slot.update(
                 {
                     "gpu_id": gid,
@@ -413,6 +422,9 @@ class LiveTelemetryBus:
                     "token_id": tok_id,
                     "embd_sector_offset": tok_id * 4096,
                     "experts": experts,
+                    "experts_in": experts_in,
+                    "experts_out": experts_out,
+                    "experts_kept": experts_kept,
                     "drafter": str(trace.get("drafter") or "base"),
                     "n_draft": int(trace.get("n_draft") or 0),
                     "n_acc": int(trace.get("n_acc") or 0),
@@ -448,13 +460,20 @@ class LiveTelemetryBus:
                 "token_id": tok_id,
                 "embd_sector_hex": f"0x{tok_id * 4096:08x}",
                 "experts": experts,
+                "experts_in": experts_in,
+                "experts_out": experts_out,
+                "experts_kept": experts_kept,
                 "drafter": slot["drafter"],
                 "n_draft": slot["n_draft"],
                 "n_acc": slot["n_acc"],
                 "ple_delta_kb": slot["ple_delta_kb"],
+                "ple_rows": slot["ple_rows"],
+                "ple_cache_hits": slot["ple_cache_hits"],
                 "ple_dedup_hits": slot["ple_dedup_hits"],
                 "ssd_delta_kb": slot["ssd_delta_kb"],
                 "evict_delta": evict_delta,
+                "vram_hit_pct": slot["vram_hit_pct"],
+                "crc_ok": slot["crc_ok"],
                 "kv_mb": slot["kv_mb"],
                 "kv_slabs": slot["kv_slabs"],
                 "live_tok_s": slot["live_tok_s"],

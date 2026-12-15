@@ -286,6 +286,9 @@ class TestTelemetryBusUnit(unittest.TestCase):
         )
         self.assertEqual(op1["embd_sector_hex"], f"0x{500 * 4096:08x}")
         self.assertAlmostEqual(op2["ple_delta_kb"], 250.0, places=1)
+        self.assertEqual(op2["experts_in"], [9, 10])
+        self.assertEqual(op2["experts_out"], [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(op2["experts_kept"], [])
         bus.mark_gpu_idle(1, req_id=r1["req_id"], steady_tok_s=210.0)
         hier = bus.hierarchy_snapshot()
         self.assertEqual(hier["gpu_slots"][1]["state"], "idle")
@@ -339,6 +342,9 @@ class TestServerLiveObservability(unittest.TestCase):
             self.assertIn('name="color-scheme" content="dark light"', html)
             self.assertIn('tabindex="0" role="region"', html)
             self.assertIn('id="motion-toggle">Pause Motion</button>', html)
+            self.assertIn('id="expert-matrix"', html)
+            self.assertIn('id="expert-tray"', html)
+            self.assertIn('id="sim-wires"', html)
             self.assertNotIn("aria-pressed", html)
 
     def test_real_ip_logging_traces_hierarchy_and_sse(self) -> None:

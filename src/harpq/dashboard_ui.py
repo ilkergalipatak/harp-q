@@ -1,21 +1,24 @@
-"""Self-contained live observability dashboard UI for HARP-Q.
+"""Self-contained live observability & interactive neural flow simulator UI for HARP-Q.
 
 Provides two real-time views driven strictly by live engine & HTTP telemetry (zero mock data):
-  1. Animated Optical CD-Changer & 4x GPU Spindle Visualizer:
-     - NVMe model cartridges (mount / eject / hot-swap)
-     - Qwen4 NVMe-only streaming discs (token_embd_f16.bin 4096 B sectors + 21.76 GB PLE n-gram table)
-     - Per-GPU concentric bit-plane optical platters with 8 real laser read-head arcs at active Top-8
-       MoE expert coordinates (e_i / 256 * 360 deg), live KV VMM slab arc, and DFlash2/N-gram/MTP burst badges.
+  1. Full-Width TensorFlow-Playground-Style Live Neural & Hardware Flow Simulator:
+     - 5-column interactive hardware graph with dynamic cubic Bezier synapses and travelling data pulses
+     - Separate physical modules that light up & plug-in/eject on real live CUDA traces:
+       Col 1: NVMe Media (Model Cartridge, token_embd_f16.bin 4096 B sectors, 21.76 GB PLE 16-Head, SSD Pool)
+       Col 2: Host Zero-Mirror Bus (32 MB Pinned Ring, PLE Dedup/Cache, PCIe Gen4 DMA Switch)
+       Col 3: Resident 6-bit Trunk & Elastic KV VMM (GDN 30L, QSA 10L, HC/Shared Q8_128, KV VMM rht2 slabs)
+       Col 4: 256 MoE Experts Interactive 16x16 Heatmap Matrix + 8-Slot Live Plug-In / Eject (Tak-Cikar) Tray
+       Col 5: Speculative Verifier (DFlash2 / N-gram / MTP live accept strip) + 4x RTX 4090 GPU Blade Nodes
   2. Live Request & Client IP Audit Log Console:
      - Real-time SSE table of every incoming request (real IP, API flavor, model, GPU bay, tokens, TTFT, tok/s, status)
-     - Clickable per-IP summary pills, search/status/API filters, and safe DOM rendering (no innerHTML XSS).
+     - Clickable per-IP summary pills, search/status/API filters, and strictly XSS-safe DOM rendering.
 """
 
 from __future__ import annotations
 
 
-def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_required: bool = False) -> str:
-    """Return the self-contained HTML5 document for the live HARP-Q observatory."""
+def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Simulator", auth_required: bool = False) -> str:
+    """Return the self-contained HTML5 document for the live HARP-Q simulator & audit console."""
     safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
     auth_flag = "true" if auth_required else "false"
     return f"""<!DOCTYPE html>
@@ -29,33 +32,36 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     :root {{
       color-scheme: dark light;
 
-      /* Dark hardware-lab default fallback */
-      --bg: #090d12;
-      --bg-grid: rgba(148, 163, 184, 0.045);
-      --panel: #101620;
-      --panel-elev: #151e2b;
-      --panel-well: #0c1118;
-      --border: rgba(148, 163, 184, 0.16);
+      --bg: #080c12;
+      --bg-dot: rgba(148, 163, 184, 0.11);
+      --panel: #0f151f;
+      --panel-elev: #141d2b;
+      --panel-well: #0a0f17;
+      --mod-bg: #111926;
+      --mod-border: rgba(148, 163, 184, 0.18);
+      --border: rgba(148, 163, 184, 0.15);
       --border-strong: rgba(148, 163, 184, 0.28);
       --ink: #eef2f7;
-      --ink-muted: #93a4b8;
+      --ink-muted: #94a3b8;
       --ink-dim: #64748b;
 
       --accent-amber: #f59e0b;
       --accent-amber-soft: rgba(245, 158, 11, 0.16);
       --accent-cyan: #22d3ee;
-      --accent-cyan-soft: rgba(34, 211, 238, 0.15);
+      --accent-cyan-soft: rgba(34, 211, 238, 0.16);
       --accent-emerald: #10b981;
-      --accent-emerald-soft: rgba(16, 185, 129, 0.16);
+      --accent-emerald-soft: rgba(16, 185, 129, 0.17);
       --accent-violet: #a78bfa;
-      --accent-violet-soft: rgba(167, 139, 250, 0.16);
+      --accent-violet-soft: rgba(167, 139, 250, 0.17);
       --accent-rose: #fb7185;
-      --accent-rose-soft: rgba(251, 113, 133, 0.17);
+      --accent-rose-soft: rgba(251, 113, 133, 0.18);
 
-      --disc-track-bg: #1a2433;
-      --disc-hub: #0d131c;
+      --cell-idle: #151f2e;
+      --disc-track-bg: #1b2536;
+      --disc-hub: #0b1018;
+      --wire-idle: rgba(148, 163, 184, 0.22);
       --row-hover: rgba(56, 189, 248, 0.08);
-      --shadow-panel: 0 10px 28px rgba(0, 0, 0, 0.35);
+      --shadow-panel: 0 12px 30px rgba(0, 0, 0, 0.36);
 
       --font-sans: "Space Grotesk", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -69,11 +75,13 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
 
     @media (prefers-color-scheme: light) {{
       :root:not([data-theme="dark"]) {{
-        --bg: #f1f4f8;
-        --bg-grid: rgba(15, 23, 42, 0.045);
+        --bg: #eef2f7;
+        --bg-dot: rgba(15, 23, 42, 0.10);
         --panel: #ffffff;
-        --panel-elev: #f7f9fc;
-        --panel-well: #eaeff5;
+        --panel-elev: #f6f8fb;
+        --panel-well: #e8edf4;
+        --mod-bg: #ffffff;
+        --mod-border: rgba(15, 23, 42, 0.14);
         --border: rgba(15, 23, 42, 0.12);
         --border-strong: rgba(15, 23, 42, 0.24);
         --ink: #0f172a;
@@ -91,39 +99,45 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         --accent-rose: #be123c;
         --accent-rose-soft: rgba(190, 18, 60, 0.12);
 
-        --disc-track-bg: #dbe3ee;
+        --cell-idle: #e2e8f0;
+        --disc-track-bg: #d7e0ec;
         --disc-hub: #f8fafc;
+        --wire-idle: rgba(15, 23, 42, 0.16);
         --row-hover: rgba(14, 116, 144, 0.07);
-        --shadow-panel: 0 8px 24px rgba(15, 23, 42, 0.07);
+        --shadow-panel: 0 8px 24px rgba(15, 23, 42, 0.08);
       }}
     }}
 
     @supports (color: light-dark(white, black)) {{
       :root {{
-        --bg: light-dark(#f1f4f8, #090d12);
-        --bg-grid: light-dark(rgba(15, 23, 42, 0.045), rgba(148, 163, 184, 0.045));
-        --panel: light-dark(#ffffff, #101620);
-        --panel-elev: light-dark(#f7f9fc, #151e2b);
-        --panel-well: light-dark(#eaeff5, #0c1118);
-        --border: light-dark(rgba(15, 23, 42, 0.12), rgba(148, 163, 184, 0.16));
+        --bg: light-dark(#eef2f7, #080c12);
+        --bg-dot: light-dark(rgba(15, 23, 42, 0.10), rgba(148, 163, 184, 0.11));
+        --panel: light-dark(#ffffff, #0f151f);
+        --panel-elev: light-dark(#f6f8fb, #141d2b);
+        --panel-well: light-dark(#e8edf4, #0a0f17);
+        --mod-bg: light-dark(#ffffff, #111926);
+        --mod-border: light-dark(rgba(15, 23, 42, 0.14), rgba(148, 163, 184, 0.18));
+        --border: light-dark(rgba(15, 23, 42, 0.12), rgba(148, 163, 184, 0.15));
         --border-strong: light-dark(rgba(15, 23, 42, 0.24), rgba(148, 163, 184, 0.28));
         --ink: light-dark(#0f172a, #eef2f7);
-        --ink-muted: light-dark(#475569, #93a4b8);
+        --ink-muted: light-dark(#475569, #94a3b8);
         --ink-dim: light-dark(#64748b, #64748b);
         --accent-amber: light-dark(#b45309, #f59e0b);
         --accent-amber-soft: light-dark(rgba(180, 83, 9, 0.12), rgba(245, 158, 11, 0.16));
         --accent-cyan: light-dark(#0e7490, #22d3ee);
-        --accent-cyan-soft: light-dark(rgba(14, 116, 144, 0.12), rgba(34, 211, 238, 0.15));
+        --accent-cyan-soft: light-dark(rgba(14, 116, 144, 0.12), rgba(34, 211, 238, 0.16));
         --accent-emerald: light-dark(#047857, #10b981);
-        --accent-emerald-soft: light-dark(rgba(4, 120, 87, 0.12), rgba(16, 185, 129, 0.16));
+        --accent-emerald-soft: light-dark(rgba(4, 120, 87, 0.12), rgba(16, 185, 129, 0.17));
         --accent-violet: light-dark(#6d28d9, #a78bfa);
-        --accent-violet-soft: light-dark(rgba(109, 40, 217, 0.12), rgba(167, 139, 250, 0.16));
+        --accent-violet-soft: light-dark(rgba(109, 40, 217, 0.12), rgba(167, 139, 250, 0.17));
         --accent-rose: light-dark(#be123c, #fb7185);
-        --accent-rose-soft: light-dark(rgba(190, 18, 60, 0.12), rgba(251, 113, 133, 0.17));
-        --disc-track-bg: light-dark(#dbe3ee, #1a2433);
-        --disc-hub: light-dark(#f8fafc, #0d131c);
+        --accent-rose-soft: light-dark(rgba(190, 18, 60, 0.12), rgba(251, 113, 133, 0.18));
+        --cell-idle: light-dark(#e2e8f0, #151f2e);
+        --disc-track-bg: light-dark(#d7e0ec, #1b2536);
+        --disc-hub: light-dark(#f8fafc, #0b1018);
+        --wire-idle: light-dark(rgba(15, 23, 42, 0.16), rgba(148, 163, 184, 0.22));
         --row-hover: light-dark(rgba(14, 116, 144, 0.07), rgba(56, 189, 248, 0.08));
-        --shadow-panel: light-dark(0 8px 24px rgba(15, 23, 42, 0.07), 0 10px 28px rgba(0, 0, 0, 0.35));
+        --shadow-panel: light-dark(0 8px 24px rgba(15, 23, 42, 0.08), 0 12px 30px rgba(0, 0, 0, 0.36));
       }}
     }}
 
@@ -131,6 +145,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     :root[data-theme="light"] {{ color-scheme: light; }}
 
     @supports not (scrollbar-color: auto) {{
+      :root {{ scrollbar-width: auto; }}
       ::-webkit-scrollbar {{ width: 8px; height: 8px; }}
       ::-webkit-scrollbar-track {{ background: transparent; }}
       ::-webkit-scrollbar-thumb {{ background: var(--border-strong); border-radius: 4px; }}
@@ -143,14 +158,10 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       padding: 0;
       min-height: 100%;
       background-color: var(--bg);
-      background-image:
-        linear-gradient(to right, var(--bg-grid) 1px, transparent 1px),
-        linear-gradient(to bottom, var(--bg-grid) 1px, transparent 1px);
-      background-size: 28px 28px;
       color: var(--ink);
       font-family: var(--font-sans);
       font-size: 14px;
-      line-height: 1.45;
+      line-height: 1.42;
       -webkit-font-smoothing: antialiased;
     }}
 
@@ -160,22 +171,23 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     }}
 
     .shell {{
-      max-width: 1580px;
+      width: 100%;
+      max-width: 1920px;
       margin: 0 auto;
-      padding: 16px 20px 44px;
+      padding: 12px 16px 44px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 14px;
     }}
 
-    /* ---------- Top Telemetry Header ---------- */
+    /* ---------- Top Telemetry Bar ---------- */
     .topbar {{
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px 18px;
-      padding: 12px 16px;
+      gap: 10px 16px;
+      padding: 10px 16px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -185,13 +197,13 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     .brand-group {{
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       min-width: 0;
     }}
 
     .brand-disc {{
-      width: 34px;
-      height: 34px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
       background: conic-gradient(from 40deg, var(--accent-cyan), var(--accent-amber), var(--accent-emerald), var(--accent-violet), var(--accent-cyan));
       display: grid;
@@ -200,8 +212,8 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     }}
     .brand-disc::after {{
       content: "";
-      width: 12px;
-      height: 12px;
+      width: 10px;
+      height: 10px;
       border-radius: 50%;
       background: var(--panel);
       border: 2px solid var(--ink);
@@ -209,28 +221,28 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
 
     .brand-title {{
       margin: 0;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }}
     .brand-sub {{
-      font-size: 12px;
+      font-size: 11px;
       color: var(--ink-muted);
     }}
 
-    .header-metrics {{
+    .header-metrics, .controls-group {{
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }}
 
     .pill {{
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 5px 10px;
+      gap: 6px;
+      padding: 4px 10px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--panel-elev);
@@ -249,13 +261,6 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     .dot-warn {{ background: var(--accent-amber); }}
     .dot-err {{ background: var(--accent-rose); }}
 
-    .controls-group {{
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }}
-
     button, select, input {{
       font: inherit;
       color: var(--ink);
@@ -265,7 +270,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 12px;
+      padding: 5px 11px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border-strong);
       background: var(--panel-elev);
@@ -274,28 +279,25 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       font-weight: 600;
       transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
     }}
-    .btn:hover {{
-      border-color: var(--accent-cyan);
-      background: var(--accent-cyan-soft);
-    }}
+    .btn:hover {{ border-color: var(--accent-cyan); background: var(--accent-cyan-soft); }}
+    .btn.active-btn {{ border-color: var(--accent-cyan); background: var(--accent-cyan-soft); color: var(--accent-cyan); }}
     .btn:focus-visible, input:focus-visible, select:focus-visible, .table-wrapper:focus-visible {{
       outline: 2px solid var(--accent-cyan);
       outline-offset: 2px;
     }}
     .btn:active {{ transform: scale(0.98); }}
-    .btn-sm {{ padding: 4px 9px; font-size: 11px; }}
+    .btn-sm {{ padding: 3px 8px; font-size: 11px; }}
     .btn-emerald {{ border-color: var(--accent-emerald); color: var(--accent-emerald); }}
     .btn-rose {{ border-color: var(--accent-rose); color: var(--accent-rose); }}
 
     .select, .input {{
-      padding: 6px 10px;
+      padding: 5px 10px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border-strong);
       background: var(--panel-well);
       font-size: 12px;
     }}
 
-    /* Auth banner (only shown when server requires API key) */
     .auth-bar {{
       display: none;
       align-items: center;
@@ -309,6 +311,26 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     }}
     .auth-bar.visible {{ display: flex; }}
     .auth-form {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+
+    .badge {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }}
+    .badge-emerald {{ background: var(--accent-emerald-soft); color: var(--accent-emerald); border-color: rgba(16, 185, 129, 0.34); }}
+    .badge-amber {{ background: var(--accent-amber-soft); color: var(--accent-amber); border-color: rgba(245, 158, 11, 0.35); }}
+    .badge-cyan {{ background: var(--accent-cyan-soft); color: var(--accent-cyan); border-color: rgba(34, 211, 238, 0.34); }}
+    .badge-violet {{ background: var(--accent-violet-soft); color: var(--accent-violet); border-color: rgba(167, 139, 250, 0.34); }}
+    .badge-rose {{ background: var(--accent-rose-soft); color: var(--accent-rose); border-color: rgba(251, 113, 133, 0.36); }}
+    .badge-muted {{ background: var(--panel-elev); color: var(--ink-muted); border-color: var(--border); }}
 
     /* ---------- Panels ---------- */
     .panel {{
@@ -325,7 +347,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 12px 16px;
+      padding: 11px 16px;
       border-bottom: 1px solid var(--border);
       background: var(--panel-elev);
     }}
@@ -334,88 +356,517 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       margin: 0;
       font-size: 14px;
       font-weight: 700;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }}
     .panel-tag {{
-      font-size: 11px;
-      font-weight: 600;
+      font-size: 10px;
+      font-weight: 700;
       padding: 2px 7px;
       border-radius: 4px;
       background: var(--accent-cyan-soft);
       color: var(--accent-cyan);
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
     }}
     .panel-sub {{
       font-size: 12px;
       color: var(--ink-muted);
     }}
 
-    .panel-body {{
-      padding: 16px;
-    }}
+    .panel-body {{ padding: 14px 16px; }}
 
-    /* ---------- Optical CD-Changer & 4x GPU Stage ---------- */
-    .optical-stage {{
-      display: grid;
-      grid-template-columns: minmax(250px, 310px) minmax(150px, 210px) minmax(0, 1fr);
-      gap: 16px;
-      align-items: stretch;
-    }}
-
-    @media (max-width: 1140px) {{
-      .optical-stage {{
-        grid-template-columns: 1fr;
-      }}
-    }}
-
-    .sub-box {{
-      background: var(--panel-well);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 12px;
+    /* =========================================================================
+       HERO: FULL-WIDTH TENSORFLOW-PLAYGROUND-STYLE LIVE HARDWARE SIMULATOR
+       ========================================================================= */
+    #sim-panel:fullscreen {{
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      background: var(--bg);
+      overflow-y: auto;
+    }}
+    #sim-panel:fullscreen .sim-canvas-wrap {{
+      flex: 1 1 auto;
+      min-height: 640px;
     }}
 
-    .sub-head {{
+    .sim-toolbar {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }}
+
+    .sim-canvas-wrap {{
+      position: relative;
+      padding: 18px 16px 20px;
+      background-color: var(--panel-well);
+      background-image: radial-gradient(var(--bg-dot) 1.25px, transparent 1.25px);
+      background-size: 20px 20px;
+      overflow-x: auto;
+    }}
+
+    .sim-wires {{
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+      overflow: visible;
+    }}
+
+    .sim-wire {{
+      fill: none;
+      stroke: var(--wire-idle);
+      stroke-width: 1.6;
+      transition: stroke 180ms ease, stroke-width 180ms ease, opacity 180ms ease;
+    }}
+    .sim-wire.active-cyan {{ stroke: var(--accent-cyan); stroke-width: 2.7; opacity: 0.92; }}
+    .sim-wire.active-emerald {{ stroke: var(--accent-emerald); stroke-width: 2.6; opacity: 0.9; }}
+    .sim-wire.active-amber {{ stroke: var(--accent-amber); stroke-width: 2.8; opacity: 0.95; }}
+    .sim-wire.active-violet {{ stroke: var(--accent-violet); stroke-width: 2.6; opacity: 0.92; }}
+    .sim-wire.active-rose {{ stroke: var(--accent-rose); stroke-width: 2.8; opacity: 0.95; }}
+
+    @media (prefers-reduced-motion: no-preference) {{
+      .sim-wire.flowing {{
+        stroke-dasharray: 8 6;
+        animation: wire-flow 0.65s linear infinite;
+      }}
+    }}
+    :root[data-motion="paused"] .sim-wire.flowing {{
+      animation: none !important;
+    }}
+    @keyframes wire-flow {{
+      from {{ stroke-dashoffset: 28; }}
+      to   {{ stroke-dashoffset: 0; }}
+    }}
+
+    .sim-columns {{
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns:
+        minmax(205px, 1.02fr)
+        minmax(185px, 0.88fr)
+        minmax(210px, 1.04fr)
+        minmax(340px, 1.72fr)
+        minmax(235px, 1.12fr);
+      gap: 28px;
+      align-items: stretch;
+      min-height: 550px;
+    }}
+
+    @media (max-width: 1320px) {{
+      .sim-columns {{
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 16px;
+      }}
+      .sim-wires {{ display: none; }}
+    }}
+
+    .sim-col {{
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      min-width: 0;
+    }}
+
+    .sim-col-head {{
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      font-size: 11px;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--panel-elev);
+      border: 1px solid var(--border);
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.07em;
       color: var(--ink-muted);
     }}
 
-    /* Model Cartridge Slots */
+    .sim-col-body {{
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 11px;
+    }}
+
+    /* Physical Module Card (TensorFlow Playground Node + Hardware Cartridge) */
+    .mod-node {{
+      position: relative;
+      padding: 10px 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--mod-border);
+      background: var(--mod-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+    }}
+    .mod-node.standby {{
+      opacity: 0.72;
+    }}
+    .mod-node.hot-cyan {{
+      opacity: 1;
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.32), 0 8px 20px rgba(34, 211, 238, 0.14);
+      transform: translateY(-1px);
+    }}
+    .mod-node.hot-emerald {{
+      opacity: 1;
+      border-color: var(--accent-emerald);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.32), 0 8px 20px rgba(16, 185, 129, 0.14);
+      transform: translateY(-1px);
+    }}
+    .mod-node.hot-amber {{
+      opacity: 1;
+      border-color: var(--accent-amber);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.34), 0 8px 20px rgba(245, 158, 11, 0.15);
+      transform: translateY(-1px);
+    }}
+    .mod-node.hot-violet {{
+      opacity: 1;
+      border-color: var(--accent-violet);
+      box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.34), 0 8px 20px rgba(167, 139, 250, 0.14);
+      transform: translateY(-1px);
+    }}
+    .mod-node.hot-rose {{
+      opacity: 1;
+      border-color: var(--accent-rose);
+      box-shadow: 0 0 0 1px rgba(251, 113, 133, 0.38), 0 8px 20px rgba(251, 113, 133, 0.18);
+      transform: translateY(-1px);
+    }}
+    .mod-node.ejected-cartridge {{
+      opacity: 0.52;
+      border-style: dashed;
+      border-color: var(--accent-rose);
+      transform: translateX(-8px);
+    }}
+
+    /* Connection anchor sockets on left/right edges of module nodes */
+    .port-in, .port-out {{
+      position: absolute;
+      top: 50%;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--panel-elev);
+      border: 1.5px solid var(--border-strong);
+      transform: translateY(-50%);
+      pointer-events: none;
+    }}
+    .port-in {{ left: -5px; }}
+    .port-out {{ right: -5px; }}
+    .mod-node.hot-cyan .port-out, .mod-node.hot-cyan .port-in {{ border-color: var(--accent-cyan); background: var(--accent-cyan); }}
+    .mod-node.hot-emerald .port-out, .mod-node.hot-emerald .port-in {{ border-color: var(--accent-emerald); background: var(--accent-emerald); }}
+    .mod-node.hot-amber .port-out, .mod-node.hot-amber .port-in {{ border-color: var(--accent-amber); background: var(--accent-amber); }}
+    .mod-node.hot-violet .port-out, .mod-node.hot-violet .port-in {{ border-color: var(--accent-violet); background: var(--accent-violet); }}
+    .mod-node.hot-rose .port-out, .mod-node.hot-rose .port-in {{ border-color: var(--accent-rose); background: var(--accent-rose); }}
+
+    .mod-top {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }}
+    .mod-title {{
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+    .mod-led {{
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ink-dim);
+      flex: 0 0 auto;
+    }}
+    .hot-cyan .mod-led {{ background: var(--accent-cyan); box-shadow: 0 0 8px var(--accent-cyan); }}
+    .hot-emerald .mod-led {{ background: var(--accent-emerald); box-shadow: 0 0 8px var(--accent-emerald); }}
+    .hot-amber .mod-led {{ background: var(--accent-amber); box-shadow: 0 0 8px var(--accent-amber); }}
+    .hot-violet .mod-led {{ background: var(--accent-violet); box-shadow: 0 0 8px var(--accent-violet); }}
+    .hot-rose .mod-led {{ background: var(--accent-rose); box-shadow: 0 0 8px var(--accent-rose); }}
+
+    .mod-meta {{
+      font-size: 11px;
+      color: var(--ink-muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }}
+    .mod-readout {{
+      padding: 5px 7px;
+      border-radius: 6px;
+      background: var(--panel-well);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }}
+
+    /* Mini LED / Slab strips inside modules */
+    .led-strip {{
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 3px;
+    }}
+    .led-seg {{
+      height: 7px;
+      border-radius: 2px;
+      background: var(--cell-idle);
+      transition: background-color 140ms ease, transform 140ms ease;
+    }}
+    .led-seg.on-cyan {{ background: var(--accent-cyan); }}
+    .led-seg.on-emerald {{ background: var(--accent-emerald); }}
+    .led-seg.on-violet {{ background: var(--accent-violet); }}
+    .led-seg.on-amber {{ background: var(--accent-amber); }}
+    .led-seg.on-rose {{ background: var(--accent-rose); }}
+
+    .bar-track {{
+      height: 6px;
+      border-radius: 999px;
+      background: var(--cell-idle);
+      overflow: hidden;
+    }}
+    .bar-fill {{
+      height: 100%;
+      border-radius: 999px;
+      transition: width 220ms ease;
+    }}
+
+    /* ---------- COLUMN 4: 256 MoE EXPERTS 16x16 MATRIX & 8-SLOT CD TRAY ---------- */
+    .moe-node {{
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }}
+
+    .expert-matrix {{
+      display: grid;
+      grid-template-columns: repeat(16, minmax(0, 1fr));
+      gap: 3px;
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--panel-well);
+      border: 1px solid var(--border);
+    }}
+
+    .exp-cell {{
+      aspect-ratio: 1 / 1;
+      border-radius: 3px;
+      background: var(--cell-idle);
+      border: 1px solid transparent;
+      display: grid;
+      place-items: center;
+      font-size: 8px;
+      font-weight: 700;
+      color: transparent;
+      cursor: default;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease, border-color 180ms ease;
+      user-select: none;
+    }}
+    .exp-cell:hover {{
+      color: var(--ink);
+      border-color: var(--ink-muted);
+      z-index: 4;
+      transform: scale(1.35);
+    }}
+    .exp-cell.heat-1 {{ background: rgba(245, 158, 11, 0.16); }}
+    .exp-cell.heat-2 {{ background: rgba(245, 158, 11, 0.30); }}
+    .exp-cell.heat-3 {{ background: rgba(245, 158, 11, 0.48); }}
+    .exp-cell.heat-4 {{ background: rgba(245, 158, 11, 0.68); }}
+
+    .exp-cell.ejected {{
+      background: var(--accent-rose-soft);
+      border-color: var(--accent-rose);
+      color: var(--accent-rose);
+      transform: scale(0.88);
+    }}
+    .exp-cell.active {{
+      background: var(--accent-amber);
+      border-color: #fef3c7;
+      color: #1a1002;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.72);
+      transform: scale(1.18);
+      z-index: 3;
+    }}
+    .exp-cell.plugged-in {{
+      background: var(--accent-emerald);
+      border-color: #d1fae5;
+      color: #022016;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.8);
+      transform: scale(1.24);
+      z-index: 4;
+    }}
+
+    /* 8-Slot Physical Tak-Cikar Cartridge Tray */
+    .tray-section {{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .tray-grid {{
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }}
+    .tray-slot {{
+      padding: 6px 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--panel-well);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background-color 180ms ease;
+    }}
+    .tray-slot.slot-in {{
+      border-color: var(--accent-emerald);
+      background: var(--accent-emerald-soft);
+      transform: translateY(-2px);
+    }}
+    .tray-slot.slot-kept {{
+      border-color: var(--accent-amber);
+      background: var(--accent-amber-soft);
+    }}
+    .tray-slot-num {{
+      font-size: 9px;
+      color: var(--ink-dim);
+      display: flex;
+      justify-content: space-between;
+    }}
+    .tray-slot-id {{
+      font-size: 13px;
+      font-weight: 700;
+    }}
+
+    .ejected-strip {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px dashed var(--border-strong);
+      background: var(--panel-well);
+      font-size: 10px;
+      min-height: 28px;
+    }}
+
+    /* ---------- COLUMN 5: SPECULATIVE STRIP + 4x RTX 4090 GPU BLADES ---------- */
+    .gpu-blade-list {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1 1 auto;
+      justify-content: space-between;
+    }}
+
+    .gpu-blade {{
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+    }}
+    .gpu-blade.focused {{
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 1px;
+    }}
+
+    .mini-platter-svg {{
+      width: 54px;
+      height: 54px;
+      flex: 0 0 auto;
+    }}
+    .platter-rotor {{
+      transform-origin: 27px 27px;
+    }}
+    @media (prefers-reduced-motion: no-preference) {{
+      .gpu-blade.state-prefill .platter-rotor {{ animation: spindle-spin 1.4s linear infinite; }}
+      .gpu-blade.state-decoding .platter-rotor {{ animation: spindle-spin 2.2s linear infinite; }}
+    }}
+    :root[data-motion="paused"] .platter-rotor {{
+      animation: none !important;
+    }}
+    @keyframes spindle-spin {{
+      from {{ transform: rotate(0deg); }}
+      to   {{ transform: rotate(360deg); }}
+    }}
+
+    .gpu-blade-info {{
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }}
+    .gpu-blade-top {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }}
+    .gpu-blade-sub {{
+      font-size: 10px;
+      color: var(--ink-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+
+    /* ---------- SECONDARY ROW: CARTRIDGE LIBRARY + LIVE SIGNAL TAPE ---------- */
+    .secondary-grid {{
+      display: grid;
+      grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }}
+    @media (max-width: 980px) {{
+      .secondary-grid {{ grid-template-columns: 1fr; }}
+    }}
+
     .cartridge-list {{
       display: flex;
       flex-direction: column;
       gap: 8px;
     }}
-
     .cartridge {{
-      position: relative;
       padding: 9px 10px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
-      background: var(--panel);
+      background: var(--panel-well);
       display: flex;
       flex-direction: column;
       gap: 6px;
-      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
     }}
     .cartridge.loaded {{
       border-color: var(--accent-emerald);
       box-shadow: inset 3px 0 0 var(--accent-emerald);
-      transform: translateX(6px);
+      transform: translateX(4px);
     }}
     .cartridge-top {{
       display: flex;
@@ -433,313 +884,24 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
     .cartridge-meta {{
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
       gap: 6px;
       font-size: 11px;
       color: var(--ink-muted);
     }}
 
-    .badge {{
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      border: 1px solid transparent;
-    }}
-    .badge-emerald {{ background: var(--accent-emerald-soft); color: var(--accent-emerald); border-color: rgba(16, 185, 129, 0.3); }}
-    .badge-amber {{ background: var(--accent-amber-soft); color: var(--accent-amber); border-color: rgba(245, 158, 11, 0.32); }}
-    .badge-cyan {{ background: var(--accent-cyan-soft); color: var(--accent-cyan); border-color: rgba(34, 211, 238, 0.32); }}
-    .badge-violet {{ background: var(--accent-violet-soft); color: var(--accent-violet); border-color: rgba(167, 139, 250, 0.32); }}
-    .badge-rose {{ background: var(--accent-rose-soft); color: var(--accent-rose); border-color: rgba(251, 113, 133, 0.35); }}
-    .badge-muted {{ background: var(--panel-elev); color: var(--ink-muted); border-color: var(--border); }}
-
-    /* NVMe Streaming Discs */
-    .nvme-disc-card {{
-      padding: 9px 10px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--panel);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      transition: border-color 150ms ease;
-    }}
-    .nvme-disc-card.pulse {{
-      border-color: var(--accent-cyan);
-    }}
-    .nvme-disc-row {{
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
-    }}
-
-    /* PCIe DMA Optical Shuttle Bridge */
-    .bus-stage {{
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 10px;
-    }}
-
-    .bus-lane-wrap {{
-      position: relative;
-      min-height: 158px;
-      border-radius: var(--radius-sm);
-      border: 1px dashed var(--border-strong);
-      background:
-        repeating-linear-gradient(
-          90deg,
-          transparent 0 14px,
-          var(--bg-grid) 14px 16px
-        ),
-        var(--panel);
-      overflow: hidden;
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 10px;
-    }}
-
-    .bus-rail {{
-      position: relative;
-      height: 22px;
-      border-radius: 999px;
-      background: var(--panel-well);
-      border: 1px solid var(--border);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      padding: 0 8px;
-      font-size: 10px;
-      color: var(--ink-dim);
-    }}
-
-    .dma-capsule {{
-      position: absolute;
-      top: 2px;
-      left: 0;
-      height: 16px;
-      padding: 0 7px;
-      border-radius: 999px;
-      font-size: 10px;
-      font-weight: 700;
-      line-height: 16px;
-      white-space: nowrap;
-      pointer-events: none;
-      opacity: 0;
-      will-change: transform, opacity;
-    }}
-    .dma-cyan {{ background: var(--accent-cyan); color: #05161a; }}
-    .dma-amber {{ background: var(--accent-amber); color: #1f1302; }}
-    .dma-rose {{ background: var(--accent-rose); color: #24050c; }}
-    .dma-emerald {{ background: var(--accent-emerald); color: #031f16; }}
-
-    @media (prefers-reduced-motion: no-preference) {{
-      .dma-capsule.fly {{
-        animation: dma-shuttle 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-      }}
-    }}
-    :root[data-motion="paused"] .dma-capsule.fly {{
-      animation: none !important;
-      opacity: 0.95;
-      transform: translateX(24px);
-    }}
-
-    @keyframes dma-shuttle {{
-      0%   {{ opacity: 0; transform: translateX(-18px) scale(0.92); }}
-      14%  {{ opacity: 1; }}
-      82%  {{ opacity: 1; }}
-      100% {{ opacity: 0; transform: translateX(170px) scale(0.98); }}
-    }}
-
-    /* Compartment bar */
-    .comp-stack {{
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }}
-    .comp-item {{
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
-    }}
-    .comp-bar-track {{
-      height: 6px;
-      border-radius: 999px;
-      background: var(--disc-track-bg);
-      overflow: hidden;
-      margin-top: 2px;
-    }}
-    .comp-bar-fill {{
-      height: 100%;
-      border-radius: 999px;
-    }}
-
-    /* 4x GPU Optical Spindle Grid */
-    .gpu-grid {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 12px;
-    }}
-
-    .gpu-bay {{
-      background: var(--panel-well);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      transition: border-color 180ms ease;
-    }}
-    .gpu-bay.state-prefill {{ border-color: var(--accent-cyan); }}
-    .gpu-bay.state-decoding {{ border-color: var(--accent-amber); }}
-    .gpu-bay.state-ejected {{ border-color: var(--accent-rose); opacity: 0.72; }}
-
-    .gpu-bay-head {{
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }}
-    .gpu-label {{
-      font-weight: 700;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }}
-
-    .platter-wrap {{
-      position: relative;
-      width: 168px;
-      height: 168px;
-      margin: 0 auto;
-    }}
-
-    .platter-svg {{
-      width: 168px;
-      height: 168px;
-      display: block;
-    }}
-
-    .platter-rotor {{
-      transform-origin: 84px 84px;
-    }}
-
-    @media (prefers-reduced-motion: no-preference) {{
-      .gpu-bay.state-prefill .platter-rotor {{
-        animation: spindle-spin 1.8s linear infinite;
-      }}
-      .gpu-bay.state-decoding .platter-rotor {{
-        animation: spindle-spin 2.8s linear infinite;
-      }}
-    }}
-    :root[data-motion="paused"] .platter-rotor {{
-      animation: none !important;
-    }}
-
-    @keyframes spindle-spin {{
-      from {{ transform: rotate(0deg); }}
-      to   {{ transform: rotate(360deg); }}
-    }}
-
-    .laser-arm {{
-      transform-origin: 84px 84px;
-      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-    }}
-
-    .platter-center {{
-      position: absolute;
-      inset: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      pointer-events: none;
-      text-align: center;
-    }}
-    .platter-tps {{
-      font-size: 16px;
-      font-weight: 700;
-      line-height: 1.1;
-    }}
-    .platter-unit {{
-      font-size: 10px;
-      color: var(--ink-muted);
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }}
-
-    .gpu-stats {{
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 5px 8px;
-      font-size: 11px;
-    }}
-    .gpu-kv {{
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }}
-    .gpu-k {{
-      font-size: 10px;
-      color: var(--ink-dim);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }}
-    .gpu-v {{
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-weight: 600;
-    }}
-
-    .expert-chips {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      min-height: 20px;
-    }}
-    .exp-chip {{
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-size: 10px;
-      background: var(--accent-amber-soft);
-      color: var(--accent-amber);
-      border: 1px solid rgba(245, 158, 11, 0.28);
-    }}
-
-    /* Live Hardware Tape */
-    .tape-wrap {{
-      margin-top: 14px;
-      border-top: 1px solid var(--border);
-      padding-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }}
     .tape-list {{
-      max-height: 164px;
+      max-height: 220px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
       padding-right: 4px;
     }}
     .tape-item {{
       display: grid;
-      grid-template-columns: 82px 92px 62px minmax(0, 1fr) auto;
+      grid-template-columns: 82px 86px 56px minmax(0, 1fr) auto;
       gap: 8px;
       align-items: center;
       padding: 5px 8px;
@@ -749,35 +911,33 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       font-size: 11px;
     }}
     @media (max-width: 780px) {{
-      .tape-item {{
-        grid-template-columns: auto auto 1fr;
-      }}
+      .tape-item {{ grid-template-columns: auto auto 1fr; }}
     }}
 
-    /* ---------- Request & IP Audit Log Console ---------- */
+    /* ---------- SECTION 3: LIVE REQUEST & CLIENT IP AUDIT CONSOLE ---------- */
     .kpi-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
       gap: 10px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }}
     .kpi-card {{
       background: var(--panel-well);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
-      padding: 10px 12px;
+      padding: 9px 12px;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
     }}
     .kpi-label {{
-      font-size: 11px;
+      font-size: 10px;
       color: var(--ink-muted);
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }}
     .kpi-val {{
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 700;
       line-height: 1.15;
     }}
@@ -787,24 +947,20 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       flex-wrap: wrap;
       align-items: center;
       gap: 7px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }}
     .ip-pill {{
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 5px 10px;
+      gap: 6px;
+      padding: 4px 10px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: var(--panel-well);
       font-size: 12px;
       cursor: pointer;
-      transition: border-color 140ms ease, background-color 140ms ease;
     }}
-    .ip-pill:hover {{
-      border-color: var(--accent-cyan);
-    }}
-    .ip-pill.active-filter {{
+    .ip-pill:hover, .ip-pill.active-filter {{
       border-color: var(--accent-cyan);
       background: var(--accent-cyan-soft);
       color: var(--accent-cyan);
@@ -815,17 +971,15 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }}
-    .filter-bar .input {{
-      flex: 1 1 220px;
-    }}
+    .filter-bar .input {{ flex: 1 1 220px; }}
 
     /* Accessible Responsive Table (Modern Web Guidance: @container + tabindex="0" + role="region") */
     .table-wrapper {{
       container-type: inline-size;
       overflow-x: auto;
-      max-height: 490px;
+      max-height: 460px;
       overflow-y: auto;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
@@ -845,7 +999,6 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       --label-7: "Speed / TTFT";
       --label-8: "Duration";
     }}
-
     table.req-table caption {{
       text-align: left;
       padding: 8px 12px;
@@ -854,7 +1007,6 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       border-bottom: 1px solid var(--border);
       background: var(--panel-elev);
     }}
-
     table.req-table thead th {{
       position: sticky;
       top: 0;
@@ -870,28 +1022,20 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       border-bottom: 1px solid var(--border-strong);
       white-space: nowrap;
     }}
-
     table.req-table tbody td {{
       padding: 8px 10px;
       border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }}
-
     table.req-table tbody tr {{
       cursor: pointer;
       transition: background-color 120ms ease;
     }}
-    table.req-table tbody tr:hover {{
-      background: var(--row-hover);
-    }}
-    table.req-table tbody tr.selected {{
-      background: var(--accent-cyan-soft);
-    }}
+    table.req-table tbody tr:hover {{ background: var(--row-hover); }}
+    table.req-table tbody tr.selected {{ background: var(--accent-cyan-soft); }}
 
     @container (width < 720px) {{
-      table.req-table thead {{
-        display: none;
-      }}
+      table.req-table thead {{ display: none; }}
       table.req-table tbody tr {{
         display: block;
         border: 1px solid var(--border);
@@ -908,9 +1052,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         border-bottom: 1px dashed var(--border);
         padding: 5px 0;
       }}
-      table.req-table tbody td:last-child {{
-        border-bottom: none;
-      }}
+      table.req-table tbody td:last-child {{ border-bottom: none; }}
       table.req-table tbody td::before {{
         font-weight: 700;
         color: var(--ink-muted);
@@ -928,10 +1070,9 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       table.req-table tbody td:nth-child(8)::before {{ content: var(--label-8) ": "; }}
     }}
 
-    /* Request Detail Drawer */
     .detail-drawer {{
       display: none;
-      margin-top: 12px;
+      margin-top: 10px;
       padding: 12px 14px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border-strong);
@@ -945,31 +1086,12 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       margin-top: 8px;
       font-size: 12px;
     }}
+
     .empty-msg {{
-      padding: 24px 12px;
+      padding: 20px 12px;
       text-align: center;
       color: var(--ink-muted);
       font-size: 12px;
-    }}
-
-    .legend-row {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      font-size: 11px;
-      color: var(--ink-muted);
-      align-items: center;
-    }}
-    .legend-swatch {{
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }}
-    .swatch {{
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      display: inline-block;
     }}
   </style>
 </head>
@@ -980,8 +1102,8 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       <div class="brand-group">
         <div class="brand-disc" aria-hidden="true"></div>
         <div>
-          <h1 class="brand-title">HARP-Q Optical Telemetry Deck</h1>
-          <div class="brand-sub">Live NVMe &harr; PCIe &harr; GPU Bit-Plane Streaming &amp; Client IP Audit Console</div>
+          <h1 class="brand-title">HARP-Q Neural &amp; Optical Flow Simulator</h1>
+          <div class="brand-sub">Real-Time Modular Signal Graph &middot; 256-Expert Tak-Cikar Matrix &middot; Client IP Audit Console</div>
         </div>
       </div>
 
@@ -990,14 +1112,13 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           <span class="dot dot-warn" id="sse-dot"></span>
           <span id="sse-label" class="mono">CONNECTING</span>
         </span>
-        <span class="pill mono" id="hdr-model">Model: —</span>
-        <span class="pill mono" id="hdr-vram">VRAM: —</span>
+        <span class="pill mono" id="hdr-model">Model: &mdash;</span>
+        <span class="pill mono" id="hdr-vram">VRAM: &mdash;</span>
         <span class="pill mono" id="hdr-sched">In-Flight: 0/0</span>
       </div>
 
       <div class="controls-group">
         <button type="button" class="btn" id="motion-toggle">Pause Motion</button>
-        <label class="sr-only" for="theme-select" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Theme</label>
         <select id="theme-select" class="select" aria-label="Color theme">
           <option value="auto">Theme: Auto</option>
           <option value="dark">Theme: Dark</option>
@@ -1009,119 +1130,296 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
 
     <!-- OPTIONAL API KEY UNLOCK BAR -->
     <section class="auth-bar" id="auth-bar" aria-label="API authentication">
-      <div class="mono" style="font-size:12px;">
-        API key required to stream live telemetry &amp; request logs.
-      </div>
+      <div class="mono" style="font-size:12px;">API key required to stream live telemetry &amp; request logs.</div>
       <form class="auth-form" id="auth-form">
         <input type="password" id="api-key-input" class="input mono" placeholder="Enter HARP-Q API key" autocomplete="off">
         <button type="submit" class="btn">Unlock Stream</button>
       </form>
     </section>
 
-    <!-- SECTION 1: ANIMATED OPTICAL CD-CHANGER & 4x GPU SPINDLE VISUALIZER -->
-    <section class="panel" aria-labelledby="optical-heading">
+    <!-- =======================================================================
+         SECTION 1 (HERO): FULL-WIDTH TENSORFLOW-STYLE LIVE MODULE SIMULATOR
+         ======================================================================= -->
+    <section class="panel" id="sim-panel" aria-labelledby="sim-heading">
       <div class="panel-head">
         <div>
-          <h2 class="panel-title" id="optical-heading">
-            Optical Disc Changer &amp; Live Model Hierarchy
-            <span class="panel-tag">100% LIVE ENGINE TRACE</span>
+          <h2 class="panel-title" id="sim-heading">
+            Live Modular Architecture Simulation
+            <span class="panel-tag mono" id="sim-ops-tag">0 LIVE OPS</span>
+            <span class="badge badge-muted mono" id="sim-phase-badge">STANDBY</span>
           </h2>
-          <div class="panel-sub">Real-time NVMe cartridges, 4096 B token/PLE streaming sectors, Top-8 MoE laser read-heads, and Elastic KV VMM slabs</div>
+          <div class="panel-sub">Watch live data packets flow from NVMe sectors through Host Ring, Trunk, KV VMM, and 256-Expert Tak-Cikar slots into active RTX 4090 GPUs</div>
         </div>
-        <div class="legend-row">
-          <span class="legend-swatch"><span class="swatch" style="background:var(--accent-emerald)"></span>Trunk 6-bit (s0+s1+s2)</span>
-          <span class="legend-swatch"><span class="swatch" style="background:var(--accent-amber)"></span>Top-8 MoE Experts (256)</span>
-          <span class="legend-swatch"><span class="swatch" style="background:var(--accent-violet)"></span>Elastic KV VMM (rht2)</span>
-          <span class="legend-swatch"><span class="swatch" style="background:var(--accent-cyan)"></span>NVMe O_DIRECT (Embd/PLE)</span>
+
+        <div class="sim-toolbar">
+          <div class="sim-toolbar" id="gpu-focus-bar" aria-label="Filter simulation by GPU"></div>
+          <button type="button" class="btn btn-sm" id="reset-heat-btn">Reset Heatmap</button>
+          <button type="button" class="btn btn-sm" id="fullscreen-btn">Fullscreen</button>
         </div>
       </div>
 
-      <div class="panel-body">
-        <div class="optical-stage">
-          <!-- LEFT COLUMN: NVMe CARTRIDGE RACK + STREAMING DISCS -->
-          <div class="sub-box">
-            <div class="sub-head">
-              <span>NVMe Cartridge Library</span>
-              <span class="mono" id="cartridge-count">0 packs</span>
-            </div>
-            <div class="cartridge-list" id="cartridge-list">
-              <div class="empty-msg">Loading NVMe pack catalog...</div>
-            </div>
+      <div class="sim-canvas-wrap" id="sim-canvas-wrap">
+        <!-- SVG Cubic Bezier Synapses & Animated Live Signal Pulses -->
+        <svg class="sim-wires" id="sim-wires" aria-hidden="true">
+          <g id="sim-wire-group"></g>
+          <g id="sim-pulse-group"></g>
+        </svg>
 
-            <div class="sub-head" style="margin-top:6px;">
-              <span>NVMe-Only Live Discs</span>
-              <span class="mono">4096 B O_DIRECT</span>
+        <!-- 5-COLUMN NEURAL & HARDWARE GRAPH -->
+        <div class="sim-columns" id="sim-columns">
+
+          <!-- COLUMN 1: NVMe STORAGE MEDIA -->
+          <div class="sim-col">
+            <div class="sim-col-head"><span>1. NVMe Storage Media</span><span class="mono">O_DIRECT</span></div>
+            <div class="sim-col-body">
+              <article class="mod-node" id="mod-cartridge">
+                <span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>Model Cartridge</span>
+                  <span class="badge badge-emerald" id="cart-state-badge">LOADED</span>
+                </div>
+                <div class="mod-meta mono">
+                  <span id="cart-model-name">&mdash;</span>
+                  <span id="cart-format-tag">&mdash;</span>
+                </div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">NVMe Pack</span>
+                  <strong id="cart-disk-size">&mdash;</strong>
+                </div>
+              </article>
+
+              <article class="mod-node standby" id="mod-embd">
+                <span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title mono"><span class="mod-led"></span><span id="sim-embd-name">token_embd_f16.bin</span></span>
+                  <span class="badge badge-cyan" id="sim-embd-size">1.02 GB</span>
+                </div>
+                <div class="mod-meta mono"><span>4096 B page-aligned</span><span id="sim-embd-tok">tok #&mdash;</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">Sector</span>
+                  <strong id="sim-embd-hex">idle</strong>
+                </div>
+                <div class="led-strip" id="embd-leds"></div>
+              </article>
+
+              <article class="mod-node standby" id="mod-ple">
+                <span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title mono"><span class="mod-led"></span><span id="sim-ple-name">qwen4_ngram_q8.gguf</span></span>
+                  <span class="badge badge-cyan" id="sim-ple-size">21.76 GB</span>
+                </div>
+                <div class="mod-meta mono"><span>PLE 16-Head Table</span><span id="sim-ple-cum">0.0 MB</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">Burst</span>
+                  <strong id="sim-ple-delta">+0.0 KB</strong>
+                </div>
+                <div class="led-strip" id="ple-leds"></div>
+              </article>
+
+              <article class="mod-node standby" id="mod-ssd-pool">
+                <span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>Bit-Plane SSD Pool</span>
+                  <span class="badge badge-muted" id="sim-ssd-badge">VRAM RESIDENT</span>
+                </div>
+                <div class="mod-meta mono"><span>s0 / s1 / s2 / s3</span><span id="sim-vram-hit">100% hit</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">Swap / Evict</span>
+                  <strong id="sim-ssd-delta">0 KB &middot; 0 ev</strong>
+                </div>
+              </article>
             </div>
-            <div class="nvme-disc-card" id="disc-embd">
-              <div class="nvme-disc-row">
-                <strong class="mono" id="embd-name">token_embd_f16.bin</strong>
-                <span class="badge badge-cyan" id="embd-size-tag">NVMe</span>
+          </div>
+
+          <!-- COLUMN 2: HOST PINNED RING & PCIe DMA -->
+          <div class="sim-col">
+            <div class="sim-col-head"><span>2. Host Ring &amp; PCIe</span><span class="mono">ZERO-MIRROR</span></div>
+            <div class="sim-col-body">
+              <article class="mod-node standby" id="mod-ring">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>32 MB Pinned Ring</span>
+                  <span class="badge badge-emerald" id="sim-crc-badge">CRC32C</span>
+                </div>
+                <div class="mod-meta mono"><span>Host RSS</span><span id="sim-host-rss">0.00 GB</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">In-Flight I/O</span>
+                  <strong id="sim-ring-kb">0 KB</strong>
+                </div>
+                <div class="bar-track"><div class="bar-fill" id="sim-ring-bar" style="width:8%;background:var(--accent-cyan)"></div></div>
+              </article>
+
+              <article class="mod-node standby" id="mod-dedup">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>PLE Dedup &amp; Cache</span>
+                  <span class="badge badge-cyan" id="sim-dedup-badge">L1 HIT</span>
+                </div>
+                <div class="mod-meta mono"><span>Rows Read</span><span id="sim-ple-rows">0</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">Cache / Dedup</span>
+                  <strong id="sim-ple-hits">0 / 0</strong>
+                </div>
+              </article>
+
+              <article class="mod-node standby" id="mod-pcie">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>PCIe Gen4 DMA</span>
+                  <span class="badge badge-muted" id="sim-pcie-lane">IDLE</span>
+                </div>
+                <div class="mod-meta mono"><span>Active Client</span><span id="sim-pcie-ip">&mdash;</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">Bus Ops</span>
+                  <strong id="sim-pcie-rate">0 ops</strong>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- COLUMN 3: RESIDENT TRUNK & ELASTIC KV VMM -->
+          <div class="sim-col">
+            <div class="sim-col-head"><span>3. Trunk 6-bit &amp; KV</span><span class="mono">VRAM</span></div>
+            <div class="sim-col-body">
+              <article class="mod-node standby" id="mod-gdn">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>GDN Linear Attn (30L)</span>
+                  <span class="badge badge-emerald" id="sim-trunk-size">2.00 GB</span>
+                </div>
+                <div class="mod-meta mono"><span>6-bit s0+s1+s2</span><span id="sim-gdn-phase">standby</span></div>
+                <div class="mod-readout mono">
+                  <span style="color:var(--ink-dim)">Context Pos</span>
+                  <strong id="sim-gdn-pos">0</strong>
+                </div>
+              </article>
+
+              <article class="mod-node standby" id="mod-qsa">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>QSA Full Attn (10L)</span>
+                  <span class="badge badge-violet">FLASH-2</span>
+                </div>
+                <div class="mod-meta mono"><span>Sparse Top-K Index</span><span id="sim-qsa-max">524k ctx</span></div>
+              </article>
+
+              <article class="mod-node standby" id="mod-kv">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>Elastic KV VMM</span>
+                  <span class="badge badge-violet" id="sim-kv-slabs">0 slabs</span>
+                </div>
+                <div class="mod-meta mono"><span>rht2 2-bit Slabs</span><span id="sim-kv-mb">0.0 MB</span></div>
+                <div class="led-strip" id="kv-slab-leds"></div>
+                <div class="bar-track"><div class="bar-fill" id="sim-kv-bar" style="width:2%;background:var(--accent-violet)"></div></div>
+              </article>
+
+              <article class="mod-node standby" id="mod-hc">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>HC / Shared + Router</span>
+                  <span class="badge badge-amber">TOP-8 GATE</span>
+                </div>
+                <div class="mod-meta mono"><span>Q8_128 Shared</span><span id="sim-router-gpu">GPU &mdash;</span></div>
+              </article>
+            </div>
+          </div>
+
+          <!-- COLUMN 4: 256 MoE EXPERTS — LIVE TAK-CIKAR MATRIX (SHOWPIECE) -->
+          <div class="sim-col">
+            <div class="sim-col-head"><span>4. 256 MoE Experts &middot; Tak-Cikar</span><span class="mono" id="sim-moe-size">16.69 GB</span></div>
+            <div class="sim-col-body">
+              <article class="mod-node moe-node" id="mod-moe">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>Live 16&times;16 Expert Activation Matrix (E0&ndash;E255)</span>
+                  <span class="badge badge-amber mono" id="sim-moe-diff">IDLE</span>
+                </div>
+                <div class="mod-meta mono">
+                  <span>s0 2-bit + s1 +2-bit (4-bit p2)</span>
+                  <span id="sim-moe-unique">0 / 256 visited</span>
+                </div>
+
+                <!-- 16x16 = 256 real expert tiles -->
+                <div class="expert-matrix mono" id="expert-matrix" aria-label="256 MoE expert activation matrix"></div>
+
+                <!-- 8-Slot Physical Plug-In / Eject (Tak-Cikar) Tray -->
+                <div class="tray-section">
+                  <div class="mod-meta mono" style="font-size:10px;text-transform:uppercase;letter-spacing:0.05em;">
+                    <span>Active 8-Slot Expert Bay (Takili Moduller)</span>
+                    <span><span style="color:var(--accent-emerald)">&bull; TAKILDI (IN)</span> &nbsp; <span style="color:var(--accent-amber)">&bull; SABIT (HOT)</span></span>
+                  </div>
+                  <div class="tray-grid mono" id="expert-tray"></div>
+                  <div class="ejected-strip mono" id="ejected-strip">
+                    <span style="color:var(--ink-dim)">Cikarilan (Ejected): bekliyor...</span>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- COLUMN 5: SPECULATIVE ENGINE & 4x RTX 4090 GPU BLADES -->
+          <div class="sim-col">
+            <div class="sim-col-head"><span>5. Speculative &amp; 4&times; GPUs</span><span class="mono" id="sim-gpu-active-hdr">0 ACTIVE</span></div>
+            <div class="sim-col-body">
+              <article class="mod-node standby" id="mod-dflash">
+                <span class="port-in"></span><span class="port-out"></span>
+                <div class="mod-top">
+                  <span class="mod-title"><span class="mod-led"></span>Speculative Head</span>
+                  <span class="badge badge-emerald mono" id="sim-draft-badge">IDLE</span>
+                </div>
+                <div class="mod-meta mono"><span id="sim-draft-name">DFlash2 5L / N-gram</span><span id="sim-draft-rate">0/0 acc</span></div>
+                <div class="led-strip" id="draft-leds"></div>
+              </article>
+
+              <div class="gpu-blade-list" id="gpu-blade-list">
+                <div class="empty-msg">Waiting for GPU telemetry...</div>
               </div>
-              <div class="nvme-disc-row mono" style="color:var(--ink-muted)">
-                <span>Last Sector:</span>
-                <span id="embd-sector">idle</span>
-              </div>
-            </div>
-            <div class="nvme-disc-card" id="disc-ple">
-              <div class="nvme-disc-row">
-                <strong class="mono" id="ple-name">NVMe Streaming Table</strong>
-                <span class="badge badge-cyan" id="ple-size-tag">O_DIRECT</span>
-              </div>
-              <div class="nvme-disc-row mono" style="color:var(--ink-muted)">
-                <span>O_DIRECT / Dedup:</span>
-                <span id="ple-live-stat">0.0 MB</span>
-              </div>
             </div>
           </div>
 
-          <!-- CENTER COLUMN: PCIe DMA SHUTTLE + COMPARTMENTS -->
-          <div class="sub-box bus-stage">
-            <div class="sub-head">
-              <span>PCIe DMA Optical Bus</span>
-              <span class="mono" id="bus-rate">0 ops</span>
-            </div>
-            <div class="bus-lane-wrap" id="bus-lanes" aria-live="off">
-              <div class="bus-rail mono" id="rail-0"><span>NVMe &rarr; Ring (32 MB)</span></div>
-              <div class="bus-rail mono" id="rail-1"><span>PLE 16-Head &rarr; GPU</span></div>
-              <div class="bus-rail mono" id="rail-2"><span>Top-8 Expert Read</span></div>
-              <div class="bus-rail mono" id="rail-3"><span>Cartridge Mount/Eject</span></div>
-            </div>
-
-            <div class="sub-head">
-              <span>Active Model Compartments</span>
-              <span class="mono" id="comp-format">—</span>
-            </div>
-            <div class="comp-stack" id="comp-stack">
-              <div class="empty-msg" style="padding:10px 0;">Waiting for active model...</div>
-            </div>
-          </div>
-
-          <!-- RIGHT COLUMN: 4x GPU OPTICAL SPINDLE BAYS -->
-          <div class="sub-box">
-            <div class="sub-head">
-              <span>GPU Optical Spindle Bays</span>
-              <span class="mono" id="gpu-summary">0 active / 0 GPUs</span>
-            </div>
-            <div class="gpu-grid" id="gpu-grid">
-              <div class="empty-msg">Waiting for GPU telemetry...</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- LIVE HARDWARE EVENT TAPE -->
-        <div class="tape-wrap">
-          <div class="sub-head">
-            <span>Live Optical Read-Head &amp; Cartridge Swap Tape (Newest First)</span>
-            <span class="mono" id="tape-count">0 events</span>
-          </div>
-          <div class="tape-list mono" id="tape-list">
-            <div class="empty-msg">No live engine trace events yet — send any inference request to watch real Top-8 experts, PLE sectors, and KV slabs light up.</div>
-          </div>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 2: LIVE REQUEST & CLIENT IP AUDIT LOG CONSOLE -->
+    <!-- =======================================================================
+         SECTION 2: NVMe CARTRIDGE LIBRARY (MOUNT/EJECT) + LIVE SIGNAL TAPE
+         ======================================================================= -->
+    <div class="secondary-grid">
+      <section class="panel" aria-labelledby="cart-heading">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title" id="cart-heading">NVMe Model Cartridges</h2>
+            <div class="panel-sub">Click Mount / Eject to swap packs in VRAM</div>
+          </div>
+          <span class="mono badge badge-muted" id="cartridge-count">0 packs</span>
+        </div>
+        <div class="panel-body">
+          <div class="cartridge-list" id="cartridge-list">
+            <div class="empty-msg">Loading NVMe pack catalog...</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="tape-heading">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title" id="tape-heading">Live Hardware Signal &amp; Tak-Cikar Event Tape</h2>
+            <div class="panel-sub">Real CUDA trace packets: NVMe sectors, PLE bursts, expert plug-in/eject diffs, and cartridge swaps</div>
+          </div>
+          <span class="mono badge badge-muted" id="tape-count">0 events</span>
+        </div>
+        <div class="panel-body">
+          <div class="tape-list mono" id="tape-list">
+            <div class="empty-msg">No live engine trace events yet &mdash; send an inference request to watch the neural simulator come alive.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- =======================================================================
+         SECTION 3: LIVE REQUEST & CLIENT IP AUDIT LOG CONSOLE
+         ======================================================================= -->
     <section class="panel" aria-labelledby="logs-heading">
       <div class="panel-head">
         <div>
@@ -1129,14 +1427,13 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
             Live Request &amp; Client IP Audit Console
             <span class="panel-tag">REAL-TIME STREAM</span>
           </h2>
-          <div class="panel-sub">Incoming HTTP traffic by real client IP (X-Forwarded-For / CF-Connecting-IP / peer), GPU assignment, latency, and token throughput</div>
+          <div class="panel-sub">Incoming HTTP traffic by real client IP (CF-Connecting-IP / X-Real-IP / X-Forwarded-For / peer), GPU assignment, latency, and token throughput</div>
         </div>
         <div class="mono" style="font-size:12px; color:var(--ink-muted);" id="log-showing">Showing 0 requests</div>
       </div>
 
       <div class="panel-body">
-        <!-- KPI SUMMARY STRIP -->
-        <div class="kpi-grid" id="kpi-grid">
+        <div class="kpi-grid">
           <div class="kpi-card"><span class="kpi-label">Total Requests</span><span class="kpi-val mono" id="kpi-total">0</span></div>
           <div class="kpi-card"><span class="kpi-label">Active Now</span><span class="kpi-val mono" style="color:var(--accent-cyan)" id="kpi-active">0</span></div>
           <div class="kpi-card"><span class="kpi-label">Unique IPs</span><span class="kpi-val mono" style="color:var(--accent-emerald)" id="kpi-ips">0</span></div>
@@ -1146,10 +1443,8 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           <div class="kpi-card"><span class="kpi-label">NVMe PLE Read</span><span class="kpi-val mono" style="color:var(--accent-violet)" id="kpi-ple">0.0 MB</span></div>
         </div>
 
-        <!-- CLICKABLE PER-IP FILTER PILLS -->
         <div class="ip-bar" id="ip-bar" aria-label="Filter by client IP"></div>
 
-        <!-- FILTER BAR -->
         <div class="filter-bar">
           <input type="search" id="search-input" class="input mono" placeholder="Search IP, path, model, req_id, user-agent..." aria-label="Search request logs">
           <select id="status-filter" class="select" aria-label="Filter by status">
@@ -1169,10 +1464,9 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           <button type="button" class="btn" id="clear-filters-btn">Clear Filters</button>
         </div>
 
-        <!-- ACCESSIBLE RESPONSIVE TABLE -->
         <div tabindex="0" role="region" aria-labelledby="req-log-caption" class="table-wrapper">
           <table class="req-table">
-            <caption id="req-log-caption">Real-time HARP-Q API request log (click any row to inspect full headers, queue wait, and NVMe telemetry)</caption>
+            <caption id="req-log-caption">Real-time HARP-Q API request log (click any row to inspect headers, queue wait, and NVMe telemetry)</caption>
             <thead>
               <tr>
                 <th scope="col">Time (UTC)</th>
@@ -1191,7 +1485,6 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           </table>
         </div>
 
-        <!-- CLICKABLE ROW DETAIL DRAWER -->
         <div class="detail-drawer" id="detail-drawer" aria-live="polite">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <strong class="mono" id="detail-title">Request Details</strong>
@@ -1215,6 +1508,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       const state = {{
         apiKey: sessionStorage.getItem("harpq_api_key") || "",
         motionPaused: false,
+        focusGpu: "all",
         logsMap: new Map(),
         logsOrder: [],
         ipSummary: [],
@@ -1225,13 +1519,23 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         selectedIp: "",
         selectedReqId: "",
         busOpCounter: 0,
+        recentOpTimes: [],
+        expertHits: new Uint32Array(256),
+        expertLastGpu: new Int16Array(256).fill(-1),
+        activeExperts: new Set(),
+        inExperts: new Set(),
+        outExperts: new Set(),
+        wireEls: new Map(),
+        wireTimers: new Map(),
+        modTimers: new Map(),
+        pulses: [],
+        pulseRaf: 0,
         sse: null,
         reconnectTimer: null,
       }};
 
       const $ = (id) => document.getElementById(id);
 
-      // Safe DOM helpers (zero innerHTML with untrusted values)
       function el(tag, attrs = {{}}, children = []) {{
         const node = document.createElement(tag);
         for (const [k, v] of Object.entries(attrs)) {{
@@ -1251,9 +1555,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
 
       function svgEl(tag, attrs = {{}}) {{
         const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-        for (const [k, v] of Object.entries(attrs)) {{
-          node.setAttribute(k, String(v));
-        }}
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
         return node;
       }}
 
@@ -1265,7 +1567,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       }}
 
       function fmtTime(iso) {{
-        if (!iso || typeof iso !== "string") return "—";
+        if (!iso || typeof iso !== "string") return "\u2014";
         const idx = iso.indexOf("T");
         return idx >= 0 ? iso.slice(idx + 1, idx + 13) : iso.slice(0, 12);
       }}
@@ -1282,38 +1584,81 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         return h;
       }}
 
-      function apiUrl(path) {{
-        return BASE + path;
+      function apiUrl(path) {{ return BASE + path; }}
+
+      function reducedMotion() {{
+        return state.motionPaused || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       }}
 
-      // ---------- Theme & Motion Controls ----------
+      // ---------- Initialize Static Simulator Grids (256 Experts + LED strips + 8 Tray Slots) ----------
+      const expertCells = [];
+      function initStaticGrids() {{
+        const mat = $("expert-matrix");
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < 256; i++) {{
+          const cell = el("div", {{ className: "exp-cell", text: String(i), title: `Expert E${{i}} \u00b7 0 activations` }});
+          expertCells.push(cell);
+          frag.appendChild(cell);
+        }}
+        mat.replaceChildren(frag);
+
+        for (const stripId of ["embd-leds", "ple-leds", "kv-slab-leds", "draft-leds"]) {{
+          const s = $(stripId);
+          const lf = document.createDocumentFragment();
+          for (let i = 0; i < 8; i++) lf.appendChild(el("span", {{ className: "led-seg" }}));
+          s.replaceChildren(lf);
+        }}
+
+        renderExpertTray([], [], [], []);
+      }}
+
+      // ---------- Theme, Motion & Fullscreen Controls ----------
       const savedTheme = localStorage.getItem("harpq_theme") || "auto";
       const themeSelect = $("theme-select");
       themeSelect.value = savedTheme;
       function applyTheme(mode) {{
-        if (mode === "dark" || mode === "light") {{
-          document.documentElement.setAttribute("data-theme", mode);
-        }} else {{
-          document.documentElement.removeAttribute("data-theme");
-        }}
+        if (mode === "dark" || mode === "light") document.documentElement.setAttribute("data-theme", mode);
+        else document.documentElement.removeAttribute("data-theme");
         localStorage.setItem("harpq_theme", mode);
       }}
       applyTheme(savedTheme);
       themeSelect.addEventListener("change", () => applyTheme(themeSelect.value));
 
       const motionBtn = $("motion-toggle");
-      function updateMotionUI() {{
+      motionBtn.addEventListener("click", () => {{
+        state.motionPaused = !state.motionPaused;
         if (state.motionPaused) {{
           document.documentElement.setAttribute("data-motion", "paused");
           motionBtn.textContent = "Resume Motion";
+          state.pulses = [];
+          $("sim-pulse-group").replaceChildren();
         }} else {{
           document.documentElement.removeAttribute("data-motion");
           motionBtn.textContent = "Pause Motion";
         }}
-      }}
-      motionBtn.addEventListener("click", () => {{
-        state.motionPaused = !state.motionPaused;
-        updateMotionUI();
+      }});
+
+      $("fullscreen-btn").addEventListener("click", () => {{
+        const panel = $("sim-panel");
+        if (!document.fullscreenElement) {{
+          panel.requestFullscreen?.().catch(() => {{}});
+        }} else {{
+          document.exitFullscreen?.().catch(() => {{}});
+        }}
+      }});
+      document.addEventListener("fullscreenchange", () => {{
+        $("fullscreen-btn").textContent = document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen";
+        setTimeout(rebuildWires, 60);
+      }});
+
+      $("reset-heat-btn").addEventListener("click", () => {{
+        state.expertHits.fill(0);
+        state.expertLastGpu.fill(-1);
+        state.activeExperts.clear();
+        state.inExperts.clear();
+        state.outExperts.clear();
+        renderExpertMatrix();
+        renderExpertTray([], [], [], []);
       }});
 
       $("auth-form").addEventListener("submit", (ev) => {{
@@ -1343,125 +1688,493 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         renderRequestTable();
       }});
 
-      // ---------- SSE Connection Status ----------
       function setSseStatus(kind, label) {{
-        const dot = $("sse-dot");
-        dot.className = "dot " + (kind === "live" ? "dot-live" : kind === "err" ? "dot-err" : "dot-warn");
+        $("sse-dot").className = "dot " + (kind === "live" ? "dot-live" : kind === "err" ? "dot-err" : "dot-warn");
         $("sse-label").textContent = label;
       }}
 
-      // ---------- Optical Platter SVG Renderer ----------
-      function polarArcPath(cx, cy, r, degStart, degEnd) {{
-        const rad1 = ((degStart - 90) * Math.PI) / 180;
-        const rad2 = ((degEnd - 90) * Math.PI) / 180;
-        const x1 = cx + r * Math.cos(rad1);
-        const y1 = cy + r * Math.sin(rad1);
-        const x2 = cx + r * Math.cos(rad2);
-        const y2 = cy + r * Math.sin(rad2);
-        const largeArc = degEnd - degStart > 180 ? 1 : 0;
-        return `M ${{x1.toFixed(2)}} ${{y1.toFixed(2)}} A ${{r}} ${{r}} 0 ${{largeArc}} 1 ${{x2.toFixed(2)}} ${{y2.toFixed(2)}}`;
+      // ---------- Dynamic Cubic Bezier Synapses (TensorFlow Playground Style) ----------
+      function getAnchor(nodeId, side) {{
+        const wrap = $("sim-canvas-wrap");
+        const node = $(nodeId);
+        if (!wrap || !node) return null;
+        const wr = wrap.getBoundingClientRect();
+        const nr = node.getBoundingClientRect();
+        if (nr.width === 0 || nr.height === 0) return null;
+        const x = (side === "right" ? nr.right : nr.left) - wr.left + wrap.scrollLeft;
+        const y = nr.top + nr.height * 0.5 - wr.top + wrap.scrollTop;
+        return {{ x, y }};
       }}
 
-      function buildPlatterSvg(slot) {{
-        const svg = svgEl("svg", {{ viewBox: "0 0 168 168", class: "platter-svg", "aria-hidden": "true" }});
-        const cx = 84, cy = 84;
+      function bezierD(a, b) {{
+        const dx = Math.max(26, Math.abs(b.x - a.x) * 0.48);
+        return `M ${{a.x.toFixed(1)}} ${{a.y.toFixed(1)}} C ${{(a.x + dx).toFixed(1)}} ${{a.y.toFixed(1)}}, ${{(b.x - dx).toFixed(1)}} ${{b.y.toFixed(1)}}, ${{b.x.toFixed(1)}} ${{b.y.toFixed(1)}}`;
+      }}
 
-        // Outer metallic platter rim
-        svg.appendChild(svgEl("circle", {{ cx, cy, r: 79, fill: "var(--panel)", stroke: "var(--border-strong)", "stroke-width": "1.5" }}));
-
-        // Outer track background: Elastic KV Cache VMM (rht2)
-        svg.appendChild(svgEl("circle", {{ cx, cy, r: 71, fill: "none", stroke: "var(--disc-track-bg)", "stroke-width": "7" }}));
-        const maxSeq = Math.max(1, Number(slot.max_seq || 0));
-        const pos = Math.max(0, Number(slot.pos || 0));
-        const kvFrac = Math.min(1, pos / maxSeq);
-        if (kvFrac > 0.002) {{
-          const deg = Math.max(6, kvFrac * 356);
-          svg.appendChild(svgEl("path", {{
-            d: polarArcPath(cx, cy, 71, 0, deg),
-            fill: "none",
-            stroke: "var(--accent-violet)",
-            "stroke-width": "7",
-            "stroke-linecap": "round",
-          }}));
+      function rebuildWires() {{
+        const wg = $("sim-wire-group");
+        if (!wg) return;
+        const pairs = [
+          ["w-cart-ring", "mod-cartridge", "mod-ring"],
+          ["w-embd-ring", "mod-embd", "mod-ring"],
+          ["w-ple-dedup", "mod-ple", "mod-dedup"],
+          ["w-ssd-pcie", "mod-ssd-pool", "mod-pcie"],
+          ["w-ring-pcie", "mod-ring", "mod-pcie"],
+          ["w-dedup-pcie", "mod-dedup", "mod-pcie"],
+          ["w-ring-gdn", "mod-ring", "mod-gdn"],
+          ["w-dedup-qsa", "mod-dedup", "mod-qsa"],
+          ["w-pcie-kv", "mod-pcie", "mod-kv"],
+          ["w-pcie-hc", "mod-pcie", "mod-hc"],
+          ["w-gdn-moe", "mod-gdn", "mod-moe"],
+          ["w-qsa-moe", "mod-qsa", "mod-moe"],
+          ["w-kv-moe", "mod-kv", "mod-moe"],
+          ["w-hc-moe", "mod-hc", "mod-moe"],
+          ["w-moe-dflash", "mod-moe", "mod-dflash"],
+        ];
+        const slots = Array.from(state.gpuSlots.values()).sort((a, b) => Number(a.gpu_id) - Number(b.gpu_id));
+        for (const s of slots) {{
+          pairs.push([`w-moe-gpu-${{s.gpu_id}}`, "mod-moe", `mod-gpu-${{s.gpu_id}}`]);
         }}
 
-        // Middle track background: 256 MoE Experts (s0 2-bit + s1 +2-bit)
-        svg.appendChild(svgEl("circle", {{ cx, cy, r: 56, fill: "none", stroke: "var(--disc-track-bg)", "stroke-width": "11" }}));
-
-        // Spinning rotor group: inner 6-bit trunk grooves & optical tick marks
-        const rotor = svgEl("g", {{ class: "platter-rotor" }});
-        rotor.appendChild(svgEl("circle", {{
-          cx, cy, r: 41, fill: "none",
-          stroke: "var(--accent-emerald)",
-          "stroke-width": "6",
-          "stroke-dasharray": "18 5 10 4",
-          opacity: slot.state === "ejected" ? "0.25" : "0.85",
-        }}));
-        rotor.appendChild(svgEl("circle", {{
-          cx, cy, r: 32, fill: "none",
-          stroke: "var(--accent-cyan)",
-          "stroke-width": "2.5",
-          "stroke-dasharray": "6 10",
-          opacity: "0.7",
-        }}));
-        for (let a = 0; a < 360; a += 45) {{
-          const rad = (a * Math.PI) / 180;
-          const x1 = cx + 47 * Math.cos(rad);
-          const y1 = cy + 47 * Math.sin(rad);
-          const x2 = cx + 63 * Math.cos(rad);
-          const y2 = cy + 63 * Math.sin(rad);
-          rotor.appendChild(svgEl("line", {{
-            x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1),
-            stroke: "var(--border)", "stroke-width": "1",
-          }}));
+        const frag = document.createDocumentFragment();
+        state.wireEls.clear();
+        for (const [wid, srcId, dstId] of pairs) {{
+          const a = getAnchor(srcId, "right");
+          const b = getAnchor(dstId, "left");
+          if (!a || !b) continue;
+          const p = svgEl("path", {{ id: wid, class: "sim-wire", d: bezierD(a, b) }});
+          state.wireEls.set(wid, p);
+          frag.appendChild(p);
         }}
-        svg.appendChild(rotor);
+        wg.replaceChildren(frag);
+      }}
 
-        // Live Top-8 MoE Expert laser read-head arcs at EXACT real coordinates (e_i / 256 * 360 deg)
-        const experts = Array.isArray(slot.experts) ? slot.experts : [];
-        if (experts.length > 0) {{
-          for (const eid of experts) {{
-            const angle = ((Number(eid) % 256) / 256) * 360;
-            svg.appendChild(svgEl("path", {{
-              d: polarArcPath(cx, cy, 56, angle - 4.5, angle + 4.5),
-              fill: "none",
-              stroke: "var(--accent-amber)",
-              "stroke-width": "11",
-            }}));
+      const WIRE_COLORS = {{
+        cyan: "var(--accent-cyan)",
+        emerald: "var(--accent-emerald)",
+        amber: "var(--accent-amber)",
+        violet: "var(--accent-violet)",
+        rose: "var(--accent-rose)",
+      }};
+
+      function fireWire(wid, colorName, withPulse = true) {{
+        const path = state.wireEls.get(wid);
+        if (!path) return;
+        path.setAttribute("class", `sim-wire active-${{colorName}} flowing`);
+        const prev = state.wireTimers.get(wid);
+        if (prev) clearTimeout(prev);
+        state.wireTimers.set(wid, setTimeout(() => {{
+          path.setAttribute("class", "sim-wire");
+        }}, 1100));
+
+        if (withPulse && !reducedMotion() && state.pulses.length < 36) {{
+          const len = path.getTotalLength();
+          if (len > 4) {{
+            const dot = svgEl("circle", {{
+              r: "4.2",
+              fill: WIRE_COLORS[colorName] || "var(--accent-cyan)",
+              opacity: "0.96",
+            }});
+            $("sim-pulse-group").appendChild(dot);
+            state.pulses.push({{ path, len, dot, t0: performance.now(), dur: 520 + Math.random() * 140 }});
+            if (!state.pulseRaf) state.pulseRaf = requestAnimationFrame(stepPulses);
           }}
-          // Optical laser actuator arm pointing to primary routed expert
-          const primaryAngle = ((Number(experts[0]) % 256) / 256) * 360;
-          const arm = svgEl("g", {{
-            class: "laser-arm",
-            style: `transform: rotate(${{primaryAngle.toFixed(1)}}deg)`,
-          }});
-          arm.appendChild(svgEl("line", {{
-            x1: cx, y1: cy - 26, x2: cx, y2: cy - 61,
-            stroke: "var(--accent-amber)", "stroke-width": "2", "stroke-linecap": "round",
-          }}));
-          arm.appendChild(svgEl("circle", {{ cx, cy: cy - 56, r: 3.5, fill: "var(--accent-amber)" }}));
-          svg.appendChild(arm);
         }}
+      }}
 
-        // Spindle hub
-        svg.appendChild(svgEl("circle", {{ cx, cy, r: 26, fill: "var(--disc-hub)", stroke: "var(--border-strong)", "stroke-width": "1.5" }}));
+      function stepPulses(now) {{
+        const alive = [];
+        for (const p of state.pulses) {{
+          const u = (now - p.t0) / p.dur;
+          if (u >= 1) {{
+            p.dot.remove();
+            continue;
+          }}
+          const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const pt = p.path.getPointAtLength(eased * p.len);
+          p.dot.setAttribute("cx", pt.x.toFixed(1));
+          p.dot.setAttribute("cy", pt.y.toFixed(1));
+          p.dot.setAttribute("opacity", String(u > 0.85 ? (1 - u) / 0.15 : 0.96));
+          alive.push(p);
+        }}
+        state.pulses = alive;
+        if (alive.length > 0 && !reducedMotion()) {{
+          state.pulseRaf = requestAnimationFrame(stepPulses);
+        }} else {{
+          state.pulseRaf = 0;
+        }}
+      }}
+
+      function flashModule(modId, colorName, holdMs = 1050) {{
+        const node = $(modId);
+        if (!node) return;
+        node.classList.remove("standby", "hot-cyan", "hot-emerald", "hot-amber", "hot-violet", "hot-rose");
+        node.classList.add("hot-" + colorName);
+        const prev = state.modTimers.get(modId);
+        if (prev) clearTimeout(prev);
+        state.modTimers.set(modId, setTimeout(() => {{
+          node.classList.remove("hot-cyan", "hot-emerald", "hot-amber", "hot-violet", "hot-rose");
+          if (modId !== "mod-cartridge" && modId !== "mod-moe") node.classList.add("standby");
+        }}, holdMs));
+      }}
+
+      // ---------- 256-Expert Matrix & 8-Slot Tak-Cikar Tray Rendering ----------
+      function renderExpertMatrix() {{
+        let maxHit = 1;
+        let visited = 0;
+        for (let i = 0; i < 256; i++) {{
+          const h = state.expertHits[i];
+          if (h > 0) visited++;
+          if (h > maxHit) maxHit = h;
+        }}
+        $("sim-moe-unique").textContent = `${{visited}} / 256 visited`;
+
+        for (let i = 0; i < 256; i++) {{
+          const cell = expertCells[i];
+          const hits = state.expertHits[i];
+          let cls = "exp-cell";
+          if (state.inExperts.has(i)) cls += " plugged-in";
+          else if (state.activeExperts.has(i)) cls += " active";
+          else if (state.outExperts.has(i)) cls += " ejected";
+          else if (hits > 0) {{
+            const ratio = hits / maxHit;
+            cls += ratio > 0.7 ? " heat-4" : ratio > 0.4 ? " heat-3" : ratio > 0.18 ? " heat-2" : " heat-1";
+          }}
+          if (cell.className !== cls) cell.className = cls;
+          const lg = state.expertLastGpu[i];
+          cell.title = `Expert E${{i}} \u00b7 ${{hits}} activation${{hits === 1 ? "" : "s"}}${{lg >= 0 ? " \u00b7 last GPU " + lg : ""}}`;
+        }}
+      }}
+
+      function renderExpertTray(experts, inList, keptList, outList) {{
+        const tray = $("expert-tray");
+        const inSet = new Set(inList || []);
+        const keptSet = new Set(keptList || []);
+        const frag = document.createDocumentFragment();
+        for (let s = 0; s < 8; s++) {{
+          const eid = experts && experts[s] !== undefined ? experts[s] : null;
+          const isIn = eid !== null && inSet.has(eid);
+          const isKept = eid !== null && keptSet.has(eid);
+          const cls = "tray-slot" + (isIn ? " slot-in" : isKept ? " slot-kept" : "");
+          const tag = eid === null ? "EMPTY" : (isIn ? "IN \u2191" : isKept ? "HOT \u25cf" : "ACTIVE");
+          const tagColor = isIn ? "color:var(--accent-emerald)" : isKept ? "color:var(--accent-amber)" : "color:var(--ink-dim)";
+          frag.appendChild(el("div", {{ className: cls }}, [
+            el("div", {{ className: "tray-slot-num" }}, [
+              el("span", {{ text: `S${{s + 1}}` }}),
+              el("span", {{ style: tagColor, text: tag }}),
+            ]),
+            el("div", {{ className: "tray-slot-id", text: eid !== null ? `E${{eid}}` : "\u2014" }}),
+          ]));
+        }}
+        tray.replaceChildren(frag);
+
+        const ej = $("ejected-strip");
+        if (outList && outList.length) {{
+          const ef = document.createDocumentFragment();
+          ef.appendChild(el("span", {{ style: "color:var(--accent-rose);font-weight:700", text: "EJECTED \u2193:" }}));
+          for (const oid of outList) {{
+            ef.appendChild(el("span", {{ className: "badge badge-rose", text: `E${{oid}}` }}));
+          }}
+          ej.replaceChildren(ef);
+        }} else {{
+          ej.replaceChildren(el("span", {{ style: "color:var(--ink-dim)", text: "Ejected (Cikarilan): none on last pass" }}));
+        }}
+      }}
+
+      function setLedStrip(stripId, count, colorClass, altCount = 0, altClass = "") {{
+        const strip = $(stripId);
+        if (!strip) return;
+        const segs = strip.children;
+        for (let i = 0; i < segs.length; i++) {{
+          if (i < count) segs[i].className = "led-seg " + colorClass;
+          else if (altClass && i < count + altCount) segs[i].className = "led-seg " + altClass;
+          else segs[i].className = "led-seg";
+        }}
+      }}
+
+      // ---------- Mini Spinning Optical Disc SVG for Column 5 GPU Blades ----------
+      function buildMiniPlatterSvg(slot) {{
+        const svg = svgEl("svg", {{ viewBox: "0 0 54 54", class: "mini-platter-svg", "aria-hidden": "true" }});
+        const cx = 27, cy = 27;
+        svg.appendChild(svgEl("circle", {{ cx, cy, r: 25, fill: "var(--panel-well)", stroke: "var(--border-strong)", "stroke-width": "1.2" }}));
+        svg.appendChild(svgEl("circle", {{ cx, cy, r: 20, fill: "none", stroke: "var(--disc-track-bg)", "stroke-width": "4.5" }}));
+        const rotor = svgEl("g", {{ class: "platter-rotor" }});
+        rotor.appendChild(svgEl("circle", {{ cx, cy, r: 13.5, fill: "none", stroke: "var(--accent-emerald)", "stroke-width": "3", "stroke-dasharray": "9 4 5 3" }}));
+        rotor.appendChild(svgEl("circle", {{ cx, cy, r: 9.5, fill: "none", stroke: "var(--accent-cyan)", "stroke-width": "1.6", "stroke-dasharray": "4 5" }}));
+        svg.appendChild(rotor);
+        const experts = Array.isArray(slot.experts) ? slot.experts : [];
+        for (const eid of experts) {{
+          const rad = (((Number(eid) % 256) / 256) * 360 - 90) * Math.PI / 180;
+          svg.appendChild(svgEl("circle", {{
+            cx: (cx + 20 * Math.cos(rad)).toFixed(1),
+            cy: (cy + 20 * Math.sin(rad)).toFixed(1),
+            r: "2.3",
+            fill: "var(--accent-amber)",
+          }}));
+        }}
+        svg.appendChild(svgEl("circle", {{ cx, cy, r: 6.5, fill: "var(--disc-hub)", stroke: "var(--border-strong)", "stroke-width": "1" }}));
         return svg;
       }}
 
-      // ---------- Render Functions ----------
-      function renderHeader() {{
+      // ---------- Render GPU Blades & Focus Bar ----------
+      function renderGpuFocusBar() {{
+        const bar = $("gpu-focus-bar");
+        const slots = Array.from(state.gpuSlots.values()).sort((a, b) => Number(a.gpu_id) - Number(b.gpu_id));
+        const frag = document.createDocumentFragment();
+        frag.appendChild(el("button", {{
+          type: "button",
+          className: "btn btn-sm" + (state.focusGpu === "all" ? " active-btn" : ""),
+          text: `All ${{slots.length}} GPUs`,
+          onclick: () => {{ state.focusGpu = "all"; renderGpuFocusBar(); renderGpuBlades(); }},
+        }}));
+        for (const s of slots) {{
+          const key = String(s.gpu_id);
+          frag.appendChild(el("button", {{
+            type: "button",
+            className: "btn btn-sm mono" + (state.focusGpu === key ? " active-btn" : ""),
+            text: `GPU ${{s.gpu_id}}`,
+            onclick: () => {{ state.focusGpu = state.focusGpu === key ? "all" : key; renderGpuFocusBar(); renderGpuBlades(); }},
+          }}));
+        }}
+        bar.replaceChildren(frag);
+      }}
+
+      function renderGpuBlades() {{
+        const list = $("gpu-blade-list");
+        const slots = Array.from(state.gpuSlots.values()).sort((a, b) => Number(a.gpu_id) - Number(b.gpu_id));
+        const activeCnt = slots.filter((s) => s.state === "prefill" || s.state === "decoding").length;
+        $("sim-gpu-active-hdr").textContent = `${{activeCnt}} / ${{slots.length}} ACTIVE`;
+        if (!slots.length) {{
+          list.replaceChildren(el("div", {{ className: "empty-msg", text: "No GPUs online." }}));
+          return;
+        }}
+        const frag = document.createDocumentFragment();
+        for (const s of slots) {{
+          const st = String(s.state || "idle");
+          const isHot = st === "prefill" || st === "decoding";
+          const hotCls = st === "prefill" ? " hot-cyan" : st === "decoding" ? " hot-amber" : st === "ejected" ? " ejected-cartridge" : " standby";
+          const focused = state.focusGpu === String(s.gpu_id);
+          const bCls = st === "prefill" ? "badge-cyan" : st === "decoding" ? "badge-amber" : st === "ejected" ? "badge-rose" : "badge-muted";
+          const tpsTxt = Number(s.live_tok_s || 0) > 0 ? `${{Number(s.live_tok_s).toFixed(1)}} t/s` : st.toUpperCase();
+          const subTxt = isHot
+            ? `${{s.client_ip || "local"}} \u00b7 pos ${{fmtNum(s.pos || 0)}} \u00b7 ${{s.drafter || "base"}}`
+            : (Number(s.pos || 0) > 0 ? `last pos ${{fmtNum(s.pos)}} \u00b7 KV ${{Number(s.kv_mb || 0).toFixed(0)}} MB` : "ready in VRAM");
+
+          const blade = el("article", {{
+            id: `mod-gpu-${{s.gpu_id}}`,
+            className: `mod-node gpu-blade state-${{st}}${{hotCls}}${{focused ? " focused" : ""}}`,
+            onclick: () => {{
+              const k = String(s.gpu_id);
+              state.focusGpu = state.focusGpu === k ? "all" : k;
+              renderGpuFocusBar();
+              renderGpuBlades();
+            }},
+          }}, [
+            el("span", {{ className: "port-in" }}),
+            buildMiniPlatterSvg(s),
+            el("div", {{ className: "gpu-blade-info mono" }}, [
+              el("div", {{ className: "gpu-blade-top" }}, [
+                el("strong", {{ text: `GPU ${{s.gpu_id}}` }}),
+                el("span", {{ className: `badge ${{bCls}}`, text: tpsTxt }}),
+              ]),
+              el("div", {{ className: "gpu-blade-sub", text: subTxt, title: subTxt }}),
+            ]),
+          ]);
+          frag.appendChild(blade);
+        }}
+        list.replaceChildren(frag);
+        requestAnimationFrame(rebuildWires);
+      }}
+
+      // ---------- Apply Live Engine Trace Event to the 5-Column Simulator ----------
+      function applyDiscOpToSimulator(op) {{
+        if (!op) return;
+        if (state.focusGpu !== "all" && String(op.gpu_id) !== state.focusGpu) return;
+
+        state.busOpCounter += 1;
+        const now = Date.now();
+        state.recentOpTimes.push(now);
+        while (state.recentOpTimes.length && now - state.recentOpTimes[0] > 5000) state.recentOpTimes.shift();
+        const opsSec = (state.recentOpTimes.length / 5.0).toFixed(1);
+        $("sim-ops-tag").textContent = `${{state.busOpCounter}} LIVE OPS \u00b7 ${{opsSec}}/s`;
+        $("sim-pcie-rate").textContent = `${{state.busOpCounter}} ops (${{opsSec}}/s)`;
+
+        const phase = String(op.phase || "decode").toUpperCase();
+        const pb = $("sim-phase-badge");
+        pb.textContent = `GPU ${{op.gpu_id}} \u00b7 ${{phase}}`;
+        pb.className = "badge mono " + (phase === "PREFILL" ? "badge-cyan" : "badge-amber");
+
+        // Column 1: Embd & PLE NVMe Discs
+        if (op.embd_sector_hex) {{
+          $("sim-embd-tok").textContent = `tok #${{op.token_id}}`;
+          $("sim-embd-hex").textContent = op.embd_sector_hex;
+          flashModule("mod-embd", "cyan");
+          setLedStrip("embd-leds", 1 + (Number(op.token_id || 0) % 8), "on-cyan");
+          fireWire("w-embd-ring", "cyan", true);
+        }}
+
+        const pleKb = Number(op.ple_delta_kb || 0);
+        if (pleKb > 0 || Number(op.ple_dedup_hits || 0) > 0) {{
+          if (state.stats && pleKb > 0) {{
+            state.stats.total_ple_odirect_mb = Number(state.stats.total_ple_odirect_mb || 0) + pleKb / 1000.0;
+            renderKpis();
+          }}
+          $("sim-ple-delta").textContent = `+${{pleKb.toFixed(1)}} KB`;
+          $("sim-ple-cum").textContent = `${{Number((state.stats && state.stats.total_ple_odirect_mb) || 0).toFixed(2)}} MB`;
+          flashModule("mod-ple", "cyan");
+          setLedStrip("ple-leds", Math.max(2, Math.min(8, Math.ceil(pleKb / 350))), "on-cyan");
+          fireWire("w-ple-dedup", "cyan", true);
+        }}
+
+        const ssdKb = Number(op.ssd_delta_kb || 0);
+        const evDelta = Number(op.evict_delta || 0);
+        if (ssdKb > 0 || evDelta > 0) {{
+          $("sim-ssd-badge").textContent = "NVMe SWAP";
+          $("sim-ssd-badge").className = "badge badge-rose";
+          $("sim-ssd-delta").textContent = `+${{ssdKb.toFixed(1)}} KB \u00b7 ${{evDelta}} ev`;
+          flashModule("mod-ssd-pool", "rose");
+          fireWire("w-ssd-pcie", "rose", true);
+        }} else {{
+          $("sim-vram-hit").textContent = `${{Number(op.vram_hit_pct ?? 100).toFixed(0)}}% hit`;
+        }}
+
+        // Column 2: Host Ring, PLE Dedup, PCIe DMA
+        const ringKb = pleKb + ssdKb + (op.embd_sector_hex ? 4.0 : 0.0);
+        $("sim-ring-kb").textContent = `+${{ringKb.toFixed(1)}} KB`;
+        $("sim-ring-bar").style.width = `${{Math.max(10, Math.min(100, (ringKb / 2600) * 100)).toFixed(0)}}%`;
+        flashModule("mod-ring", "cyan");
+        fireWire("w-ring-pcie", "cyan", true);
+        fireWire("w-ring-gdn", "emerald", false);
+
+        $("sim-ple-rows").textContent = fmtNum(op.ple_rows || 0);
+        $("sim-ple-hits").textContent = `${{fmtNum(op.ple_cache_hits || 0)}} / ${{fmtNum(op.ple_dedup_hits || 0)}}`;
+        if (pleKb > 0 || Number(op.ple_rows || 0) > 0) {{
+          flashModule("mod-dedup", "cyan");
+          fireWire("w-dedup-pcie", "cyan", true);
+          fireWire("w-dedup-qsa", "cyan", false);
+        }}
+
+        $("sim-pcie-lane").textContent = `GPU ${{op.gpu_id}}`;
+        $("sim-pcie-lane").className = "badge badge-cyan";
+        $("sim-pcie-ip").textContent = op.client_ip || "local";
+        flashModule("mod-pcie", "cyan");
+
+        // Column 3: Resident Trunk (GDN / QSA / KV VMM / HC Router)
+        $("sim-gdn-phase").textContent = phase.toLowerCase();
+        $("sim-gdn-pos").textContent = fmtNum(op.pos || 0);
+        flashModule("mod-gdn", "emerald");
+        flashModule("mod-qsa", "emerald");
+        fireWire("w-gdn-moe", "emerald", true);
+        fireWire("w-qsa-moe", "emerald", false);
+
+        const kvMb = Number(op.kv_mb || 0);
+        const kvSlabs = Number(op.kv_slabs || 0);
+        $("sim-kv-mb").textContent = `${{kvMb.toFixed(1)}} MB`;
+        $("sim-kv-slabs").textContent = `${{kvSlabs}} slab${{kvSlabs === 1 ? "" : "s"}}`;
+        setLedStrip("kv-slab-leds", Math.max(kvSlabs > 0 ? 1 : 0, Math.min(8, kvSlabs)), "on-violet");
+        const slotObj = state.gpuSlots.get(Number(op.gpu_id));
+        const maxSeq = Math.max(1, Number((slotObj && slotObj.max_seq) || 524288));
+        $("sim-kv-bar").style.width = `${{Math.max(3, Math.min(100, (Number(op.pos || 0) / maxSeq) * 100)).toFixed(1)}}%`;
+        flashModule("mod-kv", "violet");
+        fireWire("w-pcie-kv", "violet", false);
+        fireWire("w-kv-moe", "violet", true);
+
+        $("sim-router-gpu").textContent = `GPU ${{op.gpu_id}}`;
+        flashModule("mod-hc", "amber");
+        fireWire("w-pcie-hc", "amber", false);
+        fireWire("w-hc-moe", "amber", true);
+
+        // Column 4: 256 MoE Experts Tak-Cikar Matrix + 8-Slot Tray
+        const exps = Array.isArray(op.experts) ? op.experts : [];
+        if (exps.length > 0) {{
+          const inList = Array.isArray(op.experts_in) && op.experts_in.length ? op.experts_in : exps.filter((e) => !state.activeExperts.has(e));
+          const keptList = Array.isArray(op.experts_kept) ? op.experts_kept : exps.filter((e) => state.activeExperts.has(e));
+          const outList = Array.isArray(op.experts_out) ? op.experts_out : Array.from(state.activeExperts).filter((e) => !exps.includes(e));
+
+          state.activeExperts = new Set(exps);
+          state.inExperts = new Set(inList);
+          state.outExperts = new Set(outList);
+          for (const eid of exps) {{
+            const idx = Number(eid) & 255;
+            state.expertHits[idx] += 1;
+            state.expertLastGpu[idx] = Number(op.gpu_id);
+          }}
+          $("sim-moe-diff").textContent = `+${{inList.length}} IN / -${{outList.length}} OUT`;
+          flashModule("mod-moe", "amber", 1200);
+          renderExpertMatrix();
+          renderExpertTray(exps, inList, keptList, outList);
+          fireWire(`w-moe-gpu-${{op.gpu_id}}`, "amber", true);
+        }}
+
+        // Column 5: Speculative Drafter Head (DFlash2 / N-gram / MTP)
+        const drName = String(op.drafter || "base");
+        const nDr = Number(op.n_draft || 0);
+        const nAc = Number(op.n_acc || 0);
+        $("sim-draft-name").textContent = drName === "dflash2" ? "DFlash2 5L Drafter" : drName.toUpperCase();
+        if (nDr > 0) {{
+          const pct = Math.round((nAc / nDr) * 100);
+          $("sim-draft-badge").textContent = `${{pct}}% ACC`;
+          $("sim-draft-badge").className = "badge mono " + (pct >= 50 ? "badge-emerald" : "badge-amber");
+          $("sim-draft-rate").textContent = `${{nAc}}/${{nDr}} tokens`;
+          setLedStrip("draft-leds", Math.min(8, nAc), "on-emerald", Math.min(8 - nAc, Math.max(0, nDr - nAc)), "on-rose");
+          flashModule("mod-dflash", "emerald");
+          fireWire("w-moe-dflash", "emerald", true);
+        }} else {{
+          $("sim-draft-badge").textContent = phase;
+          $("sim-draft-badge").className = "badge badge-cyan mono";
+          $("sim-draft-rate").textContent = `${{drName}}`;
+        }}
+      }}
+
+      // ---------- Header, Cartridges & Static Compartment Sizes ----------
+      function renderHeaderAndModules() {{
         const h = state.hierarchy;
         if (!h) return;
         const activeModel = h.active_model || "none";
-        const activeFmt = h.active_format ? ` · ${{h.active_format}}` : "";
+        const activeFmt = h.active_format ? ` \u00b7 ${{h.active_format}}` : "";
         $("hdr-model").textContent = `Model: ${{activeModel}}${{activeFmt}}`;
 
         const vram = Number(h.gpu_vram_used_gb || 0).toFixed(2);
         const rss = Number(h.host_peak_rss_gb || 0).toFixed(2);
-        $("hdr-vram").textContent = `VRAM ${{vram}} GB · RAM ${{rss}} GB`;
+        $("hdr-vram").textContent = `VRAM ${{vram}} GB \u00b7 RAM ${{rss}} GB`;
+        $("sim-host-rss").textContent = `${{rss}} GB total`;
 
         const sc = h.scheduler || {{}};
-        $("hdr-sched").textContent = `In-Flight: ${{sc.in_flight || 0}}/${{sc.max_concurrent || 0}} · Q: ${{sc.queued || 0}}`;
+        $("hdr-sched").textContent = `In-Flight: ${{sc.in_flight || 0}}/${{sc.max_concurrent || 0}} \u00b7 Q: ${{sc.queued || 0}}`;
+
+        // Populate Col 1 Cartridge & NVMe disc labels from real files on disk
+        const models = (h.models && h.models.available) || [];
+        const loadedMod = models.find((m) => m.loaded);
+        $("cart-model-name").textContent = loadedMod ? loadedMod.id : activeModel;
+        $("cart-format-tag").textContent = h.active_format || "\u2014";
+        $("cart-disk-size").textContent = loadedMod ? `${{Number(loadedMod.disk_gb || 0).toFixed(2)}} GB` : "\u2014";
+        const cartNode = $("mod-cartridge");
+        if (loadedMod) {{
+          cartNode.classList.remove("ejected-cartridge");
+          $("cart-state-badge").textContent = "MOUNTED";
+          $("cart-state-badge").className = "badge badge-emerald";
+        }} else {{
+          cartNode.classList.add("ejected-cartridge");
+          $("cart-state-badge").textContent = "EJECTED";
+          $("cart-state-badge").className = "badge badge-rose";
+        }}
+
+        const discs = h.nvme_discs || [];
+        if (discs[0]) {{
+          $("sim-embd-name").textContent = discs[0].name || "token_embd_f16.bin";
+          $("sim-embd-size").textContent = discs[0].size_label || "NVMe";
+        }}
+        if (discs[1]) {{
+          $("sim-ple-name").textContent = discs[1].name || "qwen4_ngram_q8.gguf";
+          $("sim-ple-size").textContent = discs[1].size_label || "O_DIRECT";
+        }}
+
+        const comps = h.compartments || [];
+        for (const c of comps) {{
+          const nm = String(c.name || "");
+          if (nm.includes("Trunk")) $("sim-trunk-size").textContent = c.size_label;
+          if (nm.includes("MoE Experts") || nm.includes("Bit-Plane")) $("sim-moe-size").textContent = c.size_label;
+        }}
       }}
 
       async function triggerCartridgeAction(action, modelId) {{
@@ -1500,217 +2213,60 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
             text: isLoaded ? "Eject" : "Mount",
             onclick: () => triggerCartridgeAction(isLoaded ? "unload" : "load", m.id),
           }});
-          const card = el("div", {{ className: "cartridge" + (isLoaded ? " loaded" : "") }}, [
+          frag.appendChild(el("div", {{ className: "cartridge" + (isLoaded ? " loaded" : "") }}, [
             el("div", {{ className: "cartridge-top" }}, [
               el("span", {{ className: "cartridge-name mono", text: m.id, title: m.id }}),
               el("span", {{ className: "badge " + (isLoaded ? "badge-emerald" : "badge-muted"), text: isLoaded ? "IN VRAM" : "NVMe" }}),
             ]),
             el("div", {{ className: "cartridge-meta mono" }}, [
-              el("span", {{ text: m.format || "HARPQ" }}),
-              el("span", {{ text: `${{Number(m.disk_gb || 0).toFixed(2)}} GB` }}),
+              el("span", {{ text: `${{m.format || "HARPQ"}} \u00b7 ${{Number(m.disk_gb || 0).toFixed(2)}} GB` }}),
               actionBtn,
             ]),
-          ]);
-          frag.appendChild(card);
+          ]));
         }}
         list.replaceChildren(frag);
-      }}
-
-      function renderNvmeDiscMeta() {{
-        const discs = (state.hierarchy && state.hierarchy.nvme_discs) || [];
-        if (discs[0]) {{
-          $("embd-name").textContent = discs[0].name || "token_embd_f16.bin";
-          $("embd-size-tag").textContent = discs[0].size_label || "NVMe";
-        }}
-        if (discs[1]) {{
-          $("ple-name").textContent = discs[1].name || "NVMe Streaming Table";
-          $("ple-size-tag").textContent = discs[1].size_label || "O_DIRECT";
-        }}
-      }}
-
-      function renderCompartments() {{
-        const box = $("comp-stack");
-        const comps = (state.hierarchy && state.hierarchy.compartments) || [];
-        $("comp-format").textContent = (state.hierarchy && state.hierarchy.active_format) || "—";
-        if (!comps.length) {{
-          box.replaceChildren(el("div", {{ className: "empty-msg", text: "No model loaded in VRAM." }}));
-          return;
-        }}
-        const maxGb = Math.max(0.1, ...comps.map((c) => Number(c.size_gb || 0)));
-        const frag = document.createDocumentFragment();
-        for (const c of comps) {{
-          const pct = Math.max(6, Math.min(100, (Number(c.size_gb || 0) / maxGb) * 100));
-          const colorVar =
-            c.tier === "nvme" ? "var(--accent-cyan)" :
-            c.tier === "experts" ? "var(--accent-amber)" :
-            c.tier === "kv" ? "var(--accent-violet)" : "var(--accent-emerald)";
-          const item = el("div", {{}}, [
-            el("div", {{ className: "comp-item mono" }}, [
-              el("span", {{ text: c.name }}),
-              el("span", {{ text: `${{c.size_label}} · ${{c.location}}`, style: "color:var(--ink-muted)" }}),
-            ]),
-            el("div", {{ className: "comp-bar-track" }}, [
-              el("div", {{ className: "comp-bar-fill", style: `width:${{pct.toFixed(1)}}%;background:${{colorVar}}` }}),
-            ]),
-          ]);
-          frag.appendChild(item);
-        }}
-        box.replaceChildren(frag);
-      }}
-
-      function renderGpuBays() {{
-        const grid = $("gpu-grid");
-        const slots = Array.from(state.gpuSlots.values()).sort((a, b) => Number(a.gpu_id) - Number(b.gpu_id));
-        const activeCnt = slots.filter((s) => s.state === "prefill" || s.state === "decoding").length;
-        $("gpu-summary").textContent = `${{activeCnt}} active / ${{slots.length}} GPU${{slots.length === 1 ? "" : "s"}}`;
-        if (!slots.length) {{
-          grid.replaceChildren(el("div", {{ className: "empty-msg", text: "No GPU spindles online." }}));
-          return;
-        }}
-        const frag = document.createDocumentFragment();
-        for (const s of slots) {{
-          const st = String(s.state || "idle");
-          const badgeClass =
-            st === "prefill" ? "badge-cyan" :
-            st === "decoding" ? "badge-amber" :
-            st === "ejected" ? "badge-rose" : "badge-muted";
-
-          const tpsVal = (st === "decoding" || st === "prefill")
-            ? (Number(s.live_tok_s || 0) > 0 ? Number(s.live_tok_s).toFixed(1) : st.toUpperCase())
-            : (Number(s.live_tok_s || 0) > 0 ? Number(s.live_tok_s).toFixed(1) : "IDLE");
-          const unitVal = (st === "decoding" || Number(s.live_tok_s || 0) > 0) ? "tok/s" : st;
-
-          const platterWrap = el("div", {{ className: "platter-wrap" }}, [
-            buildPlatterSvg(s),
-            el("div", {{ className: "platter-center mono" }}, [
-              el("span", {{ className: "platter-tps", text: tpsVal }}),
-              el("span", {{ className: "platter-unit", text: unitVal }}),
-            ]),
-          ]);
-
-          const experts = Array.isArray(s.experts) ? s.experts : [];
-          const expChips = el("div", {{ className: "expert-chips mono" }});
-          if (experts.length) {{
-            for (const eid of experts) {{
-              expChips.appendChild(el("span", {{ className: "exp-chip", text: "E" + eid }}));
-            }}
-          }} else {{
-            expChips.appendChild(el("span", {{ style: "font-size:10px;color:var(--ink-dim)", text: "Top-8 Experts: idle" }}));
-          }}
-
-          const draftTxt = s.drafter && s.drafter !== "idle"
-            ? `${{s.drafter}} (${{s.n_acc || 0}}/${{s.n_draft || 0}})`
-            : "idle";
-          const ctxTxt = s.max_seq ? `${{fmtNum(s.pos || 0)}} / ${{fmtNum(s.max_seq)}}` : fmtNum(s.pos || 0);
-          const kvTxt = `${{Number(s.kv_mb || 0).toFixed(1)}} MB (${{s.kv_slabs || 0}} slabs)`;
-          const ioTxt = Number(s.ssd_mb || 0) > 0
-            ? `SSD ${{Number(s.ssd_mb).toFixed(1)}} MB · Ev ${{s.evictions || 0}}`
-            : `PLE ${{Number(s.ple_odirect_mb || 0).toFixed(2)}} MB · +${{Number(s.ple_delta_kb || 0).toFixed(0)}} KB`;
-
-          const bay = el("article", {{ className: `gpu-bay state-${{st}}` }}, [
-            el("div", {{ className: "gpu-bay-head" }}, [
-              el("span", {{ className: "gpu-label mono", text: `GPU ${{s.gpu_id}}` }}),
-              el("span", {{ className: `badge ${{badgeClass}}`, text: st }}),
-            ]),
-            platterWrap,
-            expChips,
-            el("div", {{ className: "gpu-stats mono" }}, [
-              el("div", {{ className: "gpu-kv" }}, [
-                el("span", {{ className: "gpu-k", text: "Client IP" }}),
-                el("span", {{ className: "gpu-v", text: s.client_ip || "—", title: s.client_ip || "" }}),
-              ]),
-              el("div", {{ className: "gpu-kv" }}, [
-                el("span", {{ className: "gpu-k", text: "Context Pos" }}),
-                el("span", {{ className: "gpu-v", text: ctxTxt }}),
-              ]),
-              el("div", {{ className: "gpu-kv" }}, [
-                el("span", {{ className: "gpu-k", text: "Speculative" }}),
-                el("span", {{ className: "gpu-v", text: draftTxt }}),
-              ]),
-              el("div", {{ className: "gpu-kv" }}, [
-                el("span", {{ className: "gpu-k", text: "KV VMM (rht2)" }}),
-                el("span", {{ className: "gpu-v", text: kvTxt }}),
-              ]),
-              el("div", {{ className: "gpu-kv", style: "grid-column: span 2" }}, [
-                el("span", {{ className: "gpu-k", text: "Direct NVMe Stream" }}),
-                el("span", {{ className: "gpu-v", text: ioTxt }}),
-              ]),
-            ]),
-          ]);
-          frag.appendChild(bay);
-        }}
-        grid.replaceChildren(frag);
-      }}
-
-      function pulseNvmeDiscs(op) {{
-        if (op.embd_sector_hex) {{
-          $("embd-sector").textContent = `tok #${{op.token_id}} @ ${{op.embd_sector_hex}}`;
-          const d = $("disc-embd");
-          d.classList.add("pulse");
-          setTimeout(() => d.classList.remove("pulse"), 350);
-        }}
-        if (Number(op.ple_delta_kb || 0) > 0 || Number(op.ple_dedup_hits || 0) > 0) {{
-          if (state.stats && Number(op.ple_delta_kb || 0) > 0) {{
-            state.stats.total_ple_odirect_mb = Number(state.stats.total_ple_odirect_mb || 0) + Number(op.ple_delta_kb) / 1000.0;
-            renderKpis();
-          }}
-          $("ple-live-stat").textContent = `+${{Number(op.ple_delta_kb || 0).toFixed(1)}} KB · dedup ${{op.ple_dedup_hits || 0}}`;
-          const d = $("disc-ple");
-          d.classList.add("pulse");
-          setTimeout(() => d.classList.remove("pulse"), 350);
-        }}
-      }}
-
-      function launchDmaCapsule(railIdx, cls, text) {{
-        const rail = $("rail-" + railIdx);
-        if (!rail) return;
-        const cap = el("span", {{ className: `dma-capsule ${{cls}} fly`, text }});
-        rail.appendChild(cap);
-        setTimeout(() => cap.remove(), 800);
-        state.busOpCounter += 1;
-        $("bus-rate").textContent = `${{state.busOpCounter}} live ops`;
       }}
 
       function renderTape() {{
         const list = $("tape-list");
         $("tape-count").textContent = `${{state.tapeOps.length}} events`;
         if (!state.tapeOps.length) {{
-          list.replaceChildren(el("div", {{ className: "empty-msg", text: "No live engine trace events yet — send an inference request to see live sectors, experts, and swaps." }}));
+          list.replaceChildren(el("div", {{ className: "empty-msg", text: "No live engine trace events yet \u2014 send an inference request to watch the neural simulator light up." }}));
           return;
         }}
         const frag = document.createDocumentFragment();
-        for (const op of state.tapeOps.slice(0, 40)) {{
+        for (const op of state.tapeOps.slice(0, 45)) {{
           const kind = String(op.kind || "trace");
-          let bCls = "badge-amber";
-          let bTxt = "EXPERT";
-          let detail = "";
+          let bCls = "badge-amber", bTxt = "EXPERT", detail = "";
           if (kind === "ple_stream") {{
             bCls = "badge-cyan"; bTxt = "PLE NVMe";
-            detail = `sec=${{op.embd_sector_hex || "—"}} +${{Number(op.ple_delta_kb || 0).toFixed(1)}} KB · E[${{(op.experts || []).join(",")}}] · KV ${{Number(op.kv_mb || 0).toFixed(1)}} MB`;
+            const inCnt = (op.experts_in || []).length;
+            const outCnt = (op.experts_out || []).length;
+            const swapTag = (inCnt || outCnt) ? ` (+${{inCnt}}/-${{outCnt}} swap)` : "";
+            detail = `${{op.embd_sector_hex || "\u2014"}} +${{Number(op.ple_delta_kb || 0).toFixed(0)}}KB \u00b7 E[${{(op.experts || []).join(",")}}]${{swapTag}} \u00b7 ${{op.drafter || ""}} ${{op.n_acc || 0}}/${{op.n_draft || 0}}`;
           }} else if (kind === "ssd_swap") {{
             bCls = "badge-rose"; bTxt = "SSD SWAP";
-            detail = `+${{Number(op.ssd_delta_kb || 0).toFixed(1)}} KB · evict=${{op.evict_delta || 0}} · pos=${{op.pos || 0}}`;
+            detail = `+${{Number(op.ssd_delta_kb || 0).toFixed(1)}} KB \u00b7 evict=${{op.evict_delta || 0}} \u00b7 pos=${{op.pos || 0}}`;
           }} else if (kind.startsWith("model_")) {{
             bCls = kind === "model_ejected" ? "badge-rose" : "badge-emerald";
             bTxt = kind === "model_ejected" ? "EJECT" : (kind === "model_mounted" ? "MOUNTED" : "MOUNTING");
-            detail = `${{op.model || ""}} (${{op.format || ""}}) · ${{Number(op.disk_gb || 0).toFixed(2)}} GB · reason=${{op.reason || ""}}`;
+            detail = `${{op.model || ""}} (${{op.format || ""}}) \u00b7 ${{Number(op.disk_gb || 0).toFixed(2)}} GB \u00b7 ${{op.reason || ""}}`;
           }} else {{
-            detail = `${{op.phase || "decode"}} pos=${{op.pos || 0}} tok=${{op.token_id || 0}} · E[${{(op.experts || []).join(",")}}] · ${{op.drafter || "base"}} ${{op.n_acc || 0}}/${{op.n_draft || 0}}`;
+            detail = `${{op.phase || "decode"}} pos=${{op.pos || 0}} tok=${{op.token_id || 0}} \u00b7 E[${{(op.experts || []).join(",")}}]`;
           }}
-          const gpuTag = op.gpu_id !== undefined ? `GPU ${{op.gpu_id}}` : (Array.isArray(op.gpu_ids) && op.gpu_ids.length ? `GPU ${{op.gpu_ids.join(",")}}` : "HOST");
-          const row = el("div", {{ className: "tape-item" }}, [
+          const gpuTag = op.gpu_id !== undefined ? `GPU ${{op.gpu_id}}` : "HOST";
+          frag.appendChild(el("div", {{ className: "tape-item" }}, [
             el("span", {{ style: "color:var(--ink-dim)", text: fmtTime(op.ts) }}),
             el("span", {{ className: `badge ${{bCls}}`, text: bTxt }}),
             el("span", {{ style: "font-weight:700", text: gpuTag }}),
             el("span", {{ style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap", text: detail, title: detail }}),
             el("span", {{ style: "color:var(--ink-muted)", text: op.client_ip || "" }}),
-          ]);
-          frag.appendChild(row);
+          ]));
         }}
         list.replaceChildren(frag);
       }}
 
-      // ---------- Request Log & IP Summary Rendering ----------
+      // ---------- Request Log & IP Summary ----------
       function renderKpis() {{
         const st = state.stats || {{}};
         $("kpi-total").textContent = fmtNum(st.total_requests || 0);
@@ -1725,33 +2281,26 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       function renderIpBar() {{
         const bar = $("ip-bar");
         const frag = document.createDocumentFragment();
-        const allBtn = el("button", {{
+        frag.appendChild(el("button", {{
           type: "button",
           className: "ip-pill mono" + (state.selectedIp === "" ? " active-filter" : ""),
           onclick: () => {{ state.selectedIp = ""; renderIpBar(); renderRequestTable(); }},
         }}, [
           el("span", {{ text: "All IPs" }}),
           el("span", {{ className: "badge badge-muted", text: String(state.ipSummary.length) }}),
-        ]);
-        frag.appendChild(allBtn);
-
+        ]));
         for (const item of state.ipSummary) {{
           const active = state.selectedIp === item.ip;
-          const pill = el("button", {{
+          frag.appendChild(el("button", {{
             type: "button",
             className: "ip-pill mono" + (active ? " active-filter" : ""),
-            onclick: () => {{
-              state.selectedIp = state.selectedIp === item.ip ? "" : item.ip;
-              renderIpBar();
-              renderRequestTable();
-            }},
+            onclick: () => {{ state.selectedIp = active ? "" : item.ip; renderIpBar(); renderRequestTable(); }},
           }}, [
             el("span", {{ text: item.ip }}),
             el("span", {{ className: "badge badge-muted", text: `${{item.requests}} req` }}),
             item.active > 0 ? el("span", {{ className: "badge badge-cyan", text: `${{item.active}} live` }}) : null,
             item.rate_limited > 0 ? el("span", {{ className: "badge badge-rose", text: `${{item.rate_limited}}x 429` }}) : null,
-          ]);
-          frag.appendChild(pill);
+          ]));
         }}
         bar.replaceChildren(frag);
       }}
@@ -1778,23 +2327,23 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
 
       function openDetailDrawer(r) {{
         state.selectedReqId = r.req_id;
-        $("detail-title").textContent = `Request ${{r.req_id}} · ${{r.method}} ${{r.path}}`;
+        $("detail-title").textContent = `Request ${{r.req_id}} \u00b7 ${{r.method}} ${{r.path}}`;
         const fields = [
-          ["Timestamp", r.ts || "—"],
-          ["Client IP (Resolved)", r.ip || "—"],
-          ["Raw Socket Peer", r.raw_ip || "—"],
-          ["Client Key / ID", r.client_id || "—"],
-          ["API / Stream", `${{r.api_flavor || "—"}} · stream=${{Boolean(r.stream)}}`],
-          ["Model / GPU", `${{r.model || "—"}} · ${{r.gpu_id !== null && r.gpu_id !== undefined ? "GPU " + r.gpu_id : "—"}}`],
-          ["State / HTTP", `${{r.state || "—"}} (${{r.status || 0}})`],
-          ["Finish Reason", r.finish_reason || "—"],
+          ["Timestamp", r.ts || "\u2014"],
+          ["Client IP (Resolved)", r.ip || "\u2014"],
+          ["Raw Socket Peer", r.raw_ip || "\u2014"],
+          ["Client Key / ID", r.client_id || "\u2014"],
+          ["API / Stream", `${{r.api_flavor || "\u2014"}} \u00b7 stream=${{Boolean(r.stream)}}`],
+          ["Model / GPU", `${{r.model || "\u2014"}} \u00b7 ${{r.gpu_id !== null && r.gpu_id !== undefined ? "GPU " + r.gpu_id : "\u2014"}}`],
+          ["State / HTTP", `${{r.state || "\u2014"}} (${{r.status || 0}})`],
+          ["Finish Reason", r.finish_reason || "\u2014"],
           ["Prompt / Out Tokens", `${{fmtNum(r.prompt_tokens)}} / ${{fmtNum(r.completion_tokens)}}`],
           ["Tool Calls", `${{r.tool_calls_count || 0}} (tools=${{Boolean(r.has_tools)}})`],
           ["TTFT / Queue Wait", `${{fmtDur(r.ttft_ms)}} / ${{fmtDur(r.queue_wait_ms)}}`],
           ["Steady Speed", `${{Number(r.steady_tok_s || 0).toFixed(1)}} tok/s`],
           ["PLE O_DIRECT / KV", `${{Number(r.ple_odirect_mb || 0).toFixed(2)}} MB / ${{Number(r.kv_committed_gb || 0).toFixed(3)}} GB`],
           ["Duration", fmtDur(r.duration_ms)],
-          ["User-Agent", r.user_agent || "—"],
+          ["User-Agent", r.user_agent || "\u2014"],
           ["Error", r.error || "none"],
         ];
         const frag = document.createDocumentFragment();
@@ -1849,7 +2398,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           const [stCls, stTxt] = statusBadgeInfo(r);
           const [apiCls, apiTxt] = apiBadgeInfo(r.api_flavor);
           const ipCell = el("td", {{ className: "mono" }}, [
-            el("strong", {{ text: r.ip || "—" }}),
+            el("strong", {{ text: r.ip || "\u2014" }}),
             r.raw_ip && r.raw_ip !== r.ip
               ? el("div", {{ style: "font-size:10px;color:var(--ink-dim)", text: `via ${{r.raw_ip}}` }})
               : null,
@@ -1862,7 +2411,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
             ? el("span", {{ className: "badge badge-muted", text: `GPU ${{r.gpu_id}}`, style: "margin-left:6px" }})
             : null;
           const modelCell = el("td", {{ className: "mono" }}, [
-            el("span", {{ text: r.model || "—" }}),
+            el("span", {{ text: r.model || "\u2014" }}),
             gpuPill,
           ]);
           const tokCell = el("td", {{ className: "mono" }}, [
@@ -1872,10 +2421,10 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
               : null,
           ]);
           const speedTxt = Number(r.steady_tok_s || 0) > 0
-            ? `${{Number(r.steady_tok_s).toFixed(1)}} t/s · ${{fmtDur(r.ttft_ms)}}`
-            : (Number(r.ttft_ms || 0) > 0 ? `TTFT ${{fmtDur(r.ttft_ms)}}` : "—");
+            ? `${{Number(r.steady_tok_s).toFixed(1)}} t/s \u00b7 ${{fmtDur(r.ttft_ms)}}`
+            : (Number(r.ttft_ms || 0) > 0 ? `TTFT ${{fmtDur(r.ttft_ms)}}` : "\u2014");
 
-          const tr = el("tr", {{
+          frag.appendChild(el("tr", {{
             className: r.req_id === state.selectedReqId ? "selected" : "",
             onclick: () => openDetailDrawer(r),
           }}, [
@@ -1887,31 +2436,24 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
             tokCell,
             el("td", {{ className: "mono", text: speedTxt }}),
             el("td", {{ className: "mono", text: fmtDur(r.duration_ms) }}),
-          ]);
-          frag.appendChild(tr);
+          ]));
         }}
         tbody.replaceChildren(frag);
       }}
 
-      // ---------- State Mutation from Snapshot & Live SSE ----------
+      // ---------- Snapshot & Live SSE Integration ----------
       function upsertRequest(snap) {{
         if (!snap || !snap.req_id) return;
         const existed = state.logsMap.has(snap.req_id);
         state.logsMap.set(snap.req_id, snap);
         if (!existed) {{
           state.logsOrder.unshift(snap.req_id);
-          if (state.logsOrder.length > 500) {{
-            const drop = state.logsOrder.pop();
-            state.logsMap.delete(drop);
-          }}
+          if (state.logsOrder.length > 500) state.logsMap.delete(state.logsOrder.pop());
         }}
-        if (state.selectedReqId === snap.req_id) {{
-          openDetailDrawer(snap);
-        }}
+        if (state.selectedReqId === snap.req_id) openDetailDrawer(snap);
       }}
 
       function recomputeQuickStats() {{
-        // Lightweight immediate counter update while periodic heartbeat syncs authoritative totals
         let active = 0;
         const ipMap = new Map();
         for (const id of state.logsOrder) {{
@@ -1954,12 +2496,37 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
             state.gpuSlots.set(Number(s.gpu_id), s);
           }}
           state.tapeOps = (payload.hierarchy.recent_ops || []).slice(0, 80);
+
+          // Seed expert heatmap from recent historical ops on initial page open
+          if (state.busOpCounter === 0 && state.tapeOps.length > 0) {{
+            for (let i = state.tapeOps.length - 1; i >= 0; i--) {{
+              const op = state.tapeOps[i];
+              if (Array.isArray(op.experts)) {{
+                for (const eid of op.experts) {{
+                  state.expertHits[Number(eid) & 255] += 1;
+                  state.expertLastGpu[Number(eid) & 255] = Number(op.gpu_id || 0);
+                }}
+              }}
+            }}
+            const latest = state.tapeOps.find((o) => Array.isArray(o.experts) && o.experts.length > 0);
+            if (latest) {{
+              state.activeExperts = new Set(latest.experts);
+              renderExpertTray(latest.experts, latest.experts_in || [], latest.experts_kept || [], latest.experts_out || []);
+              $("sim-embd-hex").textContent = latest.embd_sector_hex || "idle";
+              $("sim-embd-tok").textContent = `tok #${{latest.token_id || 0}}`;
+              $("sim-ple-cum").textContent = `${{Number((state.stats && state.stats.total_ple_odirect_mb) || 0).toFixed(2)}} MB`;
+              $("sim-kv-mb").textContent = `${{Number(latest.kv_mb || 0).toFixed(1)}} MB`;
+              $("sim-kv-slabs").textContent = `${{latest.kv_slabs || 0}} slab${{latest.kv_slabs === 1 ? "" : "s"}}`;
+              setLedStrip("kv-slab-leds", Math.max(latest.kv_slabs > 0 ? 1 : 0, Math.min(8, Number(latest.kv_slabs || 0))), "on-violet");
+              $("sim-gdn-pos").textContent = fmtNum(latest.pos || 0);
+            }}
+            renderExpertMatrix();
+          }}
         }}
-        renderHeader();
+        renderHeaderAndModules();
         renderCartridges();
-        renderNvmeDiscMeta();
-        renderCompartments();
-        renderGpuBays();
+        renderGpuFocusBar();
+        renderGpuBlades();
         renderTape();
         renderKpis();
         renderIpBar();
@@ -1991,18 +2558,10 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
       }}
 
       function connectSse() {{
-        if (state.sse) {{
-          state.sse.close();
-          state.sse = null;
-        }}
-        if (state.reconnectTimer) {{
-          clearTimeout(state.reconnectTimer);
-          state.reconnectTimer = null;
-        }}
+        if (state.sse) {{ state.sse.close(); state.sse = null; }}
+        if (state.reconnectTimer) {{ clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }}
         let url = apiUrl("/v1/harpq/events");
-        if (state.apiKey) {{
-          url += "?api_key=" + encodeURIComponent(state.apiKey);
-        }}
+        if (state.apiKey) url += "?api_key=" + encodeURIComponent(state.apiKey);
         setSseStatus("warn", "CONNECTING");
         const es = new EventSource(url);
         state.sse = es;
@@ -2010,16 +2569,12 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         es.onopen = () => setSseStatus("live", "LIVE SSE");
 
         es.addEventListener("snapshot", (ev) => {{
-          try {{
-            applySnapshot(JSON.parse(ev.data));
-            setSseStatus("live", "LIVE SSE");
-          }} catch (_e) {{}}
+          try {{ applySnapshot(JSON.parse(ev.data)); setSseStatus("live", "LIVE SSE"); }} catch (_e) {{}}
         }});
 
         es.addEventListener("req_update", (ev) => {{
           try {{
-            const snap = JSON.parse(ev.data);
-            upsertRequest(snap);
+            upsertRequest(JSON.parse(ev.data));
             recomputeQuickStats();
             renderKpis();
             renderIpBar();
@@ -2030,27 +2585,13 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
         es.addEventListener("disc_op", (ev) => {{
           try {{
             const data = JSON.parse(ev.data);
-            if (data.gpu_slot) {{
-              state.gpuSlots.set(Number(data.gpu_slot.gpu_id), data.gpu_slot);
-            }}
+            if (data.gpu_slot) state.gpuSlots.set(Number(data.gpu_slot.gpu_id), data.gpu_slot);
             if (data.op) {{
-              const op = data.op;
-              state.tapeOps.unshift(op);
+              state.tapeOps.unshift(data.op);
               if (state.tapeOps.length > 80) state.tapeOps.pop();
-              pulseNvmeDiscs(op);
-              if (op.embd_sector_hex) {{
-                launchDmaCapsule(0, "dma-cyan", `4KB ${{op.embd_sector_hex}}`);
-              }}
-              if (Number(op.ple_delta_kb || 0) > 0) {{
-                launchDmaCapsule(1, "dma-cyan", `PLE +${{Number(op.ple_delta_kb).toFixed(0)}}KB -> GPU${{op.gpu_id}}`);
-              }} else if (Number(op.ssd_delta_kb || 0) > 0) {{
-                launchDmaCapsule(1, "dma-rose", `SSD +${{Number(op.ssd_delta_kb).toFixed(0)}}KB -> GPU${{op.gpu_id}}`);
-              }}
-              if (Array.isArray(op.experts) && op.experts.length) {{
-                launchDmaCapsule(2, "dma-amber", `GPU${{op.gpu_id}} E[${{op.experts.slice(0, 4).join(",")}}..]`);
-              }}
+              applyDiscOpToSimulator(data.op);
             }}
-            renderGpuBays();
+            renderGpuBlades();
             renderTape();
           }} catch (_e) {{}}
         }});
@@ -2059,7 +2600,12 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           try {{
             const slot = JSON.parse(ev.data);
             state.gpuSlots.set(Number(slot.gpu_id), slot);
-            renderGpuBays();
+            renderGpuBlades();
+            const anyBusy = Array.from(state.gpuSlots.values()).some((s) => s.state === "prefill" || s.state === "decoding");
+            if (!anyBusy) {{
+              $("sim-phase-badge").textContent = "STANDBY";
+              $("sim-phase-badge").className = "badge badge-muted mono";
+            }}
           }} catch (_e) {{}}
         }});
 
@@ -2068,8 +2614,9 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
             const op = JSON.parse(ev.data);
             state.tapeOps.unshift(op);
             if (state.tapeOps.length > 80) state.tapeOps.pop();
-            const cls = op.kind === "model_ejected" ? "dma-rose" : "dma-emerald";
-            launchDmaCapsule(3, cls, `${{op.kind === "model_ejected" ? "EJECT" : "MOUNT"}} ${{op.model}}`);
+            const isEj = op.kind === "model_ejected";
+            flashModule("mod-cartridge", isEj ? "rose" : "emerald", 1800);
+            fireWire("w-cart-ring", isEj ? "rose" : "emerald", true);
             renderTape();
             fetchInitialState();
           }} catch (_e) {{}}
@@ -2084,7 +2631,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
               state.hierarchy.gpu_vram_used_gb = hb.gpu_vram_used_gb;
               state.hierarchy.host_peak_rss_gb = hb.host_peak_rss_gb;
             }}
-            renderHeader();
+            renderHeaderAndModules();
             renderKpis();
           }} catch (_e) {{}}
         }});
@@ -2094,15 +2641,18 @@ def render_dashboard_html(*, title: str = "HARP-Q Optical Telemetry Deck", auth_
           es.close();
           state.sse = null;
           if (!state.reconnectTimer) {{
-            state.reconnectTimer = setTimeout(() => {{
-              state.reconnectTimer = null;
-              bootstrap();
-            }}, 2500);
+            state.reconnectTimer = setTimeout(() => {{ state.reconnectTimer = null; bootstrap(); }}, 2500);
           }}
         }};
       }}
 
+      // Auto-recompute curved SVG Bezier wires whenever viewport/canvas resizes
+      const ro = new ResizeObserver(() => requestAnimationFrame(rebuildWires));
+      ro.observe($("sim-canvas-wrap"));
+      window.addEventListener("resize", () => requestAnimationFrame(rebuildWires));
+
       async function bootstrap() {{
+        if (expertCells.length === 0) initStaticGrids();
         if (AUTH_REQUIRED && !state.apiKey) {{
           $("auth-bar").classList.add("visible");
           setSseStatus("err", "AUTH REQUIRED");
