@@ -1,0 +1,1238 @@
+"""Universal multi-architecture tool calling and reasoning parser for HARP-Q.
+
+Supports every model family backed by HARP-Q across Anthropic (/v1/messages),
+OpenAI (/v1/chat/completions), and Ollama (/api/chat) APIs:
+  - Qwen4 (HQQW4001): exact official XML <tool_call><function=...><parameter=...> + <|im_start|>tool
+  - Qwen2.5 / Qwen3 / Qwen3-MoE (ChatML): <tools> + JSON/XML <tool_call> + <tool_response>
+  - GLM-5.3 (HQGLM001): [gMASK]<sop><|system|>...# Tools... + <|observation|> / <tool_response>
+  - gpt-oss (HQGOE001 Harmony): developer tools + <|channel|>commentary to=functions.NAME <|constrain|>json<|message|>{...}<|call|>
+  - Llama 3 / 3.1 / 3.2 / 3.3 (HQDN0001/2): <|start_header_id|> + <tools> + JSON/XML <tool_call> or <|python_tag|>
+  - Mistral / Mixtral: [AVAILABLE_TOOLS] / [INST] # Tools + [TOOL_CALLS] or <tool_call>
+  - DeepSeek-R1: <｜begin▁of▁sentence｜> + <tools> + <think> + JSON/XML <tool_call>
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from typing import Any
+
+_XML_FN_RE = re.compile(r"<function=([^\r\n>]+)>([\s\S]*?)(?:</function>|$)")
+_XML_PARAM_RE = re.compile(r"<parameter=([^\r\n>]+)>([\s\S]*?)</parameter>")
+_HARMONY_HEADER_RE = re.compile(
+    r"^(?P<channel>[a-zA-Z0-9_]+)(?:\s+to=(?P<recipient>[^\s<]+))?(?:\s*<\|constrain\|>(?P<constrain>[^\s<]+))?\s*$"
+)
+
+
+def detect_tool_family(tokenizer: Any, pack_format: str = "") -> str:
+    """Return canonical tool-calling family for a loaded tokenizer + pack format."""
+    fmt = str(pack_format or "").upper()
+    style = str(tokenizer.detect_chat_style())
+    if fmt == "HQQW4001" and style == "chatml":
+        return "qwen4"
+    if fmt == "HQGLM001" or style == "glm5":
+        return "glm5"
+    if fmt == "HQGOE001" or style == "harmony":
+        return "harmony"
+    if style in ("chatml", "llama3", "mistral", "deepseek_r1"):
+        return style
+    return "plain"
+
+
+def _render_xml_tool_call(name: str, arguments: Any) -> str:
+    """Format a tool call in Qwen4 / GLM-5 native <tool_call><function=...><parameter=...> syntax."""
+    parts = [f"<tool_call>\n<function={name}>\n"]
+    if isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+            if isinstance(parsed, dict):
+                arguments = parsed
+        except (ValueError, TypeError):
+            pass
+    if isinstance(arguments, dict):
+        for arg_name, arg_val in arguments.items():
+            val_str = arg_val if isinstance(arg_val, str) else json.dumps(arg_val, ensure_ascii=False)
+            parts.append(f"<parameter={arg_name}>\n{val_str}\n</parameter>\n")
+    parts.append("</function>\n</tool_call>")
+    return "".join(parts)
+
+
+def _render_json_tool_call(name: str, arguments: Any) -> str:
+    """Format a tool call in Qwen2.5/Qwen3/Llama3/DeepSeek JSON <tool_call> syntax."""
+    args_obj: Any = arguments
+    if isinstance(args_obj, str):
+        try:
+            args_obj = json.loads(args_obj)
+        except (ValueError, TypeError):
+            args_obj = {}
+    if not isinstance(args_obj, dict):
+        args_obj = {}
+    payload = json.dumps({"name": name, "arguments": args_obj}, ensure_ascii=False)
+    return f"<tool_call>\n{payload}\n</tool_call>"
+
+
+def extract_tool_schemas(raw_tools: Any) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Normalize Anthropic, OpenAI, or Ollama tool definitions into standard function dicts + schema map."""
+    if not isinstance(raw_tools, list) or not raw_tools:
+        return [], {}
+    normalized: list[dict[str, Any]] = []
+    schemas: dict[str, dict[str, Any]] = {}
+    for item in raw_tools:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "function" and isinstance(item.get("function"), dict):
+            fn = item["function"]
+            name = str(fn.get("name", "")).strip()
+            if not name:
+                continue
+            params = fn.get("parameters") if isinstance(fn.get("parameters"), dict) else {"type": "object", "properties": {}}
+            fn_entry: dict[str, Any] = {"name": name, "parameters": params}
+            if fn.get("description") is not None:
+                fn_entry["description"] = str(fn["description"])
+            normalized.append({"type": "function", "function": fn_entry})
+            schemas[name] = params
+        elif item.get("name"):
+            name = str(item["name"]).strip()
+            if not name:
+                continue
+            raw_schema = item.get("input_schema") if isinstance(item.get("input_schema"), dict) else item.get("parameters")
+            params = raw_schema if isinstance(raw_schema, dict) else {"type": "object", "properties": {}}
+            fn_entry = {"name": name, "parameters": params}
+            if item.get("description") is not None:
+                fn_entry["description"] = str(item["description"])
+            normalized.append({"type": "function", "function": fn_entry})
+            schemas[name] = params
+    return normalized, schemas
+
+
+def is_tool_choice_none(tool_choice: Any) -> bool:
+    return (isinstance(tool_choice, str) and tool_choice.strip().lower() == "none") or (
+        isinstance(tool_choice, dict) and str(tool_choice.get("type", "")).strip().lower() == "none"
+    )
+
+
+def _tool_choice_directive(tool_choice: Any, *, fmt_hint: str) -> str:
+    if isinstance(tool_choice, dict):
+        ctype = str(tool_choice.get("type", "")).strip().lower()
+        if ctype == "tool" and tool_choice.get("name"):
+            return f"You MUST invoke the function `{tool_choice['name']}` in this response using {fmt_hint}."
+        if ctype in ("any", "required"):
+            return f"You MUST invoke at least one of the provided functions using {fmt_hint}."
+        if ctype == "function" and isinstance(tool_choice.get("function"), dict) and tool_choice["function"].get("name"):
+            return f"You MUST invoke the function `{tool_choice['function']['name']}` in this response using {fmt_hint}."
+    elif isinstance(tool_choice, str) and tool_choice.strip().lower() in ("required", "any"):
+        return f"You MUST invoke at least one of the provided functions using {fmt_hint}."
+    return ""
+
+
+def render_tools_section(
+    normalized_tools: list[dict[str, Any]],
+    *,
+    family: str = "qwen4",
+    tool_choice: Any = None,
+) -> str:
+    """Render the # Tools block in the exact format trained for ``family``."""
+    if not normalized_tools:
+        return ""
+
+    if family == "harmony":
+        lines = [
+            "# Tools",
+            "",
+            "## functions",
+            "namespace functions {",
+        ]
+        for tool in normalized_tools:
+            fn = tool["function"]
+            desc = fn.get("description", "")
+            if desc:
+                lines.append(f"// {desc}")
+            schema_json = json.dumps(fn.get("parameters", {"type": "object", "properties": {}}), ensure_ascii=False)
+            lines.append(f"type {fn['name']} = (_: {schema_json}) => any;")
+        lines.append("} // namespace functions")
+        lines.append("")
+        lines.append(
+            "To invoke a function, emit a commentary channel to `functions.<name>` with JSON arguments "
+            "or a <tool_call>{\"name\": \"<name>\", \"arguments\": {...}}</tool_call> block."
+        )
+        directive = _tool_choice_directive(tool_choice, fmt_hint="a function call")
+        if directive:
+            lines.extend(["", directive])
+        return "\n".join(lines)
+
+    if family in ("qwen4", "glm5"):
+        lines = [
+            "# Tools",
+            "",
+            "You may call one or more functions to assist with the user query.",
+            "",
+            "You are provided with function signatures within <tools></tools> XML tags:",
+            "<tools>",
+        ]
+        for tool in normalized_tools:
+            lines.append(json.dumps(tool, ensure_ascii=False))
+        lines.extend(
+            [
+                "</tools>",
+                "",
+                "If you choose to call a function, use exactly this format:",
+                "<tool_call>",
+                "<function={function-name}>",
+                "<parameter={parameter-name}>",
+                "{parameter-value}",
+                "</parameter>",
+                "</function>",
+                "</tool_call>",
+            ]
+        )
+        directive = _tool_choice_directive(tool_choice, fmt_hint="the <tool_call> format")
+        if directive:
+            lines.extend(["", directive])
+        return "\n".join(lines)
+
+    # ChatML (Qwen2.5 / Qwen3), Llama 3, Mistral, DeepSeek-R1, Plain -> JSON inside <tool_call>
+    lines = [
+        "# Tools",
+        "",
+        "You may call one or more functions to assist with the user query.",
+        "",
+        "You are provided with function signatures within <tools></tools> XML tags:",
+        "<tools>",
+    ]
+    for tool in normalized_tools:
+        lines.append(json.dumps(tool, ensure_ascii=False))
+    lines.extend(
+        [
+            "</tools>",
+            "",
+            "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:",
+            "<tool_call>",
+            '{"name": <function-name>, "arguments": <args-json-object>}',
+            "</tool_call>",
+        ]
+    )
+    directive = _tool_choice_directive(tool_choice, fmt_hint="the <tool_call> format")
+    if directive:
+        lines.extend(["", directive])
+    return "\n".join(lines)
+
+
+def _strip_single_edge_newline(val: str) -> str:
+    if val.startswith("\r\n"):
+        val = val[2:]
+    elif val.startswith("\n"):
+        val = val[1:]
+    if val.endswith("\r\n"):
+        val = val[:-2]
+    elif val.endswith("\n"):
+        val = val[:-1]
+    return val
+
+
+def _schema_expected_types(prop_schema: dict[str, Any]) -> set[str]:
+    types: set[str] = set()
+    t = prop_schema.get("type")
+    if isinstance(t, str):
+        types.add(t.lower())
+    elif isinstance(t, list):
+        for x in t:
+            if isinstance(x, str):
+                types.add(x.lower())
+    for key in ("anyOf", "oneOf"):
+        alts = prop_schema.get(key)
+        if isinstance(alts, list):
+            for alt in alts:
+                if isinstance(alt, dict) and isinstance(alt.get("type"), str):
+                    types.add(alt["type"].lower())
+    return types
+
+
+def coerce_tool_param_value(raw_val: str, prop_schema: dict[str, Any] | None) -> Any:
+    val = _strip_single_edge_newline(raw_val)
+    expected = _schema_expected_types(prop_schema) if isinstance(prop_schema, dict) else set()
+    if expected and expected <= {"string", "null"}:
+        if "null" in expected and val.strip() == "null":
+            return None
+        return val
+    stripped = val.strip()
+    if expected & {"integer", "number", "boolean", "array", "object"}:
+        try:
+            return json.loads(stripped)
+        except (ValueError, TypeError):
+            return val
+    if stripped in ("true", "false", "null") or (stripped.startswith(("{", "[")) and stripped.endswith(("}", "]"))):
+        try:
+            return json.loads(stripped)
+        except (ValueError, TypeError):
+            return val
+    return val
+
+
+def _coerce_args_dict(args: dict[str, Any], fn_name: str, tool_schemas: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    props = (tool_schemas.get(fn_name) or {}).get("properties")
+    if not isinstance(props, dict):
+        return args
+    out: dict[str, Any] = {}
+    for k, v in args.items():
+        if isinstance(v, str) and k in props and isinstance(props[k], dict):
+            expected = _schema_expected_types(props[k])
+            if expected and not (expected <= {"string", "null"}):
+                out[k] = coerce_tool_param_value(v, props[k])
+                continue
+        out[k] = v
+    return out
+
+
+def parse_tool_calls_inner(inner: str, tool_schemas: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """Parse one or more tool calls from XML <function=...>, JSON object, or JSON list."""
+    text = inner.strip()
+    if not text:
+        return []
+
+    # 1. Qwen4 / GLM-5 native XML: <function=Name><parameter=k>v</parameter></function>
+    fn_matches = list(_XML_FN_RE.finditer(text))
+    if fn_matches:
+        calls: list[tuple[str, dict[str, Any]]] = []
+        for m_fn in fn_matches:
+            fn_name = m_fn.group(1).strip()
+            fn_body = m_fn.group(2)
+            if not fn_name:
+                continue
+            props = (tool_schemas.get(fn_name) or {}).get("properties")
+            prop_map = props if isinstance(props, dict) else {}
+            args: dict[str, Any] = {}
+            for pm in _XML_PARAM_RE.finditer(fn_body):
+                pname = pm.group(1).strip()
+                pval = pm.group(2)
+                args[pname] = coerce_tool_param_value(pval, prop_map.get(pname))
+            calls.append((fn_name, args))
+        return calls
+
+    # 2. JSON object or JSON array (Qwen2.5/3, Llama 3, Mistral [TOOL_CALLS], DeepSeek-R1)
+    if text.startswith(("{", "[")):
+        try:
+            obj = json.loads(text)
+        except (ValueError, TypeError):
+            return []
+        raw_list = obj if isinstance(obj, list) else [obj]
+        calls = []
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            # Support both {"name": ..., "arguments": ...} and {"function": {"name": ..., "arguments": ...}}
+            fn_obj = item.get("function") if isinstance(item.get("function"), dict) else item
+            raw_name = fn_obj.get("name")
+            if not raw_name:
+                continue
+            fn_name = str(raw_name).strip()
+            raw_args = fn_obj.get("arguments", fn_obj.get("parameters", fn_obj.get("input", {})))
+            if isinstance(raw_args, str):
+                try:
+                    raw_args = json.loads(raw_args)
+                except (ValueError, TypeError):
+                    raw_args = {}
+            args_dict = raw_args if isinstance(raw_args, dict) else {}
+            calls.append((fn_name, _coerce_args_dict(args_dict, fn_name, tool_schemas)))
+        return calls
+    return []
+
+
+def flatten_content_blocks(content: Any) -> str:
+    """Flatten Anthropic/OpenAI/Ollama content (str or list of content blocks) into plain text."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            if not isinstance(item, dict):
+                continue
+            btype = str(item.get("type", "text")).strip().lower()
+            if btype == "text":
+                txt = item.get("text")
+                if isinstance(txt, str):
+                    parts.append(txt)
+            elif btype == "thinking":
+                continue
+            elif btype == "tool_use":
+                name = str(item.get("name", "tool"))
+                parts.append(_render_xml_tool_call(name, item.get("input", {})))
+            elif btype == "tool_result":
+                inner = flatten_content_blocks(item.get("content"))
+                if item.get("is_error"):
+                    inner = f"[Error] {inner}"
+                parts.append(inner)
+            elif btype == "image":
+                parts.append("[Image]")
+            elif isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        return "\n".join(p for p in parts if p)
+    return str(content)
+
+
+def _normalize_universal_turns(
+    raw_messages: list[Any],
+    *,
+    system_text: str = "",
+) -> tuple[str, list[dict[str, Any]]]:
+    """Convert Anthropic, OpenAI, or Ollama messages into a unified turn list.
+
+    Each turn is one of:
+      - {"role": "user", "text": str}
+      - {"role": "assistant", "thinking": str, "text": str, "tool_calls": [{"id": str|None, "name": str, "arguments": dict}]}
+      - {"role": "tool", "tool_call_id": str|None, "name": str|None, "content": str}
+    """
+    sys_parts: list[str] = []
+    if system_text.strip():
+        sys_parts.append(system_text.strip())
+
+    turns: list[dict[str, Any]] = []
+    last_call_ids: list[str] = []
+    last_call_names: dict[str, str] = {}
+
+    for msg in raw_messages:
+        if not isinstance(msg, dict):
+            raise ValueError("Each item in 'messages' must be an object")
+        role = str(msg.get("role", "user")).strip().lower() or "user"
+        content = msg.get("content")
+
+        if role in ("system", "developer"):
+            txt = flatten_content_blocks(content).strip()
+            if txt:
+                sys_parts.append(txt)
+            continue
+
+        if role == "assistant":
+            think_parts: list[str] = []
+            text_parts: list[str] = []
+            calls: list[dict[str, Any]] = []
+            if isinstance(msg.get("reasoning_content"), str) and msg["reasoning_content"].strip():
+                think_parts.append(msg["reasoning_content"].strip())
+            if isinstance(content, str):
+                if content:
+                    text_parts.append(content)
+            elif isinstance(content, list):
+                for blk in content:
+                    if isinstance(blk, str):
+                        text_parts.append(blk)
+                    elif isinstance(blk, dict):
+                        bt = str(blk.get("type", "text")).lower()
+                        if bt == "thinking":
+                            t_txt = str(blk.get("thinking", "")).strip()
+                            if t_txt:
+                                think_parts.append(t_txt)
+                        elif bt == "text":
+                            t_txt = str(blk.get("text", ""))
+                            if t_txt:
+                                text_parts.append(t_txt)
+                        elif bt == "tool_use" and blk.get("name"):
+                            cid = str(blk["id"]) if blk.get("id") is not None else None
+                            cname = str(blk["name"])
+                            cargs = blk.get("input", {})
+                            calls.append({"id": cid, "name": cname, "arguments": cargs if isinstance(cargs, dict) else {}})
+            # OpenAI / Ollama tool_calls list on assistant message
+            raw_tcs = msg.get("tool_calls")
+            if isinstance(raw_tcs, list):
+                for tc in raw_tcs:
+                    if not isinstance(tc, dict):
+                        continue
+                    fn = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+                    cname = str(fn.get("name", "")).strip()
+                    if not cname:
+                        continue
+                    raw_args = fn.get("arguments", {})
+                    if isinstance(raw_args, str):
+                        try:
+                            raw_args = json.loads(raw_args)
+                        except (ValueError, TypeError):
+                            raw_args = {}
+                    cid = str(tc["id"]) if tc.get("id") is not None else None
+                    calls.append({"id": cid, "name": cname, "arguments": raw_args if isinstance(raw_args, dict) else {}})
+
+            last_call_ids = [c["id"] for c in calls if c.get("id")]
+            last_call_names = {c["id"]: c["name"] for c in calls if c.get("id")}
+            turns.append(
+                {
+                    "role": "assistant",
+                    "thinking": "\n".join(think_parts).strip(),
+                    "text": "".join(text_parts),
+                    "tool_calls": calls,
+                }
+            )
+            continue
+
+        if role == "tool":
+            cid = str(msg["tool_call_id"]) if msg.get("tool_call_id") is not None else None
+            cname = str(msg["name"]) if msg.get("name") else (last_call_names.get(cid) if cid else None)
+            turns.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": cid,
+                    "name": cname,
+                    "content": flatten_content_blocks(content),
+                }
+            )
+            continue
+
+        # role == "user" (may contain Anthropic tool_result blocks!)
+        if isinstance(content, list):
+            tool_results: list[dict[str, Any]] = []
+            user_text_parts: list[str] = []
+            for blk in content:
+                if isinstance(blk, dict) and str(blk.get("type", "")).lower() == "tool_result":
+                    res_txt = flatten_content_blocks(blk.get("content"))
+                    if blk.get("is_error"):
+                        res_txt = f"[Error] {res_txt}"
+                    cid = str(blk["tool_use_id"]) if blk.get("tool_use_id") is not None else None
+                    tool_results.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": cid,
+                            "name": last_call_names.get(cid) if cid else None,
+                            "content": res_txt,
+                        }
+                    )
+                else:
+                    t_txt = flatten_content_blocks([blk])
+                    if t_txt:
+                        user_text_parts.append(t_txt)
+            if tool_results:
+                if last_call_ids and all(r["tool_call_id"] in last_call_ids for r in tool_results):
+                    rank = {cid: idx for idx, cid in enumerate(last_call_ids)}
+                    tool_results.sort(key=lambda r: rank[r["tool_call_id"]])
+                turns.extend(tool_results)
+            if user_text_parts:
+                turns.append({"role": "user", "text": "\n".join(user_text_parts)})
+        else:
+            turns.append({"role": "user", "text": flatten_content_blocks(content)})
+
+    return "\n\n".join(sys_parts), turns
+
+
+def build_tool_aware_prompt(
+    body: dict[str, Any],
+    tokenizer: Any,
+    *,
+    pack_format: str = "",
+) -> tuple[str, dict[str, dict[str, Any]], bool, str]:
+    """Render an Anthropic, OpenAI, or Ollama chat request into the model's native tool-aware prompt.
+
+    Returns ``(prompt_text, tool_schemas_by_name, prefilled_thinking, family)``.
+    """
+    raw_messages = body.get("messages")
+    if not isinstance(raw_messages, list) or not raw_messages:
+        raise ValueError("'messages' must be a non-empty list of {role, content} objects")
+
+    tool_choice = body.get("tool_choice")
+    if is_tool_choice_none(tool_choice):
+        norm_tools, tool_schemas = [], {}
+    else:
+        norm_tools, tool_schemas = extract_tool_schemas(body.get("tools"))
+
+    raw_sys = body.get("system")
+    top_sys = flatten_content_blocks(raw_sys).strip() if raw_sys is not None else ""
+    caller_sys, turns = _normalize_universal_turns(raw_messages, system_text=top_sys)
+
+    thinking_cfg = body.get("thinking")
+    thinking_disabled = isinstance(thinking_cfg, dict) and str(thinking_cfg.get("type", "")).lower() == "disabled"
+    effort = "off" if thinking_disabled else "high"
+    if not thinking_disabled:
+        output_cfg = body.get("output_config")
+        if isinstance(output_cfg, dict) and isinstance(output_cfg.get("effort"), str):
+            req_eff = output_cfg["effort"].strip().lower()
+            if req_eff == "low":
+                effort = "low"
+            elif req_eff == "max":
+                effort = "xhigh"
+            elif req_eff in ("medium", "high"):
+                effort = "high"
+        if isinstance(thinking_cfg, dict) and thinking_cfg.get("budget_tokens") is not None:
+            try:
+                bt = int(thinking_cfg["budget_tokens"])
+                effort = "low" if bt <= 2048 else "high"
+            except (ValueError, TypeError):
+                pass
+        if isinstance(body.get("reasoning_effort"), str):
+            re_val = body["reasoning_effort"].strip().lower()
+            if re_val in ("off", "low", "high", "xhigh"):
+                effort = re_val
+
+    family = detect_tool_family(tokenizer, pack_format=pack_format)
+    tools_sec = render_tools_section(norm_tools, family=family, tool_choice=tool_choice)
+    t2i = getattr(tokenizer, "token_to_id", {}) or {}
+
+    # 1. Qwen4 (HQQW4001) — exact official Qwen4 Jinja chat template
+    if family == "qwen4":
+        parts: list[str] = []
+        preamble = f"Reasoning effort is set to {effort}."
+        if tools_sec:
+            preamble = preamble + "\n\n" + tools_sec
+        parts.append(f"<|im_start|>system\n{preamble}<|im_end|>\n")
+        if caller_sys:
+            parts.append(f"<|im_start|>system\n{caller_sys}<|im_end|>\n")
+        for turn in turns:
+            role = turn["role"]
+            if role == "assistant":
+                call_str = "".join(_render_xml_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+                body_str = turn["text"].strip() + call_str
+                parts.append(f"<|im_start|>assistant\n<think>{turn['thinking']}</think>{body_str}<|im_end|>\n")
+            elif role == "tool":
+                parts.append(f"<|im_start|>tool\n{turn['content']}\n<|im_end|>\n")
+            else:
+                parts.append(f"<|im_start|>user\n{turn['text']}<|im_end|>\n")
+        if thinking_disabled or effort == "off":
+            parts.append("<|im_start|>assistant\n<think></think>")
+            return "".join(parts), tool_schemas, False, family
+        parts.append("<|im_start|>assistant\n<think>")
+        return "".join(parts), tool_schemas, True, family
+
+    # 2. ChatML (Qwen2.5, Qwen3, Qwen3-MoE, Granite-ChatML)
+    if family == "chatml":
+        parts = []
+        sys_chunks = [c for c in (caller_sys, tools_sec) if c]
+        if sys_chunks:
+            parts.append("<|im_start|>system\n" + "\n\n".join(sys_chunks) + "<|im_end|>\n")
+        for turn in turns:
+            role = turn["role"]
+            if role == "assistant":
+                call_str = "".join(_render_json_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+                th = f"<think>\n{turn['thinking']}\n</think>\n" if turn["thinking"] else ""
+                body_str = (turn["text"].strip() + ("\n" if turn["text"].strip() and call_str else "") + call_str).strip()
+                parts.append(f"<|im_start|>assistant\n{th}{body_str}<|im_end|>\n")
+            elif role == "tool":
+                parts.append(f"<|im_start|>user\n<tool_response>\n{turn['content']}\n</tool_response><|im_end|>\n")
+            else:
+                parts.append(f"<|im_start|>user\n{turn['text']}<|im_end|>\n")
+        parts.append("<|im_start|>assistant\n")
+        return "".join(parts), tool_schemas, False, family
+
+    # 3. GLM-5.3 (HQGLM001)
+    if family == "glm5":
+        parts = ["[gMASK]<sop>"]
+        eff_lbl = "Low" if effort in ("low", "off") else "High"
+        sys_chunks = [c for c in (caller_sys or f"Reasoning Effort: {eff_lbl}", tools_sec) if c]
+        parts.append("<|system|>" + "\n\n".join(sys_chunks))
+        has_obs_tok = "<|observation|>" in t2i
+        for turn in turns:
+            role = turn["role"]
+            if role == "assistant":
+                call_str = "".join(_render_xml_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+                body_str = turn["text"].strip() + call_str
+                parts.append(f"<|assistant|><think>{turn['thinking']}</think>{body_str}")
+            elif role == "tool":
+                if has_obs_tok:
+                    parts.append(f"<|observation|>{turn['content']}")
+                else:
+                    parts.append(f"<|user|><tool_response>\n{turn['content']}\n</tool_response>")
+            else:
+                parts.append(f"<|user|>{turn['text']}")
+        if thinking_disabled or effort == "off":
+            parts.append("<|assistant|><think></think>")
+            return "".join(parts), tool_schemas, False, family
+        parts.append("<|assistant|><think>")
+        return "".join(parts), tool_schemas, True, family
+
+    # 4. OpenAI Harmony (gpt-oss 120B HQGOE001)
+    if family == "harmony":
+        parts = []
+        h_eff = "low" if effort in ("low", "off") else "high"
+        parts.append(f"<|start|>system<|message|>Reasoning: {h_eff}<|end|>")
+        dev_chunks = [c for c in (caller_sys, tools_sec) if c]
+        if dev_chunks:
+            parts.append("<|start|>developer<|message|>" + "\n\n".join(dev_chunks) + "<|end|>")
+        for turn in turns:
+            role = turn["role"]
+            if role == "assistant":
+                if turn["thinking"]:
+                    parts.append(f"<|start|>assistant<|channel|>analysis<|message|>{turn['thinking']}<|end|>")
+                if turn["text"].strip():
+                    parts.append(f"<|start|>assistant<|channel|>final<|message|>{turn['text'].strip()}<|end|>")
+                for tc in turn["tool_calls"]:
+                    args_j = json.dumps(tc["arguments"], ensure_ascii=False)
+                    parts.append(
+                        f"<|start|>assistant<|channel|>commentary to=functions.{tc['name']} "
+                        f"<|constrain|>json<|message|>{args_j}<|call|>"
+                    )
+            elif role == "tool":
+                fn_label = f"functions.{turn['name']}" if turn.get("name") else "functions.tool"
+                parts.append(f"<|start|>{fn_label} to=assistant<|channel|>commentary<|message|>{turn['content']}<|end|>")
+            else:
+                parts.append(f"<|start|>user<|message|>{turn['text']}<|end|>")
+        parts.append("<|start|>assistant")
+        return "".join(parts), tool_schemas, False, family
+
+    # 5. Llama 3 / 3.1 / 3.2 / 3.3 & DeepSeek-R1-Distill-Llama
+    if family == "llama3":
+        parts = ["<|begin_of_text|>"]
+        sys_chunks = [c for c in (caller_sys, tools_sec) if c]
+        if sys_chunks:
+            parts.append("<|start_header_id|>system<|end_header_id|>\n\n" + "\n\n".join(sys_chunks) + "<|eot_id|>")
+        for turn in turns:
+            role = turn["role"]
+            if role == "assistant":
+                call_str = "".join(_render_json_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+                th = f"<think>\n{turn['thinking']}\n</think>\n" if turn["thinking"] else ""
+                body_str = (turn["text"].strip() + ("\n" if turn["text"].strip() and call_str else "") + call_str).strip()
+                parts.append(f"<|start_header_id|>assistant<|end_header_id|>\n\n{th}{body_str}<|eot_id|>")
+            elif role == "tool":
+                parts.append(f"<|start_header_id|>ipython<|end_header_id|>\n\n{turn['content']}<|eot_id|>")
+            else:
+                parts.append(f"<|start_header_id|>user<|end_header_id|>\n\n{turn['text']}<|eot_id|>")
+        parts.append("<|start_header_id|>assistant<|end_header_id|>\n\n")
+        return "".join(parts), tool_schemas, False, family
+
+    # 6. DeepSeek-R1 native
+    if family == "deepseek_r1":
+        parts = ["<｜begin▁of▁sentence｜>"]
+        sys_chunks = [c for c in (caller_sys, tools_sec) if c]
+        if sys_chunks:
+            parts.append("\n\n".join(sys_chunks) + "\n\n")
+        for turn in turns:
+            role = turn["role"]
+            if role == "assistant":
+                call_str = "".join(_render_json_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+                th = f"<think>\n{turn['thinking']}\n</think>\n" if turn["thinking"] else ""
+                body_str = (turn["text"].strip() + ("\n" if turn["text"].strip() and call_str else "") + call_str).strip()
+                parts.append(f"<｜Assistant｜>{th}{body_str}<｜end▁of▁sentence｜>")
+            elif role == "tool":
+                parts.append(f"<｜User｜><tool_response>\n{turn['content']}\n</tool_response>")
+            else:
+                parts.append(f"<｜User｜>{turn['text']}")
+        parts.append("<｜Assistant｜>")
+        return "".join(parts), tool_schemas, False, family
+
+    # 7. Mistral / Mixtral
+    if family == "mistral":
+        has_native_avail = "[AVAILABLE_TOOLS]" in t2i and "[/AVAILABLE_TOOLS]" in t2i
+        parts = []
+        if has_native_avail and norm_tools:
+            parts.append("[AVAILABLE_TOOLS] " + json.dumps(norm_tools, ensure_ascii=False) + " [/AVAILABLE_TOOLS]")
+            sys_prefix = (caller_sys + "\n\n") if caller_sys else ""
+        else:
+            sys_chunks = [c for c in (caller_sys, tools_sec) if c]
+            sys_prefix = ("\n\n".join(sys_chunks) + "\n\n") if sys_chunks else ""
+        first_user = True
+        for turn in turns:
+            role = turn["role"]
+            if role == "user":
+                pref = sys_prefix if first_user else ""
+                first_user = False
+                parts.append(f"[INST] {pref}{turn['text']} [/INST]")
+            elif role == "tool":
+                if "[TOOL_RESULTS]" in t2i:
+                    tr = json.dumps([{"content": turn["content"], "call_id": turn["tool_call_id"] or ""}], ensure_ascii=False)
+                    parts.append(f"[TOOL_RESULTS] {tr} [/TOOL_RESULTS]")
+                else:
+                    parts.append(f"[INST] <tool_response>\n{turn['content']}\n</tool_response> [/INST]")
+            elif role == "assistant":
+                if has_native_avail and turn["tool_calls"] and "[TOOL_CALLS]" in t2i:
+                    tc_list = [{"name": c["name"], "arguments": c["arguments"]} for c in turn["tool_calls"]]
+                    parts.append(f"[TOOL_CALLS] {json.dumps(tc_list, ensure_ascii=False)}</s> ")
+                else:
+                    call_str = "".join(_render_json_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+                    body_str = (turn["text"].strip() + ("\n" if turn["text"].strip() and call_str else "") + call_str).strip()
+                    parts.append(f" {body_str}</s> ")
+        return "".join(parts), tool_schemas, False, family
+
+    # 8. Plain fallback
+    flat_msgs: list[dict[str, str]] = []
+    sys_chunks = [c for c in (caller_sys, tools_sec) if c]
+    if sys_chunks:
+        flat_msgs.append({"role": "system", "content": "\n\n".join(sys_chunks)})
+    for turn in turns:
+        if turn["role"] == "assistant":
+            call_str = "".join(_render_json_tool_call(c["name"], c["arguments"]) for c in turn["tool_calls"])
+            flat_msgs.append({"role": "assistant", "content": (turn["text"].strip() + "\n" + call_str).strip()})
+        elif turn["role"] == "tool":
+            flat_msgs.append({"role": "user", "content": f"<tool_response>\n{turn['content']}\n</tool_response>"})
+        else:
+            flat_msgs.append({"role": "user", "content": turn["text"]})
+    return tokenizer.format_chat_prompt(flat_msgs), tool_schemas, False, family
+
+
+def _longest_tag_prefix_suffix(buf: str, tag: str) -> int:
+    max_check = min(len(buf), len(tag) - 1)
+    for k in range(max_check, 0, -1):
+        if tag.startswith(buf[-k:]):
+            return k
+    return 0
+
+
+def _longest_any_tag_prefix_suffix(buf: str, tags: tuple[str, ...]) -> int:
+    best = 0
+    for tag in tags:
+        k = _longest_tag_prefix_suffix(buf, tag)
+        if k > best:
+            best = k
+    return best
+
+
+def _make_tool_event(fn_name: str, fn_args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    return (
+        "tool_use",
+        {
+            "id": f"toolu_{uuid.uuid4().hex[:24]}",
+            "name": fn_name,
+            "input": fn_args,
+        },
+    )
+
+
+class ToolCallStreamParser:
+    """Real-time parser mapping reasoning + tool calls across ALL HARP-Q model families into typed events.
+
+    Emits tuples of:
+      - ``("thinking", delta_str)``
+      - ``("text", delta_str)``
+      - ``("tool_use", {"id": "toolu_...", "name": str, "input": dict})``
+    """
+
+    _THINK_OPEN = "<think>"
+    _THINK_CLOSE = "</think>"
+    _TC_OPEN = "<tool_call>"
+    _TC_CLOSE = "</tool_call>"
+    _MISTRAL_TC = "[TOOL_CALLS]"
+    _LLAMA_PY = "<|python_tag|>"
+    _H_CHAN = "<|channel|>"
+    _H_MSG = "<|message|>"
+    _H_CALL = "<|call|>"
+
+    def __init__(
+        self,
+        *,
+        tool_schemas: dict[str, dict[str, Any]] | None = None,
+        prefilled_thinking: bool = False,
+        enable_tool_parsing: bool = True,
+        family: str = "qwen4",
+    ) -> None:
+        self._tool_schemas = tool_schemas or {}
+        self._enable_tools = enable_tool_parsing
+        self._family = family
+        self._state = "thinking" if prefilled_thinking else "start"
+        # States: start | thinking | text | tool_call | raw_json_tool | h_header | h_analysis | h_tool | h_final
+        self._buf = ""
+        self._strip_leading_nl = False
+        self._strip_redundant_think_open = prefilled_thinking
+        self._h_tool_name = ""
+
+    def _open_tool_tags(self) -> tuple[str, ...]:
+        if not self._enable_tools:
+            return ()
+        tags = [self._TC_OPEN, self._MISTRAL_TC, self._LLAMA_PY]
+        if self._family == "harmony":
+            tags.append(self._H_CHAN)
+        return tuple(tags)
+
+    def _find_earliest(self, text: str, tags: tuple[str, ...]) -> tuple[int, str]:
+        best_idx = -1
+        best_tag = ""
+        for tag in tags:
+            idx = text.find(tag)
+            if idx != -1 and (best_idx == -1 or idx < best_idx):
+                best_idx = idx
+                best_tag = tag
+        return best_idx, best_tag
+
+    def feed(self, chunk: str) -> list[tuple[str, Any]]:
+        if not chunk:
+            return []
+        events: list[tuple[str, Any]] = []
+
+        if self._state == "start":
+            self._buf += chunk
+            ls = self._buf.lstrip()
+            if not ls:
+                return events
+            if ls.startswith(self._THINK_OPEN):
+                rem = ls[len(self._THINK_OPEN) :]
+                self._buf = ""
+                self._state = "thinking"
+                if rem:
+                    events.extend(self.feed(rem))
+                return events
+            if self._family == "harmony" and ls.startswith(self._H_CHAN):
+                rem = ls[len(self._H_CHAN) :]
+                self._buf = ""
+                self._state = "h_header"
+                if rem:
+                    events.extend(self.feed(rem))
+                return events
+            if self._enable_tools:
+                if ls.startswith(self._TC_OPEN):
+                    rem = ls[len(self._TC_OPEN) :]
+                    self._buf = ""
+                    self._state = "tool_call"
+                    if rem:
+                        events.extend(self.feed(rem))
+                    return events
+                if ls.startswith(self._MISTRAL_TC):
+                    rem = ls[len(self._MISTRAL_TC) :]
+                    self._buf = ""
+                    self._state = "raw_json_tool"
+                    if rem:
+                        events.extend(self.feed(rem))
+                    return events
+                if ls.startswith(self._LLAMA_PY):
+                    rem = ls[len(self._LLAMA_PY) :]
+                    self._buf = ""
+                    self._state = "raw_json_tool"
+                    if rem:
+                        events.extend(self.feed(rem))
+                    return events
+            # Check prefix of any start tag
+            start_cands = [self._THINK_OPEN]
+            if self._family == "harmony":
+                start_cands.append(self._H_CHAN)
+            if self._enable_tools:
+                start_cands.extend([self._TC_OPEN, self._MISTRAL_TC, self._LLAMA_PY])
+            if any(tag.startswith(ls) for tag in start_cands):
+                return events
+            out = self._buf
+            self._buf = ""
+            self._state = "text"
+            events.extend(self.feed(out))
+            return events
+
+        if self._state == "thinking":
+            self._buf += chunk
+            if self._strip_redundant_think_open:
+                ls = self._buf.lstrip()
+                if ls.startswith(self._THINK_OPEN):
+                    self._buf = ls[len(self._THINK_OPEN) :]
+                    self._strip_redundant_think_open = False
+                elif ls and not self._THINK_OPEN.startswith(ls):
+                    self._strip_redundant_think_open = False
+                else:
+                    return events
+            idx = self._buf.find(self._THINK_CLOSE)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(self._THINK_CLOSE) :]
+                self._buf = ""
+                self._state = "text"
+                self._strip_leading_nl = True
+                if before:
+                    events.append(("thinking", before))
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            hold = _longest_tag_prefix_suffix(self._buf, self._THINK_CLOSE)
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("thinking", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
+
+        if self._state == "h_header":
+            self._buf += chunk
+            idx = self._buf.find(self._H_MSG)
+            if idx != -1:
+                hdr = self._buf[:idx].strip()
+                after = self._buf[idx + len(self._H_MSG) :]
+                self._buf = ""
+                m = _HARMONY_HEADER_RE.match(hdr)
+                chan = m.group("channel").lower() if m else hdr.lower()
+                recip = (m.group("recipient") or "") if m else ""
+                if chan == "analysis":
+                    self._state = "h_analysis"
+                elif self._enable_tools and recip.startswith("functions."):
+                    self._h_tool_name = recip[len("functions.") :]
+                    self._state = "h_tool"
+                else:
+                    self._state = "h_final"
+                if after:
+                    events.extend(self.feed(after))
+            return events
+
+        if self._state == "h_analysis":
+            self._buf += chunk
+            idx = self._buf.find(self._H_CHAN)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(self._H_CHAN) :]
+                self._buf = ""
+                self._state = "h_header"
+                if before:
+                    events.append(("thinking", before))
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            hold = _longest_tag_prefix_suffix(self._buf, self._H_CHAN)
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("thinking", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
+
+        if self._state == "h_tool":
+            self._buf += chunk
+            end_idx, end_tag = self._find_earliest(self._buf, (self._H_CALL, self._H_CHAN))
+            if end_idx != -1:
+                payload = self._buf[:end_idx].strip()
+                after = self._buf[end_idx + len(end_tag) :]
+                self._buf = ""
+                fn_name = self._h_tool_name
+                self._h_tool_name = ""
+                try:
+                    parsed_obj = json.loads(payload) if payload else {}
+                except (ValueError, TypeError):
+                    parsed_obj = {}
+                args = _coerce_args_dict(parsed_obj if isinstance(parsed_obj, dict) else {}, fn_name, self._tool_schemas)
+                events.append(_make_tool_event(fn_name, args))
+                if end_tag == self._H_CHAN:
+                    self._state = "h_header"
+                else:
+                    self._state = "text"
+                    self._strip_leading_nl = True
+                if after:
+                    events.extend(self.feed(after))
+            return events
+
+        if self._state == "h_final":
+            self._buf += chunk
+            cands = (self._H_CHAN, self._TC_OPEN) if self._enable_tools else (self._H_CHAN,)
+            idx, tag = self._find_earliest(self._buf, cands)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(tag) :]
+                self._buf = ""
+                if before:
+                    events.append(("text", before))
+                self._state = "h_header" if tag == self._H_CHAN else "tool_call"
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            hold = _longest_any_tag_prefix_suffix(self._buf, cands)
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("text", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
+
+        if self._state == "tool_call":
+            self._buf += chunk
+            idx = self._buf.find(self._TC_CLOSE)
+            if idx != -1:
+                inner = self._buf[:idx]
+                after = self._buf[idx + len(self._TC_CLOSE) :]
+                self._buf = ""
+                self._state = "text"
+                self._strip_leading_nl = True
+                parsed_calls = parse_tool_calls_inner(inner, self._tool_schemas)
+                if parsed_calls:
+                    for fn_name, fn_args in parsed_calls:
+                        events.append(_make_tool_event(fn_name, fn_args))
+                else:
+                    events.append(("text", f"{self._TC_OPEN}{inner}{self._TC_CLOSE}"))
+                if after:
+                    events.extend(self.feed(after))
+            return events
+
+        if self._state == "raw_json_tool":
+            # Accumulates Mistral [TOOL_CALLS] [...] or Llama <|python_tag|>{...} until end of turn
+            self._buf += chunk
+            return events
+
+        # self._state == "text"
+        self._buf += chunk
+        open_tags = self._open_tool_tags()
+        if self._strip_leading_nl:
+            if not self._buf.strip():
+                return events
+            ls = self._buf.lstrip()
+            if open_tags:
+                for tag in open_tags:
+                    if ls.startswith(tag):
+                        rem = ls[len(tag) :]
+                        self._buf = ""
+                        self._strip_leading_nl = False
+                        self._state = (
+                            "tool_call"
+                            if tag == self._TC_OPEN
+                            else ("h_header" if tag == self._H_CHAN else "raw_json_tool")
+                        )
+                        if rem:
+                            events.extend(self.feed(rem))
+                        return events
+                if any(tag.startswith(ls) for tag in open_tags):
+                    return events
+            self._buf = self._buf.lstrip("\r\n")
+            self._strip_leading_nl = False
+
+        if open_tags:
+            idx, tag = self._find_earliest(self._buf, open_tags)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(tag) :]
+                self._buf = ""
+                self._state = (
+                    "tool_call"
+                    if tag == self._TC_OPEN
+                    else ("h_header" if tag == self._H_CHAN else "raw_json_tool")
+                )
+                if before.strip():
+                    events.append(("text", before))
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            hold = _longest_any_tag_prefix_suffix(self._buf, open_tags)
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("text", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
+
+        out = self._buf
+        self._buf = ""
+        if out:
+            events.append(("text", out))
+        return events
+
+    def flush(self) -> list[tuple[str, Any]]:
+        if not self._buf:
+            if self._state == "h_tool" and self._h_tool_name:
+                fn_name = self._h_tool_name
+                self._h_tool_name = ""
+                return [_make_tool_event(fn_name, {})]
+            return []
+        out = self._buf
+        self._buf = ""
+        if self._state in ("thinking", "h_analysis"):
+            return [("thinking", out)]
+        if self._state == "h_tool" and self._h_tool_name:
+            fn_name = self._h_tool_name
+            self._h_tool_name = ""
+            try:
+                parsed_obj = json.loads(out.strip()) if out.strip() else {}
+            except (ValueError, TypeError):
+                parsed_obj = {}
+            args = _coerce_args_dict(parsed_obj if isinstance(parsed_obj, dict) else {}, fn_name, self._tool_schemas)
+            return [_make_tool_event(fn_name, args)]
+        if self._state in ("tool_call", "raw_json_tool"):
+            parsed_calls = parse_tool_calls_inner(out, self._tool_schemas)
+            if parsed_calls:
+                return [_make_tool_event(fn_name, fn_args) for fn_name, fn_args in parsed_calls]
+            prefix = self._TC_OPEN if self._state == "tool_call" else ""
+            return [("text", f"{prefix}{out}")]
+        if self._strip_leading_nl and not out.strip():
+            return []
+        return [("text", out)]
+
+
+def parse_output_to_structured(
+    text: str,
+    *,
+    tool_schemas: dict[str, dict[str, Any]] | None = None,
+    prefilled_thinking: bool = False,
+    enable_tool_parsing: bool = True,
+    family: str = "qwen4",
+) -> tuple[list[dict[str, Any]], bool]:
+    """Parse complete model output into Anthropic-style blocks (thinking/text/tool_use) + has_tool_use."""
+    parser = ToolCallStreamParser(
+        tool_schemas=tool_schemas,
+        prefilled_thinking=prefilled_thinking,
+        enable_tool_parsing=enable_tool_parsing,
+        family=family,
+    )
+    raw_events = parser.feed(text) + parser.flush()
+    blocks: list[dict[str, Any]] = []
+    has_tool_use = False
+    for kind, val in raw_events:
+        if kind == "thinking":
+            if blocks and blocks[-1]["type"] == "thinking":
+                blocks[-1]["thinking"] += val
+            else:
+                blocks.append({"type": "thinking", "thinking": val})
+        elif kind == "text":
+            if blocks and blocks[-1]["type"] == "text":
+                blocks[-1]["text"] += val
+            else:
+                blocks.append({"type": "text", "text": val})
+        elif kind == "tool_use":
+            has_tool_use = True
+            blocks.append({"type": "tool_use", "id": val["id"], "name": val["name"], "input": val["input"]})
+    cleaned: list[dict[str, Any]] = []
+    for b in blocks:
+        if b["type"] == "thinking":
+            t = b["thinking"].strip()
+            if t:
+                cleaned.append({"type": "thinking", "thinking": t})
+        elif b["type"] == "text":
+            if has_tool_use and not b["text"].strip():
+                continue
+            cleaned.append(b)
+        else:
+            cleaned.append(b)
+    if not cleaned:
+        cleaned.append({"type": "text", "text": ""})
+    return cleaned, has_tool_use
+
+
+def blocks_to_openai_message(blocks: list[dict[str, Any]]) -> tuple[dict[str, Any], bool]:
+    """Convert structured blocks into an OpenAI assistant message dict + has_tool_calls."""
+    text_parts: list[str] = []
+    think_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for b in blocks:
+        bt = b["type"]
+        if bt == "thinking" and b.get("thinking"):
+            think_parts.append(b["thinking"])
+        elif bt == "text" and b.get("text"):
+            text_parts.append(b["text"])
+        elif bt == "tool_use":
+            tool_calls.append(
+                {
+                    "id": b["id"].replace("toolu_", "call_", 1) if b["id"].startswith("toolu_") else b["id"],
+                    "type": "function",
+                    "function": {
+                        "name": b["name"],
+                        "arguments": json.dumps(b["input"], ensure_ascii=False),
+                    },
+                }
+            )
+    content = "".join(text_parts)
+    msg: dict[str, Any] = {
+        "role": "assistant",
+        "content": content if (content or not tool_calls) else None,
+    }
+    if think_parts:
+        msg["reasoning_content"] = "\n".join(think_parts)
+    if tool_calls:
+        msg["tool_calls"] = tool_calls
+    return msg, bool(tool_calls)
+
+
+def blocks_to_ollama_message(blocks: list[dict[str, Any]]) -> tuple[dict[str, Any], bool]:
+    """Convert structured blocks into an Ollama assistant message dict + has_tool_calls."""
+    text_parts: list[str] = []
+    think_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for b in blocks:
+        bt = b["type"]
+        if bt == "thinking" and b.get("thinking"):
+            think_parts.append(b["thinking"])
+        elif bt == "text" and b.get("text"):
+            text_parts.append(b["text"])
+        elif bt == "tool_use":
+            tool_calls.append(
+                {
+                    "function": {
+                        "name": b["name"],
+                        "arguments": b["input"],
+                    }
+                }
+            )
+    msg: dict[str, Any] = {
+        "role": "assistant",
+        "content": "".join(text_parts),
+    }
+    if think_parts:
+        msg["thinking"] = "\n".join(think_parts)
+    if tool_calls:
+        msg["tool_calls"] = tool_calls
+    return msg, bool(tool_calls)

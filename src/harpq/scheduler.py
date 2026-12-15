@@ -184,6 +184,17 @@ class RequestScheduler:
             return cap
         return requested
 
+    def set_hw_concurrency(self, hw_concurrent: int, *, auto_match: bool = False) -> None:
+        """Update hardware concurrency ceiling after a dynamic model load/hot-swap."""
+        hw = max(1, int(hw_concurrent))
+        with self._cond:
+            self._max_hw_concurrent = hw
+            cur = self._cfg.to_dict()
+            if auto_match or cur["max_concurrent"] > hw:
+                cur["max_concurrent"] = hw
+                self._cfg = SchedulerConfig(**cur)
+            self._dispatch_next_unlocked(time.monotonic())
+
     def update_config(self, updates: dict[str, Any]) -> dict[str, Any]:
         """Hot-update calibration knobs at runtime without restarting the GPU engine."""
         allowed = {

@@ -17,6 +17,7 @@ from .engine_session import (
     SpeculativeEngineSession,
 )
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufHeaderInfo, GgufTokenizer, inspect_gguf_header
+from .model_manager import ModelEntry, ModelManager, ModelNotFoundError
 from .model_runtime import (
     ExecutionPlan,
     GpuDevice,

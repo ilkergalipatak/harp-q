@@ -292,12 +292,22 @@ def inspect_gguf_header(gguf_path: Path | str) -> GgufHeaderInfo:
 
 _PRESERVED_STRUCTURAL_TOKENS = frozenset(
     {
+        # Qwen2.5 / Qwen3 / Qwen4 / DeepSeek-R1 / GLM-5 reasoning & tool markers
         "<think>",
         "</think>",
         "<tool_call>",
         "</tool_call>",
         "<tool_response>",
         "</tool_response>",
+        # Mistral native tool call marker
+        "[TOOL_CALLS]",
+        # Llama 3.1+ native python/tool call marker
+        "<|python_tag|>",
+        # OpenAI Harmony (gpt-oss) channel & function call markers
+        "<|channel|>",
+        "<|constrain|>",
+        "<|message|>",
+        "<|call|>",
     }
 )
 

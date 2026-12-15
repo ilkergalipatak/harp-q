@@ -18,6 +18,7 @@ from .engine_session import MultiGpuReplicaSession, NativeEngineSession, Specula
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer, inspect_gguf_header
 from .hardware import basic_profile
 from .integrity import ChecksumMismatchError, IntegrityError
+from .model_manager import ModelEntry, ModelManager, is_pack_dir, parse_keep_alive
 from .model_runtime import (
     PreflightError,
     find_native_binary,
@@ -255,6 +256,8 @@ def _probe_harpq_server(base_url: str, *, api_key: str | None = None, timeout_s:
         "host_peak_rss_gb": float(health.get("host_peak_rss_gb", 0.0)),
         "scheduler": health.get("scheduler") or {},
         "async_jobs": health.get("async_jobs") or {},
+        "loaded_models": health.get("loaded_models") or [],
+        "available_models": int(health.get("available_models", 1)),
     }
     if isinstance(tel, dict):
         entry["max_seq"] = tel.get("max_seq")
@@ -343,6 +346,9 @@ def _ps(arguments: argparse.Namespace) -> int:
         )
         for s in servers:
             parts: list[str] = []
+            if s.get("available_models", 1) > 1:
+                loaded_list = s.get("loaded_models") or []
+                parts.append(f"catalog={len(loaded_list)}/{s['available_models']} loaded")
             if s.get("max_seq"):
                 parts.append(f"max_seq={s['max_seq']}")
             if "total_requests" in s:
@@ -1035,31 +1041,61 @@ def _model_verify(arguments: argparse.Namespace) -> int:
     return 0 if report.verified else 1
 
 
-def _build_session_from_args(
+def _build_session_for_pack(
+    pack_dir: Path | str,
     arguments: argparse.Namespace,
     *,
     for_serving: bool = False,
+    entry: ModelEntry | None = None,
 ) -> NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession:
+    info = entry.pack_info if entry is not None else inspect_model_pack(pack_dir)
+    is_qwen4 = info.format == "HQQW4001"
+    eff_max_seq = int(arguments.max_seq)
+    if not is_qwen4:
+        eff_max_seq = min(eff_max_seq, 131072)
+        kv_bpt = int(getattr(info, "kv_bytes_per_token", 0) or 0)
+        if kv_bpt > 0 and (kv_bpt * eff_max_seq) > 4_000_000_000:
+            eff_max_seq = max(2048, min(eff_max_seq, int(4_000_000_000 // kv_bpt)))
+        manifest_ctx = info.manifest.get("context_length") or info.manifest.get("max_position_embeddings")
+        if isinstance(manifest_ctx, (int, float)) and int(manifest_ctx) >= 64:
+            eff_max_seq = min(eff_max_seq, int(manifest_ctx))
+
+    ple_table = getattr(arguments, "ple_table", None)
+    dflash2_dir = getattr(arguments, "dflash2_dir", None)
+    if is_qwen4 and entry is not None:
+        if ple_table is None:
+            ple_table = entry.ple_table
+        if dflash2_dir is None:
+            dflash2_dir = entry.dflash2_dir
+
+    eff_mode = arguments.mode
+    if entry is not None and arguments.pack_dir:
+        try:
+            if Path(entry.pack_dir).resolve() != Path(arguments.pack_dir).resolve():
+                eff_mode = "auto"
+        except OSError:
+            pass
+
     plan = plan_execution(
-        arguments.pack_dir,
+        pack_dir,
         vram_budget=arguments.vram,
-        max_seq=arguments.max_seq,
-        mode=arguments.mode,
+        max_seq=eff_max_seq,
+        mode=eff_mode,
         prefix=getattr(arguments, "prefix", None),
         spec_mode=getattr(arguments, "spec_mode", "none"),
         spec_k=getattr(arguments, "spec_k", 12),
         active_frac=getattr(arguments, "active_frac", 0.4),
         protect_ends=getattr(arguments, "protect_ends", 4),
         max_gap=getattr(arguments, "max_gap", 1),
-        ple_table=getattr(arguments, "ple_table", None),
-        ple_cache_mb=getattr(arguments, "ple_cache_mb", None),
-        kv_quant=getattr(arguments, "kv_quant", None),
-        kv_grow=getattr(arguments, "kv_grow", False),
-        mtp=getattr(arguments, "mtp", 0),
-        mtp_tau=getattr(arguments, "mtp_tau", None),
-        dflash2_dir=getattr(arguments, "dflash2_dir", None),
-        ngram_lookup=getattr(arguments, "ngram_lookup", False),
-        trunk_prefix=getattr(arguments, "trunk_prefix", None),
+        ple_table=ple_table if is_qwen4 else None,
+        ple_cache_mb=getattr(arguments, "ple_cache_mb", None) if is_qwen4 else None,
+        kv_quant=getattr(arguments, "kv_quant", None) if is_qwen4 else None,
+        kv_grow=getattr(arguments, "kv_grow", False) if is_qwen4 else False,
+        mtp=getattr(arguments, "mtp", 0) if is_qwen4 else 0,
+        mtp_tau=getattr(arguments, "mtp_tau", None) if is_qwen4 else None,
+        dflash2_dir=dflash2_dir if is_qwen4 else None,
+        ngram_lookup=getattr(arguments, "ngram_lookup", False) if is_qwen4 else False,
+        trunk_prefix=getattr(arguments, "trunk_prefix", None) if is_qwen4 else None,
         gpus=getattr(arguments, "gpus", "auto"),
         multi_gpu_strategy=getattr(arguments, "multi_gpu_strategy", "auto"),
         max_gpus=getattr(arguments, "max_gpus", None),
@@ -1073,7 +1109,7 @@ def _build_session_from_args(
         draft_plan = plan_execution(
             draft_pack,
             vram_budget=getattr(arguments, "draft_vram", "auto"),
-            max_seq=arguments.max_seq,
+            max_seq=eff_max_seq,
             prefix=getattr(arguments, "draft_prefix", None),
             gpus=getattr(arguments, "gpus", "auto"),
             multi_gpu_strategy="single",
@@ -1091,6 +1127,14 @@ def _build_session_from_args(
     if plan.multi_gpu_strategy == "replica" and len(plan.replica_gpu_ids) >= 2:
         return MultiGpuReplicaSession(plan, tok, replica_gpu_ids=plan.replica_gpu_ids)
     return NativeEngineSession(plan, tok)
+
+
+def _build_session_from_args(
+    arguments: argparse.Namespace,
+    *,
+    for_serving: bool = False,
+) -> NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession:
+    return _build_session_for_pack(arguments.pack_dir, arguments, for_serving=for_serving)
 
 
 def _run_model(arguments: argparse.Namespace) -> int:
@@ -1223,22 +1267,109 @@ def _chat_model(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_model_aliases(raw_aliases: Sequence[str] | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in raw_aliases or ():
+        if "=" not in item:
+            raise ValueError(f"Invalid --model-alias {item!r}; expected ALIAS=TARGET_MODEL_ID")
+        k, v = item.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if not k or not v:
+            raise ValueError(f"Invalid --model-alias {item!r}; expected ALIAS=TARGET_MODEL_ID")
+        out[k] = v
+    return out
+
+
 def _serve_model(arguments: argparse.Namespace) -> int:
+    models_dirs: list[Path] = [Path(d).expanduser() for d in (getattr(arguments, "models_dir", None) or [])]
+    env_mdir = os.environ.get("HARPQ_MODELS_DIR", "").strip()
+    if not models_dirs and not arguments.pack_dir and env_mdir:
+        for chunk in env_mdir.split(os.pathsep):
+            if chunk.strip():
+                models_dirs.append(Path(chunk.strip()).expanduser())
+
+    initial_pack: Path | None = None
+    if arguments.pack_dir:
+        cand = Path(arguments.pack_dir).expanduser()
+        if is_pack_dir(cand):
+            initial_pack = cand
+        elif cand.is_dir():
+            # Convenience: `harpq serve C:\harpq_models` treats parent dir as --models-dir!
+            models_dirs.insert(0, cand)
+        else:
+            print(json.dumps({"error": f"Path does not exist: {cand}"}), file=sys.stderr)
+            return 2
+
+    if initial_pack is None and not models_dirs:
+        print(
+            json.dumps({"error": "Provide a pack_dir, --models-dir <DIR>, or set HARPQ_MODELS_DIR."}),
+            file=sys.stderr,
+        )
+        return 2
+
     try:
-        session = _build_session_from_args(arguments, for_serving=True)
+        keep_alive_s = parse_keep_alive(getattr(arguments, "keep_alive", "-1"), default_s=-1.0)
+        explicit_aliases = _parse_model_aliases(getattr(arguments, "model_alias", None))
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 2
+
+    max_loaded = max(1, int(getattr(arguments, "max_loaded_models", 1) or 1))
+    lazy = bool(getattr(arguments, "lazy", False))
+
+    def _dynamic_loader(entry: ModelEntry) -> NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession:
+        return _build_session_for_pack(entry.pack_dir, arguments, for_serving=True, entry=entry)
+
+    try:
+        if initial_pack is not None and not lazy:
+            init_session = _build_session_for_pack(initial_pack, arguments, for_serving=True)
+            init_session.start()
+            manager = ModelManager.from_existing_session(
+                init_session,
+                served_model_name=arguments.served_model_name,
+                models_dirs=models_dirs,
+                loader=_dynamic_loader,
+                max_loaded_models=max_loaded,
+                default_keep_alive_s=keep_alive_s,
+                explicit_aliases=explicit_aliases,
+            )
+        else:
+            init_entries = []
+            default_id = None
+            if initial_pack is not None:
+                from .model_manager import _make_entry
+
+                ent = _make_entry(inspect_model_pack(initial_pack), model_id=arguments.served_model_name)
+                init_entries.append(ent)
+                default_id = ent.model_id
+            manager = ModelManager(
+                entries=init_entries,
+                models_dirs=models_dirs,
+                loader=_dynamic_loader,
+                default_model_id=default_id,
+                max_loaded_models=max_loaded,
+                default_keep_alive_s=keep_alive_s,
+                explicit_aliases=explicit_aliases,
+            )
     except (FileNotFoundError, PreflightError, ValueError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 2
+
+    if not manager.list_entries():
+        manager.close()
+        print(json.dumps({"error": f"No HARP-Q model packs found in {[str(d) for d in models_dirs]}"}), file=sys.stderr)
         return 2
 
     preset_ports = {"default": 8080, "vllm": 8000, "ollama": 11434}
     port = arguments.port if arguments.port is not None else preset_ports.get(arguments.api_preset, 8080)
     api_key = arguments.api_key or os.environ.get("HARPQ_API_KEY") or None
 
-    with session:
-        tel = session.telemetry()
+    try:
+        _ent, active_sess = manager.active_entry_and_session()
+        tel = active_sess.telemetry() if active_sess is not None else None
         hw_concurrent = (
             max(1, int(tel.get("active_replicas", tel.get("gpu_count", 1))))
-            if tel.get("multi_gpu_strategy") == "replica"
+            if (tel is not None and tel.get("multi_gpu_strategy") == "replica")
             else 1
         )
         req_concurrent = int(getattr(arguments, "max_concurrent", 0) or 0)
@@ -1262,32 +1393,43 @@ def _serve_model(arguments: argparse.Namespace) -> int:
         httpd = create_server(
             arguments.host,
             port,
-            session,
+            model_manager=manager,
             served_model_name=arguments.served_model_name,
             api_key=api_key,
             scheduler_config=sched_cfg,
             default_max_tokens=getattr(arguments, "default_max_tokens", None),
+            auto_match_concurrency=(req_concurrent <= 0),
         )
         actual_host, actual_port = httpd.server_address[:2]
         base_url = f"http://{actual_host}:{actual_port}"
         auth_note = "enabled (Bearer / X-API-Key)" if api_key else "disabled (local open)"
-        gpu_note = f"{tel.get('multi_gpu_strategy', 'single')} | GPUs {tel.get('gpu_ids', [])}"
         cap_note = f"{sched_cfg.max_tokens_cap}" if sched_cfg.max_tokens_cap > 0 else "unlimited"
         client_note = f"{sched_cfg.max_per_client}" if sched_cfg.max_per_client > 0 else "unlimited"
+        msum = manager.summary()
+        catalog_ids = [m["id"] for m in msum["available"]]
+        ka_note = "forever (-1)" if keep_alive_s < 0 else f"{keep_alive_s:.0f}s"
+        if tel is not None:
+            model_line = (
+                f"  Active:      {httpd.model_id} (Ollama tag: {httpd.ollama_model_name()}) | "
+                f"{tel['format']}, mode={tel['engine_mode']}\n"
+                f"  GPUs:        {tel.get('multi_gpu_strategy', 'single')} | GPUs {tel.get('gpu_ids', [])}\n"
+                f"  Memory:      VRAM {tel['gpu_vram_used_gb']:.2f} GB | Host RAM {tel['host_peak_rss_gb']:.3f} GB "
+                f"(combined {tel['combined_vram_plus_ram_gb']:.2f} GB)\n"
+            )
+        else:
+            model_line = "  Active:      (idle — on-demand lazy load, 0.00 GB VRAM until first request)\n"
         print(
-            f"HARP-Q OpenAI/vLLM + Ollama-compatible server listening on {base_url}\n"
-            f"  Model:       {httpd.model_id} (Ollama tag: {httpd.ollama_model_name()}) | "
-            f"{tel['format']}, mode={tel['engine_mode']}\n"
-            f"  GPUs:        {gpu_note}\n"
+            f"HARP-Q OpenAI/vLLM + Anthropic + Ollama-compatible server listening on {base_url}\n"
+            f"{model_line}"
+            f"  Catalog:     {len(catalog_ids)} model(s) ready for on-demand load: {', '.join(catalog_ids)} "
+            f"(max_loaded={max_loaded}, keep_alive={ka_note})\n"
             f"  Scheduler:   policy={sched_cfg.queue_policy} | max_concurrent={sched_cfg.max_concurrent} | "
             f"max_queue={sched_cfg.max_queue_size} | timeout={sched_cfg.queue_timeout_s:.0f}s | "
             f"max_per_client={client_note} | max_tokens_cap={cap_note}\n"
-            f"  Memory:      VRAM {tel['gpu_vram_used_gb']:.2f} GB | Host RAM {tel['host_peak_rss_gb']:.3f} GB "
-            f"(combined {tel['combined_vram_plus_ram_gb']:.2f} GB)\n"
             f"  Auth:        {auth_note}\n"
-            f"  OpenAI/vLLM: {base_url}/v1  (GET /health, /version, /metrics, /v1/models, /v1/harpq/config | "
-            f"POST /v1/chat/completions, /v1/completions, /v1/harpq/config, /tokenize, /detokenize)\n"
-            f"  Anthropic:   {base_url}/v1  (POST /v1/messages, /v1/messages/count_tokens — Claude Code / SDK ready)\n"
+            f"  OpenAI/vLLM: {base_url}/v1  (GET /health, /metrics, /v1/models, /v1/harpq/models | "
+            f"POST /v1/chat/completions, /v1/completions, /v1/harpq/models/load|unload|rescan)\n"
+            f"  Anthropic:   {base_url}/v1  (POST /v1/messages, /v1/messages/count_tokens — universal tool_use ready)\n"
             f"  Async Jobs:  {base_url}/v1/async  (POST /v1/async/chat/completions, /v1/async/completions | "
             f"GET/DELETE /v1/async/jobs/{{id}}, GET /v1/async/jobs/{{id}}/stream)\n"
             f"  Ollama API:  {base_url}     (GET /, /api/tags, /api/ps, /api/version | "
@@ -1300,6 +1442,8 @@ def _serve_model(arguments: argparse.Namespace) -> int:
             pass
         finally:
             httpd.server_close()
+    finally:
+        manager.close()
     return 0
 
 
@@ -1403,8 +1547,16 @@ def build_parser() -> argparse.ArgumentParser:
     mverify.add_argument("--json", action="store_true", help="emit JSON output")
     mverify.set_defaults(handler=_model_verify)
 
-    def _add_runtime_args(p: argparse.ArgumentParser) -> None:
-        p.add_argument("pack_dir", help="HARP-Q model pack directory")
+    def _add_runtime_args(p: argparse.ArgumentParser, *, optional_pack: bool = False) -> None:
+        if optional_pack:
+            p.add_argument(
+                "pack_dir",
+                nargs="?",
+                default=None,
+                help="HARP-Q model pack directory or parent models folder (optional when --models-dir / HARPQ_MODELS_DIR is set)",
+            )
+        else:
+            p.add_argument("pack_dir", help="HARP-Q model pack directory")
         p.add_argument("--vram", default="auto", help="VRAM budget (e.g. 4G, 8G, 12G, 16G, auto)")
         p.add_argument("--max-seq", type=int, default=2048, help="maximum sequence context length")
         p.add_argument("--mode", default="auto", help="engine mode override")
@@ -1450,9 +1602,37 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve_cmd = subparsers.add_parser(
         "serve",
-        help="start an OpenAI/vLLM + Ollama-compatible HTTP/SSE/NDJSON API server backed by a warm HARP-Q CUDA engine",
+        help="start an OpenAI/vLLM + Anthropic + Ollama-compatible HTTP/SSE/NDJSON API server with on-demand multi-model loading",
     )
-    _add_runtime_args(serve_cmd)
+    _add_runtime_args(serve_cmd, optional_pack=True)
+    serve_cmd.add_argument(
+        "--models-dir",
+        action="append",
+        default=[],
+        help="directory to scan for HARP-Q model packs for Ollama-style on-demand loading & hot-swap (repeatable; also reads HARPQ_MODELS_DIR)",
+    )
+    serve_cmd.add_argument(
+        "--max-loaded-models",
+        type=int,
+        default=1,
+        help="maximum number of models kept resident in GPU VRAM simultaneously before LRU hot-swap (default: 1)",
+    )
+    serve_cmd.add_argument(
+        "--keep-alive",
+        default="-1",
+        help="default Ollama-style idle TTL before unloading model from VRAM (e.g. '5m', '300s', '0', or '-1' for forever)",
+    )
+    serve_cmd.add_argument(
+        "--model-alias",
+        action="append",
+        default=[],
+        help="explicit model alias mapping ALIAS=TARGET_MODEL_ID (repeatable, e.g. claude-sonnet-4-6=qwen4-35b-a3b)",
+    )
+    serve_cmd.add_argument(
+        "--lazy",
+        action="store_true",
+        help="do not preload initial pack at startup; boot instantly at 0 GB VRAM and load on first request",
+    )
     serve_cmd.add_argument("--host", default="127.0.0.1", help="bind host address")
     serve_cmd.add_argument(
         "--port",
