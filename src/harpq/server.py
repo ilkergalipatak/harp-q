@@ -1309,6 +1309,15 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             family=family,
                         )
                         msg_obj, has_tc = blocks_to_openai_message(blocks)
+                        if (
+                            not use_tools
+                            and not has_tc
+                            and not msg_obj.get("content")
+                            and msg_obj.get("reasoning_content")
+                            and res.finish_reason == "stop"
+                            and "</think>" not in res.text
+                        ):
+                            msg_obj = {"role": "assistant", "content": msg_obj["reasoning_content"]}
                         finish_reason = "tool_calls" if has_tc else res.finish_reason
                     else:
                         msg_obj = {"role": "assistant", "content": res.text}
@@ -2391,7 +2400,16 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             enable_tool_parsing=bool(tool_schemas),
                             family=family,
                         )
-                        msg_obj, _ = blocks_to_ollama_message(blocks)
+                        msg_obj, has_tc = blocks_to_ollama_message(blocks)
+                        if (
+                            not use_tools
+                            and not has_tc
+                            and not msg_obj.get("content")
+                            and msg_obj.get("thinking")
+                            and res.finish_reason == "stop"
+                            and "</think>" not in res.text
+                        ):
+                            msg_obj = {"role": "assistant", "content": msg_obj["thinking"]}
                     else:
                         msg_obj = {"role": "assistant", "content": res.text}
                     metrics = res.to_dict()
