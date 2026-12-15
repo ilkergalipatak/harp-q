@@ -1194,10 +1194,12 @@ def _build_session_for_pack(
             dflash2_dir = entry.dflash2_dir
 
     eff_mode = arguments.mode
+    eff_strategy = getattr(arguments, "multi_gpu_strategy", "auto")
     if entry is not None and arguments.pack_dir:
         try:
             if Path(entry.pack_dir).resolve() != Path(arguments.pack_dir).resolve():
                 eff_mode = "auto"
+                eff_strategy = "auto"
         except OSError:
             pass
 
@@ -1222,7 +1224,7 @@ def _build_session_for_pack(
         ngram_lookup=getattr(arguments, "ngram_lookup", False) if is_qwen4 else False,
         trunk_prefix=getattr(arguments, "trunk_prefix", None) if is_qwen4 else None,
         gpus=getattr(arguments, "gpus", "auto"),
-        multi_gpu_strategy=getattr(arguments, "multi_gpu_strategy", "auto"),
+        multi_gpu_strategy=eff_strategy,
         max_gpus=getattr(arguments, "max_gpus", None),
         for_serving=for_serving,
         native_build=arguments.native_build,
