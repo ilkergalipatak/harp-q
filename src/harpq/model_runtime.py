@@ -19,6 +19,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
@@ -429,6 +430,86 @@ def find_native_library(lib_name: str, native_build: Path | str | None = None) -
             cand = d / name
             if cand.is_file():
                 return cand
+    return None
+
+
+def find_libggml(explicit: Path | str | None = None, native_build: Path | str | None = None) -> Path | None:
+    """Locate ggml-base shared library (.dll on Windows, .so on Linux, .dylib on macOS) automatically."""
+    if explicit is not None:
+        p = Path(explicit).expanduser()
+        if p.is_file():
+            return p
+    env_p = os.environ.get("HARPQ_LIBGGML", "").strip()
+    if env_p:
+        ep = Path(env_p).expanduser()
+        if ep.is_file():
+            return ep
+
+    is_win = os.name == "nt"
+    if is_win:
+        names = ("ggml-base.dll", "libggml-base.dll", "libggml-base.so")
+    elif platform.system() == "Darwin":
+        names = ("libggml-base.dylib", "libggml-base.so")
+    else:
+        names = ("libggml-base.so", "libggml-base.so.0")
+
+    repo_root = Path(__file__).resolve().parents[2]
+    search_dirs: list[Path] = []
+    search_dirs.extend(_candidate_dirs(native_build))
+    for base in (Path.cwd(), repo_root):
+        search_dirs.extend(
+            [
+                base / "build/llama.cpp/build/bin",
+                base / "build/llama.cpp/build/bin/Release",
+                base / "llama.cpp/build/bin",
+                base / "llama.cpp/build/bin/Release",
+            ]
+        )
+    if is_win:
+        local_app = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app:
+            search_dirs.append(Path(local_app) / "Programs" / "Ollama" / "lib" / "ollama")
+        prog_files = os.environ.get("ProgramFiles", "").strip()
+        if prog_files:
+            search_dirs.append(Path(prog_files) / "Ollama" / "lib" / "ollama")
+        search_dirs.extend(
+            [
+                Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "lib" / "ollama",
+                Path("C:/Program Files/Ollama/lib/ollama"),
+            ]
+        )
+    else:
+        search_dirs.extend(
+            [
+                Path("/work/llama.cpp/build/bin"),
+                Path("/usr/local/lib/ollama"),
+                Path("/usr/lib/ollama"),
+                Path("/usr/local/lib"),
+            ]
+        )
+    # Also probe Python site-packages (e.g., llama-cpp-python bundled libggml-base)
+    for sp in sys.path:
+        if not sp:
+            continue
+        sp_path = Path(sp)
+        search_dirs.extend([sp_path / "llama_cpp" / "lib", sp_path / "lib"])
+
+    seen: set[str] = set()
+    for d in search_dirs:
+        try:
+            key = str(d.resolve()).lower()
+            if key in seen or not d.is_dir():
+                continue
+            seen.add(key)
+        except OSError:
+            continue
+        for name in names:
+            cand = d / name
+            try:
+                if cand.is_file():
+                    return cand
+            except OSError:
+                continue
     return None
 
 

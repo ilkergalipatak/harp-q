@@ -17,6 +17,7 @@ from .engine_session import (
     SpeculativeEngineSession,
 )
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufHeaderInfo, GgufTokenizer, inspect_gguf_header
+from .hub import HubError, generate_model_card, pull_model_from_hub, push_pack_to_hub
 from .model_manager import ModelEntry, ModelManager, ModelNotFoundError
 from .model_runtime import (
     ExecutionPlan,
@@ -25,6 +26,7 @@ from .model_runtime import (
     ModelPackInfo,
     PackVerificationReport,
     PreflightError,
+    find_libggml,
     find_native_binary,
     find_native_library,
     inspect_model_pack,

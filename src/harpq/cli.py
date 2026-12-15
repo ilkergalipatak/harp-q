@@ -17,10 +17,17 @@ from . import __version__
 from .engine_session import MultiGpuReplicaSession, NativeEngineSession, SpeculativeEngineSession
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer, inspect_gguf_header
 from .hardware import basic_profile
+from .hub import (
+    DEFAULT_HF_ENDPOINT,
+    HubError,
+    pull_model_from_hub,
+    push_pack_to_hub,
+)
 from .integrity import ChecksumMismatchError, IntegrityError
 from .model_manager import ModelEntry, ModelManager, is_pack_dir, parse_keep_alive
 from .model_runtime import (
     PreflightError,
+    find_libggml,
     find_native_binary,
     find_native_library,
     inspect_model_pack,
@@ -861,20 +868,7 @@ def _pack(arguments: argparse.Namespace) -> int:
         print(json.dumps(plan_report, indent=2, sort_keys=True))
         return 0
 
-    repo_root = Path(__file__).resolve().parents[2]
-    ggml_names = ("ggml-base.dll", "libggml-base.dll", "libggml-base.so") if sys.platform == "win32" else ("libggml-base.so",)
-    ggml_cands: list[Path] = []
-    for gname in ggml_names:
-        ggml_cands.extend(
-            [
-                Path.cwd() / "build/llama.cpp/build/bin" / gname,
-                Path.cwd() / "build/llama.cpp/build/bin/Release" / gname,
-                repo_root / "build/llama.cpp/build/bin" / gname,
-                Path("/work/llama.cpp/build/bin") / gname,
-                Path("/usr/local/lib") / gname,
-            ]
-        )
-    libggml = Path(arguments.libggml) if arguments.libggml else _find_optional_artifact(ggml_cands)
+    libggml = find_libggml(arguments.libggml, native_build=arguments.native_build)
     so_path = (
         Path(arguments.so_path)
         if arguments.so_path
@@ -882,14 +876,16 @@ def _pack(arguments: argparse.Namespace) -> int:
     )
     need_libggml = target_fmt != "HQGOE001"
     if (need_libggml and libggml is None) or so_path is None:
+        lib_label = "harpq_sym_gemv.dll" if os.name == "nt" else "libharpq_sym_gemv.so"
+        ggml_label = "ggml-base.dll" if os.name == "nt" else "libggml-base.so"
         print(
             json.dumps(
                 {
                     "error": (
-                        "GPU packing requires libharpq_sym_gemv.so"
-                        + (" and libggml-base.so" if need_libggml else "")
+                        f"GPU packing requires {lib_label}"
+                        + (f" and {ggml_label}" if need_libggml else "")
                         + ". Pass --so-path PATH"
-                        + (" and --libggml PATH" if need_libggml else "")
+                        + (" and --libggml PATH (or set HARPQ_LIBGGML)" if need_libggml else "")
                         + " (or use --export-tokenizer-only / --dry-run)."
                     )
                 }
@@ -943,11 +939,140 @@ def _pack_mtp(arguments: argparse.Namespace) -> int:
         "--pack-dir",
         str(arguments.pack_dir),
     ]
+    libggml = find_libggml(arguments.libggml, native_build=arguments.native_build)
     if so_path is not None:
         cmd.extend(["--so-path", str(so_path)])
-    if arguments.libggml:
-        cmd.extend(["--libggml", str(arguments.libggml)])
+    if libggml is not None:
+        cmd.extend(["--libggml", str(libggml)])
     return int(subprocess.call(cmd))
+
+
+def _pull_model(arguments: argparse.Namespace) -> int:
+    import time as _time
+
+    last_print: dict[str, float] = {"t": 0.0, "file": ""}
+
+    def _progress(fpath: str, done: int, total: int) -> None:
+        if arguments.json:
+            return
+        now = _time.monotonic()
+        finished = total > 0 and done >= total
+        if not finished and fpath == last_print["file"] and (now - last_print["t"]) < 0.4:
+            return
+        last_print["t"] = now
+        last_print["file"] = fpath
+        if total > 0:
+            pct = 100.0 * done / total
+            print(
+                f"  [{fpath}] {done / 1e9:.2f} / {total / 1e9:.2f} GB ({pct:.1f}%)",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            print(f"  [{fpath}] {done / 1e6:.1f} MB", file=sys.stderr, flush=True)
+
+    def _pack_cb(gguf_file: Path, dest_dir: Path) -> int:
+        pack_ns = argparse.Namespace(
+            gguf=str(gguf_file),
+            output=str(dest_dir),
+            format=getattr(arguments, "format", "auto"),
+            reuse_emb_from=None,
+            libggml=getattr(arguments, "libggml", None),
+            so_path=getattr(arguments, "so_path", None),
+            native_build=getattr(arguments, "native_build", None),
+            export_tokenizer_only=False,
+            dry_run=False,
+            json=False,
+        )
+        return _pack(pack_ns)
+
+    try:
+        report = pull_model_from_hub(
+            arguments.repo_id,
+            output_dir=arguments.output,
+            models_dir=arguments.models_dir,
+            quant=arguments.quant,
+            filename=arguments.file,
+            revision=arguments.revision,
+            token=arguments.token,
+            endpoint=arguments.endpoint,
+            keep_gguf=arguments.keep_gguf,
+            dry_run=arguments.dry_run,
+            notify_server=(not arguments.no_rescan),
+            server_url=arguments.server_url,
+            server_api_key=arguments.api_key,
+            pack_callback=_pack_cb,
+            progress_cb=_progress,
+        )
+    except (HubError, FileNotFoundError, PreflightError, ValueError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 2
+
+    if arguments.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        if arguments.dry_run:
+            if report["mode"] == "native_harpq_pack":
+                print(
+                    f"[DRY-RUN] Native HARP-Q pack detected in {report['repo_id']} "
+                    f"({len(report['files'])} files, {report['total_gb']:.2f} GB) -> {report['output_dir']}"
+                )
+            else:
+                print(
+                    f"[DRY-RUN] GGUF repo detected in {report['repo_id']} -> selected '{report['selected_gguf_group']}' "
+                    f"({len(report['gguf_files'])} file(s), {report['download_gb']:.2f} GB) -> auto-pack to {report['output_dir']}"
+                )
+        else:
+            print(
+                f"HARP-Q model ready ({report['mode']}): {report['model_name']} [{report['format']}] -> "
+                f"{report['output_dir']} (verified={report['verified']}, {report['elapsed_s']:.1f}s)"
+            )
+            rescan = report.get("server_rescan")
+            if isinstance(rescan, dict):
+                print(
+                    f"  Live server refreshed ({rescan['endpoint']}): {rescan['total']} model(s) now available."
+                )
+    return 0
+
+
+def _push_model(arguments: argparse.Namespace) -> int:
+    try:
+        report = push_pack_to_hub(
+            arguments.pack_dir,
+            arguments.repo_id,
+            token=arguments.token,
+            private=arguments.private,
+            base_model=arguments.base_model,
+            license_name=arguments.license,
+            commit_message=arguments.message,
+            skip_verify=arguments.skip_verify,
+            deep_verify=arguments.deep_verify,
+            overwrite_readme=arguments.overwrite_readme,
+            dry_run=arguments.dry_run,
+            native_build=arguments.native_build,
+        )
+    except (HubError, FileNotFoundError, PreflightError, ValueError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 2
+
+    if arguments.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        if arguments.dry_run:
+            print(
+                f"[DRY-RUN] Verified HARP-Q {report['format']} pack ({report['disk_gb']:.2f} GB, "
+                f"{len(report['files'])} files) ready to push -> {report['repo_url']}"
+            )
+            print("--- Generated README.md preview (first 20 lines) ---")
+            for line in str(report.get("readme_preview", "")).splitlines()[:20]:
+                print(f"  {line}")
+        else:
+            print(
+                f"Published HARP-Q {report['format']} pack ({report['model_name']}, {report['disk_gb']:.2f} GB) -> "
+                f"{report.get('commit_url', report['repo_url'])}"
+            )
+            print(f"  Pull anywhere with: harpq pull {report['repo_id']}")
+    return 0
 
 
 def _model_inspect(arguments: argparse.Namespace) -> int:
@@ -1511,6 +1636,49 @@ def build_parser() -> argparse.ArgumentParser:
     pack_mtp.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so")
     pack_mtp.add_argument("--native-build", type=Path, help="directory containing libharpq_sym_gemv.so")
     pack_mtp.set_defaults(handler=_pack_mtp)
+
+    pull_cmd = subparsers.add_parser(
+        "pull",
+        help="pull a ready HARP-Q pack (or auto-download + pack a GGUF) from Hugging Face Hub",
+    )
+    pull_cmd.add_argument("repo_id", help="Hugging Face repo ID (e.g. org/Qwen4-35B-A3B-HARPQ or org/Model-GGUF)")
+    pull_cmd.add_argument("--output", "-o", type=Path, default=None, help="explicit destination pack directory")
+    pull_cmd.add_argument("--models-dir", type=Path, default=None, help="base models directory (defaults to HARPQ_MODELS_DIR or C:/harpq_models / ~/.harpq/models)")
+    pull_cmd.add_argument("--quant", default=None, help="GGUF quant substring selector when repo has multiple quants (e.g. Q8_0, Q4_K_M, IQ4_XS)")
+    pull_cmd.add_argument("--file", default=None, help="exact GGUF filename inside the repo to download and pack")
+    pull_cmd.add_argument("--revision", default="main", help="Hugging Face git branch/tag/commit (default: main)")
+    pull_cmd.add_argument("--token", default=None, help="Hugging Face token (or set HF_TOKEN / huggingface-cli login)")
+    pull_cmd.add_argument("--endpoint", default=DEFAULT_HF_ENDPOINT, help="Hugging Face Hub base URL")
+    pull_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "glm5", "qwen4", "dense", "dense-neuron"), default="auto")
+    pull_cmd.add_argument("--libggml", type=Path, default=None, help="optional path to ggml-base.dll / libggml-base.so (auto-detected by default)")
+    pull_cmd.add_argument("--so-path", type=Path, default=None, help="optional path to harpq_sym_gemv.dll / libharpq_sym_gemv.so (auto-detected by default)")
+    pull_cmd.add_argument("--native-build", type=Path, default=None, help="optional directory containing compiled HARP-Q native libraries")
+    pull_cmd.add_argument("--keep-gguf", action="store_true", help="keep downloaded source .gguf files after automatic packing")
+    pull_cmd.add_argument("--no-rescan", action="store_true", help="do not ping running local HARP-Q servers to rescan models")
+    pull_cmd.add_argument("--server-url", default=None, help="explicit running HARP-Q server URL to notify for /v1/harpq/models/rescan")
+    pull_cmd.add_argument("--api-key", default=None, help="optional API key for notifying a running HARP-Q server")
+    pull_cmd.add_argument("--dry-run", action="store_true", help="inspect repo and print pull/pack plan without downloading")
+    pull_cmd.add_argument("--json", action="store_true", help="emit JSON output")
+    pull_cmd.set_defaults(handler=_pull_model)
+
+    push_cmd = subparsers.add_parser(
+        "push",
+        help="verify a local HARP-Q pack (CRC32C), generate a HF model card, and publish to Hugging Face Hub",
+    )
+    push_cmd.add_argument("pack_dir", help="local HARP-Q model pack directory to publish")
+    push_cmd.add_argument("repo_id", help="target Hugging Face repo ID (e.g. username/Model-HARPQ)")
+    push_cmd.add_argument("--token", default=None, help="Hugging Face write token (or set HF_TOKEN)")
+    push_cmd.add_argument("--private", action="store_true", help="create/update target repository as private")
+    push_cmd.add_argument("--base-model", default=None, help="upstream base model repo ID for YAML metadata (e.g. Qwen/Qwen3-30B-A3B)")
+    push_cmd.add_argument("--license", default=None, help="SPDX license identifier for YAML metadata (e.g. apache-2.0, mit, llama3.2)")
+    push_cmd.add_argument("--message", "-m", default=None, help="custom Hugging Face commit message")
+    push_cmd.add_argument("--deep-verify", action="store_true", help="run exhaustive CRC32C verification across every packet before upload")
+    push_cmd.add_argument("--skip-verify", action="store_true", help="skip pre-upload CRC32C verification")
+    push_cmd.add_argument("--overwrite-readme", action="store_true", help="overwrite existing README.md with newly generated HARP-Q model card")
+    push_cmd.add_argument("--native-build", type=Path, default=None, help="optional build dir with harpq_sym_gemv for SSE4.2 CRC32C")
+    push_cmd.add_argument("--dry-run", action="store_true", help="verify pack and preview README.md + file list without uploading")
+    push_cmd.add_argument("--json", action="store_true", help="emit JSON output")
+    push_cmd.set_defaults(handler=_push_model)
 
     minspect = subparsers.add_parser(
         "inspect",
