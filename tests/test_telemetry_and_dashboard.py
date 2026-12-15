@@ -36,6 +36,16 @@ class _FakeTokenizer:
     def detect_chat_style(self) -> str:
         return "chatml"
 
+    def create_streaming_decoder(self, skip_special_tokens: bool = True) -> Any:
+        class _Dec:
+            def push(self, tid: int) -> str:
+                return f"tok{tid} "
+
+            def flush(self) -> str:
+                return ""
+
+        return _Dec()
+
 
 class _TracingFakeSession:
     """Fake inference session emitting real-shaped native trace dicts on GPU 2."""
@@ -481,6 +491,69 @@ class TestServerLiveObservability(unittest.TestCase):
         self.assertIn("model_ejected", kinds)
         self.assertIn("model_mount_start", kinds)
         self.assertIn("model_mounted", kinds)
+
+    def test_native_engine_session_forwards_single_dict_trace_with_gpu_id(self) -> None:
+        import io
+        from dataclasses import replace
+        from harpq.engine_session import NativeEngineSession
+
+        fake_bin = self.pack_dir / "fake_bin"
+        fake_bin.write_bytes(b"")
+        plan_with_bin = replace(self.session.plan, binary_path=fake_bin)
+        sess = NativeEngineSession(plan_with_bin, self.session.tokenizer)
+
+        class _FakeProc:
+            def __init__(self) -> None:
+                self.stdin = io.StringIO()
+                self.stdout = io.StringIO(
+                    json.dumps(
+                        {
+                            "event": "trace",
+                            "phase": "decode",
+                            "pos": 42,
+                            "max_seq": 524288,
+                            "token_id": 777,
+                            "experts": [3, 17, 45, 88, 120, 155, 201, 240],
+                            "drafter": "dflash2",
+                            "n_draft": 8,
+                            "n_acc": 4,
+                            "ple_odirect_mb": 2.5,
+                            "kv_mb": 8.0,
+                            "kv_slabs": 1,
+                        }
+                    )
+                    + "\n"
+                    + json.dumps({"event": "token", "token_id": 777, "step": 0})
+                    + "\n"
+                    + json.dumps(
+                        {
+                            "event": "done",
+                            "finish_reason": "stop",
+                            "prompt_tokens": 5,
+                            "gen_tokens": 1,
+                            "ttft_ms": 12.0,
+                            "steady_tok_s": 250.0,
+                            "ple_odirect_mb": 2.5,
+                            "kv_committed_gb": 0.008,
+                        }
+                    )
+                    + "\n"
+                )
+                self.stderr = io.StringIO("")
+
+            def poll(self) -> None:
+                return None
+
+        sess._proc = _FakeProc()  # type: ignore[assignment]
+        sess._ready_event = {"event": "ready"}
+        received: list[dict[str, Any]] = []
+        final = sess.generate(prompt_text="hello world", max_tokens=4, gpu_id_override=3, trace_callback=lambda ev: received.append(dict(ev)))
+        self.assertEqual(final.gpu_id, 3)
+        self.assertAlmostEqual(final.ple_odirect_mb, 2.5, places=2)
+        decode_traces = [ev for ev in received if ev.get("phase") == "decode"]
+        self.assertEqual(len(decode_traces), 1)
+        self.assertEqual(decode_traces[0]["gpu_id"], 3)
+        self.assertEqual(decode_traces[0]["experts"], [3, 17, 45, 88, 120, 155, 201, 240])
 
 
 if __name__ == "__main__":

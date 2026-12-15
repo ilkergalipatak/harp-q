@@ -244,8 +244,9 @@ class NativeEngineSession:
             if trace_callback is not None:
                 try:
                     trace_callback(
-                        eff_gpu_id,
                         {
+                            "event": "trace",
+                            "gpu_id": eff_gpu_id,
                             "phase": "prefill",
                             "pos": len(ids),
                             "max_seq": int(getattr(self.plan, "max_seq", 0) or 0),
@@ -293,10 +294,11 @@ class NativeEngineSession:
                         if trace_callback is not None:
                             dt_dec = (time.monotonic() - t_decode_start) if t_decode_start > 0 else 0.0
                             live_tps = (len(generated_ids) / dt_dec) if (dt_dec > 0.02 and generated_ids) else 0.0
+                            ev["gpu_id"] = eff_gpu_id
                             ev["live_tok_s"] = round(live_tps, 1)
                             ev["gen_tokens"] = len(generated_ids)
                             try:
-                                trace_callback(eff_gpu_id, ev)
+                                trace_callback(ev)
                             except Exception:
                                 pass
                         continue
@@ -309,8 +311,9 @@ class NativeEngineSession:
                             dt_dec = max(0.001, time.monotonic() - t_decode_start)
                             try:
                                 trace_callback(
-                                    eff_gpu_id,
                                     {
+                                        "event": "trace",
+                                        "gpu_id": eff_gpu_id,
                                         "phase": "decode",
                                         "pos": len(ids) + len(generated_ids),
                                         "max_seq": int(getattr(self.plan, "max_seq", 0) or 0),

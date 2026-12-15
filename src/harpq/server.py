@@ -663,8 +663,15 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         mode_str = str(getattr(getattr(sess, "plan", None), "engine_mode", ""))
         bus = self.server.telemetry_bus
 
-        def _cb(ev: dict[str, Any]) -> None:
-            gid = int(ev.get("gpu_id") or 0)
+        def _cb(*args: Any) -> None:
+            if len(args) == 2 and isinstance(args[1], dict):
+                gid = int(args[0])
+                ev = args[1]
+            elif len(args) == 1 and isinstance(args[0], dict):
+                ev = args[0]
+                gid = int(ev.get("gpu_id") or 0)
+            else:
+                return
             tracked_gpu[0] = gid
             phase = str(ev.get("phase") or "decode")
             live_tps = float(ev.get("live_tok_s") or 0.0)
