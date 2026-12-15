@@ -539,7 +539,12 @@ def build_tool_aware_prompt(
     caller_sys, turns = _normalize_universal_turns(raw_messages, system_text=top_sys)
 
     thinking_cfg = body.get("thinking")
-    thinking_disabled = isinstance(thinking_cfg, dict) and str(thinking_cfg.get("type", "")).lower() == "disabled"
+    think_flag = body.get("think")
+    thinking_disabled = (
+        (isinstance(thinking_cfg, dict) and str(thinking_cfg.get("type", "")).lower() == "disabled")
+        or (think_flag is False)
+        or (isinstance(think_flag, str) and think_flag.strip().lower() in ("false", "0", "off", "disabled"))
+    )
     effort = "off" if thinking_disabled else "high"
     if not thinking_disabled:
         output_cfg = body.get("output_config")

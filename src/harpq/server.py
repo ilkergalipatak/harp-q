@@ -1248,8 +1248,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             sess = model_lease.session
             entry = model_lease.entry
             use_tools = bool(body.get("tools")) or _has_tool_messages(body.get("messages"))
+            use_structured = use_tools or (entry.pack_info.format in ("HQQW4001", "HQGLM001", "HQGOE001"))
             try:
-                if use_tools:
+                if use_structured:
                     prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
                         body,
                         sess.tokenizer,
@@ -1299,7 +1300,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     except Exception as exc:
                         self._send_error_json(500, str(exc), "engine_error")
                         return
-                    if use_tools:
+                    if use_structured:
                         blocks, _ = parse_output_to_structured(
                             res.text,
                             tool_schemas=tool_schemas,
@@ -1361,7 +1362,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         }
                     )
                     final_res: GenerationResult | None = None
-                    if use_tools:
+                    if use_structured:
                         parser = ToolCallStreamParser(
                             tool_schemas=tool_schemas,
                             prefilled_thinking=prefilled_thinking,
@@ -2331,8 +2332,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             entry = model_lease.entry
             options = body.get("options") if isinstance(body.get("options"), dict) else {}
             use_tools = bool(body.get("tools")) or _has_tool_messages(raw_messages)
+            use_structured = use_tools or (entry.pack_info.format in ("HQQW4001", "HQGLM001", "HQGOE001"))
             try:
-                if use_tools:
+                if use_structured:
                     prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
                         body,
                         sess.tokenizer,
@@ -2381,7 +2383,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     except Exception as exc:
                         self._send_ollama_error(500, str(exc))
                         return
-                    if use_tools:
+                    if use_structured:
                         blocks, _ = parse_output_to_structured(
                             res.text,
                             tool_schemas=tool_schemas,
@@ -2419,7 +2421,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 try:
                     final_res: GenerationResult | None = None
-                    if use_tools:
+                    if use_structured:
                         parser = ToolCallStreamParser(
                             tool_schemas=tool_schemas,
                             prefilled_thinking=prefilled_thinking,

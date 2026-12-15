@@ -693,6 +693,51 @@ class DynamicModelManagerAndMultiApiTests(unittest.TestCase):
         self.assertEqual(args.model_alias, ["claude-sonnet-4-6=qwen4-35b-a3b"])
         self.assertTrue(args.lazy)
 
+    def test_non_tool_reasoning_chat_splits_thinking_for_continue_and_openwebui(self) -> None:
+        self.outputs["qwen4-35b-a3b"] = (
+            "check details</think>Final concise answer.",
+            ["check det", "ails</th", "ink>Final concise answer."],
+            4,
+        )
+        # OpenAI /v1/chat/completions without tools -> splits reasoning_content vs content
+        st, _, oai = _http_req(
+            f"{self.base}/v1/chat/completions",
+            method="POST",
+            payload={
+                "model": "qwen4-35b-a3b",
+                "messages": [{"role": "user", "content": "Explain HARP-Q"}],
+                "max_tokens": 1024,
+            },
+        )
+        self.assertEqual(st, 200)
+        msg = oai["choices"][0]["message"]
+        self.assertEqual(msg["reasoning_content"], "check details")
+        self.assertEqual(msg["content"], "Final concise answer.")
+
+        # Ollama /api/chat without tools -> splits message.thinking vs message.content
+        st2, _, ol = _http_req(
+            f"{self.base}/api/chat",
+            method="POST",
+            payload={
+                "model": "qwen4-35b-a3b",
+                "stream": False,
+                "messages": [{"role": "user", "content": "Explain HARP-Q"}],
+            },
+        )
+        self.assertEqual(st2, 200)
+        self.assertEqual(ol["message"]["thinking"], "check details")
+        self.assertEqual(ol["message"]["content"], "Final concise answer.")
+
+        # Ollama think=False disables prefilled thinking
+        p_off, _, pre_off, _ = build_tool_aware_prompt(
+            {"messages": [{"role": "user", "content": "hi"}], "think": False},
+            self.tokenizers["qwen4-35b-a3b"],
+            pack_format="HQQW4001",
+        )
+        self.assertFalse(pre_off)
+        self.assertIn("Reasoning effort is set to off.", p_off)
+        self.assertTrue(p_off.endswith("<|im_start|>assistant\n<think></think>"))
+
 
 if __name__ == "__main__":
     unittest.main()
