@@ -798,6 +798,189 @@ class HttpServerCalibrationAndAsyncTests(unittest.TestCase):
         self.assertEqual(think_text, "plan step")
         self.assertEqual(ans_text, "Answer OK!")
 
+    def test_anthropic_qwen4_native_tool_calling_stream_and_multi_turn(self) -> None:
+        x_auth = {"x-api-key": "secret-tok", "anthropic-version": "2023-06-01"}
+        tools = [
+            {
+                "name": "Read",
+                "description": "Read lines from a file",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "file_path": {"type": "string"},
+                        "offset": {"type": "integer"},
+                        "limit": {"type": "integer"},
+                    },
+                    "required": ["file_path"],
+                },
+            },
+            {
+                "name": "Write",
+                "description": "Write file contents",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "file_path": {"type": "string"},
+                        "content": {"type": "string"},
+                        "create_dirs": {"type": "boolean"},
+                    },
+                    "required": ["file_path", "content"],
+                },
+            },
+            {
+                "name": "SubmitResult",
+                "description": "Deliver final structured result",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"summary": {"type": "string"}},
+                    "required": ["summary"],
+                },
+            },
+        ]
+
+        # 1. Non-streaming XML <tool_call> with integer coercion & forced tool_choice
+        self.session.custom_generate_text = (
+            "Need to read main.py.</think>\n"
+            "<tool_call>\n"
+            "<function=Read>\n"
+            "<parameter=file_path>\n/app/main.py\n</parameter>\n"
+            "<parameter=offset>\n10\n</parameter>\n"
+            "<parameter=limit>\n50\n</parameter>\n"
+            "</function>\n"
+            "</tool_call>"
+        )
+        st, _, resp = _http_req(
+            f"{self.base}/v1/messages?beta=true",
+            method="POST",
+            headers=x_auth,
+            payload={
+                "model": "qwen4:35b-a3b",
+                "max_tokens": 128,
+                "system": "You are Claude Code.",
+                "tools": tools,
+                "tool_choice": {"type": "tool", "name": "Read"},
+                "messages": [{"role": "user", "content": "Inspect /app/main.py lines 10-60"}],
+            },
+        )
+        self.assertEqual(st, 200)
+        assert isinstance(resp, dict)
+        self.assertEqual(resp["stop_reason"], "tool_use")
+        self.assertEqual(len(resp["content"]), 2)
+        self.assertEqual(resp["content"][0], {"type": "thinking", "thinking": "Need to read main.py."})
+        tu = resp["content"][1]
+        self.assertEqual(tu["type"], "tool_use")
+        self.assertTrue(tu["id"].startswith("toolu_"))
+        self.assertEqual(tu["name"], "Read")
+        self.assertEqual(tu["input"], {"file_path": "/app/main.py", "offset": 10, "limit": 50})
+        self.assertIs(type(tu["input"]["offset"]), int)
+        self.assertIs(type(tu["input"]["limit"]), int)
+
+        prompt_sent = self.session.calls[-1]["prompt"]
+        self.assertIn("<|im_start|>system\nReasoning effort is set to high.", prompt_sent)
+        self.assertIn("# Tools", prompt_sent)
+        self.assertIn("<tools>", prompt_sent)
+        self.assertIn('"parameters": {"type": "object", "properties": {"file_path": {"type": "string"}', prompt_sent)
+        self.assertIn("You MUST invoke the function `Read`", prompt_sent)
+        self.assertTrue(prompt_sent.endswith("<|im_start|>assistant\n<think>"))
+
+        # 2. Streaming SSE with TWO parallel tool calls (XML w/ preserved indentation + JSON fallback) split across chunks
+        self.session.custom_stream_chunks = [
+            "plan",
+            " edit</th",
+            "ink>\n  <to",
+            "ol_ca",
+            "ll>\n<function=Write>\n<parameter=file_path>\n/tmp/a.py\n</parameter>\n"
+            "<parameter=content>\n    def f():\n        return 42\n</parameter>\n"
+            "<parameter=create_dirs>\ntrue\n</parameter>\n</function>\n</to",
+            'ol_call>\n\n<tool_call>{"name": "SubmitResult", "arguments": {"summary": "done"}}</tool_call>\n',
+        ]
+        req = urllib.request.Request(
+            f"{self.base}/v1/messages?beta=true",
+            data=json.dumps(
+                {
+                    "model": "qwen4:35b-a3b",
+                    "stream": True,
+                    "tools": tools,
+                    "messages": [{"role": "user", "content": "Write /tmp/a.py and submit"}],
+                }
+            ).encode("utf-8"),
+            headers={**x_auth, "Content-Type": "application/json"},
+            method="POST",
+        )
+        ev_seq: list[tuple[str, dict[str, Any]]] = []
+        with urllib.request.urlopen(req, timeout=5.0) as sresp:
+            self.assertEqual(sresp.status, 200)
+            cur_ev = ""
+            for raw_line in sresp:
+                line = raw_line.decode("utf-8").strip()
+                if line.startswith("event: "):
+                    cur_ev = line[7:].strip()
+                elif line.startswith("data: "):
+                    ev_seq.append((cur_ev, json.loads(line[6:])))
+
+        block_starts = [d for e, d in ev_seq if e == "content_block_start"]
+        self.assertEqual([b["content_block"]["type"] for b in block_starts], ["thinking", "tool_use", "tool_use"])
+        self.assertEqual(block_starts[1]["content_block"]["name"], "Write")
+        self.assertEqual(block_starts[2]["content_block"]["name"], "SubmitResult")
+        json_deltas = [
+            json.loads(d["delta"]["partial_json"])
+            for e, d in ev_seq
+            if e == "content_block_delta" and d["delta"]["type"] == "input_json_delta"
+        ]
+        self.assertEqual(
+            json_deltas[0],
+            {"file_path": "/tmp/a.py", "content": "    def f():\n        return 42", "create_dirs": True},
+        )
+        self.assertIs(json_deltas[0]["create_dirs"], True)
+        self.assertEqual(json_deltas[1], {"summary": "done"})
+        msg_deltas = [d for e, d in ev_seq if e == "message_delta"]
+        self.assertEqual(msg_deltas[-1]["delta"]["stop_reason"], "tool_use")
+
+        # 3. Multi-turn tool_result ordering matches prior tool_use IDs + tool_choice=none + thinking=disabled
+        self.session.custom_generate_text = "All set."
+        st3, _, resp3 = _http_req(
+            f"{self.base}/v1/messages?beta=true",
+            method="POST",
+            headers=x_auth,
+            payload={
+                "model": "qwen4:35b-a3b",
+                "tools": tools,
+                "tool_choice": {"type": "none"},
+                "thinking": {"type": "disabled"},
+                "messages": [
+                    {"role": "user", "content": "Check two files"},
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "tool_use", "id": "tu_a", "name": "Read", "input": {"file_path": "a.py"}},
+                            {"type": "tool_use", "id": "tu_b", "name": "Read", "input": {"file_path": "b.py"}},
+                        ],
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "tool_result", "tool_use_id": "tu_b", "content": "RES_B"},
+                            {"type": "tool_result", "tool_use_id": "tu_a", "content": "RES_A"},
+                            {"type": "text", "text": "Now summarize"},
+                        ],
+                    },
+                ],
+            },
+        )
+        self.assertEqual(st3, 200)
+        assert isinstance(resp3, dict)
+        self.assertEqual(resp3["stop_reason"], "end_turn")
+        self.assertEqual(resp3["content"], [{"type": "text", "text": "All set."}])
+        p3 = self.session.calls[-1]["prompt"]
+        self.assertIn("Reasoning effort is set to off.", p3)
+        self.assertNotIn("<tools>", p3)
+        idx_a = p3.index("<|im_start|>tool\nRES_A\n<|im_end|>")
+        idx_b = p3.index("<|im_start|>tool\nRES_B\n<|im_end|>")
+        idx_u = p3.index("<|im_start|>user\nNow summarize<|im_end|>")
+        self.assertLess(idx_a, idx_b)
+        self.assertLess(idx_b, idx_u)
+        self.assertTrue(p3.endswith("<|im_start|>assistant\n<think></think>"))
+
     def test_cli_serve_calibration_flags_parse(self) -> None:
         parser = cli.build_parser()
         args = parser.parse_args(

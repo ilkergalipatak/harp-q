@@ -290,6 +290,18 @@ def inspect_gguf_header(gguf_path: Path | str) -> GgufHeaderInfo:
     )
 
 
+_PRESERVED_STRUCTURAL_TOKENS = frozenset(
+    {
+        "<think>",
+        "</think>",
+        "<tool_call>",
+        "</tool_call>",
+        "<tool_response>",
+        "</tool_response>",
+    }
+)
+
+
 @dataclass
 class GgufTokenizer:
     """Self-contained pure-Python BPE / SentencePiece tokenizer + chat template formatter."""
@@ -642,7 +654,7 @@ class GgufTokenizer:
         if token_id < 0 or token_id >= len(self.tokens):
             return b""
         tok = self.tokens[token_id]
-        if skip_special_tokens and tok in self._special_tokens and tok not in ("<think>", "</think>"):
+        if skip_special_tokens and tok in self._special_tokens and tok not in _PRESERVED_STRUCTURAL_TOKENS:
             return b""
         if self.model_type == "llama":
             m = _BYTE_TOKEN_RE.match(tok)

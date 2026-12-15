@@ -403,16 +403,34 @@ class Qwen4SmallPcTests(unittest.TestCase):
         tok = GgufTokenizer(
             model_type="gpt2",
             model_name="qwen4-test",
-            tokens=["<|endoftext|>", "<think>", "</think>", "A", "B", "C", "D"],
-            token_types=[3, 3, 3, 1, 1, 1, 1],
+            tokens=[
+                "<|endoftext|>",
+                "<think>",
+                "</think>",
+                "A",
+                "B",
+                "C",
+                "D",
+                "<tool_call>",
+                "</tool_call>",
+                "<tool_response>",
+                "</tool_response>",
+                "<|im_start|>",
+                "<|im_end|>",
+            ],
+            token_types=[3, 3, 3, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3],
             merges=[],
             scores=None,
             bos_token_id=0,
             eos_token_id=0,
             add_bos_token=False,
         )
-        # Reasoning boundary markers stay visible while BOS/EOS stay suppressed
+        # Reasoning and tool boundary markers stay visible while chat/EOS control tokens stay suppressed
         self.assertEqual(tok.decode([0, 1, 3, 2, 4, 0], skip_special_tokens=True), "<think>A</think>B")
+        self.assertEqual(
+            tok.decode([11, 1, 3, 2, 7, 4, 8, 9, 5, 10, 12], skip_special_tokens=True),
+            "<think>A</think><tool_call>B</tool_call><tool_response>C</tool_response>",
+        )
 
         class _FakeProc:
             def __init__(self) -> None:
