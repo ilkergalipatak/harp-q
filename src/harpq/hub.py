@@ -215,13 +215,14 @@ def classify_hf_files(repo_id: str, files: list[HubFileEntry], *, revision: str 
                 pack_subdir=subdir,
             )
 
-    # 2. Check for GGUF files (grouping multi-shard bundles cleanly)
+    # 2. Check for GGUF files (grouping multi-shard bundles cleanly, skipping vision/PLE sidecars)
     gguf_groups: dict[str, list[HubFileEntry]] = {}
     for f in files:
         if not f.path.lower().endswith(".gguf"):
             continue
-        base_name = f.path.rsplit("/", 1)[-1]
-        if "mmproj" in base_name.lower():
+        low_path = f.path.lower()
+        base_name = low_path.rsplit("/", 1)[-1]
+        if any(skip in base_name for skip in ("mmproj", "ngram", "-ple-", "_ple_")) or low_path.startswith("ngram/"):
             continue
         m = _SHARD_RE.match(f.path)
         if m:
@@ -472,7 +473,7 @@ def generate_model_card(
     body = [
         *yaml_lines,
         "",
-        f"# {pack_info.model_name} — HARP-Q Pack (`{pack_info.format}`)",
+        f"# {pack_info.model_name} - HARP-Q Pack (`{pack_info.format}`)",
         "",
         "Pre-packed **HARP-Q** (Hierarchy-Aware Residual Progressive Quantization) model ready for "
         "zero-Host-RAM-mirror execution on consumer GPUs with 4096-byte aligned NVMe streaming and "

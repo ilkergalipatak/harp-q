@@ -126,6 +126,7 @@ class HubPullPushAndDllTests(unittest.TestCase):
             "org/Model-GGUF",
             [
                 HubFileEntry("mmproj-BF16.gguf", 500_000),
+                HubFileEntry("ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", 21_000_000),
                 HubFileEntry("model-Q4_K_M.gguf", 4_000_000),
                 HubFileEntry("model-Q8_0-00001-of-00002.gguf", 4_500_000),
                 HubFileEntry("model-Q8_0-00002-of-00002.gguf", 4_200_000),
@@ -133,6 +134,7 @@ class HubPullPushAndDllTests(unittest.TestCase):
         )
         self.assertEqual(gguf_insp.kind, "gguf")
         self.assertNotIn("mmproj-BF16", gguf_insp.gguf_groups)
+        self.assertNotIn("ngram/Qwen4-35B-A3B-ngram-Q8_0", gguf_insp.gguf_groups)
         # Auto-select prefers Q8_0 over Q4_K_M and keeps both shards together!
         gk_auto, files_auto = select_gguf_group(gguf_insp)
         self.assertEqual(gk_auto, "model-Q8_0")
