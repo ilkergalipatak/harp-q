@@ -473,9 +473,12 @@ class GpuQuantizer:
                 pos = sc > 0.0
                 safe = torch.where(pos, sc, ones).unsqueeze(2)
                 q = torch.floor((res / safe + 4.0) * 0.5).clamp(0.0, 3.0)
-                q = torch.where(pos.unsqueeze(2), q, torch.zeros_like(q))
+                q.mul_(pos.unsqueeze(2))
                 res = res - (2.0 * q - 3.0) * sc.unsqueeze(2)
-            return (res * res).sum(dim=2)
+                del q, safe
+            out = (res * res).sum(dim=2)
+            del res
+            return out
 
         for alpha in grid:
             cand = (maxabs * (alpha / 3.75)).to(torch.float16)
@@ -483,6 +486,7 @@ class GpuQuantizer:
             better = sse < best_sse
             best_sse = torch.where(better, sse, best_sse)
             best_sc = torch.where(better, cand, best_sc)
+            del sse, better, cand
 
         for _ in range(self.ls_steps):
             s1 = best_sc.to(torch.float32)
@@ -493,18 +497,21 @@ class GpuQuantizer:
                 pos = sc > 0.0
                 safe = torch.where(pos, sc, ones).unsqueeze(2)
                 q = torch.floor((res / safe + 4.0) * 0.5).clamp(0.0, 3.0)
-                q = torch.where(pos.unsqueeze(2), q, torch.zeros_like(q))
+                q.mul_(pos.unsqueeze(2))
                 lvl = 2.0 * q - 3.0
-                c_tot = c_tot + lvl * (0.25**k)
+                c_tot.add_(lvl, alpha=(0.25**k))
                 res = res - lvl * sc.unsqueeze(2)
+                del q, lvl, safe
             num = (w_rot * c_tot).sum(dim=2)
             den = (c_tot * c_tot).sum(dim=2)
+            del res, c_tot
             valid = (maxabs > 0.0) & (den > 0.0) & (num > 0.0)
             cand = torch.where(valid, num / den.clamp_min(1e-30), torch.zeros_like(num)).to(torch.float16)
             sse = eval_sse(cand)
             better = sse < best_sse
             best_sse = torch.where(better, sse, best_sse)
             best_sc = torch.where(better, cand, best_sc)
+            del num, den, valid, cand, sse, better
 
         return torch.where(maxabs > 0.0, best_sc, zeros_f16)
 
@@ -1690,7 +1697,7 @@ def _pack_mtp_block_safetensors(
 
     exp_s0_blob = bytearray()
     exp_s1_blob = bytearray()
-    chunk_e = 64
+    chunk_e = 32
     for e0 in range(0, n_experts, chunk_e):
         e1 = min(n_experts, e0 + chunk_e)
         ec = e1 - e0
@@ -2201,11 +2208,11 @@ def pack_qwen4_safetensors(
             add(f"{role}_s1", np.ascontiguousarray(np.stack(s1_l)).tobytes())
             add(f"{role}_s2", np.ascontiguousarray(np.stack(s2_l)).tobytes())
 
-        # lm_head in HQSP0001 s0+s1+s2 (chunked by 16384 rows -> <500 MB peak VRAM)
+        # lm_head in HQSP0001 s0+s1+s2 (chunked by 8192 rows -> <800 MB peak VRAM even with MSE clipping)
         lm_name = "lm_head.weight" if st.has("lm_head.weight") else emb_name
         assert st.shape(lm_name) == (vocab, hidden), f"lm_head shape {st.shape(lm_name)}"
         lm_sc_p, lm_s0_p, lm_s1_p, lm_s2_p = [], [], [], []
-        for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=16384):
+        for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=8192):
             nr = w_sub.shape[0]
             if nr % 128 != 0:
                 pad_r = align_up(nr, 128) - nr
@@ -2288,7 +2295,7 @@ def pack_qwen4_safetensors(
         buf_s2 = bytearray(exp_s2_pkt) if stages >= 3 else None
 
         fs2 = p_s2.open("wb") if p_s2 is not None else None
-        chunk_e = 64
+        chunk_e = 32
         try:
             with p_s0.open("wb") as fs0, p_s1.open("wb") as fs1:
                 for l in range(n_layers):
