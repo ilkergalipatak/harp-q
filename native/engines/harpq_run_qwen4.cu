@@ -3969,12 +3969,58 @@ int main(int argc, char** argv) {
         continue;
       }
       mgr.stats.Reset();
+      ple_reader.odirect_bytes.store(0);
+      ple_reader.row_reads.store(0);
+      ple_reader.cache_hits.store(0);
+      ple_reader.dedup_hits.store(0);
+      auto emit_trace = [&](const char* phase, int trace_pos, int trace_tok,
+                            const char* drafter_name, int n_dr, int n_ac) {
+        int ex_ids[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        if (d_top8_ids && h_top8_pinned) {
+          CUDA_CHECK(cudaMemcpyAsync(h_top8_pinned, d_top8_ids, static_cast<size_t>(kTopK) * sizeof(int),
+                                     cudaMemcpyDeviceToHost, stream));
+          CUDA_CHECK(cudaStreamSynchronize(stream));
+          for (int ei = 0; ei < std::min(kTopK, 8); ++ei) ex_ids[ei] = h_top8_pinned[ei];
+        }
+        size_t kv_b = k_vmm.CommittedTotalBytes() + v_vmm.CommittedTotalBytes()
+                    + idx_q8_vmm.CommittedTotalBytes() + idx_sc_vmm.CommittedTotalBytes()
+                    + mtp_k_vmm.CommittedTotalBytes() + mtp_v_vmm.CommittedTotalBytes()
+                    + mtp_idx_q8_vmm.CommittedTotalBytes() + mtp_idx_sc_vmm.CommittedTotalBytes();
+        int kv_slabs = kv_grow ? std::max(1, (trace_pos + kv_grow_slab - 1) / kv_grow_slab)
+                               : std::max(1, (max_seq + kv_grow_slab - 1) / kv_grow_slab);
+        double hit_pct = (mgr.stats.total_activations > 0)
+                             ? (100.0 * static_cast<double>(mgr.stats.vram_hits) / static_cast<double>(mgr.stats.total_activations))
+                             : 100.0;
+        std::printf(
+            "{\"event\":\"trace\",\"id\":\"%s\",\"phase\":\"%s\",\"pos\":%d,\"max_seq\":%d,"
+            "\"token_id\":%d,\"drafter\":\"%s\",\"n_draft\":%d,\"n_acc\":%d,"
+            "\"experts\":[%d,%d,%d,%d,%d,%d,%d,%d],"
+            "\"ple_odirect_mb\":%.4f,\"ple_rows\":%llu,\"ple_cache_hits\":%llu,\"ple_dedup_hits\":%llu,"
+            "\"ssd_mb\":%.4f,\"evictions\":%llu,\"vram_hit_pct\":%.2f,\"crc_ok\":%llu,"
+            "\"kv_mb\":%.2f,\"kv_slabs\":%d}\n",
+            req_id.c_str(), phase, trace_pos, max_seq, trace_tok, drafter_name, n_dr, n_ac,
+            ex_ids[0], ex_ids[1], ex_ids[2], ex_ids[3], ex_ids[4], ex_ids[5], ex_ids[6], ex_ids[7],
+            static_cast<double>(ple_reader.odirect_bytes.load()) / 1e6,
+            static_cast<unsigned long long>(ple_reader.row_reads.load()),
+            static_cast<unsigned long long>(ple_reader.cache_hits.load()),
+            static_cast<unsigned long long>(ple_reader.dedup_hits.load()),
+            static_cast<double>(mgr.stats.odirect_bytes.load()) / 1e6,
+            static_cast<unsigned long long>(mgr.stats.evictions),
+            hit_pct,
+            static_cast<unsigned long long>(mgr.stats.crc32c_verified.load()),
+            static_cast<double>(kv_b) / (1024.0 * 1024.0),
+            kv_slabs);
+        std::fflush(stdout);
+      };
       auto rt0 = std::chrono::steady_clock::now();
       int cur_tok = prefill_prompt(req_prompt, true);
       int pos = static_cast<int>(req_prompt.size());
       double req_ttft_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
+      emit_trace("prefill", pos, cur_tok, use_dflash2 ? "dflash2" : (use_mtp ? "mtp" : "base"), 0, 0);
 
       mgr.stats.Reset();
+      uint64_t req_spec_proposed = 0, req_spec_accepted = 0;
+      int trace_pass_idx = 0;
       auto rd0 = std::chrono::steady_clock::now();
       std::string finish_reason = "length";
       int emitted = 0;
@@ -4003,6 +4049,7 @@ int main(int argc, char** argv) {
               std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n", req_id.c_str(), cur_tok, emitted);
               std::fflush(stdout);
               emitted++;
+              if ((trace_pass_idx++ & 3) == 0) emit_trace("decode", pos, cur_tok, "base", 0, 0);
               continue;
             }
             int drafts[8];
@@ -4078,6 +4125,7 @@ int main(int argc, char** argv) {
               std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n", req_id.c_str(), cur_tok, emitted);
               std::fflush(stdout);
               emitted++;
+              if ((trace_pass_idx++ & 3) == 0) emit_trace("decode", pos, cur_tok, "base", 0, 0);
               continue;
             }
             if (use_mtp && !drafted_by_mtp) {
@@ -4090,6 +4138,8 @@ int main(int argc, char** argv) {
             if (drafted_by_mtp) hist_tokens.resize(pre_v_hist);
             int n_acc = 0;
             while (n_acc < n_draft && h_next_toks_pinned[n_acc] == drafts[n_acc]) n_acc++;
+            req_spec_proposed += static_cast<uint64_t>(n_draft);
+            req_spec_accepted += static_cast<uint64_t>(n_acc);
             if (drafted_by_mtp || drafted_by_df) {
               s_ema_mtp = 0.8 * s_ema_mtp + 0.2 * static_cast<double>(n_acc);
               s_ng_probe++;
@@ -4128,6 +4178,10 @@ int main(int argc, char** argv) {
             }
             pos += (n_acc + 1);
             if (ngram_lookup) sng.IndexUpTo(hist_tokens, std::max(2, old_hist - 2));
+            if ((trace_pass_idx++ & 3) == 0) {
+              const char* dname = drafted_by_df ? "dflash2" : (drafted_by_mtp ? "mtp" : "ngram");
+              emit_trace("decode", pos, cur_tok, dname, n_draft, n_acc);
+            }
             if (hit_stop) break;
           }
         }
@@ -4139,11 +4193,28 @@ int main(int argc, char** argv) {
       CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
       double cur_vram_gb = static_cast<double>(total_vram - free_vram) / (1024.0 * 1024.0 * 1024.0);
       double cur_rss_gb = harpq::platform::ReadPeakRssGb();
+      size_t done_kv_b = k_vmm.CommittedTotalBytes() + v_vmm.CommittedTotalBytes()
+                       + idx_q8_vmm.CommittedTotalBytes() + idx_sc_vmm.CommittedTotalBytes()
+                       + mtp_k_vmm.CommittedTotalBytes() + mtp_v_vmm.CommittedTotalBytes()
+                       + mtp_idx_q8_vmm.CommittedTotalBytes() + mtp_idx_sc_vmm.CommittedTotalBytes();
+      double done_hit_pct = (mgr.stats.total_activations > 0)
+                                ? (100.0 * static_cast<double>(mgr.stats.vram_hits) / static_cast<double>(mgr.stats.total_activations))
+                                : 100.0;
+      double done_odir_gb_tok = (dec_steps > 0)
+                                    ? ((static_cast<double>(mgr.stats.odirect_bytes.load() + ple_reader.odirect_bytes.load()) / 1e9) / dec_steps)
+                                    : 0.0;
       std::printf("{\"event\":\"done\",\"id\":\"%s\",\"finish_reason\":\"%s\","
                   "\"prompt_tokens\":%zu,\"gen_tokens\":%d,\"ttft_ms\":%.3f,\"steady_tok_s\":%.4f,"
-                  "\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f}\n",
+                  "\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f,"
+                  "\"steady_odirect_gb_per_tok\":%.6f,\"vram_hit_pct\":%.2f,"
+                  "\"ple_odirect_mb\":%.4f,\"kv_committed_gb\":%.4f,"
+                  "\"spec_proposed\":%llu,\"spec_accepted\":%llu}\n",
                   req_id.c_str(), finish_reason.c_str(), req_prompt.size(), emitted, req_ttft_ms,
-                  tok_s, cur_vram_gb, cur_rss_gb);
+                  tok_s, cur_vram_gb, cur_rss_gb, done_odir_gb_tok, done_hit_pct,
+                  static_cast<double>(ple_reader.odirect_bytes.load()) / 1e6,
+                  static_cast<double>(done_kv_b) / (1024.0 * 1024.0 * 1024.0),
+                  static_cast<unsigned long long>(req_spec_proposed),
+                  static_cast<unsigned long long>(req_spec_accepted));
       std::fflush(stdout);
     }
     df.Destroy();

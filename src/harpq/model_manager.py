@@ -338,6 +338,7 @@ class ModelManager:
         default_keep_alive_s: float = -1.0,
         explicit_aliases: dict[str, str] | None = None,
         on_active_changed: Callable[[ModelEntry | None, Any | None], None] | None = None,
+        on_model_swap: Callable[..., None] | None = None,
     ) -> None:
         self._cond = threading.Condition(threading.RLock())
         self._models_dirs: list[Path] = [Path(d).expanduser() for d in (models_dirs or [])]
@@ -348,6 +349,7 @@ class ModelManager:
             k.strip().lower(): v.strip() for k, v in (explicit_aliases or {}).items() if k.strip() and v.strip()
         }
         self._on_active_changed = on_active_changed
+        self._on_model_swap = on_model_swap
 
         self._catalog: dict[str, ModelEntry] = {}
         self._loaded: dict[str, _LoadedSlot] = {}
@@ -385,6 +387,7 @@ class ModelManager:
         default_keep_alive_s: float = -1.0,
         explicit_aliases: dict[str, str] | None = None,
         on_active_changed: Callable[[ModelEntry | None, Any | None], None] | None = None,
+        on_model_swap: Callable[..., None] | None = None,
     ) -> "ModelManager":
         pack_info = session.plan.pack_info
         explicit_id = (served_model_name or "").strip() or pack_info.model_name
@@ -398,6 +401,7 @@ class ModelManager:
             default_keep_alive_s=default_keep_alive_s,
             explicit_aliases=explicit_aliases,
             on_active_changed=on_active_changed,
+            on_model_swap=on_model_swap,
         )
         now = time.monotonic()
         with mgr._cond:
@@ -602,6 +606,9 @@ class ModelManager:
 
         # Perform eviction (waiting for in-flight uses on victim to finish) + new model load outside lock
         new_session: Any = None
+        evicted_entry: ModelEntry | None = None
+        evicted_gids: list[int] = []
+        evicted_vram: float = 0.0
         try:
             with self._cond:
                 while len(self._loaded) >= self._max_loaded_models:
@@ -613,12 +620,44 @@ class ModelManager:
                         continue
                     self._loaded.pop(victim.entry.model_id, None)
                     evicted_session = victim.session
+                    evicted_entry = victim.entry
+                    try:
+                        vtel = victim.session.telemetry()
+                        evicted_gids = list(vtel.get("gpu_ids") or [])
+                        evicted_vram = float(vtel.get("gpu_vram_used_gb") or 0.0)
+                    except Exception:
+                        pass
                     self._swap_count += 1
                     break
 
             if evicted_session is not None:
                 try:
                     evicted_session.close()
+                except Exception:
+                    pass
+                if evicted_entry is not None and self._on_model_swap is not None:
+                    try:
+                        self._on_model_swap(
+                            "model_ejected",
+                            model_id=evicted_entry.model_id,
+                            format_id=evicted_entry.pack_info.format,
+                            disk_gb=float(getattr(evicted_entry.pack_info, "disk_bytes", 0)) / 1e9,
+                            vram_gb=evicted_vram,
+                            gpu_ids=evicted_gids,
+                            reason="lru_eviction",
+                        )
+                    except Exception:
+                        pass
+
+            if self._on_model_swap is not None:
+                try:
+                    self._on_model_swap(
+                        "model_mount_start",
+                        model_id=entry.model_id,
+                        format_id=entry.pack_info.format,
+                        disk_gb=float(getattr(entry.pack_info, "disk_bytes", 0)) / 1e9,
+                        reason="on_demand",
+                    )
                 except Exception:
                     pass
 
@@ -652,6 +691,21 @@ class ModelManager:
                 self._cond.notify_all()
             raise
 
+        if self._on_model_swap is not None:
+            try:
+                ntel = new_session.telemetry() if hasattr(new_session, "telemetry") else {}
+                self._on_model_swap(
+                    "model_mounted",
+                    model_id=entry.model_id,
+                    format_id=entry.pack_info.format,
+                    disk_gb=float(getattr(entry.pack_info, "disk_bytes", 0)) / 1e9,
+                    vram_gb=float(ntel.get("gpu_vram_used_gb") or 0.0),
+                    gpu_ids=list(ntel.get("gpu_ids") or []),
+                    reason="on_demand",
+                )
+            except Exception:
+                pass
+
         if self._on_active_changed is not None:
             try:
                 self._on_active_changed(entry, new_session)
@@ -662,6 +716,9 @@ class ModelManager:
 
     def _release_use(self, model_id: str) -> None:
         to_close: Any = None
+        closed_entry: ModelEntry | None = None
+        closed_gids: list[int] = []
+        closed_vram: float = 0.0
         notify_empty = False
         with self._cond:
             slot = self._loaded.get(model_id)
@@ -674,12 +731,32 @@ class ModelManager:
                 if slot.keep_alive_s == 0.0 and not self._switching:
                     self._loaded.pop(model_id, None)
                     to_close = slot.session
+                    closed_entry = slot.entry
+                    try:
+                        tel = slot.session.telemetry()
+                        closed_gids = list(tel.get("gpu_ids") or [])
+                        closed_vram = float(tel.get("gpu_vram_used_gb") or 0.0)
+                    except Exception:
+                        pass
                     notify_empty = not self._loaded
         if to_close is not None:
             try:
                 to_close.close()
             except Exception:
                 pass
+            if closed_entry is not None and self._on_model_swap is not None:
+                try:
+                    self._on_model_swap(
+                        "model_ejected",
+                        model_id=closed_entry.model_id,
+                        format_id=closed_entry.pack_info.format,
+                        disk_gb=float(getattr(closed_entry.pack_info, "disk_bytes", 0)) / 1e9,
+                        vram_gb=closed_vram,
+                        gpu_ids=closed_gids,
+                        reason="keep_alive_zero",
+                    )
+                except Exception:
+                    pass
             if notify_empty and self._on_active_changed is not None:
                 try:
                     self._on_active_changed(None, None)
@@ -693,7 +770,7 @@ class ModelManager:
 
     def unload_model(self, requested: str | None = None) -> list[str]:
         """Unload a specific model (or all loaded models if requested is None/empty) and free VRAM."""
-        sessions_to_close: list[tuple[str, Any]] = []
+        sessions_to_close: list[tuple[ModelEntry, Any, list[int], float]] = []
         with self._cond:
             while self._switching and not self._closed:
                 self._cond.wait(timeout=0.5)
@@ -712,19 +789,40 @@ class ModelManager:
                         self._cond.wait(timeout=0.25)
                     sl = self._loaded.pop(mid, None)
                     if sl is not None:
-                        sessions_to_close.append((mid, sl.session))
+                        gids: list[int] = []
+                        vram = 0.0
+                        try:
+                            tel = sl.session.telemetry()
+                            gids = list(tel.get("gpu_ids") or [])
+                            vram = float(tel.get("gpu_vram_used_gb") or 0.0)
+                        except Exception:
+                            pass
+                        sessions_to_close.append((sl.entry, sl.session, gids, vram))
         finally:
             with self._cond:
                 self._switching = False
                 self._cond.notify_all()
 
         unloaded_ids: list[str] = []
-        for mid, sess in sessions_to_close:
-            unloaded_ids.append(mid)
+        for ent, sess, gids, vram in sessions_to_close:
+            unloaded_ids.append(ent.model_id)
             try:
                 sess.close()
             except Exception:
                 pass
+            if self._on_model_swap is not None:
+                try:
+                    self._on_model_swap(
+                        "model_ejected",
+                        model_id=ent.model_id,
+                        format_id=ent.pack_info.format,
+                        disk_gb=float(getattr(ent.pack_info, "disk_bytes", 0)) / 1e9,
+                        vram_gb=vram,
+                        gpu_ids=gids,
+                        reason="manual_unload",
+                    )
+                except Exception:
+                    pass
 
         if unloaded_ids and self._on_active_changed is not None:
             ent_now, sess_now = self.active_entry_and_session()
@@ -736,7 +834,7 @@ class ModelManager:
 
     def _reaper_loop(self) -> None:
         while not self._stop_event.wait(timeout=1.0):
-            expired_sessions: list[Any] = []
+            expired_sessions: list[tuple[ModelEntry, Any, list[int], float]] = []
             now = time.monotonic()
             with self._cond:
                 if self._switching:
@@ -746,12 +844,33 @@ class ModelManager:
                     if sl.keep_alive_s >= 0.0 and sl.active_uses == 0:
                         if (now - sl.last_used_at) >= sl.keep_alive_s:
                             self._loaded.pop(mid, None)
-                            expired_sessions.append(sl.session)
-            for sess in expired_sessions:
+                            gids: list[int] = []
+                            vram = 0.0
+                            try:
+                                tel = sl.session.telemetry()
+                                gids = list(tel.get("gpu_ids") or [])
+                                vram = float(tel.get("gpu_vram_used_gb") or 0.0)
+                            except Exception:
+                                pass
+                            expired_sessions.append((sl.entry, sl.session, gids, vram))
+            for ent, sess, gids, vram in expired_sessions:
                 try:
                     sess.close()
                 except Exception:
                     pass
+                if self._on_model_swap is not None:
+                    try:
+                        self._on_model_swap(
+                            "model_ejected",
+                            model_id=ent.model_id,
+                            format_id=ent.pack_info.format,
+                            disk_gb=float(getattr(ent.pack_info, "disk_bytes", 0)) / 1e9,
+                            vram_gb=vram,
+                            gpu_ids=gids,
+                            reason="ttl_expired",
+                        )
+                    except Exception:
+                        pass
             if expired_sessions and self._on_active_changed is not None:
                 ent_now, sess_now = self.active_entry_and_session()
                 try:

@@ -40,8 +40,14 @@ Exposed endpoints:
     - ``POST     /v1/messages``           (JSON & SSE: thinking + text + tool_use; ?beta=true)
     - ``POST     /v1/messages/count_tokens``
 
+  Live Observability & Optical Hierarchy UI:
+    - ``GET      /ui`` / ``/dashboard``   (Live Optical CD-Changer & Client IP Log Deck)
+    - ``GET      /v1/harpq/logs``         (Real-time request & client IP audit logs)
+    - ``GET      /v1/harpq/hierarchy``    (NVMe cartridges, active compartments, GPU optical bays)
+    - ``GET      /v1/harpq/events``       (Live SSE stream for UI: snapshot/req_update/disc_op/model_swap)
+
   Ollama compatible:
-    - ``GET/HEAD /``                      ("Ollama is running")
+    - ``GET/HEAD /``                      ("Ollama is running" for API clients; live UI for browsers)
     - ``GET      /api/version``
     - ``GET      /api/tags``              (All registered models on disk)
     - ``GET      /api/ps``                (Currently VRAM-loaded models & expires_at)
@@ -53,7 +59,9 @@ Exposed endpoints:
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
+import queue
 import time
 import urllib.parse
 import uuid
@@ -61,6 +69,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from .dashboard_ui import render_dashboard_html
 from .engine_session import GenerationResult, MultiGpuReplicaSession, NativeEngineSession, SpeculativeEngineSession
 from .gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer
 from .model_manager import ModelEntry, ModelManager, ModelNotFoundError, ModelUseLease, parse_keep_alive
@@ -72,6 +81,7 @@ from .scheduler import (
     SchedulerConfig,
     SchedulerError,
 )
+from .telemetry_bus import LiveTelemetryBus
 from .tool_calling import (
     ToolCallStreamParser,
     blocks_to_ollama_message,
@@ -224,6 +234,98 @@ def _session_hw_concurrency(session: Any) -> int:
     return 1
 
 
+def _accepts_trace_callback(fn: Any) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for p in sig.parameters.values():
+        if p.kind == inspect.Parameter.VAR_KEYWORD or p.name == "trace_callback":
+            return True
+    return False
+
+
+def _fmt_size_gb(size_bytes: int | float) -> str:
+    gb = float(size_bytes) / 1e9
+    if gb >= 1.0:
+        return f"{gb:.2f} GB"
+    mb = float(size_bytes) / 1e6
+    if mb >= 1.0:
+        return f"{mb:.0f} MB"
+    return f"{float(size_bytes) / 1e3:.0f} KB"
+
+
+def _inspect_model_compartments(
+    entry: ModelEntry | None,
+    sess: Any | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return real on-disk/VRAM physical compartments and NVMe-only streaming discs for the active model."""
+    if entry is None:
+        return [], []
+    pack_dir = Path(entry.pack_dir)
+    fmt = entry.pack_info.format
+    comps: list[dict[str, Any]] = []
+    nvme_discs: list[dict[str, Any]] = []
+
+    def _fsize(p: Path | None) -> int:
+        if p is None:
+            return 0
+        try:
+            if p.is_file():
+                return p.stat().st_size
+            if p.is_dir():
+                return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        except OSError:
+            return 0
+        return 0
+
+    if fmt == "HQQW4001":
+        trunk_b = _fsize(pack_dir / "trunk_qwen4.bin")
+        s0_b = _fsize(pack_dir / "experts_s0.bin")
+        s1_b = _fsize(pack_dir / "experts_s1.bin")
+        embd_b = _fsize(pack_dir / "token_embd_f16.bin")
+        dflash_b = _fsize(entry.dflash2_dir)
+        ple_b = _fsize(entry.ple_table)
+        if trunk_b > 0:
+            comps.append({"name": "Trunk 6-bit (s0+s1+s2) + HC", "size_gb": round(trunk_b / 1e9, 3), "size_label": _fmt_size_gb(trunk_b), "location": "GPU VRAM", "tier": "trunk"})
+        if s0_b + s1_b > 0:
+            comps.append({"name": "256 MoE Experts (s0+s1 4-bit)", "size_gb": round((s0_b + s1_b) / 1e9, 3), "size_label": _fmt_size_gb(s0_b + s1_b), "location": "GPU VRAM", "tier": "experts"})
+        if dflash_b > 0:
+            comps.append({"name": "DFlash2 5-Layer Drafter", "size_gb": round(dflash_b / 1e9, 3), "size_label": _fmt_size_gb(dflash_b), "location": "GPU VRAM", "tier": "trunk"})
+        if embd_b > 0:
+            comps.append({"name": "Token Embedding (4096 B)", "size_gb": round(embd_b / 1e9, 3), "size_label": _fmt_size_gb(embd_b), "location": "NVMe O_DIRECT", "tier": "nvme"})
+            nvme_discs.append({"name": "token_embd_f16.bin", "size_label": _fmt_size_gb(embd_b)})
+        if ple_b > 0 and entry.ple_table is not None:
+            comps.append({"name": "PLE 16-Head N-gram Table", "size_gb": round(ple_b / 1e9, 3), "size_label": _fmt_size_gb(ple_b), "location": "NVMe -> 32MB Ring", "tier": "nvme"})
+            nvme_discs.append({"name": entry.ple_table.name, "size_label": _fmt_size_gb(ple_b)})
+        if sess is not None:
+            tel = sess.telemetry()
+            last = tel.get("last_request") or {}
+            kv_gb = float(last.get("kv_committed_gb", 0.0))
+            comps.append({"name": "Elastic KV VMM (rht2 2-bit)", "size_gb": round(max(kv_gb, 0.08), 3), "size_label": f"{kv_gb:.2f} GB live" if kv_gb > 0 else "Elastic VMM", "location": "GPU VMM", "tier": "kv"})
+    else:
+        total_b = int(getattr(entry.pack_info, "disk_bytes", 0) or 0)
+        vram_b = int(float(sess.telemetry().get("gpu_vram_used_gb", 0.0)) * 1e9) if sess is not None else 0
+        trunk_files = sorted(pack_dir.glob("trunk_*.bin")) if pack_dir.is_dir() else []
+        exp_files = sorted(pack_dir.glob("experts_*.bin")) + sorted(pack_dir.glob("neurons_*.bin")) if pack_dir.is_dir() else []
+        trunk_b = sum(_fsize(p) for p in trunk_files)
+        exp_b = sum(_fsize(p) for p in exp_files)
+        if trunk_b > 0:
+            comps.append({"name": "Resident Trunk + Attention", "size_gb": round(trunk_b / 1e9, 3), "size_label": _fmt_size_gb(trunk_b), "location": "GPU VRAM", "tier": "trunk"})
+        if exp_b > 0:
+            comps.append({"name": "Bit-Plane Pools (s0/s1/s2/s3)", "size_gb": round(exp_b / 1e9, 3), "size_label": _fmt_size_gb(exp_b), "location": "NVMe <-> VRAM", "tier": "experts"})
+        if not comps and total_b > 0:
+            comps.append({"name": f"HARP-Q Pack ({fmt})", "size_gb": round(total_b / 1e9, 3), "size_label": _fmt_size_gb(total_b), "location": "NVMe <-> VRAM", "tier": "trunk"})
+        if vram_b > 0:
+            comps.append({"name": "Active GPU VRAM Pool", "size_gb": round(vram_b / 1e9, 3), "size_label": _fmt_size_gb(vram_b), "location": "GPU VRAM", "tier": "kv"})
+        nvme_discs.append({"name": pack_dir.name or entry.model_id, "size_label": _fmt_size_gb(total_b) if total_b > 0 else fmt})
+        nvme_discs.append({"name": "4096 B Bit-Plane Stream", "size_label": fmt})
+
+    while len(nvme_discs) < 2:
+        nvme_discs.append({"name": "NVMe Direct Stream", "size_label": "4096 B"})
+    return comps, nvme_discs
+
+
 class HarpqHttpServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -266,9 +368,13 @@ class HarpqHttpServer(ThreadingHTTPServer):
         cfg = scheduler_config if scheduler_config is not None else SchedulerConfig(max_concurrent=hw_concurrent)
         self.scheduler = RequestScheduler(cfg, max_hw_concurrent=max(hw_concurrent, cfg.max_concurrent))
         self.async_jobs = AsyncJobManager(self.scheduler)
+        self.telemetry_bus = LiveTelemetryBus()
 
-        # Keep scheduler hardware concurrency in sync when ModelManager hot-swaps models
+        self._sync_telemetry_gpu_slots(_ent, active_sess)
+
+        # Keep scheduler hardware concurrency & live GPU optical bays in sync when ModelManager hot-swaps models
         prev_cb = self.model_manager._on_active_changed
+        prev_swap_cb = self.model_manager._on_model_swap
 
         def _on_swap(entry: ModelEntry | None, new_sess: Any | None) -> None:
             if new_sess is not None:
@@ -276,11 +382,65 @@ class HarpqHttpServer(ThreadingHTTPServer):
                     _session_hw_concurrency(new_sess),
                     auto_match=self._auto_match_concurrency,
                 )
+            self._sync_telemetry_gpu_slots(entry, new_sess)
             if prev_cb is not None:
                 prev_cb(entry, new_sess)
 
+        def _on_model_swap_event(action: str, **kw: Any) -> None:
+            self.telemetry_bus.record_model_swap(action, **kw)
+            if prev_swap_cb is not None:
+                prev_swap_cb(action, **kw)
+
         self.model_manager._on_active_changed = _on_swap
+        self.model_manager._on_model_swap = _on_model_swap_event
         super().__init__(server_address, _HarpqRequestHandler)
+
+    def _sync_telemetry_gpu_slots(self, entry: ModelEntry | None, sess: Any | None) -> None:
+        if sess is None:
+            return
+        try:
+            tel = sess.telemetry()
+            raw_gids = list(tel.get("gpu_ids") or [])
+            if not raw_gids:
+                raw_gids = [0]
+            gids = [int(g) for g in raw_gids]
+            self.telemetry_bus.ensure_gpu_slots(
+                gids,
+                model=entry.model_id if entry is not None else str(tel.get("model_name", "")),
+                format_id=entry.pack_info.format if entry is not None else str(tel.get("format", "")),
+                mode=str(tel.get("engine_mode", "")),
+            )
+        except Exception:
+            pass
+
+    def build_hierarchy_payload(self) -> dict[str, Any]:
+        ent, sess = self.model_manager.active_entry_and_session()
+        if sess is not None:
+            tel = sess.telemetry()
+            vram_gb = float(tel.get("gpu_vram_used_gb", 0.0))
+            rss_gb = float(tel.get("host_peak_rss_gb", 0.0))
+            mode_str = str(tel.get("engine_mode", ""))
+            fmt_str = str(tel.get("format", ent.pack_info.format if ent is not None else ""))
+        else:
+            vram_gb = 0.0
+            rss_gb = 0.0
+            mode_str = "idle (on-demand)"
+            fmt_str = ent.pack_info.format if ent is not None else ""
+        comps, nvme_discs = _inspect_model_compartments(ent, sess)
+        snap = self.telemetry_bus.hierarchy_snapshot()
+        return {
+            "active_model": ent.model_id if ent is not None else "none",
+            "active_format": fmt_str,
+            "active_mode": mode_str,
+            "gpu_vram_used_gb": round(vram_gb, 3),
+            "host_peak_rss_gb": round(rss_gb, 3),
+            "models": self.model_manager.summary(),
+            "scheduler": self.scheduler.telemetry(),
+            "compartments": comps,
+            "nvme_discs": nvme_discs,
+            "gpu_slots": snap["gpu_slots"],
+            "recent_ops": snap["recent_ops"],
+        }
 
     def server_close(self) -> None:
         try:
@@ -440,19 +600,166 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         )
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, HEAD, OPTIONS")
 
-    def _client_id(self) -> str:
-        for hdr in ("X-Client-ID", "CF-Connecting-IP", "X-Real-IP"):
+    def _client_ip_info(self) -> tuple[str, str, str]:
+        """Return (resolved_client_ip, raw_socket_peer_ip, scheduler_client_id)."""
+        raw_peer = str(self.client_address[0]) if (self.client_address and self.client_address[0]) else "unknown"
+        real_ip = ""
+        for hdr in ("CF-Connecting-IP", "X-Real-IP"):
             val = self.headers.get(hdr, "").strip()
             if val:
-                return val
-        xff = self.headers.get("X-Forwarded-For", "").strip()
-        if xff:
-            first = xff.split(",", 1)[0].strip()
-            if first:
-                return first
-        if self.client_address and self.client_address[0]:
-            return str(self.client_address[0])
-        return "anonymous"
+                real_ip = val
+                break
+        if not real_ip:
+            xff = self.headers.get("X-Forwarded-For", "").strip()
+            if xff:
+                first = xff.split(",", 1)[0].strip()
+                if first:
+                    real_ip = first
+        if not real_ip:
+            real_ip = raw_peer
+        explicit_cid = self.headers.get("X-Client-ID", "").strip()
+        client_id = explicit_cid or real_ip or "anonymous"
+        return real_ip, raw_peer, client_id
+
+    def _client_id(self) -> str:
+        return self._client_ip_info()[2]
+
+    def _begin_audit_log(
+        self,
+        *,
+        api_flavor: str,
+        model: str,
+        stream: bool = False,
+        has_tools: bool = False,
+        req_id: str | None = None,
+    ) -> str:
+        real_ip, raw_peer, client_id = self._client_ip_info()
+        clean_path = self.path.split("?", 1)[0]
+        snap = self.server.telemetry_bus.begin_request(
+            req_id=req_id,
+            ip=real_ip,
+            raw_ip=raw_peer,
+            client_id=client_id,
+            method=self.command or "POST",
+            path=clean_path,
+            api_flavor=api_flavor,
+            model=model,
+            stream=stream,
+            has_tools=has_tools,
+            user_agent=self.headers.get("User-Agent", ""),
+        )
+        return str(snap["req_id"])
+
+    def _make_trace_hook(
+        self,
+        req_id: str,
+        entry: ModelEntry,
+        sess: Any,
+        *,
+        client_ip: str | None = None,
+    ) -> tuple[Any, list[int | None]]:
+        real_ip = client_ip if client_ip is not None else self._client_ip_info()[0]
+        tracked_gpu: list[int | None] = [None]
+        mode_str = str(getattr(getattr(sess, "plan", None), "engine_mode", ""))
+        bus = self.server.telemetry_bus
+
+        def _cb(ev: dict[str, Any]) -> None:
+            gid = int(ev.get("gpu_id") or 0)
+            tracked_gpu[0] = gid
+            phase = str(ev.get("phase") or "decode")
+            live_tps = float(ev.get("live_tok_s") or 0.0)
+            bus.record_engine_trace(
+                gid,
+                ev,
+                req_id=req_id,
+                client_ip=real_ip,
+                model=entry.model_id,
+                format_id=entry.pack_info.format,
+                mode=mode_str,
+                live_tok_s=live_tps,
+            )
+            upd: dict[str, Any] = {
+                "gpu_id": gid,
+                "state": "prefill" if phase == "prefill" else "decoding",
+            }
+            if live_tps > 0:
+                upd["steady_tok_s"] = round(live_tps, 1)
+            if "gen_tokens" in ev:
+                upd["completion_tokens"] = int(ev["gen_tokens"])
+            bus.update_request(req_id, **upd)
+
+        return _cb, tracked_gpu
+
+    def _call_generate(self, sess: Any, trace_cb: Any, **kwargs: Any) -> GenerationResult:
+        if _accepts_trace_callback(sess.generate):
+            return sess.generate(trace_callback=trace_cb, **kwargs)
+        return sess.generate(**kwargs)
+
+    def _call_generate_stream(self, sess: Any, trace_cb: Any, **kwargs: Any) -> Any:
+        if _accepts_trace_callback(sess.generate_stream):
+            return sess.generate_stream(trace_callback=trace_cb, **kwargs)
+        return sess.generate_stream(**kwargs)
+
+    def _finish_audit_success(
+        self,
+        req_id: str,
+        res: GenerationResult | None,
+        tracked_gpu: list[int | None],
+        *,
+        tool_calls_count: int = 0,
+        queue_wait_ms: float = 0.0,
+    ) -> None:
+        gid = res.gpu_id if (res is not None and getattr(res, "gpu_id", None) is not None) else tracked_gpu[0]
+        if res is not None:
+            self.server.telemetry_bus.update_request(
+                req_id,
+                state="done",
+                status=200,
+                gpu_id=gid,
+                prompt_tokens=res.prompt_tokens,
+                completion_tokens=res.completion_tokens,
+                ttft_ms=round(res.ttft_ms, 2),
+                steady_tok_s=round(res.steady_tok_s, 2),
+                queue_wait_ms=round(queue_wait_ms, 2),
+                finish_reason=res.finish_reason,
+                tool_calls_count=tool_calls_count,
+                ple_odirect_mb=round(float(getattr(res, "ple_odirect_mb", 0.0)), 3),
+                kv_committed_gb=round(float(getattr(res, "kv_committed_gb", 0.0)), 4),
+            )
+        else:
+            self.server.telemetry_bus.update_request(
+                req_id,
+                state="done",
+                status=200,
+                gpu_id=gid,
+                queue_wait_ms=round(queue_wait_ms, 2),
+                tool_calls_count=tool_calls_count,
+            )
+        if gid is not None:
+            self.server.telemetry_bus.mark_gpu_idle(
+                int(gid),
+                req_id=req_id,
+                steady_tok_s=float(res.steady_tok_s) if res is not None else 0.0,
+            )
+
+    def _finish_audit_error(
+        self,
+        req_id: str,
+        tracked_gpu: list[int | None],
+        *,
+        status: int = 500,
+        state: str = "error",
+        error: str = "",
+    ) -> None:
+        self.server.telemetry_bus.update_request(
+            req_id,
+            state=state,
+            status=status,
+            gpu_id=tracked_gpu[0],
+            error=error[:240],
+        )
+        if tracked_gpu[0] is not None:
+            self.server.telemetry_bus.mark_gpu_idle(int(tracked_gpu[0]), req_id=req_id)
 
     @staticmethod
     def _estimate_cost(prompt_text: str, max_tokens: int) -> int:
@@ -532,7 +839,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 self._send_error_json(500, f"Failed to load model: {exc}", "engine_error")
             return None
 
-    def _check_auth(self) -> bool:
+    def _check_auth(self, *, allow_query_key: bool = False) -> bool:
         expected = self.server.api_key
         if not expected:
             return True
@@ -541,8 +848,23 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             return True
         if self.headers.get("X-API-Key", "").strip() == expected:
             return True
+        if allow_query_key:
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            q_key = (qs.get("api_key") or [""])[0].strip()
+            if q_key == expected:
+                return True
         self._send_error_json(401, "Invalid or missing API key", "authentication_error")
         return False
+
+    def _send_html(self, status: int, html: str) -> None:
+        body = html.encode("utf-8")
+        self.send_response(status)
+        self._send_cors()
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _send_text(self, status: int, text: str, content_type: str = "text/plain; charset=utf-8") -> None:
         body = text.encode("utf-8")
@@ -623,11 +945,19 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0]
+        raw_path = self.path.split("?", 1)[0]
+        path = raw_path.rstrip("/") or "/"
 
-        # Open liveness & version probes (never gated by API key)
+        # Open liveness, version probes, and live observability UI HTML (never gated by API key)
         if path == "/":
-            self._send_text(200, "Ollama is running")
+            accept = self.headers.get("Accept", "").lower()
+            if "text/html" in accept:
+                self._send_html(200, render_dashboard_html(auth_required=bool(self.server.api_key)))
+            else:
+                self._send_text(200, "Ollama is running")
+            return
+        if path in ("/ui", "/dashboard"):
+            self._send_html(200, render_dashboard_html(auth_required=bool(self.server.api_key)))
             return
         if path == "/health":
             ent, sess = self.server.model_manager.active_entry_and_session()
@@ -688,7 +1018,30 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"version": f"{_SERVER_VERSION}-harpq"})
             return
 
-        if not self._check_auth():
+        if not self._check_auth(allow_query_key=(path == "/v1/harpq/events")):
+            return
+
+        if path == "/v1/harpq/logs":
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:
+                limit = int((qs.get("limit") or ["200"])[0])
+            except ValueError:
+                limit = 200
+            self._send_json(
+                200,
+                self.server.telemetry_bus.list_logs(
+                    limit=limit,
+                    ip_filter=(qs.get("ip") or [""])[0] or None,
+                    status_filter=(qs.get("status") or [""])[0] or None,
+                    api_filter=(qs.get("api") or [""])[0] or None,
+                ),
+            )
+            return
+        if path == "/v1/harpq/hierarchy":
+            self._send_json(200, self.server.build_hierarchy_payload())
+            return
+        if path == "/v1/harpq/events":
+            self._handle_telemetry_sse()
             return
 
         if path == "/metrics":
@@ -896,6 +1249,56 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(chunk)
         self.wfile.flush()
 
+    def _handle_telemetry_sse(self) -> None:
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        once = str((qs.get("once") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+        self.send_response(200)
+        self._send_cors()
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        sub_id, q = self.server.telemetry_bus.subscribe()
+        try:
+            init_payload = {
+                "logs_data": self.server.telemetry_bus.list_logs(limit=250),
+                "hierarchy": self.server.build_hierarchy_payload(),
+            }
+            self._write_sse_event("snapshot", init_payload)
+            if once:
+                return
+            while True:
+                try:
+                    ev_name, payload = q.get(timeout=2.0)
+                    self._write_sse_event(ev_name, payload)
+                except queue.Empty:
+                    _ent, sess = self.server.model_manager.active_entry_and_session()
+                    vram_gb = 0.0
+                    rss_gb = 0.0
+                    if sess is not None:
+                        try:
+                            tel = sess.telemetry()
+                            vram_gb = round(float(tel.get("gpu_vram_used_gb", 0.0)), 3)
+                            rss_gb = round(float(tel.get("host_peak_rss_gb", 0.0)), 3)
+                        except Exception:
+                            pass
+                    self._write_sse_event(
+                        "heartbeat",
+                        {
+                            "ts": _utc_iso_now(),
+                            "stats": self.server.telemetry_bus.list_logs(limit=1)["stats"],
+                            "scheduler": self.server.scheduler.telemetry(),
+                            "gpu_vram_used_gb": vram_gb,
+                            "host_peak_rss_gb": rss_gb,
+                        },
+                    )
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+        finally:
+            self.server.telemetry_bus.unsubscribe(sub_id)
+
     # ------------------------------------------------------------------
     # Dynamic model management endpoints (/v1/harpq/models/*)
     # ------------------------------------------------------------------
@@ -903,20 +1306,29 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         req_model = body.get("model") or body.get("name")
         keep_alive = body.get("keep_alive")
         t0 = time.monotonic()
+        audit_id = self._begin_audit_log(
+            api_flavor="harpq",
+            model=str(req_model or "default"),
+            stream=False,
+        )
         try:
             entry, sess = self.server.model_manager.load_model(
                 str(req_model).strip() if req_model is not None else None,
                 keep_alive=keep_alive,
             )
         except ModelNotFoundError as exc:
+            self.server.telemetry_bus.update_request(audit_id, state="error", status=404, error=str(exc))
             self._send_error_json(404, str(exc), "not_found_error")
             return
         except ValueError as exc:
+            self.server.telemetry_bus.update_request(audit_id, state="error", status=400, error=str(exc))
             self._send_error_json(400, str(exc))
             return
         except Exception as exc:
+            self.server.telemetry_bus.update_request(audit_id, state="error", status=500, error=str(exc))
             self._send_error_json(500, f"Failed to load model: {exc}", "engine_error")
             return
+        self.server.telemetry_bus.update_request(audit_id, state="done", status=200, model=entry.model_id)
         self._send_json(
             200,
             {
@@ -930,13 +1342,20 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_model_unload(self, body: dict[str, Any]) -> None:
         req_model = body.get("model") or body.get("name")
+        audit_id = self._begin_audit_log(
+            api_flavor="harpq",
+            model=str(req_model or "all"),
+            stream=False,
+        )
         try:
             unloaded = self.server.model_manager.unload_model(
                 str(req_model).strip() if req_model is not None else None
             )
         except ModelNotFoundError as exc:
+            self.server.telemetry_bus.update_request(audit_id, state="error", status=404, error=str(exc))
             self._send_error_json(404, str(exc), "not_found_error")
             return
+        self.server.telemetry_bus.update_request(audit_id, state="done", status=200)
         self._send_json(
             200,
             {
@@ -1032,11 +1451,37 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         if not body:
             self._send_json(200, {"status": "unchanged", "config": self.server.scheduler.config.to_dict()})
             return
+        real_ip, raw_peer, client_id = self._client_ip_info()
         try:
             updated = self.server.scheduler.update_config(body)
         except (ValueError, TypeError) as exc:
+            self.server.telemetry_bus.record_instant_request(
+                ip=real_ip,
+                raw_ip=raw_peer,
+                client_id=client_id,
+                method="POST",
+                path="/v1/harpq/config",
+                api_flavor="harpq",
+                model=self.server.model_id,
+                status=400,
+                state="error",
+                error=str(exc),
+                user_agent=self.headers.get("User-Agent", ""),
+            )
             self._send_error_json(400, str(exc))
             return
+        self.server.telemetry_bus.record_instant_request(
+            ip=real_ip,
+            raw_ip=raw_peer,
+            client_id=client_id,
+            method="POST",
+            path="/v1/harpq/config",
+            api_flavor="harpq",
+            model=self.server.model_id,
+            status=200,
+            state="done",
+            user_agent=self.headers.get("User-Agent", ""),
+        )
         self._send_json(200, {"status": "updated", "config": updated})
 
     def _tokenizer_for_entry(self, entry: ModelEntry) -> tuple[Any, int]:
@@ -1134,6 +1579,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             comp_id = f"cmpl-{uuid.uuid4().hex[:16]}"
             created = int(time.time())
             fingerprint = f"fp_harpq_{entry.pack_info.format.lower()}"
+            audit_id = self._begin_audit_log(
+                api_flavor="openai",
+                model=entry.model_id,
+                stream=stream,
+                req_id=comp_id,
+            )
 
             try:
                 lease = self.server.scheduler.acquire(
@@ -1142,14 +1593,28 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     priority=priority,
                 )
             except SchedulerError as exc:
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="rejected",
+                    status=exc.http_status,
+                    error=str(exc),
+                )
                 self._send_scheduler_error(exc)
                 return
 
             with lease:
                 sched_headers = self._scheduler_headers(lease)
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="prefill",
+                    queue_wait_ms=round(lease.queue_wait_ms, 2),
+                )
+                trace_cb, tracked_gpu = self._make_trace_hook(audit_id, entry, sess)
                 if not stream:
                     try:
-                        res = sess.generate(
+                        res = self._call_generate(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -1157,8 +1622,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             spec_k=spec_k,
                         )
                     except Exception as exc:
+                        self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                         self._send_error_json(500, str(exc), "engine_error")
                         return
+                    self._finish_audit_success(audit_id, res, tracked_gpu, queue_wait_ms=lease.queue_wait_ms)
                     metrics = res.to_dict()
                     metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     self._send_json(
@@ -1191,7 +1658,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 try:
                     final_res: GenerationResult | None = None
-                    for delta, res in sess.generate_stream(
+                    for delta, res in self._call_generate_stream(
+                        sess,
+                        trace_cb,
                         prompt_text=prompt,
                         max_tokens=max_tokens,
                         stop_strings=stop_strs,
@@ -1211,6 +1680,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             )
                         if res is not None:
                             final_res = res
+                    self._finish_audit_success(audit_id, final_res, tracked_gpu, queue_wait_ms=lease.queue_wait_ms)
                     if final_res is not None:
                         metrics = final_res.to_dict()
                         metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
@@ -1232,8 +1702,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         )
                     self._write_sse("[DONE]")
                 except (BrokenPipeError, ConnectionResetError):
+                    self._finish_audit_error(audit_id, tracked_gpu, status=499, state="canceled", error="client disconnected")
                     return
                 except Exception as exc:
+                    self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                     try:
                         self._write_sse({"error": {"message": str(exc), "type": "engine_error"}})
                     except (BrokenPipeError, ConnectionResetError):
@@ -1275,6 +1747,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             chat_id = f"chatcmpl-{uuid.uuid4().hex[:16]}"
             created = int(time.time())
             fingerprint = f"fp_harpq_{entry.pack_info.format.lower()}"
+            audit_id = self._begin_audit_log(
+                api_flavor="openai",
+                model=entry.model_id,
+                stream=stream,
+                has_tools=use_tools,
+                req_id=chat_id,
+            )
 
             try:
                 lease = self.server.scheduler.acquire(
@@ -1283,14 +1762,28 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     priority=priority,
                 )
             except SchedulerError as exc:
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="rejected",
+                    status=exc.http_status,
+                    error=str(exc),
+                )
                 self._send_scheduler_error(exc)
                 return
 
             with lease:
                 sched_headers = self._scheduler_headers(lease)
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="prefill",
+                    queue_wait_ms=round(lease.queue_wait_ms, 2),
+                )
+                trace_cb, tracked_gpu = self._make_trace_hook(audit_id, entry, sess)
                 if not stream:
                     try:
-                        res = sess.generate(
+                        res = self._call_generate(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -1298,8 +1791,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             spec_k=spec_k,
                         )
                     except Exception as exc:
+                        self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                         self._send_error_json(500, str(exc), "engine_error")
                         return
+                    tc_cnt = 0
                     if use_structured:
                         blocks, _ = parse_output_to_structured(
                             res.text,
@@ -1309,6 +1804,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             family=family,
                         )
                         msg_obj, has_tc = blocks_to_openai_message(blocks)
+                        tc_cnt = len(msg_obj.get("tool_calls") or [])
                         if (
                             not use_tools
                             and not has_tc
@@ -1322,6 +1818,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     else:
                         msg_obj = {"role": "assistant", "content": res.text}
                         finish_reason = res.finish_reason
+                    self._finish_audit_success(
+                        audit_id,
+                        res,
+                        tracked_gpu,
+                        tool_calls_count=tc_cnt,
+                        queue_wait_ms=lease.queue_wait_ms,
+                    )
                     metrics = res.to_dict()
                     metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     self._send_json(
@@ -1371,6 +1874,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         }
                     )
                     final_res: GenerationResult | None = None
+                    tc_index = 0
                     if use_structured:
                         parser = ToolCallStreamParser(
                             tool_schemas=tool_schemas,
@@ -1378,7 +1882,6 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             enable_tool_parsing=bool(tool_schemas),
                             family=family,
                         )
-                        tc_index = 0
 
                         def _emit_openai_events(ev_list: list[tuple[str, Any]]) -> None:
                             nonlocal tc_index
@@ -1458,7 +1961,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                     )
                                     tc_index += 1
 
-                        for delta, res in sess.generate_stream(
+                        for delta, res in self._call_generate_stream(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -1476,7 +1981,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             else (final_res.finish_reason if final_res is not None else "stop")
                         )
                     else:
-                        for delta, res in sess.generate_stream(
+                        for delta, res in self._call_generate_stream(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -1498,6 +2005,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                 final_res = res
                         end_reason = final_res.finish_reason if final_res is not None else "stop"
 
+                    self._finish_audit_success(
+                        audit_id,
+                        final_res,
+                        tracked_gpu,
+                        tool_calls_count=tc_index,
+                        queue_wait_ms=lease.queue_wait_ms,
+                    )
                     if final_res is not None:
                         metrics = final_res.to_dict()
                         metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
@@ -1519,8 +2033,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         )
                     self._write_sse("[DONE]")
                 except (BrokenPipeError, ConnectionResetError):
+                    self._finish_audit_error(audit_id, tracked_gpu, status=499, state="canceled", error="client disconnected")
                     return
                 except Exception as exc:
+                    self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                     try:
                         self._write_sse({"error": {"message": str(exc), "type": "engine_error"}})
                     except (BrokenPipeError, ConnectionResetError):
@@ -1570,27 +2086,88 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         fingerprint = f"fp_harpq_{entry.pack_info.format.lower()}"
         model_manager = self.server.model_manager
         async_jobs = self.server.async_jobs
+        telemetry_bus = self.server.telemetry_bus
         model_id = entry.model_id
+        real_ip, raw_peer, client_id = self._client_ip_info()
+        user_agent = self.headers.get("User-Agent", "")
+        audit_id = self._begin_audit_log(
+            api_flavor="openai",
+            model=model_id,
+            stream=False,
+            req_id=comp_id,
+        )
 
         def _runner(rec: AsyncJobRecord, lease: ExecutionLease) -> dict[str, Any]:
-            with model_manager.acquire_model(model_id, keep_alive=keep_alive) as mlease:
-                sess = mlease.session
-                final_res: GenerationResult | None = None
-                chunks: list[str] = []
-                for delta, res in sess.generate_stream(
-                    prompt_text=prompt,
-                    max_tokens=max_tokens,
-                    stop_strings=stop_strs,
-                    spec_mode=spec_mode,
-                    spec_k=spec_k,
-                ):
-                    if delta:
-                        chunks.append(delta)
-                        async_jobs.record_progress(rec, delta, 1)
-                    if res is not None:
-                        final_res = res
-                    if rec.cancel_event.is_set():
-                        break
+            telemetry_bus.update_request(
+                audit_id,
+                state="prefill",
+                queue_wait_ms=round(lease.queue_wait_ms, 2),
+            )
+            tracked_gpu: list[int | None] = [None]
+            try:
+                with model_manager.acquire_model(model_id, keep_alive=keep_alive) as mlease:
+                    sess = mlease.session
+                    mode_str = str(getattr(getattr(sess, "plan", None), "engine_mode", ""))
+
+                    def _trace_cb(ev: dict[str, Any]) -> None:
+                        gid = int(ev.get("gpu_id") or 0)
+                        tracked_gpu[0] = gid
+                        telemetry_bus.record_engine_trace(
+                            gid,
+                            ev,
+                            req_id=audit_id,
+                            client_ip=real_ip,
+                            model=model_id,
+                            format_id=entry.pack_info.format,
+                            mode=mode_str,
+                            live_tok_s=float(ev.get("live_tok_s") or 0.0),
+                        )
+                        telemetry_bus.update_request(
+                            audit_id,
+                            gpu_id=gid,
+                            state="prefill" if ev.get("phase") == "prefill" else "decoding",
+                            steady_tok_s=round(float(ev.get("live_tok_s") or 0.0), 1) or None,
+                        )
+
+                    final_res: GenerationResult | None = None
+                    chunks: list[str] = []
+                    stream_kw: dict[str, Any] = dict(
+                        prompt_text=prompt,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
+                    )
+                    if _accepts_trace_callback(sess.generate_stream):
+                        stream_kw["trace_callback"] = _trace_cb
+                    for delta, res in sess.generate_stream(**stream_kw):
+                        if delta:
+                            chunks.append(delta)
+                            async_jobs.record_progress(rec, delta, 1)
+                        if res is not None:
+                            final_res = res
+                        if rec.cancel_event.is_set():
+                            break
+                gid = final_res.gpu_id if (final_res is not None and final_res.gpu_id is not None) else tracked_gpu[0]
+                telemetry_bus.update_request(
+                    audit_id,
+                    state="canceled" if rec.cancel_event.is_set() else "done",
+                    status=200,
+                    gpu_id=gid,
+                    prompt_tokens=final_res.prompt_tokens if final_res is not None else 0,
+                    completion_tokens=final_res.completion_tokens if final_res is not None else rec.generated_tokens,
+                    ttft_ms=round(final_res.ttft_ms, 2) if final_res is not None else 0.0,
+                    steady_tok_s=round(final_res.steady_tok_s, 2) if final_res is not None else 0.0,
+                    queue_wait_ms=round(lease.queue_wait_ms, 2),
+                    finish_reason=final_res.finish_reason if final_res is not None else "stop",
+                )
+                if gid is not None:
+                    telemetry_bus.mark_gpu_idle(int(gid), req_id=audit_id, steady_tok_s=final_res.steady_tok_s if final_res is not None else 0.0)
+            except Exception as exc:
+                telemetry_bus.update_request(audit_id, state="error", status=500, gpu_id=tracked_gpu[0], error=str(exc)[:240])
+                if tracked_gpu[0] is not None:
+                    telemetry_bus.mark_gpu_idle(int(tracked_gpu[0]), req_id=audit_id)
+                raise
             text = final_res.text if final_res is not None else "".join(chunks)
             prompt_toks = final_res.prompt_tokens if final_res is not None else 0
             comp_toks = final_res.completion_tokens if final_res is not None else rec.generated_tokens
@@ -1616,7 +2193,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             rec = async_jobs.submit(
                 kind="completion",
                 model=model_id,
-                client_id=self._client_id(),
+                client_id=client_id,
                 est_cost=self._estimate_cost(prompt, max_tokens),
                 priority=priority,
                 webhook_url=webhook_url,
@@ -1624,9 +2201,11 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 runner=_runner,
             )
         except SchedulerError as exc:
+            telemetry_bus.update_request(audit_id, state="rejected", status=exc.http_status, error=str(exc))
             self._send_scheduler_error(exc)
             return
         except ValueError as exc:
+            telemetry_bus.update_request(audit_id, state="error", status=400, error=str(exc))
             self._send_error_json(400, str(exc))
             return
 
@@ -1667,42 +2246,89 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         fingerprint = f"fp_harpq_{entry.pack_info.format.lower()}"
         model_manager = self.server.model_manager
         async_jobs = self.server.async_jobs
+        telemetry_bus = self.server.telemetry_bus
         model_id = entry.model_id
         body_copy = dict(body)
+        real_ip, _raw_peer, client_id = self._client_ip_info()
+        audit_id = self._begin_audit_log(
+            api_flavor="openai",
+            model=model_id,
+            stream=False,
+            has_tools=use_tools,
+            req_id=chat_id,
+        )
 
         def _runner(rec: AsyncJobRecord, lease: ExecutionLease) -> dict[str, Any]:
-            with model_manager.acquire_model(model_id, keep_alive=keep_alive) as mlease:
-                sess = mlease.session
-                if use_tools:
-                    prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
-                        body_copy,
-                        sess.tokenizer,
-                        pack_format=entry.pack_info.format,
-                    )
-                else:
-                    prompt_text = sess.tokenizer.format_chat_prompt(messages)
-                    tool_schemas, prefilled_thinking, family = {}, False, "plain"
+            telemetry_bus.update_request(
+                audit_id,
+                state="prefill",
+                queue_wait_ms=round(lease.queue_wait_ms, 2),
+            )
+            tracked_gpu: list[int | None] = [None]
+            try:
+                with model_manager.acquire_model(model_id, keep_alive=keep_alive) as mlease:
+                    sess = mlease.session
+                    mode_str = str(getattr(getattr(sess, "plan", None), "engine_mode", ""))
 
-                final_res: GenerationResult | None = None
-                chunks: list[str] = []
-                for delta, res in sess.generate_stream(
-                    prompt_text=prompt_text,
-                    max_tokens=max_tokens,
-                    stop_strings=stop_strs,
-                    spec_mode=spec_mode,
-                    spec_k=spec_k,
-                ):
-                    if delta:
-                        chunks.append(delta)
-                        async_jobs.record_progress(rec, delta, 1)
-                    if res is not None:
-                        final_res = res
-                    if rec.cancel_event.is_set():
-                        break
+                    def _trace_cb(ev: dict[str, Any]) -> None:
+                        gid = int(ev.get("gpu_id") or 0)
+                        tracked_gpu[0] = gid
+                        telemetry_bus.record_engine_trace(
+                            gid,
+                            ev,
+                            req_id=audit_id,
+                            client_ip=real_ip,
+                            model=model_id,
+                            format_id=entry.pack_info.format,
+                            mode=mode_str,
+                            live_tok_s=float(ev.get("live_tok_s") or 0.0),
+                        )
+                        telemetry_bus.update_request(
+                            audit_id,
+                            gpu_id=gid,
+                            state="prefill" if ev.get("phase") == "prefill" else "decoding",
+                            steady_tok_s=round(float(ev.get("live_tok_s") or 0.0), 1) or None,
+                        )
+
+                    if use_tools:
+                        prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
+                            body_copy,
+                            sess.tokenizer,
+                            pack_format=entry.pack_info.format,
+                        )
+                    else:
+                        prompt_text = sess.tokenizer.format_chat_prompt(messages)
+                        tool_schemas, prefilled_thinking, family = {}, False, "plain"
+
+                    final_res: GenerationResult | None = None
+                    chunks: list[str] = []
+                    stream_kw: dict[str, Any] = dict(
+                        prompt_text=prompt_text,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
+                    )
+                    if _accepts_trace_callback(sess.generate_stream):
+                        stream_kw["trace_callback"] = _trace_cb
+                    for delta, res in sess.generate_stream(**stream_kw):
+                        if delta:
+                            chunks.append(delta)
+                            async_jobs.record_progress(rec, delta, 1)
+                        if res is not None:
+                            final_res = res
+                        if rec.cancel_event.is_set():
+                            break
+            except Exception as exc:
+                telemetry_bus.update_request(audit_id, state="error", status=500, gpu_id=tracked_gpu[0], error=str(exc)[:240])
+                if tracked_gpu[0] is not None:
+                    telemetry_bus.mark_gpu_idle(int(tracked_gpu[0]), req_id=audit_id)
+                raise
 
             text = final_res.text if final_res is not None else "".join(chunks)
             prompt_toks = final_res.prompt_tokens if final_res is not None else 0
             comp_toks = final_res.completion_tokens if final_res is not None else rec.generated_tokens
+            tc_cnt = 0
             if use_tools:
                 blocks, _ = parse_output_to_structured(
                     text,
@@ -1712,10 +2338,27 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     family=family,
                 )
                 msg_obj, has_tc = blocks_to_openai_message(blocks)
+                tc_cnt = len(msg_obj.get("tool_calls") or [])
                 finish_reason = "tool_calls" if has_tc else (final_res.finish_reason if final_res is not None else "stop")
             else:
                 msg_obj = {"role": "assistant", "content": text}
                 finish_reason = final_res.finish_reason if final_res is not None else "stop"
+            gid = final_res.gpu_id if (final_res is not None and final_res.gpu_id is not None) else tracked_gpu[0]
+            telemetry_bus.update_request(
+                audit_id,
+                state="canceled" if rec.cancel_event.is_set() else "done",
+                status=200,
+                gpu_id=gid,
+                prompt_tokens=prompt_toks,
+                completion_tokens=comp_toks,
+                ttft_ms=round(final_res.ttft_ms, 2) if final_res is not None else 0.0,
+                steady_tok_s=round(final_res.steady_tok_s, 2) if final_res is not None else 0.0,
+                queue_wait_ms=round(lease.queue_wait_ms, 2),
+                finish_reason=finish_reason,
+                tool_calls_count=tc_cnt,
+            )
+            if gid is not None:
+                telemetry_bus.mark_gpu_idle(int(gid), req_id=audit_id, steady_tok_s=final_res.steady_tok_s if final_res is not None else 0.0)
             metrics = final_res.to_dict() if final_res is not None else {}
             metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
             return {
@@ -1738,7 +2381,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             rec = async_jobs.submit(
                 kind="chat_completion",
                 model=model_id,
-                client_id=self._client_id(),
+                client_id=client_id,
                 est_cost=self._estimate_cost(est_txt, max_tokens),
                 priority=priority,
                 webhook_url=webhook_url,
@@ -1746,9 +2389,11 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 runner=_runner,
             )
         except SchedulerError as exc:
+            telemetry_bus.update_request(audit_id, state="rejected", status=exc.http_status, error=str(exc))
             self._send_scheduler_error(exc)
             return
         except ValueError as exc:
+            telemetry_bus.update_request(audit_id, state="error", status=400, error=str(exc))
             self._send_error_json(400, str(exc))
             return
 
@@ -1839,6 +2484,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             enable_tools = bool(tool_schemas)
             msg_id = f"msg_{uuid.uuid4().hex[:24]}"
             resp_model = str(body.get("model") or entry.model_id)
+            audit_id = self._begin_audit_log(
+                api_flavor="anthropic",
+                model=entry.model_id,
+                stream=stream,
+                has_tools=enable_tools,
+                req_id=msg_id,
+            )
 
             try:
                 lease = self.server.scheduler.acquire(
@@ -1847,14 +2499,28 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     priority=priority,
                 )
             except SchedulerError as exc:
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="rejected",
+                    status=exc.http_status,
+                    error=str(exc),
+                )
                 self._send_scheduler_error(exc, anthropic=True)
                 return
 
             with lease:
                 sched_headers = self._scheduler_headers(lease)
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="prefill",
+                    queue_wait_ms=round(lease.queue_wait_ms, 2),
+                )
+                trace_cb, tracked_gpu = self._make_trace_hook(audit_id, entry, sess)
                 if not stream:
                     try:
-                        res = sess.generate(
+                        res = self._call_generate(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -1862,6 +2528,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             spec_k=spec_k,
                         )
                     except Exception as exc:
+                        self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                         self._send_anthropic_error(500, str(exc), "api_error")
                         return
                     blocks, has_tool_use = parse_output_to_structured(
@@ -1870,6 +2537,14 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         prefilled_thinking=prefilled_thinking,
                         enable_tool_parsing=enable_tools,
                         family=family,
+                    )
+                    tc_cnt = sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use")
+                    self._finish_audit_success(
+                        audit_id,
+                        res,
+                        tracked_gpu,
+                        tool_calls_count=tc_cnt,
+                        queue_wait_ms=lease.queue_wait_ms,
                     )
                     metrics = res.to_dict()
                     metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
@@ -1928,6 +2603,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     block_index = -1
                     active_block_type: str | None = None
                     emitted_tool_use = False
+                    emitted_tool_count = 0
 
                     def _close_active_block() -> None:
                         nonlocal active_block_type
@@ -1939,12 +2615,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             active_block_type = None
 
                     def _emit_events(ev_list: list[tuple[str, Any]]) -> None:
-                        nonlocal block_index, active_block_type, emitted_tool_use
+                        nonlocal block_index, active_block_type, emitted_tool_use, emitted_tool_count
                         for kind, piece in ev_list:
                             if kind == "tool_use":
                                 _close_active_block()
                                 block_index += 1
                                 emitted_tool_use = True
+                                emitted_tool_count += 1
                                 self._write_sse_event(
                                     "content_block_start",
                                     {
@@ -1994,7 +2671,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             )
 
                     final_res: GenerationResult | None = None
-                    for delta, res in sess.generate_stream(
+                    for delta, res in self._call_generate_stream(
+                        sess,
+                        trace_cb,
                         prompt_text=prompt_text,
                         max_tokens=max_tokens,
                         stop_strings=stop_strs,
@@ -2018,6 +2697,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             {"type": "content_block_stop", "index": 0},
                         )
 
+                    self._finish_audit_success(
+                        audit_id,
+                        final_res,
+                        tracked_gpu,
+                        tool_calls_count=emitted_tool_count,
+                        queue_wait_ms=lease.queue_wait_ms,
+                    )
                     stop_reason = (
                         _map_anthropic_stop_reason(final_res.finish_reason, has_tool_use=emitted_tool_use)
                         if final_res is not None
@@ -2037,8 +2723,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     )
                     self._write_sse_event("message_stop", {"type": "message_stop"})
                 except (BrokenPipeError, ConnectionResetError):
+                    self._finish_audit_error(audit_id, tracked_gpu, status=499, state="canceled", error="client disconnected")
                     return
                 except Exception as exc:
+                    self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                     try:
                         self._write_sse_event(
                             "error",
@@ -2236,6 +2924,11 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
             model_label = str(body.get("model") or entry.ollama_name())
             t0 = time.monotonic_ns()
+            audit_id = self._begin_audit_log(
+                api_flavor="ollama",
+                model=entry.model_id,
+                stream=stream,
+            )
 
             try:
                 lease = self.server.scheduler.acquire(
@@ -2244,14 +2937,28 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     priority=priority,
                 )
             except SchedulerError as exc:
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="rejected",
+                    status=exc.http_status,
+                    error=str(exc),
+                )
                 self._send_scheduler_error(exc, ollama=True)
                 return
 
             with lease:
                 sched_headers = self._scheduler_headers(lease)
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="prefill",
+                    queue_wait_ms=round(lease.queue_wait_ms, 2),
+                )
+                trace_cb, tracked_gpu = self._make_trace_hook(audit_id, entry, sess)
                 if not stream:
                     try:
-                        res = sess.generate(
+                        res = self._call_generate(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -2259,8 +2966,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             spec_k=spec_k,
                         )
                     except Exception as exc:
+                        self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                         self._send_ollama_error(500, str(exc))
                         return
+                    self._finish_audit_success(audit_id, res, tracked_gpu, queue_wait_ms=lease.queue_wait_ms)
                     metrics = res.to_dict()
                     metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     payload: dict[str, Any] = {
@@ -2285,7 +2994,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 try:
                     final_res: GenerationResult | None = None
-                    for delta, res in sess.generate_stream(
+                    for delta, res in self._call_generate_stream(
+                        sess,
+                        trace_cb,
                         prompt_text=prompt_text,
                         max_tokens=max_tokens,
                         stop_strings=stop_strs,
@@ -2303,6 +3014,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             )
                         if res is not None:
                             final_res = res
+                    self._finish_audit_success(audit_id, final_res, tracked_gpu, queue_wait_ms=lease.queue_wait_ms)
                     if final_res is not None:
                         metrics = final_res.to_dict()
                         metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
@@ -2318,8 +3030,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             }
                         )
                 except (BrokenPipeError, ConnectionResetError):
+                    self._finish_audit_error(audit_id, tracked_gpu, status=499, state="canceled", error="client disconnected")
                     return
                 except Exception as exc:
+                    self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                     try:
                         self._write_ndjson({"error": str(exc), "done": True})
                     except (BrokenPipeError, ConnectionResetError):
@@ -2367,6 +3081,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
             model_label = str(body.get("model") or entry.ollama_name())
             t0 = time.monotonic_ns()
+            audit_id = self._begin_audit_log(
+                api_flavor="ollama",
+                model=entry.model_id,
+                stream=stream,
+                has_tools=use_tools,
+            )
 
             try:
                 lease = self.server.scheduler.acquire(
@@ -2375,14 +3095,28 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                     priority=priority,
                 )
             except SchedulerError as exc:
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="rejected",
+                    status=exc.http_status,
+                    error=str(exc),
+                )
                 self._send_scheduler_error(exc, ollama=True)
                 return
 
             with lease:
                 sched_headers = self._scheduler_headers(lease)
+                self.server.telemetry_bus.update_request(
+                    audit_id,
+                    state="prefill",
+                    queue_wait_ms=round(lease.queue_wait_ms, 2),
+                )
+                trace_cb, tracked_gpu = self._make_trace_hook(audit_id, entry, sess)
                 if not stream:
                     try:
-                        res = sess.generate(
+                        res = self._call_generate(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -2390,8 +3124,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             spec_k=spec_k,
                         )
                     except Exception as exc:
+                        self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                         self._send_ollama_error(500, str(exc))
                         return
+                    tc_cnt = 0
                     if use_structured:
                         blocks, _ = parse_output_to_structured(
                             res.text,
@@ -2401,6 +3137,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             family=family,
                         )
                         msg_obj, has_tc = blocks_to_ollama_message(blocks)
+                        tc_cnt = len(msg_obj.get("tool_calls") or [])
                         if (
                             not use_tools
                             and not has_tc
@@ -2412,6 +3149,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             msg_obj = {"role": "assistant", "content": msg_obj["thinking"]}
                     else:
                         msg_obj = {"role": "assistant", "content": res.text}
+                    self._finish_audit_success(
+                        audit_id,
+                        res,
+                        tracked_gpu,
+                        tool_calls_count=tc_cnt,
+                        queue_wait_ms=lease.queue_wait_ms,
+                    )
                     metrics = res.to_dict()
                     metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
                     self._send_json(
@@ -2439,6 +3183,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 try:
                     final_res: GenerationResult | None = None
+                    tc_cnt_stream = 0
                     if use_structured:
                         parser = ToolCallStreamParser(
                             tool_schemas=tool_schemas,
@@ -2448,6 +3193,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                         )
 
                         def _emit_ollama_events(ev_list: list[tuple[str, Any]]) -> None:
+                            nonlocal tc_cnt_stream
                             for kind, piece in ev_list:
                                 if kind == "thinking" and piece:
                                     self._write_ndjson(
@@ -2468,6 +3214,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                         }
                                     )
                                 elif kind == "tool_use":
+                                    tc_cnt_stream += 1
                                     self._write_ndjson(
                                         {
                                             "model": model_label,
@@ -2483,7 +3230,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                         }
                                     )
 
-                        for delta, res in sess.generate_stream(
+                        for delta, res in self._call_generate_stream(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -2496,7 +3245,9 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                 final_res = res
                         _emit_ollama_events(parser.flush())
                     else:
-                        for delta, res in sess.generate_stream(
+                        for delta, res in self._call_generate_stream(
+                            sess,
+                            trace_cb,
                             prompt_text=prompt_text,
                             max_tokens=max_tokens,
                             stop_strings=stop_strs,
@@ -2514,6 +3265,13 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                 )
                             if res is not None:
                                 final_res = res
+                    self._finish_audit_success(
+                        audit_id,
+                        final_res,
+                        tracked_gpu,
+                        tool_calls_count=tc_cnt_stream,
+                        queue_wait_ms=lease.queue_wait_ms,
+                    )
                     if final_res is not None:
                         metrics = final_res.to_dict()
                         metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
@@ -2529,8 +3287,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             }
                         )
                 except (BrokenPipeError, ConnectionResetError):
+                    self._finish_audit_error(audit_id, tracked_gpu, status=499, state="canceled", error="client disconnected")
                     return
                 except Exception as exc:
+                    self._finish_audit_error(audit_id, tracked_gpu, status=500, error=str(exc))
                     try:
                         self._write_ndjson({"error": str(exc), "done": True})
                     except (BrokenPipeError, ConnectionResetError):

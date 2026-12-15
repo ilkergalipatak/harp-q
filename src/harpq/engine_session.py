@@ -16,7 +16,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from typing import Any, Iterator, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from .gguf_tokenizer import GgufTokenizer
 from .model_runtime import ExecutionPlan, PreflightError
@@ -42,6 +42,9 @@ class GenerationResult:
     spec_accepted_total: int | None = None
     avg_tokens_per_pass: float | None = None
     draft_elapsed_ms: float | None = None
+    gpu_id: int | None = None
+    ple_odirect_mb: float = 0.0
+    kv_committed_gb: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -59,6 +62,12 @@ class GenerationResult:
             "combined_vram_plus_ram_gb": round(self.gpu_vram_used_gb + self.host_peak_rss_gb, 4),
             "vram_hit_pct": round(self.vram_hit_pct, 2),
         }
+        if self.gpu_id is not None:
+            out["gpu_id"] = int(self.gpu_id)
+        if self.ple_odirect_mb > 0.0:
+            out["ple_odirect_mb"] = round(self.ple_odirect_mb, 4)
+        if self.kv_committed_gb > 0.0:
+            out["kv_committed_gb"] = round(self.kv_committed_gb, 4)
         if self.neurons_skipped_pct is not None:
             out["neurons_skipped_pct"] = round(self.neurons_skipped_pct, 2)
         if self.spec_passes is not None:
@@ -199,6 +208,8 @@ class NativeEngineSession:
         spec_mode: str = "default",
         spec_k: int = 12,
         add_bos: bool | None = None,
+        trace_callback: Callable[[int, dict[str, Any]], None] | None = None,
+        gpu_id_override: int | None = None,
     ) -> Iterator[tuple[str, GenerationResult | None]]:
         """Stream ``(text_delta, None)`` chunks and finish with ``(tail_text, GenerationResult)``."""
         if prompt_ids is None:
@@ -221,9 +232,31 @@ class NativeEngineSession:
         if not self.is_running:
             self.start()
 
+        eff_gpu_id = (
+            int(gpu_id_override)
+            if gpu_id_override is not None
+            else (int(self.plan.gpu_ids[0]) if getattr(self.plan, "gpu_ids", ()) else 0)
+        )
+
         with self._lock:
             if not self.is_running or self._proc is None or self._proc.stdin is None or self._proc.stdout is None:
                 raise RuntimeError("Native engine process is not running")
+            if trace_callback is not None:
+                try:
+                    trace_callback(
+                        eff_gpu_id,
+                        {
+                            "phase": "prefill",
+                            "pos": len(ids),
+                            "max_seq": int(getattr(self.plan, "max_seq", 0) or 0),
+                            "token_id": int(ids[-1]),
+                            "drafter": "prefill",
+                            "n_draft": 0,
+                            "n_acc": 0,
+                        },
+                    )
+                except Exception:
+                    pass
             req_line = f"REQ {req_id} {max_tokens} {use_spec} {spec_k} {stop_csv} {prompt_csv}\n"
             self._proc.stdin.write(req_line)
             self._proc.stdin.flush()
@@ -235,6 +268,8 @@ class NativeEngineSession:
             stopped_by_str = False
             done_ev: dict[str, Any] | None = None
             got_error = False
+            saw_native_trace = False
+            t_decode_start = 0.0
 
             try:
                 while True:
@@ -253,9 +288,42 @@ class NativeEngineSession:
                     if kind == "error":
                         got_error = True
                         raise RuntimeError(str(ev.get("error") or ev.get("message") or "unknown native engine error"))
+                    if kind == "trace":
+                        saw_native_trace = True
+                        if trace_callback is not None:
+                            dt_dec = (time.monotonic() - t_decode_start) if t_decode_start > 0 else 0.0
+                            live_tps = (len(generated_ids) / dt_dec) if (dt_dec > 0.02 and generated_ids) else 0.0
+                            ev["live_tok_s"] = round(live_tps, 1)
+                            ev["gen_tokens"] = len(generated_ids)
+                            try:
+                                trace_callback(eff_gpu_id, ev)
+                            except Exception:
+                                pass
+                        continue
                     if kind == "token":
+                        if t_decode_start == 0.0:
+                            t_decode_start = time.monotonic()
                         tid = int(ev["token_id"])
                         generated_ids.append(tid)
+                        if trace_callback is not None and not saw_native_trace and (len(generated_ids) == 1 or len(generated_ids) % 8 == 0):
+                            dt_dec = max(0.001, time.monotonic() - t_decode_start)
+                            try:
+                                trace_callback(
+                                    eff_gpu_id,
+                                    {
+                                        "phase": "decode",
+                                        "pos": len(ids) + len(generated_ids),
+                                        "max_seq": int(getattr(self.plan, "max_seq", 0) or 0),
+                                        "token_id": tid,
+                                        "drafter": "base",
+                                        "n_draft": 0,
+                                        "n_acc": 0,
+                                        "live_tok_s": round(len(generated_ids) / dt_dec, 1),
+                                        "gen_tokens": len(generated_ids),
+                                    },
+                                )
+                            except Exception:
+                                pass
                         if not stopped_by_str:
                             delta = decoder.push(tid)
                             if delta:
@@ -320,6 +388,15 @@ class NativeEngineSession:
                 neurons_skipped_pct=(
                     float(done_ev["neurons_skipped_pct"]) if "neurons_skipped_pct" in done_ev else None
                 ),
+                spec_drafted_total=(
+                    int(done_ev["spec_proposed"]) if "spec_proposed" in done_ev else None
+                ),
+                spec_accepted_total=(
+                    int(done_ev["spec_accepted"]) if "spec_accepted" in done_ev else None
+                ),
+                gpu_id=eff_gpu_id,
+                ple_odirect_mb=float(done_ev.get("ple_odirect_mb", 0.0)),
+                kv_committed_gb=float(done_ev.get("kv_committed_gb", 0.0)),
             )
             self._total_requests += 1
             self._total_prompt_tokens += res.prompt_tokens
@@ -526,6 +603,8 @@ class SpeculativeEngineSession:
         spec_mode: str = "draft",
         spec_k: int | None = None,
         add_bos: bool | None = None,
+        trace_callback: Any = None,
+        gpu_id_override: int | None = None,
     ) -> Iterator[tuple[str, GenerationResult | None]]:
         """Stream 100% lossless target-verified tokens drafted by the small resident draft engine."""
         if prompt_ids is None:
@@ -589,6 +668,30 @@ class SpeculativeEngineSession:
             ttft_ms = (time.perf_counter() - t_pref0) * 1000.0
             cur_tok = int(v0["pred_ids"][-1])
             pos = len(ids)
+            active_gid = (
+                int(gpu_id_override)
+                if gpu_id_override is not None
+                else (int(self.plan.gpu_ids[0]) if getattr(self.plan, "gpu_ids", None) else 0)
+            )
+            if trace_callback is not None:
+                try:
+                    trace_callback(
+                        {
+                            "event": "trace",
+                            "gpu_id": active_gid,
+                            "phase": "prefill",
+                            "pos": pos,
+                            "max_seq": max_seq,
+                            "token_id": cur_tok,
+                            "drafter": "draft",
+                            "n_draft": 0,
+                            "n_acc": 0,
+                            "ssd_mb": round(float(v0.get("odirect_gb", 0.0)) * 1000.0, 3),
+                            "live_tok_s": 0.0,
+                        }
+                    )
+                except Exception:
+                    pass
 
             t_dec0 = time.perf_counter()
             steady_od_gb = 0.0
@@ -660,6 +763,26 @@ class SpeculativeEngineSession:
                             bonus_tok = preds[accepted]
                             pos = old_pos + accepted + 1
                             cur_tok = bonus_tok
+                            if trace_callback is not None:
+                                try:
+                                    el_s = max(1e-6, time.perf_counter() - t_dec0)
+                                    trace_callback(
+                                        {
+                                            "event": "trace",
+                                            "gpu_id": active_gid,
+                                            "phase": "decode",
+                                            "pos": pos,
+                                            "max_seq": max_seq,
+                                            "token_id": cur_tok,
+                                            "drafter": "draft",
+                                            "n_draft": m,
+                                            "n_acc": accepted,
+                                            "ssd_mb": round(steady_od_gb * 1000.0, 3),
+                                            "live_tok_s": round(len(generated_ids) / el_s, 1),
+                                        }
+                                    )
+                                except Exception:
+                                    pass
                             if hit_stop or len(generated_ids) >= max_tokens or pos >= max_seq - 1:
                                 break
 
@@ -714,6 +837,7 @@ class SpeculativeEngineSession:
                 spec_accepted_total=accepted_total,
                 avg_tokens_per_pass=avg_tok_pass,
                 draft_elapsed_ms=draft_ms_total,
+                gpu_id=active_gid,
             )
             self._total_requests += 1
             self._total_prompt_tokens += res.prompt_tokens
@@ -871,7 +995,7 @@ class MultiGpuReplicaSession:
         if not self._started:
             self.start()
         gpu_id, worker = self._pool.get()
-        gen = worker.generate_stream(**kwargs)
+        gen = worker.generate_stream(gpu_id_override=gpu_id, **kwargs)
         try:
             for delta, res in gen:
                 if res is not None:
