@@ -117,6 +117,8 @@ class _ControllableFakeSession:
         self.stream_mid_event = threading.Event()
         self.stream_continue_event = threading.Event()
         self.stream_continue_event.set()
+        self.custom_generate_text: str | None = None
+        self.custom_stream_chunks: list[str] | None = None
         self.total_requests = 0
 
     def telemetry(self) -> dict[str, Any]:
@@ -157,7 +159,7 @@ class _ControllableFakeSession:
             self.total_requests += 1
         return GenerationResult(
             request_id="req-test",
-            text=f"ok(max={max_tokens})",
+            text=self.custom_generate_text if self.custom_generate_text is not None else f"ok(max={max_tokens})",
             token_ids=[1, 2, 3],
             prompt_tokens=10,
             completion_tokens=3,
@@ -181,18 +183,21 @@ class _ControllableFakeSession:
         with self.lock:
             self.calls.append({"prompt": prompt_text, "max_tokens": max_tokens, "stream": True})
         self.started_event.set()
-        yield "Hello ", None
+        chunks = self.custom_stream_chunks if self.custom_stream_chunks is not None else ["Hello ", "HARP-Q!"]
+        if chunks:
+            yield chunks[0], None
         self.stream_mid_event.set()
         self.stream_continue_event.wait(timeout=5.0)
-        yield "HARP-Q!", None
+        for ch in chunks[1:]:
+            yield ch, None
         with self.lock:
             self.total_requests += 1
         final = GenerationResult(
             request_id="req-stream",
-            text="Hello HARP-Q!",
+            text="".join(chunks),
             token_ids=[1, 2],
             prompt_tokens=8,
-            completion_tokens=2,
+            completion_tokens=len(chunks),
             finish_reason="stop",
             ttft_ms=9.0,
             steady_tok_s=260.0,
@@ -634,6 +639,164 @@ class HttpServerCalibrationAndAsyncTests(unittest.TestCase):
             _validate_webhook_url("http://127.0.0.1:8080/internal")
         with self.assertRaises(ValueError):
             _validate_webhook_url("http://169.254.169.254/latest/meta-data/")
+
+    def test_async_job_live_sse_stream_and_reconnect_replay(self) -> None:
+        self.session.stream_mid_event.clear()
+        self.session.stream_continue_event.clear()
+
+        st_nf, _, _ = _http_req(f"{self.base}/v1/async/jobs/job-missing/stream", headers=self.auth)
+        self.assertEqual(st_nf, 404)
+
+        st, _, job = _http_req(
+            f"{self.base}/v1/async/chat/completions",
+            method="POST",
+            headers=self.auth,
+            payload={"messages": [{"role": "user", "content": "stream async"}], "max_tokens": 32},
+        )
+        self.assertEqual(st, 202)
+        assert isinstance(job, dict)
+        jid = job["id"]
+        self.assertEqual(job["stream_url"], f"/v1/async/jobs/{jid}/stream")
+        self.assertTrue(self.session.stream_mid_event.wait(timeout=2.0))
+
+        # Attach live SSE consumer while job is midway, then release remainder
+        received: list[tuple[str, Any]] = []
+
+        def _consume() -> None:
+            req = urllib.request.Request(f"{self.base}/v1/async/jobs/{jid}/stream", headers=self.auth)
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                cur_ev = "message"
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8").strip()
+                    if line.startswith("event: "):
+                        cur_ev = line[7:].strip()
+                    elif line.startswith("data: "):
+                        d = line[6:].strip()
+                        if d == "[DONE]":
+                            received.append(("eof", "[DONE]"))
+                            break
+                        received.append((cur_ev, json.loads(d)))
+                        cur_ev = "message"
+
+        thr = threading.Thread(target=_consume)
+        thr.start()
+        time.sleep(0.05)
+        self.session.stream_continue_event.set()
+        thr.join(timeout=3.0)
+
+        deltas = [d["delta"] for ev, d in received if ev == "delta"]
+        self.assertEqual(deltas, ["Hello ", "HARP-Q!"])
+        done_evs = [d for ev, d in received if ev == "done"]
+        self.assertEqual(len(done_evs), 1)
+        self.assertEqual(done_evs[0]["status"], "completed")
+        self.assertEqual(done_evs[0]["response"]["choices"][0]["message"]["content"], "Hello HARP-Q!")
+
+        # Re-attaching with ?from_index=1 replays only chunk 1 + done
+        req2 = urllib.request.Request(f"{self.base}/v1/async/jobs/{jid}/stream?from_index=1", headers=self.auth)
+        replay_deltas: list[str] = []
+        with urllib.request.urlopen(req2, timeout=5.0) as resp2:
+            cur_ev = "message"
+            for raw_line in resp2:
+                line = raw_line.decode("utf-8").strip()
+                if line.startswith("event: "):
+                    cur_ev = line[7:].strip()
+                elif line.startswith("data: "):
+                    d = line[6:].strip()
+                    if d == "[DONE]":
+                        break
+                    if cur_ev == "delta":
+                        replay_deltas.append(json.loads(d)["delta"])
+        self.assertEqual(replay_deltas, ["HARP-Q!"])
+
+    def test_anthropic_messages_beta_thinking_stream_and_count_tokens(self) -> None:
+        x_auth = {"x-api-key": "secret-tok", "anthropic-version": "2023-06-01"}
+
+        # 1. POST /v1/messages/count_tokens
+        st_ct, _, ct = _http_req(
+            f"{self.base}/v1/messages/count_tokens",
+            method="POST",
+            headers=x_auth,
+            payload={
+                "model": "qwen4:35b-a3b",
+                "system": [{"type": "text", "text": "You are helpful."}],
+                "messages": [{"role": "user", "content": [{"type": "text", "text": "Merhaba"}]}],
+            },
+        )
+        self.assertEqual(st_ct, 200)
+        assert isinstance(ct, dict)
+        self.assertGreater(ct["input_tokens"], 0)
+
+        # 2. Non-streaming POST /v1/messages?beta=true with <think>...</think> splitting & tools
+        self.session.custom_generate_text = "<think>Check 2+2.</think>\n4"
+        st_ns, hdrs_ns, body_ns = _http_req(
+            f"{self.base}/v1/messages?beta=true",
+            method="POST",
+            headers=x_auth,
+            payload={
+                "model": "qwen4:35b-a3b",
+                "max_tokens": 128,
+                "system": [{"type": "text", "text": "Be concise."}],
+                "tools": [{"name": "bash", "description": "Run shell commands"}],
+                "messages": [
+                    {"role": "user", "content": [{"type": "text", "text": "2+2?"}]},
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": "tu_1", "name": "bash", "input": {"cmd": "echo 4"}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu_1", "content": "4"}]},
+                ],
+            },
+        )
+        self.assertEqual(st_ns, 200)
+        self.assertIn("x-harpq-queue-wait-ms", hdrs_ns)
+        assert isinstance(body_ns, dict)
+        self.assertEqual(body_ns["type"], "message")
+        self.assertEqual(body_ns["model"], "qwen4:35b-a3b")
+        self.assertEqual(body_ns["stop_reason"], "end_turn")
+        self.assertEqual(
+            body_ns["content"],
+            [{"type": "thinking", "thinking": "Check 2+2."}, {"type": "text", "text": "4"}],
+        )
+        self.assertEqual(body_ns["usage"], {"input_tokens": 10, "output_tokens": 3})
+
+        # 3. Streaming POST /v1/messages?beta=true with split <think> / </think> boundaries
+        self.session.custom_stream_chunks = ["<thi", "nk>plan", " step</thi", "nk>\nAnswer ", "OK!"]
+        req = urllib.request.Request(
+            f"{self.base}/v1/messages?beta=true",
+            data=json.dumps(
+                {
+                    "model": "qwen4:35b-a3b",
+                    "stream": True,
+                    "messages": [{"role": "user", "content": "Test stream"}],
+                }
+            ).encode("utf-8"),
+            headers={**x_auth, "Content-Type": "application/json"},
+            method="POST",
+        )
+        ev_seq: list[tuple[str, dict[str, Any]]] = []
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            self.assertEqual(resp.status, 200)
+            cur_ev = ""
+            for raw_line in resp:
+                line = raw_line.decode("utf-8").strip()
+                if line.startswith("event: "):
+                    cur_ev = line[7:].strip()
+                elif line.startswith("data: "):
+                    ev_seq.append((cur_ev, json.loads(line[6:])))
+
+        ev_names = [e for e, _ in ev_seq]
+        self.assertEqual(ev_names[0], "message_start")
+        self.assertEqual(ev_names[-2], "message_delta")
+        self.assertEqual(ev_names[-1], "message_stop")
+        think_text = "".join(
+            d["delta"]["thinking"]
+            for e, d in ev_seq
+            if e == "content_block_delta" and d["delta"]["type"] == "thinking_delta"
+        )
+        ans_text = "".join(
+            d["delta"]["text"]
+            for e, d in ev_seq
+            if e == "content_block_delta" and d["delta"]["type"] == "text_delta"
+        )
+        self.assertEqual(think_text, "plan step")
+        self.assertEqual(ans_text, "Answer OK!")
 
     def test_cli_serve_calibration_flags_parse(self) -> None:
         parser = cli.build_parser()

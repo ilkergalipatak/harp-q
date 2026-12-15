@@ -19,9 +19,14 @@ Exposed endpoints:
     - ``POST     /v1/async/completions``      (``202 Accepted`` non-blocking job)
     - ``GET      /v1/async/jobs``             (List async jobs & counts)
     - ``GET      /v1/async/jobs/{job_id}``    (Poll async job status / partial / result)
+    - ``GET      /v1/async/jobs/{job_id}/stream`` (Live SSE tail + replay of async job)
     - ``DELETE   /v1/async/jobs/{job_id}``    (Cancel queued or running async job)
     - ``POST     /tokenize``              (vLLM tokenize prompt or messages)
     - ``POST     /detokenize``            (vLLM detokenize token IDs)
+
+  Anthropic Messages API compatible (Claude Code / Anthropic SDK):
+    - ``POST     /v1/messages``           (JSON & ``stream: true`` SSE with ``thinking`` + ``text`` blocks; supports ``?beta=true``)
+    - ``POST     /v1/messages/count_tokens`` (Token counting for Anthropic messages)
 
   Ollama compatible:
     - ``GET/HEAD /``                      ("Ollama is running")
@@ -115,6 +120,191 @@ def _resolve_max_tokens(body: dict[str, Any], default: int) -> int:
         num_pred = int(options["num_predict"])
         return default if num_pred < 0 else num_pred
     return default
+
+
+def _extract_anthropic_blocks_text(content: Any) -> str:
+    """Flatten Anthropic content (str or list of text/tool_use/tool_result blocks) into plain text."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            if not isinstance(item, dict):
+                continue
+            btype = str(item.get("type", "text")).strip().lower()
+            if btype == "text":
+                txt = item.get("text")
+                if isinstance(txt, str):
+                    parts.append(txt)
+            elif btype == "thinking":
+                # Skip historical thinking blocks in prior assistant turns to keep prompt compact
+                continue
+            elif btype == "tool_use":
+                name = str(item.get("name", "tool"))
+                t_in = item.get("input", {})
+                parts.append(f"[Tool Call: {name}({json.dumps(t_in, ensure_ascii=False)})]")
+            elif btype == "tool_result":
+                tid = str(item.get("tool_use_id", ""))
+                inner = _extract_anthropic_blocks_text(item.get("content"))
+                parts.append(f"[Tool Result ({tid}): {inner}]" if tid else f"[Tool Result: {inner}]")
+            elif btype == "image":
+                parts.append("[Image]")
+            elif isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        return "\n".join(p for p in parts if p)
+    return str(content)
+
+
+def _normalize_anthropic_messages(body: dict[str, Any]) -> list[dict[str, str]]:
+    """Convert an Anthropic /v1/messages payload into standard [{role, content}] chat messages."""
+    raw_messages = body.get("messages")
+    if not isinstance(raw_messages, list) or not raw_messages:
+        raise ValueError("'messages' must be a non-empty list of {role, content} objects")
+
+    out: list[dict[str, str]] = []
+    sys_parts: list[str] = []
+    raw_sys = body.get("system")
+    if raw_sys is not None:
+        sys_txt = _extract_anthropic_blocks_text(raw_sys).strip()
+        if sys_txt:
+            sys_parts.append(sys_txt)
+
+    raw_tools = body.get("tools")
+    if isinstance(raw_tools, list) and raw_tools:
+        tool_lines: list[str] = []
+        for t in raw_tools[:32]:
+            if isinstance(t, dict) and t.get("name"):
+                desc = str(t.get("description", "")).strip()
+                tool_lines.append(f"- {t['name']}: {desc[:180]}" if desc else f"- {t['name']}")
+        if tool_lines:
+            sys_parts.append("Available tools:\n" + "\n".join(tool_lines))
+
+    if sys_parts:
+        out.append({"role": "system", "content": "\n\n".join(sys_parts)})
+
+    for msg in raw_messages:
+        if not isinstance(msg, dict):
+            raise ValueError("Each item in 'messages' must be an object")
+        role = str(msg.get("role", "user")).strip() or "user"
+        out.append({"role": role, "content": _extract_anthropic_blocks_text(msg.get("content"))})
+    return out
+
+
+def _split_think_to_anthropic_blocks(text: str) -> list[dict[str, Any]]:
+    """Split model output containing <think>...</think> into Anthropic thinking + text content blocks."""
+    open_tag = "<think>"
+    close_tag = "</think>"
+    stripped = text.lstrip()
+    if stripped.startswith(open_tag):
+        after_open = stripped[len(open_tag) :]
+        close_idx = after_open.find(close_tag)
+        if close_idx != -1:
+            think_txt = after_open[:close_idx].strip()
+            ans_txt = after_open[close_idx + len(close_tag) :].lstrip("\r\n")
+            blocks: list[dict[str, Any]] = []
+            if think_txt:
+                blocks.append({"type": "thinking", "thinking": think_txt})
+            blocks.append({"type": "text", "text": ans_txt})
+            return blocks
+        # Hit max_tokens while still inside <think>
+        return [{"type": "thinking", "thinking": after_open.strip()}]
+    return [{"type": "text", "text": text}]
+
+
+class _AnthropicThinkStreamSplitter:
+    """Incremental chunk splitter mapping <think>...</think> into ('thinking'|'text', delta) events."""
+
+    _OPEN = "<think>"
+    _CLOSE = "</think>"
+
+    def __init__(self) -> None:
+        self._state = "start"  # start | thinking | text
+        self._buf = ""
+        self._strip_leading_nl = False
+
+    def feed(self, chunk: str) -> list[tuple[str, str]]:
+        if not chunk:
+            return []
+        events: list[tuple[str, str]] = []
+        if self._state == "start":
+            self._buf += chunk
+            # Ignore leading whitespace before deciding if <think> opens
+            lstrip_buf = self._buf.lstrip()
+            if not lstrip_buf:
+                return events
+            if lstrip_buf.startswith(self._OPEN):
+                rem = lstrip_buf[len(self._OPEN) :]
+                self._buf = ""
+                self._state = "thinking"
+                if rem:
+                    events.extend(self.feed(rem))
+                return events
+            if self._OPEN.startswith(lstrip_buf):
+                return events
+            # Definitely plain text (no opening <think>)
+            out = self._buf
+            self._buf = ""
+            self._state = "text"
+            events.append(("text", out))
+            return events
+
+        if self._state == "thinking":
+            self._buf += chunk
+            idx = self._buf.find(self._CLOSE)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(self._CLOSE) :]
+                self._buf = ""
+                self._state = "text"
+                self._strip_leading_nl = True
+                if before:
+                    events.append(("thinking", before))
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            # Keep only the longest suffix that could start "</think>"
+            hold = 0
+            max_check = min(len(self._buf), len(self._CLOSE) - 1)
+            for k in range(max_check, 0, -1):
+                if self._CLOSE.startswith(self._buf[-k:]):
+                    hold = k
+                    break
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("thinking", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
+
+        # self._state == "text"
+        if self._strip_leading_nl:
+            chunk = chunk.lstrip("\r\n")
+            if chunk:
+                self._strip_leading_nl = False
+        if chunk:
+            events.append(("text", chunk))
+        return events
+
+    def flush(self) -> list[tuple[str, str]]:
+        if not self._buf:
+            return []
+        out = self._buf
+        self._buf = ""
+        if self._state == "thinking":
+            return [("thinking", out)]
+        return [("text", out)]
+
+
+def _map_anthropic_stop_reason(finish_reason: str) -> str:
+    if finish_reason == "length":
+        return "max_tokens"
+    if finish_reason == "stop_sequence":
+        return "stop_sequence"
+    return "end_turn"
 
 
 def _parse_priority(body: dict[str, Any]) -> int:
@@ -258,7 +448,10 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
     def _send_cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Client-ID")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization, X-API-Key, X-Client-ID, anthropic-version, anthropic-beta",
+        )
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, HEAD, OPTIONS")
 
     def _client_id(self) -> str:
@@ -287,10 +480,23 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             "X-HARPQ-In-Flight": f"{st['in_flight']}/{st['max_concurrent']}",
         }
 
-    def _send_scheduler_error(self, exc: SchedulerError, *, ollama: bool = False) -> None:
+    def _send_scheduler_error(
+        self,
+        exc: SchedulerError,
+        *,
+        ollama: bool = False,
+        anthropic: bool = False,
+    ) -> None:
         headers = {"Retry-After": str(exc.retry_after_s)}
         if ollama:
             self._send_json(exc.http_status, {"error": str(exc)}, extra_headers=headers)
+        elif anthropic:
+            a_type = "rate_limit_error" if exc.http_status == 429 else "overloaded_error"
+            self._send_json(
+                exc.http_status,
+                {"type": "error", "error": {"type": a_type, "message": str(exc)}},
+                extra_headers=headers,
+            )
         else:
             self._send_json(
                 exc.http_status,
@@ -342,6 +548,14 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
     def _send_ollama_error(self, status: int, message: str) -> None:
         self._send_json(status, {"error": message})
+
+    def _send_anthropic_error(
+        self,
+        status: int,
+        message: str,
+        err_type: str = "invalid_request_error",
+    ) -> None:
+        self._send_json(status, {"type": "error", "error": {"type": err_type, "message": message}})
 
     def _read_json_body(self, *, allow_empty: bool = False) -> dict[str, Any]:
         raw_len = self.headers.get("Content-Length")
@@ -465,7 +679,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             )
             return
         if path.startswith("/v1/async/jobs/"):
-            job_id = urllib.parse.unquote(path[len("/v1/async/jobs/") :]).strip("/")
+            rel = path[len("/v1/async/jobs/") :].strip("/")
+            if rel.endswith("/stream"):
+                job_id = urllib.parse.unquote(rel[: -len("/stream")]).strip("/")
+                self._handle_async_job_stream(job_id)
+                return
+            job_id = urllib.parse.unquote(rel)
             snap = self.server.async_jobs.get_snapshot(job_id)
             if snap is None:
                 self._send_error_json(404, f"Async job '{job_id}' not found", "not_found_error")
@@ -517,6 +736,12 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         if path == "/v1/chat/completions":
             self._handle_chat_completions(body)
             return
+        if path == "/v1/messages":
+            self._handle_anthropic_messages(body)
+            return
+        if path == "/v1/messages/count_tokens":
+            self._handle_anthropic_count_tokens(body)
+            return
         if path == "/v1/async/chat/completions":
             self._handle_async_chat_completions(body)
             return
@@ -555,6 +780,15 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
         else:
             chunk = f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode("utf-8")
         self.wfile.write(chunk)
+        self.wfile.flush()
+
+    def _write_sse_event(self, event_name: str, obj: dict[str, Any]) -> None:
+        chunk = f"event: {event_name}\ndata: {json.dumps(obj, ensure_ascii=False)}\n\n".encode("utf-8")
+        self.wfile.write(chunk)
+        self.wfile.flush()
+
+    def _write_sse_comment(self, text: str = "keepalive") -> None:
+        self.wfile.write(f": {text}\n\n".encode("utf-8"))
         self.wfile.flush()
 
     def _write_ndjson(self, obj: dict[str, Any]) -> None:
@@ -1139,6 +1373,229 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
 
         snap = async_jobs.get_snapshot(rec.job_id) or rec.to_dict()
         self._send_json(202, snap, extra_headers={"Location": f"/v1/async/jobs/{rec.job_id}"})
+
+    def _handle_async_job_stream(self, job_id: str) -> None:
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            from_index = max(0, int(qs.get("from_index", ["0"])[0]))
+        except ValueError:
+            from_index = 0
+
+        stream_iter = self.server.async_jobs.iter_stream(job_id, from_index=from_index)
+        if stream_iter is None:
+            self._send_error_json(404, f"Async job '{job_id}' not found", "not_found_error")
+            return
+
+        self.send_response(200)
+        self._send_cors()
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            for item in stream_iter:
+                ev = item["event"]
+                if ev == "keepalive":
+                    self._write_sse_comment("keepalive")
+                else:
+                    self._write_sse_event(ev, item["data"])
+            self._write_sse("[DONE]")
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    # ------------------------------------------------------------------
+    # Anthropic Messages API endpoints (/v1/messages, /v1/messages/count_tokens)
+    # ------------------------------------------------------------------
+    def _handle_anthropic_count_tokens(self, body: dict[str, Any]) -> None:
+        try:
+            messages = _normalize_anthropic_messages(body)
+        except ValueError as exc:
+            self._send_anthropic_error(400, str(exc))
+            return
+        tok = self.server.session.tokenizer
+        prompt_text = tok.format_chat_prompt(messages)
+        ids = tok.encode(prompt_text)
+        self._send_json(200, {"input_tokens": len(ids)})
+
+    def _handle_anthropic_messages(self, body: dict[str, Any]) -> None:
+        try:
+            messages = _normalize_anthropic_messages(body)
+            max_tokens = _resolve_max_tokens(body, default=self.server.default_max_tokens())
+            priority = _parse_priority(body)
+        except ValueError as exc:
+            self._send_anthropic_error(400, str(exc))
+            return
+
+        max_tokens = self.server.scheduler.clamp_max_tokens(max_tokens)
+        stream = bool(body.get("stream", False))
+        spec_mode = str(body.get("spec_mode", "default"))
+        raw_spec_k = body.get("spec_k")
+        spec_k = int(raw_spec_k) if raw_spec_k is not None else 0
+        stop_strs = _normalize_stop_strings(body.get("stop_sequences") or body.get("stop"))
+        tok = self.server.session.tokenizer
+        prompt_text = tok.format_chat_prompt(messages)
+        msg_id = f"msg_{uuid.uuid4().hex[:24]}"
+        resp_model = str(body.get("model") or self.server.model_id)
+
+        try:
+            lease = self.server.scheduler.acquire(
+                client_id=self._client_id(),
+                est_cost=self._estimate_cost(prompt_text, max_tokens),
+                priority=priority,
+            )
+        except SchedulerError as exc:
+            self._send_scheduler_error(exc, anthropic=True)
+            return
+
+        with lease:
+            sched_headers = self._scheduler_headers(lease)
+            if not stream:
+                try:
+                    res = self.server.session.generate(
+                        prompt_text=prompt_text,
+                        max_tokens=max_tokens,
+                        stop_strings=stop_strs,
+                        spec_mode=spec_mode,
+                        spec_k=spec_k,
+                    )
+                except Exception as exc:
+                    self._send_anthropic_error(500, str(exc), "api_error")
+                    return
+                metrics = res.to_dict()
+                metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                self._send_json(
+                    200,
+                    {
+                        "id": msg_id,
+                        "type": "message",
+                        "role": "assistant",
+                        "model": resp_model,
+                        "content": _split_think_to_anthropic_blocks(res.text),
+                        "stop_reason": _map_anthropic_stop_reason(res.finish_reason),
+                        "stop_sequence": None,
+                        "usage": {
+                            "input_tokens": res.prompt_tokens,
+                            "output_tokens": res.completion_tokens,
+                        },
+                        "harpq_metrics": metrics,
+                    },
+                    extra_headers=sched_headers,
+                )
+                return
+
+            est_in_tokens = len(tok.encode(prompt_text))
+            self.send_response(200)
+            self._send_cors()
+            for hk, hv in sched_headers.items():
+                self.send_header(hk, hv)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                self._write_sse_event(
+                    "message_start",
+                    {
+                        "type": "message_start",
+                        "message": {
+                            "id": msg_id,
+                            "type": "message",
+                            "role": "assistant",
+                            "model": resp_model,
+                            "content": [],
+                            "stop_reason": None,
+                            "stop_sequence": None,
+                            "usage": {"input_tokens": est_in_tokens, "output_tokens": 0},
+                        },
+                    },
+                )
+                splitter = _AnthropicThinkStreamSplitter()
+                block_index = -1
+                active_block_type: str | None = None
+
+                def _emit_events(ev_list: list[tuple[str, str]]) -> None:
+                    nonlocal block_index, active_block_type
+                    for kind, piece in ev_list:
+                        if not piece:
+                            continue
+                        if active_block_type != kind:
+                            if active_block_type is not None:
+                                self._write_sse_event(
+                                    "content_block_stop",
+                                    {"type": "content_block_stop", "index": block_index},
+                                )
+                            block_index += 1
+                            active_block_type = kind
+                            if kind == "thinking":
+                                cb = {"type": "thinking", "thinking": ""}
+                            else:
+                                cb = {"type": "text", "text": ""}
+                            self._write_sse_event(
+                                "content_block_start",
+                                {"type": "content_block_start", "index": block_index, "content_block": cb},
+                            )
+                        if kind == "thinking":
+                            delta_obj = {"type": "thinking_delta", "thinking": piece}
+                        else:
+                            delta_obj = {"type": "text_delta", "text": piece}
+                        self._write_sse_event(
+                            "content_block_delta",
+                            {"type": "content_block_delta", "index": block_index, "delta": delta_obj},
+                        )
+
+                final_res: GenerationResult | None = None
+                for delta, res in self.server.session.generate_stream(
+                    prompt_text=prompt_text,
+                    max_tokens=max_tokens,
+                    stop_strings=stop_strs,
+                    spec_mode=spec_mode,
+                    spec_k=spec_k,
+                ):
+                    if delta:
+                        _emit_events(splitter.feed(delta))
+                    if res is not None:
+                        final_res = res
+
+                _emit_events(splitter.flush())
+                if active_block_type is not None:
+                    self._write_sse_event(
+                        "content_block_stop",
+                        {"type": "content_block_stop", "index": block_index},
+                    )
+                else:
+                    self._write_sse_event(
+                        "content_block_start",
+                        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                    )
+                    self._write_sse_event(
+                        "content_block_stop",
+                        {"type": "content_block_stop", "index": 0},
+                    )
+
+                stop_reason = _map_anthropic_stop_reason(final_res.finish_reason) if final_res is not None else "end_turn"
+                out_tokens = final_res.completion_tokens if final_res is not None else 0
+                metrics = final_res.to_dict() if final_res is not None else {}
+                metrics["queue_wait_ms"] = round(lease.queue_wait_ms, 2)
+                self._write_sse_event(
+                    "message_delta",
+                    {
+                        "type": "message_delta",
+                        "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+                        "usage": {"output_tokens": out_tokens},
+                        "harpq_metrics": metrics,
+                    },
+                )
+                self._write_sse_event("message_stop", {"type": "message_stop"})
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception as exc:
+                try:
+                    self._write_sse_event(
+                        "error",
+                        {"type": "error", "error": {"type": "api_error", "message": str(exc)}},
+                    )
+                except (BrokenPipeError, ConnectionResetError):
+                    return
 
     # ------------------------------------------------------------------
     # Ollama REST API endpoints (/api/tags, /api/ps, /api/show, /api/generate, /api/chat)

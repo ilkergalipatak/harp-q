@@ -1287,8 +1287,9 @@ def _serve_model(arguments: argparse.Namespace) -> int:
             f"  Auth:        {auth_note}\n"
             f"  OpenAI/vLLM: {base_url}/v1  (GET /health, /version, /metrics, /v1/models, /v1/harpq/config | "
             f"POST /v1/chat/completions, /v1/completions, /v1/harpq/config, /tokenize, /detokenize)\n"
+            f"  Anthropic:   {base_url}/v1  (POST /v1/messages, /v1/messages/count_tokens — Claude Code / SDK ready)\n"
             f"  Async Jobs:  {base_url}/v1/async  (POST /v1/async/chat/completions, /v1/async/completions | "
-            f"GET/DELETE /v1/async/jobs/{{id}})\n"
+            f"GET/DELETE /v1/async/jobs/{{id}}, GET /v1/async/jobs/{{id}}/stream)\n"
             f"  Ollama API:  {base_url}     (GET /, /api/tags, /api/ps, /api/version | "
             f"POST /api/chat, /api/generate, /api/show)",
             flush=True,

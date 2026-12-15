@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 
 VALID_QUEUE_POLICIES = ("fifo", "sjf", "fair")
@@ -433,6 +433,7 @@ class AsyncJobRecord:
     queue_wait_ms: float = 0.0
     generated_tokens: int = 0
     partial_text: str = ""
+    chunks: list[str] = field(default_factory=list, repr=False)
     response: dict[str, Any] | None = None
     error: str | None = None
     webhook_url: str | None = None
@@ -454,6 +455,7 @@ class AsyncJobRecord:
             "queue_wait_ms": round(self.queue_wait_ms, 2),
             "generated_tokens": self.generated_tokens,
             "poll_url": f"/v1/async/jobs/{self.job_id}",
+            "stream_url": f"/v1/async/jobs/{self.job_id}/stream",
             "cancel_url": f"/v1/async/jobs/{self.job_id}",
         }
         if self.metadata:
@@ -474,7 +476,8 @@ class AsyncJobManager:
 
     def __init__(self, scheduler: RequestScheduler) -> None:
         self._scheduler = scheduler
-        self._lock = threading.Lock()
+        self._cond = threading.Condition()
+        self._lock = self._cond
         self._jobs: dict[str, AsyncJobRecord] = {}
         self._order: list[str] = []
 
@@ -557,16 +560,18 @@ class AsyncJobManager:
                     on_admitted_or_queued=admission_done.set,
                 ) as lease:
                     if rec.cancel_event.is_set():
-                        with self._lock:
+                        with self._cond:
                             rec.status = "canceled"
                             rec.finished_at = time.time()
+                            self._cond.notify_all()
                         return
-                    with self._lock:
+                    with self._cond:
                         rec.status = "running"
                         rec.started_at = time.time()
                         rec.queue_wait_ms = lease.queue_wait_ms
+                        self._cond.notify_all()
                     resp = runner(rec, lease)
-                    with self._lock:
+                    with self._cond:
                         if rec.cancel_event.is_set():
                             rec.status = "canceled"
                             rec.finished_at = time.time()
@@ -574,25 +579,29 @@ class AsyncJobManager:
                             rec.status = "completed"
                             rec.response = resp
                             rec.finished_at = time.time()
+                        self._cond.notify_all()
             except (QueueFullError, ClientLimitError) as exc:
                 admission_error[0] = exc
                 admission_done.set()
-                with self._lock:
+                with self._cond:
                     self._jobs.pop(job_id, None)
                     if job_id in self._order:
                         self._order.remove(job_id)
+                    self._cond.notify_all()
                 return
             except RequestCanceledError:
                 admission_done.set()
-                with self._lock:
+                with self._cond:
                     rec.status = "canceled"
                     rec.finished_at = time.time()
+                    self._cond.notify_all()
             except Exception as exc:
                 admission_done.set()
-                with self._lock:
+                with self._cond:
                     rec.status = "failed"
                     rec.error = str(exc)
                     rec.finished_at = time.time()
+                    self._cond.notify_all()
             finally:
                 if rec.webhook_url and admission_error[0] is None:
                     self._deliver_webhook(rec)
@@ -605,11 +614,58 @@ class AsyncJobManager:
         return rec
 
     def record_progress(self, rec: AsyncJobRecord, delta_text: str, delta_tokens: int = 1) -> None:
-        with self._lock:
+        with self._cond:
             if delta_text:
                 rec.partial_text += delta_text
+                rec.chunks.append(delta_text)
             if delta_tokens > 0:
                 rec.generated_tokens += delta_tokens
+            self._cond.notify_all()
+
+    def iter_stream(self, job_id: str, *, from_index: int = 0) -> Iterator[dict[str, Any]] | None:
+        """Return a live event iterator for an async job (replays missed chunks then tails live)."""
+        with self._cond:
+            self._prune_unlocked(time.time())
+            if job_id not in self._jobs:
+                return None
+
+        def _gen() -> Iterator[dict[str, Any]]:
+            idx = max(0, int(from_index))
+            last_status: str | None = None
+            while True:
+                pending: list[tuple[int, str]] = []
+                status_snap: dict[str, Any] | None = None
+                terminal_snap: dict[str, Any] | None = None
+                keepalive = False
+                with self._cond:
+                    rec = self._jobs.get(job_id)
+                    if rec is None:
+                        return
+                    if rec.status != last_status:
+                        last_status = rec.status
+                        status_snap = rec.to_dict(include_partial=False)
+                    if idx < len(rec.chunks):
+                        for i in range(idx, len(rec.chunks)):
+                            pending.append((i, rec.chunks[i]))
+                        idx = len(rec.chunks)
+                    if rec.status in ("completed", "failed", "canceled"):
+                        terminal_snap = rec.to_dict(include_partial=False)
+                    elif not pending and status_snap is None:
+                        notified = self._cond.wait(timeout=15.0)
+                        if not notified:
+                            keepalive = True
+
+                if status_snap is not None and terminal_snap is None:
+                    yield {"event": "status", "data": status_snap}
+                for c_idx, chunk in pending:
+                    yield {"event": "delta", "data": {"id": job_id, "index": c_idx, "delta": chunk}}
+                if terminal_snap is not None:
+                    yield {"event": "done", "data": terminal_snap}
+                    return
+                if keepalive:
+                    yield {"event": "keepalive", "data": None}
+
+        return _gen()
 
     def get_snapshot(self, job_id: str, *, include_partial: bool = True) -> dict[str, Any] | None:
         with self._lock:
@@ -647,7 +703,7 @@ class AsyncJobManager:
             return [self._jobs[jid].to_dict(include_partial=False) for jid in ids if jid in self._jobs]
 
     def cancel(self, job_id: str) -> dict[str, Any] | None:
-        with self._lock:
+        with self._cond:
             rec = self._jobs.get(job_id)
             if rec is None:
                 return None
@@ -656,6 +712,7 @@ class AsyncJobManager:
                 if rec.status == "queued":
                     rec.status = "canceled"
                     rec.finished_at = time.time()
+            self._cond.notify_all()
             snap = rec.to_dict(include_partial=False)
         self._scheduler.wake_waiters()
         return snap
