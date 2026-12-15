@@ -39,6 +39,7 @@ import numpy as np
 from harpq.gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer
 from harpq.hadamard_rotation import DEFAULT_RHT_SEED, fwht128, rht128_signs
 from harpq.integrity import crc32c as python_crc32c
+from harpq.safetensors_io import SafetensorsIndex
 
 ALIGN = 4096
 GROUP_SIZE = 128
@@ -96,6 +97,9 @@ class GgmlDequantizer:
         return self._traits[ttype]
 
     def row_nbytes(self, cols: int, ttype: int) -> int:
+        builtin = _ple_row_nbytes_builtin(cols, ttype)
+        if builtin is not None:
+            return builtin
         blck_size, type_size, _, _ = self._get_trait(ttype)
         assert cols % blck_size == 0
         return (cols // blck_size) * type_size
@@ -1379,9 +1383,940 @@ def pack_qwen4_gguf(
     return manifest
 
 
+def _st_regroup_v_1d(arr: np.ndarray, n_k: int, ratio: int) -> np.ndarray:
+    """Regroup HF DeltaNet V-head 1D tensor from (n_k, ratio) -> (ratio, n_k)."""
+    if ratio <= 1:
+        return np.ascontiguousarray(arr, dtype=np.float32)
+    return np.ascontiguousarray(arr.reshape(n_k, ratio).T.reshape(n_k * ratio), dtype=np.float32)
+
+
+def _st_regroup_v_rows(arr, n_k: int, ratio: int, head_dim: int):
+    """Regroup rows of [n_k * ratio * head_dim, cols] from (n_k, ratio, head_dim, cols) -> (ratio, n_k, head_dim, cols)."""
+    if ratio <= 1:
+        return arr
+    rows, cols = int(arr.shape[0]), int(arr.shape[1])
+    assert rows == n_k * ratio * head_dim, f"Unexpected V-row dim {rows} != {n_k}*{ratio}*{head_dim}"
+    if isinstance(arr, np.ndarray):
+        return np.ascontiguousarray(
+            arr.reshape(n_k, ratio, head_dim, cols).transpose(1, 0, 2, 3).reshape(rows, cols)
+        )
+    return arr.view(n_k, ratio, head_dim, cols).permute(1, 0, 2, 3).contiguous().view(rows, cols)
+
+
+def _st_regroup_v_cols(arr, n_k: int, ratio: int, head_dim: int):
+    """Regroup cols of [rows, n_k * ratio * head_dim] from (rows, n_k, ratio, head_dim) -> (rows, ratio, n_k, head_dim)."""
+    if ratio <= 1:
+        return arr
+    rows, cols = int(arr.shape[0]), int(arr.shape[1])
+    assert cols == n_k * ratio * head_dim, f"Unexpected V-col dim {cols} != {n_k}*{ratio}*{head_dim}"
+    if isinstance(arr, np.ndarray):
+        return np.ascontiguousarray(
+            arr.reshape(rows, n_k, ratio, head_dim).transpose(0, 2, 1, 3).reshape(rows, cols)
+        )
+    return arr.view(rows, n_k, ratio, head_dim).permute(0, 2, 1, 3).contiguous().view(rows, cols)
+
+
+def _st_cat(a, b, axis: int = 0):
+    if isinstance(a, np.ndarray):
+        return np.ascontiguousarray(np.concatenate([a, b], axis=axis))
+    import torch  # type: ignore
+
+    return torch.cat([a, b], dim=axis).contiguous()
+
+
+def _ple_row_nbytes_builtin(head_dim: int, ttype: int) -> Optional[int]:
+    if ttype == 0:
+        return head_dim * 4
+    if ttype in (1, 30):
+        return head_dim * 2
+    if ttype == 8:  # Q8_0: 34 bytes per 32 elements
+        assert head_dim % 32 == 0
+        return (head_dim // 32) * 34
+    return None
+
+
+def _pack_mtp_block_safetensors(
+    out_path: Path,
+    st: SafetensorsIndex,
+    q: GpuQuantizer,
+    crc32c_fn,
+    mtp_layer: int,
+    hidden: int,
+    hc_count: int,
+    hc_lowrank: int,
+    n_heads: int,
+    n_kv_heads: int,
+    head_dim: int,
+    rope_dims: int,
+    idx_n_heads: int,
+    idx_head_dim: int,
+    idx_top_k: int,
+    idx_kpool: int,
+    n_experts: int,
+    top_k: int,
+    exp_inter: int,
+    shared_inter: int,
+    rms_eps: float,
+    rope_theta: float,
+) -> List[dict]:
+    """Pack HF BF16 mtp.layers.0 QSA+MoE block directly into standalone mtp_qwen4.bin."""
+    use_cuda = q._use_cuda
+    parts: List[Tuple[str, bytes]] = []
+
+    def add(name: str, data: bytes) -> None:
+        parts.append((name, data))
+
+    def add_q8(name: str, w_t) -> None:
+        sc, qi8 = q.quantize_q8_128(w_t)
+        add(f"{name}_sc", sc.tobytes())
+        add(f"{name}_q8", qi8.tobytes())
+
+    def add_hqsp(name: str, w_t, stages: int = 2) -> None:
+        sc, s0, s1, s2 = q.quantize_hqsp0001(w_t, stages=stages)
+        add(f"{name}_sc", tile_scales_128(sc).tobytes())
+        add(f"{name}_s0", s0.tobytes())
+        add(f"{name}_s1", s1.tobytes())
+        if stages >= 3 and s2 is not None:
+            add(f"{name}_s2", s2.tobytes())
+
+    def norm_zc(name: str) -> np.ndarray:
+        return np.ascontiguousarray(st.read_f32(name) + 1.0, dtype=np.float32)
+
+    p = "mtp.layers.0"
+    # 0..8: F32 zero-centered RMSNorms (+1.0)
+    add("nextn_enorm", norm_zc("mtp.pre_fc_norm_embedding.weight").tobytes())
+    add("nextn_hnorm", norm_zc("mtp.pre_fc_norm_hidden.weight").tobytes())
+    add("nextn_hc_head_norm", norm_zc("mtp.hyper_connection_mixer.hc_norm.weight").tobytes())
+    add("hc_attn_norm", norm_zc(f"{p}.attn_hyper_connection.hc_norm.weight").tobytes())
+    add("hc_ffn_norm", norm_zc(f"{p}.mlp_hyper_connection.hc_norm.weight").tobytes())
+    add("attn_q_norm", norm_zc(f"{p}.self_attn.q_norm.weight").tobytes())
+    add("attn_k_norm", norm_zc(f"{p}.self_attn.k_norm.weight").tobytes())
+    add("idx_q_norm", norm_zc(f"{p}.self_attn.indexer.q_layernorm.weight").tobytes())
+    add("idx_k_norm", norm_zc(f"{p}.self_attn.indexer.k_layernorm.weight").tobytes())
+
+    # 9..14: FP16 small projections (K, V, indexer Q/K split from index_qk_proj, routers)
+    add("attn_k", st.read_f32(f"{p}.self_attn.k_proj.weight").astype(np.float16).tobytes())
+    add("attn_v", st.read_f32(f"{p}.self_attn.v_proj.weight").astype(np.float16).tobytes())
+    idx_q_rows = idx_n_heads * idx_head_dim
+    idx_qk = st.read_f32(f"{p}.self_attn.indexer.index_qk_proj.weight").astype(np.float16)
+    assert idx_qk.shape == (idx_q_rows + idx_head_dim, hidden), f"MTP index_qk_proj shape {idx_qk.shape}"
+    add("idx_q_proj", np.ascontiguousarray(idx_qk[:idx_q_rows, :]).tobytes())
+    add("idx_k_proj", np.ascontiguousarray(idx_qk[idx_q_rows:, :]).tobytes())
+    add("router", st.read_f32(f"{p}.mlp.gate.weight").astype(np.float16).tobytes())
+    add("shexp_gate_inp", st.read_f32(f"{p}.mlp.shared_expert_gate.weight").reshape(hidden).astype(np.float16).tobytes())
+
+    # 15..34: Q8_128 HC + nextn + shared expert projections
+    fc_emb = st.read_f32_gpu_or_np("mtp.fc_embedding.weight", use_cuda=use_cuda)
+    fc_hid = st.read_f32_gpu_or_np("mtp.fc_hidden.weight", use_cuda=use_cuda)
+    add_q8("nextn_eh_proj", _st_cat(fc_emb, fc_hid, axis=1))
+    del fc_emb, fc_hid
+
+    add_q8("nextn_hc_head_down", st.read_f32_gpu_or_np("mtp.hyper_connection_mixer.input_mix_weight_down.weight", use_cuda=use_cuda))
+    add_q8("nextn_hc_head_up", st.read_f32_gpu_or_np("mtp.hyper_connection_mixer.input_mix_weight_up.weight", use_cuda=use_cuda))
+    add_q8(
+        "hc_attn_down_inject",
+        _st_cat(
+            st.read_f32_gpu_or_np(f"{p}.attn_hyper_connection.input_mix_weight_down.weight", use_cuda=use_cuda),
+            st.read_f32_gpu_or_np(f"{p}.attn_hyper_connection.block_inject_weight.weight", use_cuda=use_cuda),
+            axis=0,
+        ),
+    )
+    add_q8("hc_attn_up", st.read_f32_gpu_or_np(f"{p}.attn_hyper_connection.input_mix_weight_up.weight", use_cuda=use_cuda))
+    add_q8(
+        "hc_ffn_down_inject",
+        _st_cat(
+            st.read_f32_gpu_or_np(f"{p}.mlp_hyper_connection.input_mix_weight_down.weight", use_cuda=use_cuda),
+            st.read_f32_gpu_or_np(f"{p}.mlp_hyper_connection.block_inject_weight.weight", use_cuda=use_cuda),
+            axis=0,
+        ),
+    )
+    add_q8("hc_ffn_up", st.read_f32_gpu_or_np(f"{p}.mlp_hyper_connection.input_mix_weight_up.weight", use_cuda=use_cuda))
+    add_q8("shexp_gate", st.read_f32_gpu_or_np(f"{p}.mlp.shared_expert.gate_proj.weight", use_cuda=use_cuda))
+    add_q8("shexp_up", st.read_f32_gpu_or_np(f"{p}.mlp.shared_expert.up_proj.weight", use_cuda=use_cuda))
+    add_q8("shexp_down", st.read_f32_gpu_or_np(f"{p}.mlp.shared_expert.down_proj.weight", use_cuda=use_cuda))
+
+    # 35..40: HQSP0001 p2 (4.125 bpw) QSA Q & O projections
+    add_hqsp("attn_q", st.read_f32_gpu_or_np(f"{p}.self_attn.q_proj.weight", use_cuda=use_cuda), stages=2)
+    add_hqsp("attn_o", st.read_f32_gpu_or_np(f"{p}.self_attn.o_proj.weight", use_cuda=use_cuda), stages=2)
+
+    # 41..42: 256 routed experts of mtp.layers.0
+    gu = st.read_f32_gpu_or_np(f"{p}.mlp.experts.gate_up_proj", use_cuda=use_cuda)
+    assert tuple(gu.shape) == (n_experts, 2 * exp_inter, hidden), f"MTP gate_up_proj shape {gu.shape}"
+    w_gate = gu[:, :exp_inter, :].contiguous() if use_cuda else np.ascontiguousarray(gu[:, :exp_inter, :])
+    w_up = gu[:, exp_inter:, :].contiguous() if use_cuda else np.ascontiguousarray(gu[:, exp_inter:, :])
+    del gu
+    w_down = st.read_f32_gpu_or_np(f"{p}.mlp.experts.down_proj", use_cuda=use_cuda)
+    assert tuple(w_down.shape) == (n_experts, hidden, exp_inter), f"MTP down_proj shape {w_down.shape}"
+
+    g_sc, g_s0, g_s1, _ = q.quantize_hqsp0001(w_gate.reshape(n_experts * exp_inter, hidden), stages=2)
+    u_sc, u_s0, u_s1, _ = q.quantize_hqsp0001(w_up.reshape(n_experts * exp_inter, hidden), stages=2)
+    d_sc, d_s0, d_s1, _ = q.quantize_hqsp0001(w_down.reshape(n_experts * hidden, exp_inter), stages=2)
+    del w_gate, w_up, w_down
+
+    g_sc = g_sc.reshape(n_experts, exp_inter, hidden // 128)
+    g_s0 = g_s0.reshape(n_experts, exp_inter, hidden // 4)
+    g_s1 = g_s1.reshape(n_experts, exp_inter, hidden // 4)
+    u_sc = u_sc.reshape(n_experts, exp_inter, hidden // 128)
+    u_s0 = u_s0.reshape(n_experts, exp_inter, hidden // 4)
+    u_s1 = u_s1.reshape(n_experts, exp_inter, hidden // 4)
+    d_sc = d_sc.reshape(n_experts, hidden, exp_inter // 128)
+    d_s0 = d_s0.reshape(n_experts, hidden, exp_inter // 4)
+    d_s1 = d_s1.reshape(n_experts, hidden, exp_inter // 4)
+
+    exp_s0_blob = bytearray()
+    exp_s1_blob = bytearray()
+    for e in range(n_experts):
+        exp_s0_blob += (
+            g_sc[e].tobytes() + g_s0[e].tobytes() +
+            u_sc[e].tobytes() + u_s0[e].tobytes() +
+            d_sc[e].tobytes() + d_s0[e].tobytes()
+        )
+        exp_s1_blob += g_s1[e].tobytes() + u_s1[e].tobytes() + d_s1[e].tobytes()
+
+    add("mtp_exp_s0", bytes(exp_s0_blob))
+    add("mtp_exp_s1", bytes(exp_s1_blob))
+
+    hdr_bytes = struct.pack(
+        MTP_HEADER_FMT,
+        HQMTP4_MAGIC,
+        1,
+        mtp_layer,
+        hidden,
+        hc_count,
+        hc_lowrank,
+        n_heads,
+        n_kv_heads,
+        head_dim,
+        rope_dims,
+        idx_n_heads,
+        idx_head_dim,
+        idx_top_k,
+        idx_kpool,
+        n_experts,
+        top_k,
+        exp_inter,
+        rms_eps,
+        rope_theta,
+        shared_inter,
+        len(parts),
+    )
+    return _write_aligned_container(out_path, hdr_bytes, parts, crc32c_fn, sec_table_offset=128)
+
+
+def pack_qwen4_safetensors(
+    model_dir: Path,
+    out_dir: Path,
+    so_path: Optional[Path] = None,
+    ple_gguf: Optional[Path] = None,
+    ple_mode: str = "reference",
+    stages: int = 2,
+    use_cuda: bool = True,
+) -> dict:
+    """Direct single-pass BF16/FP16/F32 HF .safetensors -> 4096B-aligned HQQW4001 packer (zero double-quantization)."""
+    t0 = time.perf_counter()
+    assert stages in (2, 3), f"stages must be 2 or 3, got {stages}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    crc32c_fn = load_crc32c_fn(so_path)
+
+    print(f"[HQQW4001-BF16] Indexing safetensors checkpoint: {model_dir}", flush=True)
+    st = SafetensorsIndex(model_dir)
+    try:
+        cfg = st.config
+        tc = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        rope_params = tc.get("rope_parameters") if isinstance(tc.get("rope_parameters"), dict) else {}
+
+        if st.has("model.language_model.embed_tokens.weight"):
+            lm_prefix = "model.language_model."
+        elif st.has("model.embed_tokens.weight"):
+            lm_prefix = "model."
+        else:
+            raise KeyError(
+                f"Cannot find Qwen4 embed_tokens.weight in {st.model_dir} "
+                "(expected model.language_model.embed_tokens.weight or model.embed_tokens.weight)"
+            )
+
+        n_layers = int(tc["num_hidden_layers"])
+        hidden = int(tc["hidden_size"])
+        hc_count = int(tc.get("hc_count", 4))
+        hc_lowrank = int(tc.get("hc_lowrank", 256))
+        n_heads = int(tc["num_attention_heads"])
+        n_kv_heads = int(tc["num_key_value_heads"])
+        head_dim = int(tc.get("head_dim", hidden // n_heads))
+        partial_rotary = float(
+            tc.get("partial_rotary_factor", rope_params.get("partial_rotary_factor", 0.25))
+        )
+        rope_dims = int(round(head_dim * partial_rotary))
+        idx_n_heads = int(tc.get("indexer_n_heads", 4))
+        idx_head_dim = int(tc.get("indexer_head_dim", 128))
+        idx_top_k = int(tc.get("indexer_budget", 2048))
+        idx_kpool = int(tc.get("indexer_compress_ratio", 4))
+
+        ssm_conv_kernel = int(tc.get("linear_conv_kernel_dim", 4))
+        ssm_head_dim = int(tc.get("linear_key_head_dim", tc.get("linear_value_head_dim", 128)))
+        ssm_n_k_heads = int(tc.get("linear_num_key_heads", 16))
+        ssm_n_v_heads = int(tc.get("linear_num_value_heads", 32))
+        assert ssm_n_v_heads % ssm_n_k_heads == 0, (ssm_n_k_heads, ssm_n_v_heads)
+        ssm_v_ratio = ssm_n_v_heads // ssm_n_k_heads
+        full_attn_interval = int(tc.get("full_attention_interval", 4))
+
+        n_experts = int(tc.get("num_experts", 256))
+        top_k = int(tc.get("num_experts_per_tok", 8))
+        exp_inter = int(tc.get("moe_intermediate_size", 512))
+        shared_inter = int(tc.get("shared_expert_intermediate_size", 512))
+        rms_eps = float(tc.get("rms_norm_eps", 1e-6))
+        rope_theta = float(tc.get("rope_theta", rope_params.get("rope_theta", 10000000.0)))
+        expert_weights_scale = float(tc.get("expert_weights_scale", 0.0))
+
+        emb_name = f"{lm_prefix}embed_tokens.weight"
+        emb_shape = st.shape(emb_name)
+        vocab = int(emb_shape[0])
+        assert int(emb_shape[1]) == hidden, f"embed_tokens shape {emb_shape} != hidden={hidden}"
+
+        linear_layers: List[int] = []
+        full_layers: List[int] = []
+        for il in range(n_layers):
+            if st.has(f"{lm_prefix}layers.{il}.linear_attn.out_proj.weight"):
+                linear_layers.append(il)
+            else:
+                full_layers.append(il)
+        n_linear = len(linear_layers)
+        n_full = len(full_layers)
+        assert n_linear + n_full == n_layers
+
+        ple_layer_id = -1
+        for il in range(n_layers):
+            if st.has(f"{lm_prefix}layers.{il}.ple.key_proj.weight"):
+                ple_layer_id = il
+                break
+
+        ple_ngram_size = 0
+        ple_heads_per_ngram = 0
+        ple_n_heads = 0
+        ple_head_dim = 0
+        ple_conv_kernel = 0
+        ple_eos_token_id = 0
+        ple_image_token_id = 0
+        ple_mults = [0] * 8
+        ple_offsets = [0] * 32
+        ple_vocabs = [0] * 32
+        ple_ttype = 0
+        ple_row_bytes = 0
+        ple_n_rows = 0
+        ple_data_offset = 0
+        ple_scale = 1.0
+        ple_table_rel = ""
+        eff_ple_mode = ple_mode
+
+        quant = GpuQuantizer(use_cuda=use_cuda)
+        quant.self_verify()
+
+        if ple_layer_id >= 0:
+            ple_pref = f"{lm_prefix}layers.{ple_layer_id}.ple"
+            ple_ngram_size = int(tc.get("ngram_size", 3))
+            ple_heads_per_ngram = int(tc.get("heads_per_ngram", 8))
+            ple_n_heads = (ple_ngram_size - 1) * ple_heads_per_ngram
+            ple_embed_dim = int(tc.get("ple_embed_dim", 2048))
+            ple_head_dim = ple_embed_dim // ple_n_heads if ple_n_heads > 0 else 128
+            ple_conv_kernel = int(tc.get("ple_conv_kernel_size", 4))
+            eos_val = tc.get("eos_token_id", 248044)
+            ple_eos_token_id = int(eos_val[0] if isinstance(eos_val, list) else eos_val)
+            ple_image_token_id = int(cfg.get("image_token_id", tc.get("image_token_id", 0)) or 0)
+
+            mult_t = f"{ple_pref}.ple_embedding.layer_multipliers"
+            offs_t = f"{ple_pref}.ple_embedding.ngram_heads_offsets"
+            vocs_t = f"{ple_pref}.ple_embedding.ngram_heads_vocab_sizes"
+            if st.has(mult_t):
+                for i, v in enumerate(st.read_i64(mult_t).reshape(-1)[:8]):
+                    ple_mults[i] = int(v)
+            if st.has(offs_t):
+                for i, v in enumerate(st.read_i64(offs_t).reshape(-1)[:32]):
+                    ple_offsets[i] = int(v)
+            if st.has(vocs_t):
+                for i, v in enumerate(st.read_i64(vocs_t).reshape(-1)[:32]):
+                    ple_vocabs[i] = int(v)
+
+            if ple_gguf is not None:
+                ple_idx = MultiShardGgufIndex(Path(ple_gguf))
+                try:
+                    if "per_layer_token_embd.weight" not in ple_idx.tensors:
+                        raise FileNotFoundError(f"per_layer_token_embd.weight not found in --ple-gguf {ple_gguf}")
+                    ple_sp, ple_dims, ple_ttype, ple_abs_off = ple_idx.tensors["per_layer_token_embd.weight"]
+                    assert int(ple_dims[0]) == ple_head_dim, f"PLE dims {ple_dims} vs head_dim={ple_head_dim}"
+                    ple_n_rows = int(ple_dims[1])
+                    rb = _ple_row_nbytes_builtin(ple_head_dim, ple_ttype)
+                    if rb is None:
+                        raise RuntimeError(f"Unsupported PLE GGUF tensor type {ple_ttype} in {ple_gguf}")
+                    ple_row_bytes = rb
+                    if "per_layer_token_embd.scale" in ple_idx.tensors:
+                        sc_sp, _sc_d, sc_tt, sc_off = ple_idx.tensors["per_layer_token_embd.scale"]
+                        fh_sc = ple_idx._fh(sc_sp)
+                        fh_sc.seek(sc_off)
+                        if sc_tt == 0:
+                            ple_scale = float(struct.unpack("<f", fh_sc.read(4))[0])
+                        elif sc_tt == 1:
+                            ple_scale = float(np.frombuffer(fh_sc.read(2), dtype=np.float16)[0])
+                    if not any(ple_mults):
+                        for i, v in enumerate((_kv_get(ple_idx.kv, "qwen4exp", "ple.layer_multipliers", []) or [])[:8]):
+                            ple_mults[i] = int(v)
+                    if not any(ple_vocabs):
+                        for i, v in enumerate((_kv_get(ple_idx.kv, "qwen4exp", "ple.head_offsets", []) or [])[:32]):
+                            ple_offsets[i] = int(v)
+                        for i, v in enumerate((_kv_get(ple_idx.kv, "qwen4exp", "ple.head_vocab_sizes", []) or [])[:32]):
+                            ple_vocabs[i] = int(v)
+                    if ple_mode == "copy":
+                        ple_out = out_dir / "ple_table.bin"
+                        tot_bytes = ple_n_rows * ple_row_bytes
+                        fh = ple_idx._fh(ple_sp)
+                        fh.seek(ple_abs_off)
+                        with ple_out.open("wb") as fp:
+                            rem = tot_bytes
+                            while rem > 0:
+                                chunk = fh.read(min(rem, 64 * 1024 * 1024))
+                                assert chunk
+                                fp.write(chunk)
+                                rem -= len(chunk)
+                        ple_table_rel = ple_out.name
+                        ple_data_offset = 0
+                        eff_ple_mode = "copy"
+                    else:
+                        ple_table_rel = str(ple_sp.resolve())
+                        ple_data_offset = int(ple_abs_off)
+                        eff_ple_mode = "reference"
+                finally:
+                    ple_idx.close()
+            else:
+                # Concatenate HF BF16 PLE shards directly into ple_table.bin (ttype=30 BF16, zero libggml!)
+                shard_prefix = f"{ple_pref}.ple_embedding.ngram_embedding.shard_"
+                ple_shard_names: List[Tuple[int, str]] = []
+                for tname in st.tensors:
+                    if tname.startswith(shard_prefix) and tname.endswith(".weight"):
+                        idx_s = tname[len(shard_prefix) : -len(".weight")]
+                        if idx_s.isdigit():
+                            ple_shard_names.append((int(idx_s), tname))
+                ple_shard_names.sort(key=lambda x: x[0])
+                if not ple_shard_names:
+                    raise FileNotFoundError(
+                        "Model declares PLE layer but neither --ple-gguf nor "
+                        f"{shard_prefix}*.weight shards were found in {st.model_dir}."
+                    )
+                ple_out = out_dir / "ple_table.bin"
+                first_dt = st.dtype(ple_shard_names[0][1])
+                if first_dt == "BF16":
+                    ple_ttype = 30
+                    ple_row_bytes = ple_head_dim * 2
+                elif first_dt == "F16":
+                    ple_ttype = 1
+                    ple_row_bytes = ple_head_dim * 2
+                else:
+                    raise ValueError(f"Unsupported PLE safetensors dtype {first_dt}; expected BF16 or F16")
+                total_rows = 0
+                total_written = 0
+                with ple_out.open("wb") as fp:
+                    for _, sname in ple_shard_names:
+                        sp_p, s_shp, s_dt, s_off, s_nb = st.tensors[sname]
+                        assert s_dt == first_dt and len(s_shp) == 2 and s_shp[1] == ple_head_dim, (sname, s_shp, s_dt)
+                        fh_s = st._fh(sp_p)
+                        fh_s.seek(s_off)
+                        rem = s_nb
+                        while rem > 0:
+                            buf = fh_s.read(min(rem, 64 * 1024 * 1024))
+                            assert buf
+                            fp.write(buf)
+                            rem -= len(buf)
+                        total_rows += int(s_shp[0])
+                        total_written += s_nb
+                    tail_pad = align_up(total_written, ALIGN) - total_written
+                    if tail_pad:
+                        fp.write(b"\x00" * tail_pad)
+                ple_n_rows = total_rows
+                ple_table_rel = ple_out.name
+                ple_data_offset = 0
+                eff_ple_mode = "copy"
+
+        has_mtp = 1 if (st.has("mtp.fc_embedding.weight") and st.has("mtp.layers.0.self_attn.q_proj.weight")) else 0
+        model_name = str(cfg.get("_name_or_path") or st.model_dir.name)
+        if "/" in model_name:
+            model_name = model_name.rsplit("/", 1)[-1]
+        if not model_name or model_name.startswith("."):
+            model_name = "Qwen4-35B-A3B"
+
+        print(
+            f"[HQQW4001-BF16] Model={model_name} | L={n_layers} (GDN={n_linear}, QSA={n_full}) "
+            f"H={hidden} HC={hc_count}x{hc_lowrank} V={vocab} E={n_experts} topK={top_k} I={exp_inter} "
+            f"PLE=blk.{ple_layer_id} ({ple_n_rows}x{ple_head_dim} t={ple_ttype}) MTP={has_mtp}",
+            flush=True,
+        )
+
+        g_sc_bytes = exp_inter * (hidden // 128) * 2
+        g_st_bytes = exp_inter * (hidden // 4)
+        d_sc_bytes = hidden * (exp_inter // 128) * 2
+        d_st_bytes = hidden * (exp_inter // 4)
+        exp_s0_payload = 2 * (g_sc_bytes + g_st_bytes) + (d_sc_bytes + d_st_bytes)
+        exp_s1_payload = 2 * g_st_bytes + d_st_bytes
+        exp_s2_payload = exp_s1_payload if stages >= 3 else 0
+        exp_s0_pkt = align_up(64 + exp_s0_payload, ALIGN)
+        exp_s1_pkt = align_up(64 + exp_s1_payload, ALIGN)
+        exp_s2_pkt = align_up(64 + exp_s2_payload, ALIGN) if stages >= 3 else 0
+
+        # 1. Extract portable tokenizer from HF tokenizer.json / tokenizer-compat/tokenizer.json
+        tok_path = out_dir / TOKENIZER_FILENAME
+        GgufTokenizer.from_hf_dir(st.model_dir).save(tok_path)
+        print(f"  [1/5] Extracted {tok_path.name} (HF tokenizer)", flush=True)
+
+        # 2. Export token_embd_f16.bin (4096B-aligned per row)
+        t_emb = time.perf_counter()
+        emb_path = out_dir / "token_embd_f16.bin"
+        emb_row_bytes = align_up(hidden * 2, ALIGN)
+        pad_tail = emb_row_bytes - hidden * 2
+        with emb_path.open("wb") as fe:
+            for _r0, chunk_f32 in st.iter_rows_f32(emb_name, chunk_rows=8192):
+                arr_f16 = chunk_f32.astype(np.float16)
+                if pad_tail == 0:
+                    fe.write(np.ascontiguousarray(arr_f16).tobytes())
+                else:
+                    nr = arr_f16.shape[0]
+                    out_blk = np.zeros((nr, emb_row_bytes), dtype=np.uint8)
+                    out_blk[:, : hidden * 2] = np.ascontiguousarray(arr_f16).view(np.uint8).reshape(nr, hidden * 2)
+                    fe.write(out_blk.tobytes())
+        print(f"  [2/5] Wrote {emb_path.name} ({emb_path.stat().st_size/1e6:.1f} MB) in {time.perf_counter()-t_emb:.2f}s", flush=True)
+
+        # 3. Export trunk_qwen4.bin
+        t_tr = time.perf_counter()
+        parts: List[Tuple[str, bytes]] = []
+
+        def add(name: str, b: bytes) -> None:
+            parts.append((name, b))
+
+        def norm_zc(name: str) -> np.ndarray:
+            return np.ascontiguousarray(st.read_f32(name) + 1.0, dtype=np.float32)
+
+        add("linear_layer_map", np.array(linear_layers, dtype=np.int32).tobytes())
+        add("full_layer_map", np.array(full_layers, dtype=np.int32).tobytes())
+
+        hc_attn_norms = np.stack([norm_zc(f"{lm_prefix}layers.{l}.attn_hyper_connection.hc_norm.weight") for l in range(n_layers)])
+        hc_ffn_norms = np.stack([norm_zc(f"{lm_prefix}layers.{l}.mlp_hyper_connection.hc_norm.weight") for l in range(n_layers)])
+        out_hc_norm = norm_zc(f"{lm_prefix}hyper_connection_mixer.hc_norm.weight")
+        add("hc_attn_norms", np.ascontiguousarray(hc_attn_norms).tobytes())
+        add("hc_ffn_norms", np.ascontiguousarray(hc_ffn_norms).tobytes())
+        add("output_hc_norm", np.ascontiguousarray(out_hc_norm).tobytes())
+
+        # DeltaNet F32/FP16 params (with verified V-head regrouping!)
+        qk_dim = ssm_n_k_heads * ssm_head_dim
+        v_tot_dim = ssm_n_v_heads * ssm_head_dim
+        conv_list = []
+        dt_list = []
+        a_list = []
+        norm_list = []
+        ba_list = []
+        for l in linear_layers:
+            lp = f"{lm_prefix}layers.{l}.linear_attn"
+            conv = st.read_f32(f"{lp}.conv1d.weight").reshape(2 * qk_dim + v_tot_dim, ssm_conv_kernel)
+            conv_v = _st_regroup_v_rows(conv[2 * qk_dim :, :], ssm_n_k_heads, ssm_v_ratio, ssm_head_dim)
+            conv_list.append(np.ascontiguousarray(np.concatenate([conv[: 2 * qk_dim, :], conv_v], axis=0), dtype=np.float32))
+
+            dt_list.append(_st_regroup_v_1d(st.read_f32(f"{lp}.dt_bias"), ssm_n_k_heads, ssm_v_ratio))
+            a_log = _st_regroup_v_1d(st.read_f32(f"{lp}.A_log"), ssm_n_k_heads, ssm_v_ratio)
+            a_list.append(np.ascontiguousarray(-np.exp(a_log), dtype=np.float32))
+            # linear_attn.norm.weight is STANDARD RMSNorm (NO +1.0!)
+            norm_list.append(np.ascontiguousarray(st.read_f32(f"{lp}.norm.weight"), dtype=np.float32))
+
+            in_b = _st_regroup_v_rows(st.read_f32(f"{lp}.in_proj_b.weight"), ssm_n_k_heads, ssm_v_ratio, 1)
+            in_a = _st_regroup_v_rows(st.read_f32(f"{lp}.in_proj_a.weight"), ssm_n_k_heads, ssm_v_ratio, 1)
+            ba_list.append(np.ascontiguousarray(np.concatenate([in_b, in_a], axis=0).astype(np.float16)))
+
+        add("ssm_conv1d", np.ascontiguousarray(np.stack(conv_list)).tobytes())
+        add("ssm_dt", np.ascontiguousarray(np.stack(dt_list)).tobytes())
+        add("ssm_a", np.ascontiguousarray(np.stack(a_list)).tobytes())
+        add("ssm_norm", np.ascontiguousarray(np.stack(norm_list)).tobytes())
+        add("ssm_beta_alpha", np.ascontiguousarray(np.stack(ba_list)).tobytes())
+
+        # QSA F32 zero-centered norms (+1.0) + FP16 K/V/Indexer (split index_qk_proj)
+        idx_q_rows = idx_n_heads * idx_head_dim
+        q_norms = np.stack([norm_zc(f"{lm_prefix}layers.{l}.self_attn.q_norm.weight") for l in full_layers])
+        k_norms = np.stack([norm_zc(f"{lm_prefix}layers.{l}.self_attn.k_norm.weight") for l in full_layers])
+        idx_q_norms = np.stack([norm_zc(f"{lm_prefix}layers.{l}.self_attn.indexer.q_layernorm.weight") for l in full_layers])
+        idx_k_norms = np.stack([norm_zc(f"{lm_prefix}layers.{l}.self_attn.indexer.k_layernorm.weight") for l in full_layers])
+        attn_k_w = np.stack([st.read_f32(f"{lm_prefix}layers.{l}.self_attn.k_proj.weight").astype(np.float16) for l in full_layers])
+        attn_v_w = np.stack([st.read_f32(f"{lm_prefix}layers.{l}.self_attn.v_proj.weight").astype(np.float16) for l in full_layers])
+        idx_q_l, idx_k_l = [], []
+        for l in full_layers:
+            qk = st.read_f32(f"{lm_prefix}layers.{l}.self_attn.indexer.index_qk_proj.weight").astype(np.float16)
+            assert qk.shape == (idx_q_rows + idx_head_dim, hidden), f"Layer {l} index_qk_proj shape {qk.shape}"
+            idx_q_l.append(np.ascontiguousarray(qk[:idx_q_rows, :]))
+            idx_k_l.append(np.ascontiguousarray(qk[idx_q_rows:, :]))
+        add("qsa_q_norms", np.ascontiguousarray(q_norms).tobytes())
+        add("qsa_k_norms", np.ascontiguousarray(k_norms).tobytes())
+        add("qsa_idx_q_norms", np.ascontiguousarray(idx_q_norms).tobytes())
+        add("qsa_idx_k_norms", np.ascontiguousarray(idx_k_norms).tobytes())
+        add("qsa_attn_k", np.ascontiguousarray(attn_k_w).tobytes())
+        add("qsa_attn_v", np.ascontiguousarray(attn_v_w).tobytes())
+        add("qsa_idx_q_proj", np.ascontiguousarray(np.stack(idx_q_l)).tobytes())
+        add("qsa_idx_k_proj", np.ascontiguousarray(np.stack(idx_k_l)).tobytes())
+
+        # Routers (FP16)
+        routers = np.stack([st.read_f32(f"{lm_prefix}layers.{l}.mlp.gate.weight").astype(np.float16) for l in range(n_layers)])
+        shexp_gates = np.stack([
+            st.read_f32(f"{lm_prefix}layers.{l}.mlp.shared_expert_gate.weight").reshape(hidden).astype(np.float16)
+            for l in range(n_layers)
+        ])
+        add("routers", np.ascontiguousarray(routers).tobytes())
+        add("shexp_gate_inps", np.ascontiguousarray(shexp_gates).tobytes())
+
+        # PLE block tensors
+        if ple_layer_id >= 0:
+            pp = f"{lm_prefix}layers.{ple_layer_id}.ple"
+            add("ple_key", st.read_f32(f"{pp}.key_proj.weight").astype(np.float16).tobytes())
+            add("ple_value", st.read_f32(f"{pp}.value_proj.weight").astype(np.float16).tobytes())
+            add("ple_norm_key", norm_zc(f"{pp}.norm_key.weight").tobytes())
+            add("ple_norm_query", norm_zc(f"{pp}.norm_query.weight").tobytes())
+            add("ple_norm_conv", norm_zc(f"{pp}.norm_conv.weight").tobytes())
+            ple_c1d = st.read_f32(f"{pp}.conv1d.weight")
+            if ple_c1d.ndim == 3 and ple_c1d.shape[1] == 1:
+                ple_c1d = ple_c1d.reshape(ple_c1d.shape[0], ple_c1d.shape[2])
+            add("ple_conv1d", np.ascontiguousarray(ple_c1d, dtype=np.float32).tobytes())
+        else:
+            for nm in ("ple_key", "ple_value", "ple_norm_key", "ple_norm_query", "ple_norm_conv", "ple_conv1d"):
+                add(nm, b"")
+
+        # Hyper-Connections Q8_128
+        for role, hc_mod in [("hc_attn_di", "attn_hyper_connection"), ("hc_ffn_di", "mlp_hyper_connection")]:
+            sc_l, q8_l = [], []
+            for l in range(n_layers):
+                w_d = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.{hc_mod}.input_mix_weight_down.weight", use_cuda=quant._use_cuda)
+                w_i = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.{hc_mod}.block_inject_weight.weight", use_cuda=quant._use_cuda)
+                sc, q8 = quant.quantize_q8_128(_st_cat(w_d, w_i, axis=0))
+                del w_d, w_i
+                sc_l.append(sc); q8_l.append(q8)
+            add(f"{role}_sc", np.ascontiguousarray(np.stack(sc_l)).tobytes())
+            add(f"{role}_q8", np.ascontiguousarray(np.stack(q8_l)).tobytes())
+
+        for role, hc_mod in [("hc_attn_up", "attn_hyper_connection"), ("hc_ffn_up", "mlp_hyper_connection")]:
+            sc_l, q8_l = [], []
+            for l in range(n_layers):
+                w = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.{hc_mod}.input_mix_weight_up.weight", use_cuda=quant._use_cuda)
+                sc, q8 = quant.quantize_q8_128(w)
+                del w
+                sc_l.append(sc); q8_l.append(q8)
+            add(f"{role}_sc", np.ascontiguousarray(np.stack(sc_l)).tobytes())
+            add(f"{role}_q8", np.ascontiguousarray(np.stack(q8_l)).tobytes())
+
+        for role, suf in [("output_hc_down", "input_mix_weight_down.weight"), ("output_hc_up", "input_mix_weight_up.weight")]:
+            w = st.read_f32_gpu_or_np(f"{lm_prefix}hyper_connection_mixer.{suf}", use_cuda=quant._use_cuda)
+            sc, q8 = quant.quantize_q8_128(w)
+            del w
+            add(f"{role}_sc", sc.tobytes())
+            add(f"{role}_q8", q8.tobytes())
+
+        # Shared experts Q8_128
+        for role, suf in [("shexp_gate", "gate_proj"), ("shexp_up", "up_proj"), ("shexp_down", "down_proj")]:
+            sc_l, q8_l = [], []
+            for l in range(n_layers):
+                w = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.mlp.shared_expert.{suf}.weight", use_cuda=quant._use_cuda)
+                sc, q8 = quant.quantize_q8_128(w)
+                del w
+                sc_l.append(sc); q8_l.append(q8)
+            add(f"{role}_sc", np.ascontiguousarray(np.stack(sc_l)).tobytes())
+            add(f"{role}_q8", np.ascontiguousarray(np.stack(q8_l)).tobytes())
+
+        # HQSP0001 (g=128, RHT-128, s0+s1+s2) DeltaNet qkvz/out & QSA q/o
+        def _read_gdn_qkvz(l: int):
+            lp = f"{lm_prefix}layers.{l}.linear_attn"
+            qkv = st.read_f32_gpu_or_np(f"{lp}.in_proj_qkv.weight", use_cuda=quant._use_cuda)
+            z = st.read_f32_gpu_or_np(f"{lp}.in_proj_z.weight", use_cuda=quant._use_cuda)
+            v_reg = _st_regroup_v_rows(qkv[2 * qk_dim :, :], ssm_n_k_heads, ssm_v_ratio, ssm_head_dim)
+            qkv_reg = _st_cat(qkv[: 2 * qk_dim, :], v_reg, axis=0)
+            z_reg = _st_regroup_v_rows(z, ssm_n_k_heads, ssm_v_ratio, ssm_head_dim)
+            return _st_cat(qkv_reg, z_reg, axis=0)
+
+        def _read_gdn_out(l: int):
+            w = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.linear_attn.out_proj.weight", use_cuda=quant._use_cuda)
+            return _st_regroup_v_cols(w, ssm_n_k_heads, ssm_v_ratio, ssm_head_dim)
+
+        for role, layers_list, reader in [
+            ("gdn_qkvz", linear_layers, _read_gdn_qkvz),
+            ("gdn_out", linear_layers, _read_gdn_out),
+            ("qsa_q", full_layers, lambda l: st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.self_attn.q_proj.weight", use_cuda=quant._use_cuda)),
+            ("qsa_o", full_layers, lambda l: st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.self_attn.o_proj.weight", use_cuda=quant._use_cuda)),
+        ]:
+            sc_l, s0_l, s1_l, s2_l = [], [], [], []
+            for l in layers_list:
+                w = reader(l)
+                sc, s0, s1, s2 = quant.quantize_hqsp0001(w, stages=3)
+                del w
+                sc_l.append(tile_scales_128(sc)); s0_l.append(s0); s1_l.append(s1); s2_l.append(s2)
+            add(f"{role}_sc", np.ascontiguousarray(np.stack(sc_l)).tobytes())
+            add(f"{role}_s0", np.ascontiguousarray(np.stack(s0_l)).tobytes())
+            add(f"{role}_s1", np.ascontiguousarray(np.stack(s1_l)).tobytes())
+            add(f"{role}_s2", np.ascontiguousarray(np.stack(s2_l)).tobytes())
+
+        # lm_head in HQSP0001 s0+s1+s2 (chunked by 32768 rows)
+        lm_name = "lm_head.weight" if st.has("lm_head.weight") else emb_name
+        assert st.shape(lm_name) == (vocab, hidden), f"lm_head shape {st.shape(lm_name)}"
+        lm_sc_p, lm_s0_p, lm_s1_p, lm_s2_p = [], [], [], []
+        for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=32768):
+            nr = w_sub.shape[0]
+            if nr % 128 != 0:
+                pad_r = align_up(nr, 128) - nr
+                w_sub = np.pad(w_sub, ((0, pad_r), (0, 0)))
+            sc, s0, s1, s2 = quant.quantize_hqsp0001(w_sub, stages=3)
+            lm_sc_p.append(tile_scales_128(sc)); lm_s0_p.append(s0); lm_s1_p.append(s1); lm_s2_p.append(s2)
+        add("lm_sc", np.concatenate(lm_sc_p, axis=0).tobytes())
+        add("lm_s0", np.concatenate(lm_s0_p, axis=0).tobytes())
+        add("lm_s1", np.concatenate(lm_s1_p, axis=0).tobytes())
+        add("lm_s2", np.concatenate(lm_s2_p, axis=0).tobytes())
+
+        trunk_path = out_dir / "trunk_qwen4.bin"
+        hdr_bytes = struct.pack(
+            TRUNK_HEADER_FMT,
+            HQQW4_MAGIC,
+            1,
+            n_layers,
+            n_linear,
+            n_full,
+            full_attn_interval,
+            hidden,
+            hc_count,
+            hc_lowrank,
+            vocab,
+            n_heads,
+            n_kv_heads,
+            head_dim,
+            rope_dims,
+            idx_n_heads,
+            idx_head_dim,
+            idx_top_k,
+            idx_kpool,
+            ssm_n_k_heads,
+            ssm_n_v_heads,
+            ssm_head_dim,
+            ssm_conv_kernel,
+            n_experts,
+            top_k,
+            exp_inter,
+            shared_inter,
+            ple_layer_id,
+            ple_ngram_size,
+            ple_heads_per_ngram,
+            ple_n_heads,
+            ple_head_dim,
+            ple_conv_kernel,
+            ple_eos_token_id,
+            ple_image_token_id,
+            ple_ttype,
+            ple_row_bytes,
+            ple_n_rows,
+            ple_data_offset,
+            ple_scale,
+            rms_eps,
+            rope_theta,
+            expert_weights_scale,
+            exp_s0_pkt,
+            exp_s1_pkt,
+            exp_s2_pkt,
+            has_mtp,
+            len(parts),
+            *ple_mults,
+            *ple_offsets,
+            *ple_vocabs,
+        )
+        sec_meta = _write_aligned_container(trunk_path, hdr_bytes, parts, crc32c_fn, sec_table_offset=HEADER_SECTION_OFFSET)
+        print(
+            f"  [3/5] Wrote {trunk_path.name} ({trunk_path.stat().st_size/1e6:.1f} MB, {len(sec_meta)} CRC32C sections) in {time.perf_counter()-t_tr:.2f}s",
+            flush=True,
+        )
+
+        # 4. Pack all routed experts into experts_s0.bin, experts_s1.bin [, experts_s2.bin]
+        t_ex = time.perf_counter()
+        p_s0 = out_dir / "experts_s0.bin"
+        p_s1 = out_dir / "experts_s1.bin"
+        p_s2 = out_dir / "experts_s2.bin" if stages >= 3 else None
+
+        buf_s0 = bytearray(exp_s0_pkt)
+        buf_s1 = bytearray(exp_s1_pkt)
+        buf_s2 = bytearray(exp_s2_pkt) if stages >= 3 else None
+
+        fs2 = p_s2.open("wb") if p_s2 is not None else None
+        try:
+            with p_s0.open("wb") as fs0, p_s1.open("wb") as fs1:
+                for l in range(n_layers):
+                    t_l = time.perf_counter()
+                    ep = f"{lm_prefix}layers.{l}.mlp.experts"
+                    gu = st.read_f32_gpu_or_np(f"{ep}.gate_up_proj", use_cuda=quant._use_cuda)
+                    assert tuple(gu.shape) == (n_experts, 2 * exp_inter, hidden), f"L{l} gate_up_proj shape {gu.shape}"
+                    w_gate = gu[:, :exp_inter, :].contiguous() if quant._use_cuda else np.ascontiguousarray(gu[:, :exp_inter, :])
+                    w_up = gu[:, exp_inter:, :].contiguous() if quant._use_cuda else np.ascontiguousarray(gu[:, exp_inter:, :])
+                    del gu
+                    w_down = st.read_f32_gpu_or_np(f"{ep}.down_proj", use_cuda=quant._use_cuda)
+                    assert tuple(w_down.shape) == (n_experts, hidden, exp_inter), f"L{l} down_proj shape {w_down.shape}"
+
+                    g_sc, g_s0, g_s1, g_s2 = quant.quantize_hqsp0001(w_gate.reshape(n_experts * exp_inter, hidden), stages=stages)
+                    u_sc, u_s0, u_s1, u_s2 = quant.quantize_hqsp0001(w_up.reshape(n_experts * exp_inter, hidden), stages=stages)
+                    d_sc, d_s0, d_s1, d_s2 = quant.quantize_hqsp0001(w_down.reshape(n_experts * hidden, exp_inter), stages=stages)
+                    del w_gate, w_up, w_down
+
+                    g_sc = g_sc.reshape(n_experts, exp_inter, hidden // 128)
+                    g_s0 = g_s0.reshape(n_experts, exp_inter, hidden // 4)
+                    g_s1 = g_s1.reshape(n_experts, exp_inter, hidden // 4)
+                    u_sc = u_sc.reshape(n_experts, exp_inter, hidden // 128)
+                    u_s0 = u_s0.reshape(n_experts, exp_inter, hidden // 4)
+                    u_s1 = u_s1.reshape(n_experts, exp_inter, hidden // 4)
+                    d_sc = d_sc.reshape(n_experts, hidden, exp_inter // 128)
+                    d_s0 = d_s0.reshape(n_experts, hidden, exp_inter // 4)
+                    d_s1 = d_s1.reshape(n_experts, hidden, exp_inter // 4)
+                    if stages >= 3:
+                        g_s2 = g_s2.reshape(n_experts, exp_inter, hidden // 4)
+                        u_s2 = u_s2.reshape(n_experts, exp_inter, hidden // 4)
+                        d_s2 = d_s2.reshape(n_experts, hidden, exp_inter // 4)
+
+                    for e in range(n_experts):
+                        gid = l * n_experts + e
+                        pay0 = (
+                            g_sc[e].tobytes() + g_s0[e].tobytes() +
+                            u_sc[e].tobytes() + u_s0[e].tobytes() +
+                            d_sc[e].tobytes() + d_s0[e].tobytes()
+                        )
+                        assert len(pay0) == exp_s0_payload
+                        c0 = crc32c_fn(pay0)
+                        struct.pack_into("<4sIIIIII", buf_s0, 0, b"HQE0", gid, l, e, 0, len(pay0), c0)
+                        buf_s0[64 : 64 + len(pay0)] = pay0
+                        fs0.write(buf_s0)
+
+                        pay1 = g_s1[e].tobytes() + u_s1[e].tobytes() + d_s1[e].tobytes()
+                        assert len(pay1) == exp_s1_payload
+                        c1 = crc32c_fn(pay1)
+                        struct.pack_into("<4sIIIIII", buf_s1, 0, b"HQE1", gid, l, e, 1, len(pay1), c1)
+                        buf_s1[64 : 64 + len(pay1)] = pay1
+                        fs1.write(buf_s1)
+
+                        if fs2 is not None and buf_s2 is not None:
+                            pay2 = g_s2[e].tobytes() + u_s2[e].tobytes() + d_s2[e].tobytes()
+                            assert len(pay2) == exp_s2_payload
+                            c2 = crc32c_fn(pay2)
+                            struct.pack_into("<4sIIIIII", buf_s2, 0, b"HQE2", gid, l, e, 2, len(pay2), c2)
+                            buf_s2[64 : 64 + len(pay2)] = pay2
+                            fs2.write(buf_s2)
+
+                    if (l + 1) % 8 == 0 or l == 0 or l == n_layers - 1:
+                        print(f"    Layer {l+1:2d}/{n_layers} packed ({time.perf_counter()-t_l:.2f}s)", flush=True)
+        finally:
+            if fs2 is not None:
+                fs2.close()
+        print(f"  [4/5] Wrote {n_layers*n_experts} experts ({stages} stages) in {time.perf_counter()-t_ex:.2f}s", flush=True)
+
+        # 5. Optional native MTP head -> mtp_qwen4.bin
+        mtp_sec_meta: List[dict] = []
+        mtp_path = out_dir / "mtp_qwen4.bin"
+        if has_mtp:
+            t_mtp = time.perf_counter()
+            mtp_sec_meta = _pack_mtp_block_safetensors(
+                mtp_path, st, quant, crc32c_fn, n_layers,
+                hidden, hc_count, hc_lowrank,
+                n_heads, n_kv_heads, head_dim, rope_dims,
+                idx_n_heads, idx_head_dim, idx_top_k, idx_kpool,
+                n_experts, top_k, exp_inter, shared_inter,
+                rms_eps, rope_theta,
+            )
+            print(f"  [5/5] Wrote {mtp_path.name} ({mtp_path.stat().st_size/1e6:.1f} MB, {len(mtp_sec_meta)} sections) in {time.perf_counter()-t_mtp:.2f}s", flush=True)
+        else:
+            print("  [5/5] No mtp.layers.0 tensors present; skipped mtp_qwen4.bin", flush=True)
+
+        signs_path = out_dir / "rht_signs.bin"
+        signs_path.write_bytes(rht128_signs(16384, DEFAULT_RHT_SEED).astype(np.int8).tobytes())
+
+        files_map: Dict[str, int] = {
+            "trunk_qwen4.bin": trunk_path.stat().st_size,
+            "token_embd_f16.bin": emb_path.stat().st_size,
+            "experts_s0.bin": p_s0.stat().st_size,
+            "experts_s1.bin": p_s1.stat().st_size,
+            "rht_signs.bin": signs_path.stat().st_size,
+            TOKENIZER_FILENAME: tok_path.stat().st_size,
+        }
+        if p_s2 is not None:
+            files_map["experts_s2.bin"] = p_s2.stat().st_size
+        if has_mtp:
+            files_map["mtp_qwen4.bin"] = mtp_path.stat().st_size
+        if eff_ple_mode == "copy" and ple_table_rel:
+            files_map[ple_table_rel] = (out_dir / ple_table_rel).stat().st_size
+
+        manifest = {
+            "format": "HQQW4001",
+            "source_gguf": None,
+            "source_safetensors": str(st.model_dir),
+            "source_precision": "bf16_safetensors",
+            "model_name": model_name,
+            "architecture": "qwen4exp",
+            "parameter_count": 0,
+            "n_layers": n_layers,
+            "n_linear_layers": n_linear,
+            "n_full_layers": n_full,
+            "full_attn_interval": full_attn_interval,
+            "linear_layers": linear_layers,
+            "full_layers": full_layers,
+            "hidden": hidden,
+            "hc_count": hc_count,
+            "hc_lowrank": hc_lowrank,
+            "vocab": vocab,
+            "n_heads": n_heads,
+            "n_kv_heads": n_kv_heads,
+            "head_dim": head_dim,
+            "rope_dims": rope_dims,
+            "idx_n_heads": idx_n_heads,
+            "idx_head_dim": idx_head_dim,
+            "idx_top_k": idx_top_k,
+            "idx_kpool": idx_kpool,
+            "ssm_n_k_heads": ssm_n_k_heads,
+            "ssm_n_v_heads": ssm_n_v_heads,
+            "ssm_head_dim": ssm_head_dim,
+            "ssm_conv_kernel": ssm_conv_kernel,
+            "n_experts": n_experts,
+            "top_k": top_k,
+            "exp_inter": exp_inter,
+            "shared_inter": shared_inter,
+            "rms_eps": rms_eps,
+            "rope_theta": rope_theta,
+            "expert_weights_scale": expert_weights_scale,
+            "group_size": GROUP_SIZE,
+            "stages": stages,
+            "exp_s0_pkt_bytes": exp_s0_pkt,
+            "exp_s1_pkt_bytes": exp_s1_pkt,
+            "exp_s2_pkt_bytes": exp_s2_pkt,
+            "has_mtp": bool(has_mtp),
+            "ple": {
+                "layer_id": ple_layer_id,
+                "ngram_size": ple_ngram_size,
+                "heads_per_ngram": ple_heads_per_ngram,
+                "n_heads": ple_n_heads,
+                "head_dim": ple_head_dim,
+                "conv_kernel": ple_conv_kernel,
+                "eos_token_id": ple_eos_token_id,
+                "image_token_id": ple_image_token_id,
+                "ttype": ple_ttype,
+                "row_bytes": ple_row_bytes,
+                "n_rows": ple_n_rows,
+                "data_offset": ple_data_offset,
+                "scale": ple_scale,
+                "table_path": ple_table_rel,
+                "mode": eff_ple_mode,
+            },
+            "sections": sec_meta,
+            "mtp_sections": mtp_sec_meta,
+            "files": files_map,
+            "pack_wall_s": round(time.perf_counter() - t0, 2),
+        }
+        (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        print(f"[HQQW4001-BF16] PACK COMPLETE in {manifest['pack_wall_s']}s -> {out_dir}", flush=True)
+        return manifest
+    finally:
+        st.close()
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Pack Qwen4-35B-A3B (qwen4exp) GGUF into 4096B-aligned HQQW4001")
-    ap.add_argument("--gguf", type=Path, required=True, help="Path to shard 1 GGUF or directory")
+    ap = argparse.ArgumentParser(
+        description="Pack Qwen4-35B-A3B (GGUF or BF16 .safetensors) into 4096B-aligned HQQW4001"
+    )
+    src_grp = ap.add_mutually_exclusive_group(required=True)
+    src_grp.add_argument("--gguf", type=Path, default=None, help="Path to shard 1 GGUF or directory")
+    src_grp.add_argument("--safetensors", type=Path, default=None, help="Path to HF BF16 safetensors model directory")
     ap.add_argument("--ple-gguf", type=Path, default=None, help="Optional explicit path to PLE ngram GGUF shard")
     ap.add_argument("--ple-mode", choices=("reference", "copy"), default="reference", help="Zero-copy reference vs copy PLE table")
     ap.add_argument("--libggml", type=Path, default=None, help="Path to libggml-base.so for quantized GGUF dequant")
@@ -1391,17 +2326,28 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=16, help="CPU threads for libggml dequantization")
     ap.add_argument("--cpu", action="store_true", help="Force CPU packing without CUDA")
     args = ap.parse_args()
-    pack_qwen4_gguf(
-        gguf_path=args.gguf,
-        out_dir=args.out_dir,
-        libggml_path=args.libggml,
-        so_path=args.so_path,
-        ple_gguf=args.ple_gguf,
-        ple_mode=args.ple_mode,
-        stages=args.stages,
-        threads=args.threads,
-        use_cuda=not args.cpu,
-    )
+    if args.safetensors is not None:
+        pack_qwen4_safetensors(
+            model_dir=args.safetensors,
+            out_dir=args.out_dir,
+            so_path=args.so_path,
+            ple_gguf=args.ple_gguf,
+            ple_mode=args.ple_mode,
+            stages=args.stages,
+            use_cuda=not args.cpu,
+        )
+    else:
+        pack_qwen4_gguf(
+            gguf_path=args.gguf,
+            out_dir=args.out_dir,
+            libggml_path=args.libggml,
+            so_path=args.so_path,
+            ple_gguf=args.ple_gguf,
+            ple_mode=args.ple_mode,
+            stages=args.stages,
+            threads=args.threads,
+            use_cuda=not args.cpu,
+        )
 
 
 if __name__ == "__main__":

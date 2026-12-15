@@ -525,6 +525,142 @@ class GgufTokenizer:
             architecture=arch,
         )
 
+    @classmethod
+    def from_hf_dir(cls, model_dir: Path | str, *, model_name: str = "", architecture: str = "") -> "GgufTokenizer":
+        """Build a standalone HARP-Q tokenizer directly from Hugging Face tokenizer.json (zero dependencies)."""
+        d = Path(model_dir).expanduser().resolve()
+        if d.is_file():
+            d = d.parent
+
+        tok_json_path: Path | None = None
+        tok_cfg_path: Path | None = None
+        chat_jinja_path: Path | None = None
+        for sub in (d, d / "tokenizer-compat"):
+            if tok_json_path is None and (sub / "tokenizer.json").is_file():
+                tok_json_path = sub / "tokenizer.json"
+            if tok_cfg_path is None and (sub / "tokenizer_config.json").is_file():
+                tok_cfg_path = sub / "tokenizer_config.json"
+            if chat_jinja_path is None and (sub / "chat_template.jinja").is_file():
+                chat_jinja_path = sub / "chat_template.jinja"
+        if tok_json_path is None:
+            raise FileNotFoundError(
+                f"Hugging Face tokenizer.json not found in {d} (also checked {d / 'tokenizer-compat'})."
+            )
+
+        tj = json.loads(tok_json_path.read_text(encoding="utf-8"))
+        tcfg = json.loads(tok_cfg_path.read_text(encoding="utf-8")) if tok_cfg_path is not None else {}
+        cfg_path = d / "config.json"
+        mcfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+        tc = mcfg.get("text_config") if isinstance(mcfg.get("text_config"), dict) else mcfg
+
+        model_sec = tj.get("model") or {}
+        raw_vocab = model_sec.get("vocab") or {}
+        added = tj.get("added_tokens") or []
+
+        max_id = -1
+        if isinstance(raw_vocab, dict):
+            for _tok, tid in raw_vocab.items():
+                if int(tid) > max_id:
+                    max_id = int(tid)
+        elif isinstance(raw_vocab, list):
+            max_id = len(raw_vocab) - 1
+        for item in added:
+            if isinstance(item, dict) and item.get("id") is not None:
+                max_id = max(max_id, int(item["id"]))
+        if max_id < 0:
+            raise ValueError(f"Empty vocabulary in {tok_json_path}")
+
+        n_toks = max_id + 1
+        tokens = [""] * n_toks
+        token_types = [1] * n_toks
+        scores: list[float] = []
+
+        if isinstance(raw_vocab, dict):
+            for tok_str, tid in raw_vocab.items():
+                tokens[int(tid)] = str(tok_str)
+        elif isinstance(raw_vocab, list):
+            scores = [0.0] * n_toks
+            for idx_i, pair in enumerate(raw_vocab):
+                if isinstance(pair, list) and len(pair) >= 2:
+                    tokens[idx_i] = str(pair[0])
+                    scores[idx_i] = float(pair[1])
+
+        for item in added:
+            if not isinstance(item, dict) or item.get("id") is None:
+                continue
+            tid = int(item["id"])
+            tokens[tid] = str(item.get("content", ""))
+            token_types[tid] = 3 if bool(item.get("special", False)) else 4
+
+        raw_merges = model_sec.get("merges") or []
+        merges: list[str] = []
+        for m in raw_merges:
+            if isinstance(m, str):
+                merges.append(m)
+            elif isinstance(m, list) and len(m) == 2:
+                merges.append(f"{m[0]} {m[1]}")
+
+        # Detect SentencePiece (Unigram / Metaspace) vs GPT-2 Byte-Level BPE
+        mtype_raw = str(model_sec.get("type", "BPE")).lower()
+        pretok_str = json.dumps(tj.get("pre_tokenizer") or {})
+        dec_str = json.dumps(tj.get("decoder") or {})
+        if mtype_raw == "unigram" or ("Metaspace" in pretok_str and "ByteLevel" not in pretok_str and "ByteLevel" not in dec_str):
+            model_type = "llama"
+        else:
+            model_type = "gpt2"
+
+        t2i = {t: i for i, t in enumerate(tokens)}
+
+        def _resolve_tok_id(val: Any) -> int | None:
+            if val is None:
+                return None
+            if isinstance(val, int):
+                return val
+            if isinstance(val, list) and val:
+                return _resolve_tok_id(val[0])
+            if isinstance(val, dict) and isinstance(val.get("content"), str):
+                return t2i.get(val["content"])
+            if isinstance(val, str):
+                return t2i.get(val)
+            return None
+
+        bos_id = _resolve_tok_id(tcfg.get("bos_token"))
+        if bos_id is None:
+            bos_id = _resolve_tok_id(tc.get("bos_token_id"))
+        eos_id = _resolve_tok_id(tcfg.get("eos_token"))
+        if eos_id is None:
+            eos_id = _resolve_tok_id(tc.get("eos_token_id"))
+
+        arch = (architecture or str(tc.get("model_type") or mcfg.get("model_type") or "")).lower()
+        default_add_bos = arch not in ("qwen2", "qwen3", "qwen3moe", "qwen2moe", "qwen4exp", "qwen4_moe", "qwen4_moe_text")
+        add_bos = bool(tcfg.get("add_bos_token", default_add_bos))
+        add_space = bool(tcfg.get("add_prefix_space", model_type == "llama"))
+
+        chat_tmpl = ""
+        if chat_jinja_path is not None:
+            chat_tmpl = chat_jinja_path.read_text(encoding="utf-8")
+        elif isinstance(tcfg.get("chat_template"), str):
+            chat_tmpl = tcfg["chat_template"]
+
+        mname = model_name or str(mcfg.get("_name_or_path") or d.name)
+        if "/" in mname:
+            mname = mname.rsplit("/", 1)[-1]
+
+        return cls(
+            model_type=model_type,
+            tokens=tokens,
+            merges=merges,
+            scores=scores,
+            token_types=token_types,
+            bos_token_id=bos_id,
+            eos_token_id=eos_id,
+            add_bos_token=add_bos,
+            add_space_prefix=add_space,
+            chat_template=chat_tmpl,
+            model_name=mname,
+            architecture=arch,
+        )
+
     def _bpe_word(self, word_encoded: str) -> list[str]:
         cached = self._bpe_cache.get(word_encoded)
         if cached is not None:

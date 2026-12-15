@@ -34,6 +34,12 @@ from .model_runtime import (
     query_host_resources,
     verify_model_pack,
 )
+from .safetensors_io import (
+    SafetensorsIndex,
+    SafetensorsModelInfo,
+    inspect_safetensors_dir,
+    is_safetensors_source,
+)
 from .scheduler import AsyncJobManager, RequestScheduler, SchedulerConfig
 from .server import HarpqHttpServer, create_server
 
@@ -252,6 +258,10 @@ __all__ = [
     "GgufTokenizer",
     "GgufHeaderInfo",
     "inspect_gguf_header",
+    "SafetensorsIndex",
+    "SafetensorsModelInfo",
+    "inspect_safetensors_dir",
+    "is_safetensors_source",
     "TOKENIZER_FILENAME",
     "ModelPackInfo",
     "ExecutionPlan",

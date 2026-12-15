@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -48,6 +49,21 @@ _HARPQ_TRUNK_FILES = frozenset(
 
 _HARPQ_PACK_EXTS = (".bin", ".json", ".txt", ".md")
 _SHARD_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+_SAFETENSORS_META_FILES = frozenset(
+    {
+        "config.json",
+        "generation_config.json",
+        "model.safetensors.index.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "chat_template.jinja",
+        "special_tokens_map.json",
+        "tokenizer-compat/tokenizer.json",
+        "tokenizer-compat/tokenizer_config.json",
+        "tokenizer-compat/chat_template.jinja",
+        "tokenizer-compat/special_tokens_map.json",
+    }
+)
 
 # Prefer higher-precision source GGUFs when re-quantizing into HARP-Q 2+2 bit progressive packs
 _QUANT_PRIORITY = (
@@ -82,10 +98,12 @@ class HubFileEntry:
 class HubRepoInspection:
     repo_id: str
     revision: str
-    kind: str  # "harpq_pack" | "gguf" | "unknown"
+    kind: str  # "harpq_pack" | "gguf" | "safetensors" | "unknown"
     files: list[HubFileEntry]
     pack_subdir: str = ""  # "" if manifest.json is at repo root, else subdir prefix
     gguf_groups: dict[str, list[HubFileEntry]] = field(default_factory=dict)
+    safetensors_files: list[HubFileEntry] = field(default_factory=list)
+    safetensors_meta_files: list[HubFileEntry] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +119,8 @@ class HubRepoInspection:
                 }
                 for k, flist in self.gguf_groups.items()
             },
+            "safetensors_shards": len(self.safetensors_files),
+            "safetensors_total_gb": round(sum(f.size for f in self.safetensors_files) / 1e9, 3),
         }
 
 
@@ -241,6 +261,26 @@ def classify_hf_files(repo_id: str, files: list[HubFileEntry], *, revision: str 
             kind="gguf",
             files=files,
             gguf_groups=gguf_groups,
+        )
+
+    # 3. Check for HF BF16/FP16 safetensors model (config.json + root *.safetensors)
+    root_names = by_dir.get("", set())
+    st_files = sorted(
+        (f for f in files if "/" not in f.path.strip("/") and f.path.lower().endswith(".safetensors")),
+        key=lambda e: e.path.lower(),
+    )
+    if "config.json" in root_names and st_files:
+        st_meta = sorted(
+            (f for f in files if f.path.strip("/") in _SAFETENSORS_META_FILES),
+            key=lambda e: e.path.lower(),
+        )
+        return HubRepoInspection(
+            repo_id=repo_id,
+            revision=revision,
+            kind="safetensors",
+            files=files,
+            safetensors_files=st_files,
+            safetensors_meta_files=st_meta,
         )
 
     return HubRepoInspection(repo_id=repo_id, revision=revision, kind="unknown", files=files)
@@ -385,6 +425,60 @@ def default_pull_root() -> Path:
         if c_models.is_dir():
             return c_models
     return Path.home() / ".harpq" / "models"
+
+
+def fetch_hf_json_file(
+    repo_id: str,
+    file_path: str,
+    *,
+    revision: str = "main",
+    token: str | None = None,
+    endpoint: str = DEFAULT_HF_ENDPOINT,
+    timeout_s: float = 30.0,
+) -> dict[str, Any]:
+    """Fetch and parse a small JSON file (e.g. model.safetensors.index.json) from Hugging Face Hub."""
+    base = endpoint.rstrip("/")
+    quoted_repo = urllib.parse.quote(repo_id.strip("/"), safe="/")
+    quoted_rev = urllib.parse.quote(revision, safe="")
+    quoted_file = urllib.parse.quote(file_path.lstrip("/"), safe="/")
+    url = f"{base}/{quoted_repo}/resolve/{quoted_rev}/{quoted_file}"
+    req = urllib.request.Request(url, headers=_hf_headers(token), method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise HubError(f"Failed to fetch '{file_path}' from '{repo_id}': {exc}") from exc
+
+
+def select_safetensors_shards(
+    inspection: HubRepoInspection,
+    weight_map: dict[str, str] | None = None,
+    *,
+    skip_visual: bool = True,
+    skip_ple_shards: bool = False,
+) -> tuple[list[HubFileEntry], list[HubFileEntry]]:
+    """Return ``(selected_shards, skipped_shards)`` filtering out unused visual-only / PLE-only shards."""
+    if not weight_map:
+        return list(inspection.safetensors_files), []
+    needed_names: set[str] = set()
+    for tensor_name, shard_name in weight_map.items():
+        if skip_visual and (
+            ".visual." in tensor_name or tensor_name.startswith("visual.") or tensor_name.startswith("model.visual.")
+        ):
+            continue
+        if skip_ple_shards and "ngram_embedding.shard_" in tensor_name:
+            continue
+        needed_names.add(str(shard_name))
+    selected: list[HubFileEntry] = []
+    skipped: list[HubFileEntry] = []
+    for fe in inspection.safetensors_files:
+        if fe.path in needed_names or fe.path.rsplit("/", 1)[-1] in needed_names:
+            selected.append(fe)
+        else:
+            skipped.append(fe)
+    if not selected:
+        return list(inspection.safetensors_files), []
+    return selected, skipped
 
 
 def select_harpq_pack_files(inspection: HubRepoInspection) -> list[tuple[HubFileEntry, str]]:
@@ -610,7 +704,7 @@ def push_pack_to_hub(
         repo_id=repo_id,
         repo_type="model",
         commit_message=msg,
-        ignore_patterns=["*.part", ".gguf_download/*", "__pycache__/*"],
+        ignore_patterns=["*.part", ".gguf_download/*", ".safetensors_download/*", "__pycache__/*"],
     )
     report["commit_url"] = str(getattr(commit_info, "commit_url", f"{DEFAULT_HF_ENDPOINT}/{repo_id}"))
     return report
@@ -623,6 +717,7 @@ def pull_model_from_hub(
     models_dir: Path | str | None = None,
     quant: str | None = None,
     filename: str | None = None,
+    ple_gguf: Path | str | None = None,
     revision: str = "main",
     token: str | None = None,
     endpoint: str = DEFAULT_HF_ENDPOINT,
@@ -634,13 +729,13 @@ def pull_model_from_hub(
     pack_callback: Callable[[Path, Path], int] | None = None,
     progress_cb: Callable[[str, int, int], None] | None = None,
 ) -> dict[str, Any]:
-    """Pull a HARP-Q pack (or auto-download + pack a GGUF) from Hugging Face Hub."""
+    """Pull a HARP-Q pack, BF16 safetensors repo, or GGUF repo from Hugging Face Hub."""
     hf_tok = resolve_hf_token(token)
     insp = inspect_hf_repo(repo_id, revision=revision, token=hf_tok, endpoint=endpoint)
     if insp.kind == "unknown":
         raise HubError(
-            f"Repository '{repo_id}' contains neither a HARP-Q pack (manifest.json + trunk_*.bin) "
-            f"nor .gguf weight files."
+            f"Repository '{repo_id}' contains neither a HARP-Q pack (manifest.json + trunk_*.bin), "
+            f"BF16 .safetensors weights (config.json + *.safetensors), nor .gguf weight files."
         )
 
     repo_slug = slugify_model_id(repo_id.rsplit("/", 1)[-1])
@@ -688,6 +783,116 @@ def pull_model_from_hub(
         if not rep.verified:
             report["verify_errors"] = rep.errors
             raise HubError(f"Downloaded HARP-Q pack failed integrity verification: {'; '.join(rep.errors[:3])}")
+        if notify_server:
+            rescan = notify_server_rescan(server_url=server_url, api_key=server_api_key)
+            if rescan is not None:
+                report["server_rescan"] = rescan
+        return report
+
+    if insp.kind == "safetensors":
+        weight_map: dict[str, str] | None = None
+        if any(fe.path == "model.safetensors.index.json" for fe in insp.safetensors_meta_files):
+            idx_json = fetch_hf_json_file(
+                repo_id,
+                "model.safetensors.index.json",
+                revision=revision,
+                token=hf_tok,
+                endpoint=endpoint,
+            )
+            if isinstance(idx_json.get("weight_map"), dict):
+                weight_map = idx_json["weight_map"]
+        selected_shards, skipped_shards = select_safetensors_shards(
+            insp,
+            weight_map,
+            skip_visual=True,
+            skip_ple_shards=(ple_gguf is not None),
+        )
+        dl_files = [*insp.safetensors_meta_files, *selected_shards]
+        total_bytes = sum(fe.size for fe in dl_files)
+        skipped_bytes = sum(fe.size for fe in skipped_shards)
+        report = {
+            "action": "pull_plan" if dry_run else "pull",
+            "mode": "safetensors_auto_pack",
+            "repo_id": repo_id,
+            "revision": revision,
+            "meta_files": [fe.path for fe in insp.safetensors_meta_files],
+            "selected_shards": [fe.path for fe in selected_shards],
+            "skipped_shards": [fe.path for fe in skipped_shards],
+            "download_gb": round(total_bytes / 1e9, 3),
+            "skipped_gb": round(skipped_bytes / 1e9, 3),
+            "ple_gguf": str(ple_gguf) if ple_gguf is not None else None,
+            "output_dir": str(dest_dir),
+            "keep_source": keep_gguf,
+        }
+        if dry_run:
+            return report
+
+        if pack_callback is None:
+            raise HubError("Internal error: pack_callback is required for safetensors auto-pack pull.")
+
+        t0 = time.monotonic()
+        stage_dir = dest_dir / ".safetensors_download"
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        for fe in insp.safetensors_meta_files:
+            download_hf_file(
+                repo_id,
+                fe.path,
+                stage_dir / fe.path,
+                expected_size=fe.size,
+                revision=revision,
+                token=hf_tok,
+                endpoint=endpoint,
+                progress_cb=progress_cb,
+            )
+        if len(selected_shards) <= 1:
+            for fe in selected_shards:
+                download_hf_file(
+                    repo_id,
+                    fe.path,
+                    stage_dir / fe.path,
+                    expected_size=fe.size,
+                    revision=revision,
+                    token=hf_tok,
+                    endpoint=endpoint,
+                    progress_cb=progress_cb,
+                )
+        else:
+            workers = min(4, len(selected_shards))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = {
+                    pool.submit(
+                        download_hf_file,
+                        repo_id,
+                        fe.path,
+                        stage_dir / fe.path,
+                        expected_size=fe.size,
+                        revision=revision,
+                        token=hf_tok,
+                        endpoint=endpoint,
+                        progress_cb=progress_cb,
+                    ): fe.path
+                    for fe in selected_shards
+                }
+                for fut in as_completed(futs):
+                    fut.result()
+
+        rc = int(pack_callback(stage_dir, dest_dir))
+        if rc != 0:
+            raise HubError(f"Automatic BF16 'harpq pack' failed with exit code {rc} for {stage_dir}")
+
+        if not keep_gguf:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+
+        rep = verify_model_pack(dest_dir, deep=False)
+        info = inspect_model_pack(dest_dir)
+        report["elapsed_s"] = round(time.monotonic() - t0, 2)
+        report["format"] = info.format
+        report["model_name"] = info.model_name
+        report["pack_gb"] = round(info.disk_bytes / 1e9, 3)
+        report["verified"] = rep.verified
+        if not rep.verified:
+            report["verify_errors"] = rep.errors
+            raise HubError(f"Packed model failed integrity verification: {'; '.join(rep.errors[:3])}")
         if notify_server:
             rescan = notify_server_rescan(server_url=server_url, api_key=server_api_key)
             if rescan is not None:

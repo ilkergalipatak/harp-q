@@ -36,6 +36,7 @@ from .model_runtime import (
     verify_model_pack,
 )
 from .packers import PACKER_MODULES
+from .safetensors_io import inspect_safetensors_dir, is_safetensors_source
 from .scheduler import SchedulerConfig
 from .server import create_server
 
@@ -758,9 +759,150 @@ def _find_optional_artifact(candidates: Sequence[Path]) -> Path | None:
     return None
 
 
+def _pack_safetensors(source_path: Path, out_dir: Path, arguments: argparse.Namespace) -> int:
+    try:
+        st_info = inspect_safetensors_dir(source_path)
+    except (FileNotFoundError, ValueError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 2
+
+    model_dir = Path(st_info.path)
+    if arguments.export_tokenizer_only:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tok = GgufTokenizer.from_hf_dir(model_dir)
+        tok_path = tok.save(out_dir / TOKENIZER_FILENAME)
+        report = {
+            "action": "export_tokenizer_only",
+            "safetensors": str(model_dir),
+            "tokenizer_path": str(tok_path),
+            "model_name": tok.model_name,
+            "model_type": tok.model_type,
+            "vocab_size": tok.vocab_size,
+            "chat_style": tok.detect_chat_style(),
+            "stop_token_ids": tok.stop_token_ids,
+        }
+        if arguments.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print(
+                f"Exported HF tokenizer ({tok.model_type}, vocab={tok.vocab_size}, chat={tok.detect_chat_style()}) -> {tok_path}"
+            )
+        return 0
+
+    if not st_info.supported_for_pack:
+        print(json.dumps({"error": st_info.support_note, "safetensors": st_info.to_dict()}), file=sys.stderr)
+        return 2
+
+    fmt_req = arguments.format
+    if fmt_req == "auto":
+        target_fmt = st_info.recommended_format
+    elif fmt_req in ("qwen4", "moe"):
+        target_fmt = "HQQW4001"
+    elif fmt_req == "dense":
+        target_fmt = "HQDN0001"
+    else:
+        print(
+            json.dumps(
+                {
+                    "error": f"Format '--format {fmt_req}' is not supported for direct BF16 safetensors packing "
+                    f"(recommended: {st_info.recommended_format})."
+                }
+            ),
+            file=sys.stderr,
+        )
+        return 2
+
+    if target_fmt == "HQQW4001" and not st_info.is_moe:
+        print(json.dumps({"error": f"{model_dir} is a dense model ({st_info.model_type}), not Qwen4 MoE."}), file=sys.stderr)
+        return 2
+    if target_fmt == "HQDN0001" and st_info.is_moe:
+        print(json.dumps({"error": f"{model_dir} is an MoE model ({st_info.model_type}); use --format qwen4."}), file=sys.stderr)
+        return 2
+
+    host = query_host_resources(out_dir)
+    est_pack_gb = max(0.5, (st_info.total_bytes / 1e9) * 0.35)
+    if host.free_disk_gb > 0 and host.free_disk_gb < est_pack_gb + 1.0:
+        print(
+            json.dumps(
+                {
+                    "error": (
+                        f"Insufficient free disk space at {out_dir}: {host.free_disk_gb:.1f} GB free, "
+                        f"estimated pack needs ~{est_pack_gb:.1f} GB (+1 GB margin)."
+                    )
+                }
+            ),
+            file=sys.stderr,
+        )
+        return 2
+
+    packer_module = PACKER_MODULES[target_fmt]
+    ple_gguf = getattr(arguments, "ple_gguf", None)
+    ple_mode = getattr(arguments, "ple_mode", "reference") or "reference"
+    stages = getattr(arguments, "stages", None)
+    force_cpu = bool(getattr(arguments, "cpu", False))
+
+    plan_report: dict[str, Any] = {
+        "action": "pack_plan" if arguments.dry_run else "pack",
+        "source_type": "bf16_safetensors",
+        "safetensors": st_info.to_dict(),
+        "target_format": target_fmt,
+        "output_dir": str(out_dir),
+        "packer_module": packer_module,
+        "ple_gguf": str(ple_gguf) if ple_gguf is not None else None,
+        "estimated_pack_gb": round(est_pack_gb, 2),
+        "free_disk_gb": round(host.free_disk_gb, 2),
+    }
+    if arguments.dry_run:
+        print(json.dumps(plan_report, indent=2, sort_keys=True))
+        return 0
+
+    so_path = (
+        Path(arguments.so_path)
+        if arguments.so_path
+        else find_native_library("libharpq_sym_gemv.so", native_build=arguments.native_build)
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        sys.executable,
+        "-m",
+        packer_module,
+        "--safetensors",
+        str(model_dir),
+        "--out-dir",
+        str(out_dir),
+    ]
+    if so_path is not None:
+        cmd.extend(["--so-path", str(so_path)])
+    if target_fmt == "HQQW4001":
+        if ple_gguf is not None:
+            cmd.extend(["--ple-gguf", str(ple_gguf)])
+        if ple_mode:
+            cmd.extend(["--ple-mode", str(ple_mode)])
+        if stages is not None:
+            cmd.extend(["--stages", str(int(stages))])
+    if force_cpu:
+        cmd.append("--cpu")
+
+    rc = subprocess.call(cmd)
+    if rc != 0:
+        return rc
+
+    tok_path = out_dir / TOKENIZER_FILENAME
+    if not tok_path.is_file():
+        GgufTokenizer.from_hf_dir(model_dir).save(tok_path)
+    plan_report["tokenizer_path"] = str(tok_path)
+    if arguments.json:
+        print(json.dumps(plan_report, indent=2, sort_keys=True))
+    else:
+        print(f"HARP-Q BF16 pack ready: {out_dir} ({target_fmt}, tokenizer saved -> {tok_path.name})")
+    return 0
+
+
 def _pack(arguments: argparse.Namespace) -> int:
     gguf_path = Path(arguments.gguf)
     out_dir = Path(arguments.output)
+    if is_safetensors_source(gguf_path):
+        return _pack_safetensors(gguf_path, out_dir, arguments)
     try:
         hdr = inspect_gguf_header(gguf_path)
     except (FileNotFoundError, ValueError) as exc:
@@ -910,6 +1052,15 @@ def _pack(arguments: argparse.Namespace) -> int:
         cmd.extend(["--libggml", str(libggml)])
     if target_fmt == "HQDN0002" and arguments.reuse_emb_from:
         cmd.extend(["--reuse-emb-from", str(arguments.reuse_emb_from)])
+    if target_fmt == "HQQW4001":
+        if getattr(arguments, "ple_gguf", None):
+            cmd.extend(["--ple-gguf", str(arguments.ple_gguf)])
+        if getattr(arguments, "ple_mode", None):
+            cmd.extend(["--ple-mode", str(arguments.ple_mode)])
+        if getattr(arguments, "stages", None) is not None:
+            cmd.extend(["--stages", str(int(arguments.stages))])
+        if getattr(arguments, "cpu", False):
+            cmd.append("--cpu")
     rc = subprocess.call(cmd)
     if rc != 0:
         return rc
@@ -948,35 +1099,42 @@ def _pack_mtp(arguments: argparse.Namespace) -> int:
 
 
 def _pull_model(arguments: argparse.Namespace) -> int:
+    import threading as _threading
     import time as _time
 
-    last_print: dict[str, float] = {"t": 0.0, "file": ""}
+    prog_lock = _threading.Lock()
+    last_print: dict[str, float] = {}
 
     def _progress(fpath: str, done: int, total: int) -> None:
         if arguments.json:
             return
         now = _time.monotonic()
         finished = total > 0 and done >= total
-        if not finished and fpath == last_print["file"] and (now - last_print["t"]) < 0.4:
-            return
-        last_print["t"] = now
-        last_print["file"] = fpath
-        if total > 0:
-            pct = 100.0 * done / total
-            print(
-                f"  [{fpath}] {done / 1e9:.2f} / {total / 1e9:.2f} GB ({pct:.1f}%)",
-                file=sys.stderr,
-                flush=True,
-            )
-        else:
-            print(f"  [{fpath}] {done / 1e6:.1f} MB", file=sys.stderr, flush=True)
+        with prog_lock:
+            prev_t = last_print.get(fpath, 0.0)
+            if not finished and (now - prev_t) < 2.0:
+                return
+            last_print[fpath] = now
+            if total > 0:
+                pct = 100.0 * done / total
+                print(
+                    f"  [{fpath}] {done / 1e9:.2f} / {total / 1e9:.2f} GB ({pct:.1f}%)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            else:
+                print(f"  [{fpath}] {done / 1e6:.1f} MB", file=sys.stderr, flush=True)
 
-    def _pack_cb(gguf_file: Path, dest_dir: Path) -> int:
+    def _pack_cb(source_path: Path, dest_dir: Path) -> int:
         pack_ns = argparse.Namespace(
-            gguf=str(gguf_file),
+            gguf=str(source_path),
             output=str(dest_dir),
             format=getattr(arguments, "format", "auto"),
             reuse_emb_from=None,
+            ple_gguf=getattr(arguments, "ple_gguf", None),
+            ple_mode=getattr(arguments, "ple_mode", "reference"),
+            stages=getattr(arguments, "stages", None),
+            cpu=getattr(arguments, "cpu", False),
             libggml=getattr(arguments, "libggml", None),
             so_path=getattr(arguments, "so_path", None),
             native_build=getattr(arguments, "native_build", None),
@@ -993,6 +1151,7 @@ def _pull_model(arguments: argparse.Namespace) -> int:
             models_dir=arguments.models_dir,
             quant=arguments.quant,
             filename=arguments.file,
+            ple_gguf=getattr(arguments, "ple_gguf", None),
             revision=arguments.revision,
             token=arguments.token,
             endpoint=arguments.endpoint,
@@ -1016,6 +1175,13 @@ def _pull_model(arguments: argparse.Namespace) -> int:
                 print(
                     f"[DRY-RUN] Native HARP-Q pack detected in {report['repo_id']} "
                     f"({len(report['files'])} files, {report['total_gb']:.2f} GB) -> {report['output_dir']}"
+                )
+            elif report["mode"] == "safetensors_auto_pack":
+                print(
+                    f"[DRY-RUN] BF16 safetensors repo detected in {report['repo_id']} -> "
+                    f"{len(report['selected_shards'])} shard(s) ({report['download_gb']:.2f} GB; "
+                    f"skipped {len(report['skipped_shards'])} shard(s) / {report['skipped_gb']:.2f} GB) -> "
+                    f"direct single-pass pack to {report['output_dir']}"
                 )
             else:
                 print(
@@ -1610,21 +1776,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     pack_cmd = subparsers.add_parser(
         "pack",
-        help="pack a GGUF model into a 4096B-aligned HARP-Q streaming pack + portable tokenizer",
+        help="pack a GGUF file or HF BF16 .safetensors directory into a 4096B-aligned HARP-Q pack + portable tokenizer",
     )
-    pack_cmd.add_argument("gguf", help="path to source .gguf model file")
+    pack_cmd.add_argument("gguf", help="path to source .gguf model file or Hugging Face BF16 .safetensors directory")
     pack_cmd.add_argument("--output", "-o", required=True, help="output HARP-Q pack directory")
     pack_cmd.add_argument("--format", choices=("auto", "moe", "gptoss", "glm5", "qwen4", "dense", "dense-neuron"), default="auto")
     pack_cmd.add_argument("--reuse-emb-from", type=Path, help="optional existing pack dir to reuse embeddings (HQDN0002)")
-    pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GPU packing")
-    pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for GPU packing")
+    pack_cmd.add_argument("--ple-gguf", type=Path, default=None, help="optional existing Qwen4 PLE n-gram GGUF (e.g. qwen4_ngram_q8.gguf) to reuse")
+    pack_cmd.add_argument("--ple-mode", choices=("reference", "copy"), default="reference", help="Qwen4 PLE storage mode: zero-copy reference vs copy")
+    pack_cmd.add_argument("--stages", type=int, choices=(2, 3), default=None, help="number of Qwen4 routed expert 2-bit stages (2=p2, 3=p3)")
+    pack_cmd.add_argument("--cpu", action="store_true", help="force CPU packing without CUDA (supported for BF16 safetensors & Qwen4)")
+    pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GGUF packing (not needed for BF16 safetensors)")
+    pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for SSE4.2 CRC32C")
     pack_cmd.add_argument("--native-build", type=Path, help="directory containing libharpq_sym_gemv.so")
     pack_cmd.add_argument(
         "--export-tokenizer-only",
         action="store_true",
         help="only extract and write tokenizer.hqtok.json into --output without repacking weights",
     )
-    pack_cmd.add_argument("--dry-run", action="store_true", help="inspect GGUF and print pack plan without running packer")
+    pack_cmd.add_argument("--dry-run", action="store_true", help="inspect source model and print pack plan without running packer")
     pack_cmd.add_argument("--json", action="store_true", help="emit JSON output")
     pack_cmd.set_defaults(handler=_pack)
 
@@ -1641,13 +1811,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     pull_cmd = subparsers.add_parser(
         "pull",
-        help="pull a ready HARP-Q pack (or auto-download + pack a GGUF) from Hugging Face Hub",
+        help="pull a ready HARP-Q pack, BF16 safetensors model, or GGUF model from Hugging Face Hub",
     )
-    pull_cmd.add_argument("repo_id", help="Hugging Face repo ID (e.g. org/Qwen4-35B-A3B-HARPQ or org/Model-GGUF)")
+    pull_cmd.add_argument("repo_id", help="Hugging Face repo ID (e.g. Qwen/Qwen4-35B-A3B, org/Model-HARPQ, or org/Model-GGUF)")
     pull_cmd.add_argument("--output", "-o", type=Path, default=None, help="explicit destination pack directory")
     pull_cmd.add_argument("--models-dir", type=Path, default=None, help="base models directory (defaults to HARPQ_MODELS_DIR or C:/harpq_models / ~/.harpq/models)")
     pull_cmd.add_argument("--quant", default=None, help="GGUF quant substring selector when repo has multiple quants (e.g. Q8_0, Q4_K_M, IQ4_XS)")
     pull_cmd.add_argument("--file", default=None, help="exact GGUF filename inside the repo to download and pack")
+    pull_cmd.add_argument("--ple-gguf", type=Path, default=None, help="optional existing Qwen4 PLE n-gram GGUF to reuse (skips downloading 40 GB BF16 PLE shards)")
+    pull_cmd.add_argument("--ple-mode", choices=("reference", "copy"), default="reference", help="Qwen4 PLE storage mode: zero-copy reference vs copy")
+    pull_cmd.add_argument("--stages", type=int, choices=(2, 3), default=None, help="number of Qwen4 routed expert 2-bit stages (2=p2, 3=p3)")
+    pull_cmd.add_argument("--cpu", action="store_true", help="force CPU packing without CUDA")
     pull_cmd.add_argument("--revision", default="main", help="Hugging Face git branch/tag/commit (default: main)")
     pull_cmd.add_argument("--token", default=None, help="Hugging Face token (or set HF_TOKEN / huggingface-cli login)")
     pull_cmd.add_argument("--endpoint", default=DEFAULT_HF_ENDPOINT, help="Hugging Face Hub base URL")
@@ -1655,7 +1829,7 @@ def build_parser() -> argparse.ArgumentParser:
     pull_cmd.add_argument("--libggml", type=Path, default=None, help="optional path to ggml-base.dll / libggml-base.so (auto-detected by default)")
     pull_cmd.add_argument("--so-path", type=Path, default=None, help="optional path to harpq_sym_gemv.dll / libharpq_sym_gemv.so (auto-detected by default)")
     pull_cmd.add_argument("--native-build", type=Path, default=None, help="optional directory containing compiled HARP-Q native libraries")
-    pull_cmd.add_argument("--keep-gguf", action="store_true", help="keep downloaded source .gguf files after automatic packing")
+    pull_cmd.add_argument("--keep-gguf", "--keep-source", dest="keep_gguf", action="store_true", help="keep downloaded source .gguf / .safetensors files after automatic packing")
     pull_cmd.add_argument("--no-rescan", action="store_true", help="do not ping running local HARP-Q servers to rescan models")
     pull_cmd.add_argument("--server-url", default=None, help="explicit running HARP-Q server URL to notify for /v1/harpq/models/rescan")
     pull_cmd.add_argument("--api-key", default=None, help="optional API key for notifying a running HARP-Q server")

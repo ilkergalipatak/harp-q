@@ -1,77 +1,411 @@
-"""Fast GPU-accelerated GGUF -> 4096B-aligned progressive HQDN0001 dense layer-streaming packer.
+"""Fast GPU-accelerated GGUF / BF16 .safetensors -> 4096B-aligned progressive HQDN0001 dense layer-streaming packer.
 
-Supports both compact 7B (Mistral-7B) and giant 70.6B (DeepSeek-R1-Distill-Llama-70B) dense Llama
-architectures for pure C++17/CUDA small-VRAM + tiny-Host-RAM double-buffered O_DIRECT execution:
+Supports both compact 1B-8B (Llama-3.2-1B, Mistral-7B, DeepSeek-R1-8B) and giant 70.6B
+(DeepSeek-R1-Distill-Llama-70B) dense architectures for pure C++17/CUDA small-VRAM + tiny-Host-RAM
+double-buffered O_DIRECT execution:
   - trunk_dense.bin    : 4096B-aligned header + FP16 norms + rope_freqs + HQSP0001 lm_head (tiled scales, s0+s1+s2)
   - token_embd_f16.bin : 4096B-aligned FP16 embedding rows (demand-read 1 row/token; ZERO VRAM & ZERO Host RAM!)
   - layers_s0.bin      : n_layers contiguous 4096B-aligned per-layer base packets (p1: 2.125 bpw, SSE4.2 CRC32C)
   - layers_s1.bin      : n_layers contiguous 4096B-aligned per-layer refine-1 packets (+2.0 bpw -> p2: 4.125 bpw)
-  - rht_signs_max.bin  : exact NumPy PCG64 rht128_signs(max(hidden, inter), DEFAULT_RHT_SEED) int8 signs
+  - rht_signs_max.bin  : exact NumPy PCG64 rht128_signs(max(hidden, inter, q_dim), DEFAULT_RHT_SEED) int8 signs
+  - tokenizer.hqtok.json : portable tokenizer (extracted automatically for --safetensors)
   - manifest.json      : exact geometry, byte sizes, and CRC32C metadata.
 
-Supports GGML F32 (0), F16 (1), Q4_K (12), Q5_K (13 via libggml-base.so), and Q6_K (14),
-self-verifying GPU Q4_K/Q6_K dequantizers against libggml-base.so before packing.
+Supports:
+  - Direct single-pass BF16/FP16/F32 HF ``.safetensors`` (zero double-quantization, zero libggml, CPU or CUDA)
+  - GGML F32 (0), F16 (1), Q4_K (12), Q5_K (13 via libggml-base.so), and Q6_K (14)
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
 import json
+import math
 import struct
 import time
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
-import torch
 
-from .qwen3_moe import (
-    ALIGN,
-    align_up,
-    dequant_q4_k_gpu,
-    dequant_q6_k_gpu,
-    load_crc32c_fn,
-    make_fwht128_matrix_gpu,
-    parse_gguf_header,
-    quantize_pack_hqsp0001_gpu,
-    verify_gpu_quant_matches_reference,
-)
+from harpq.gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer
+from harpq.hadamard_rotation import DEFAULT_RHT_SEED, rht128_signs
+from harpq.safetensors_io import SafetensorsIndex
+
+from .qwen4_moe import ALIGN, GpuQuantizer, align_up, load_crc32c_fn, tile_scales_128
 
 
 def ggml_nbytes_ext(numel: int, ttype: int) -> int:
-    if ttype == 0: return numel * 4
-    if ttype == 1: return numel * 2
-    if ttype == 12: return (numel // 256) * 144  # Q4_K
-    if ttype == 13: return (numel // 256) * 176  # Q5_K
-    if ttype == 14: return (numel // 256) * 210  # Q6_K
+    if ttype == 0:
+        return numel * 4
+    if ttype == 1:
+        return numel * 2
+    if ttype == 12:
+        return (numel // 256) * 144  # Q4_K
+    if ttype == 13:
+        return (numel // 256) * 176  # Q5_K
+    if ttype == 14:
+        return (numel // 256) * 210  # Q6_K
     raise ValueError(f"Unsupported GGML type {ttype}")
 
 
-def tile_scales_128(sc_2d: np.ndarray) -> np.ndarray:
-    R, nb = sc_2d.shape
-    assert R % 128 == 0
-    return np.ascontiguousarray(sc_2d.reshape(R // 128, 128, nb).transpose(0, 2, 1))
+def compute_llama3_rope_freqs(
+    head_dim: int,
+    rope_theta: float,
+    rope_scaling: Optional[Dict[str, Any]],
+) -> np.ndarray:
+    """Compute per-pair RoPE frequency divisors matching ``harpq_run_dense_stream.cu`` (freq = base_freq / rope_freqs[i])."""
+    half = head_dim // 2
+    freqs = np.ones(half, dtype=np.float32)
+    if not isinstance(rope_scaling, dict):
+        return freqs
+    rtype = str(rope_scaling.get("rope_type") or rope_scaling.get("type") or "").lower()
+    if rtype == "llama3":
+        factor = float(rope_scaling.get("factor", 8.0))
+        low_f = float(rope_scaling.get("low_freq_factor", 1.0))
+        high_f = float(rope_scaling.get("high_freq_factor", 4.0))
+        old_ctx = float(rope_scaling.get("original_max_position_embeddings", 8192))
+        low_wavelen = old_ctx / low_f
+        high_wavelen = old_ctx / high_f
+        for i in range(half):
+            inv_freq = rope_theta ** (-2.0 * i / float(head_dim))
+            wavelen = 2.0 * math.pi / inv_freq
+            if wavelen < high_wavelen:
+                scaled = inv_freq
+            elif wavelen > low_wavelen:
+                scaled = inv_freq / factor
+            else:
+                smooth = (old_ctx / wavelen - low_f) / (high_f - low_f)
+                scaled = (1.0 - smooth) * inv_freq / factor + smooth * inv_freq
+            freqs[i] = np.float32(inv_freq / scaled)
+    elif rtype == "linear":
+        factor = float(rope_scaling.get("factor", 1.0))
+        if factor > 0.0:
+            freqs.fill(np.float32(factor))
+    return freqs
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--gguf", type=Path, required=True)
-    ap.add_argument("--libggml", type=Path, required=True)
-    ap.add_argument("--so-path", type=Path, required=True)
-    ap.add_argument("--out-dir", type=Path, required=True)
-    args = ap.parse_args()
+def permute_rope_split_to_interleaved(w, n_heads: int, head_dim: int):
+    """Permute HF split-half Q/K projection [n_heads * head_dim, hidden] to interleaved RoPE order."""
+    rows, hidden = int(w.shape[0]), int(w.shape[1])
+    assert rows == n_heads * head_dim, f"Expected {n_heads * head_dim} rows, got {rows}"
+    half = head_dim // 2
+    if isinstance(w, np.ndarray):
+        return np.ascontiguousarray(
+            w.reshape(n_heads, 2, half, hidden).transpose(0, 2, 1, 3).reshape(rows, hidden)
+        )
+    return w.view(n_heads, 2, half, hidden).permute(0, 2, 1, 3).contiguous().view(rows, hidden)
+
+
+def pack_dense_safetensors(
+    model_dir: Path,
+    out_dir: Path,
+    so_path: Optional[Path] = None,
+    use_cuda: bool = True,
+) -> dict:
+    """Direct single-pass BF16/FP16/F32 HF .safetensors -> 4096B-aligned HQDN0001 packer (zero double-quantization)."""
+    t0 = time.perf_counter()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    crc32c = load_crc32c_fn(so_path)
+
+    print(f"[HQDN0001-BF16] Indexing safetensors checkpoint: {model_dir}", flush=True)
+    st = SafetensorsIndex(model_dir)
+    try:
+        cfg = st.config
+        tc = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        arch = str(tc.get("model_type") or cfg.get("model_type") or "llama").lower()
+        n_layers = int(tc["num_hidden_layers"])
+        hidden = int(tc["hidden_size"])
+        inter = int(tc["intermediate_size"])
+        n_heads = int(tc["num_attention_heads"])
+        n_kv_heads = int(tc.get("num_key_value_heads", n_heads))
+        head_dim = int(tc.get("head_dim", hidden // n_heads))
+        rms_eps = float(tc.get("rms_norm_eps", 1e-5))
+        rope_params = tc.get("rope_parameters") if isinstance(tc.get("rope_parameters"), dict) else {}
+        rope_theta = float(tc.get("rope_theta", rope_params.get("rope_theta", 10000.0)))
+        rope_scaling = tc.get("rope_scaling") or (rope_params if rope_params.get("rope_type") else None)
+        q_dim = n_heads * head_dim
+        kv_dim = n_kv_heads * head_dim
+
+        emb_name = "model.embed_tokens.weight"
+        if not st.has(emb_name):
+            raise KeyError(f"Missing {emb_name} in {st.model_dir}")
+        emb_shape = st.shape(emb_name)
+        vocab = int(emb_shape[0])
+        assert int(emb_shape[1]) == hidden, f"embed_tokens shape {emb_shape} != hidden={hidden}"
+        assert hidden % 128 == 0 and inter % 128 == 0 and q_dim % 128 == 0 and kv_dim % 128 == 0 and vocab % 128 == 0
+
+        if st.has("model.layers.0.self_attn.q_proj.bias") or st.has("model.layers.0.self_attn.q_norm.weight"):
+            print(
+                "  [WARN] Checkpoint includes QKV biases or QK-norms; HQDN0001 dense stream runtime omits those terms.",
+                flush=True,
+            )
+
+        model_name = str(cfg.get("_name_or_path") or st.model_dir.name)
+        if "/" in model_name:
+            model_name = model_name.rsplit("/", 1)[-1]
+        if not model_name or model_name.startswith("."):
+            model_name = arch
+
+        print(
+            f"[HQDN0001-BF16] Dense Model: {model_name} ({arch}) | L={n_layers} H={hidden} I={inter} "
+            f"Q={q_dim} KV={kv_dim} heads={n_heads}:{n_kv_heads} D={head_dim} V={vocab} eps={rms_eps} theta={rope_theta}",
+            flush=True,
+        )
+
+        quant = GpuQuantizer(use_cuda=use_cuda)
+        quant.self_verify()
+
+        # Portable tokenizer
+        tok_path = out_dir / TOKENIZER_FILENAME
+        GgufTokenizer.from_hf_dir(st.model_dir).save(tok_path)
+
+        max_col = max(hidden, inter, q_dim)
+        (out_dir / "rht_signs_max.bin").write_bytes(rht128_signs(max_col, DEFAULT_RHT_SEED).astype(np.int8).tobytes())
+
+        mat_specs = [
+            ("self_attn.q_proj", q_dim, hidden),
+            ("self_attn.k_proj", kv_dim, hidden),
+            ("self_attn.v_proj", kv_dim, hidden),
+            ("self_attn.o_proj", hidden, q_dim),
+            ("mlp.gate_proj", inter, hidden),
+            ("mlp.up_proj", inter, hidden),
+            ("mlp.down_proj", hidden, inter),
+        ]
+        s0_pay_bytes = sum(R * (C // 128) * 2 + R * (C // 4) for _, R, C in mat_specs)
+        s1_pay_bytes = sum(R * (C // 4) for _, R, C in mat_specs)
+        layer_s0_pkt = align_up(64 + s0_pay_bytes, ALIGN)
+        layer_s1_pkt = align_up(64 + s1_pay_bytes, ALIGN)
+
+        # 1. token_embd_f16.bin
+        t_emb = time.perf_counter()
+        emb_path = out_dir / "token_embd_f16.bin"
+        total_emb_bytes = 0
+        with emb_path.open("wb") as fe:
+            for _r0, chunk_f32 in st.iter_rows_f32(emb_name, chunk_rows=16384):
+                b = np.ascontiguousarray(chunk_f32.astype(np.float16)).tobytes()
+                fe.write(b)
+                total_emb_bytes += len(b)
+            pad = align_up(total_emb_bytes, ALIGN) - total_emb_bytes
+            if pad:
+                fe.write(b"\x00" * pad)
+        print(f"  [1/3] Wrote {emb_path.name} ({emb_path.stat().st_size/1e9:.3f} GB) in {time.perf_counter()-t_emb:.2f}s", flush=True)
+
+        # 2. Norms + rope_freqs + lm_head -> trunk_dense.bin
+        t_tr = time.perf_counter()
+        attn_norms_f32 = [st.read_f32(f"model.layers.{l}.input_layernorm.weight") for l in range(n_layers)]
+        ffn_norms_f32 = [st.read_f32(f"model.layers.{l}.post_attention_layernorm.weight") for l in range(n_layers)]
+        out_norm = st.read_f32("model.norm.weight").astype(np.float16)
+        rope_freqs = compute_llama3_rope_freqs(head_dim, rope_theta, rope_scaling)
+
+        fold_attn_layers: set[int] = set()
+        fold_ffn_layers: set[int] = set()
+        if n_layers >= 40:
+            for l in range(n_layers):
+                v_w = st.read_f32_gpu_or_np(f"model.layers.{l}.self_attn.v_proj.weight", use_cuda=quant._use_cuda)
+                v_max = float(np.max(np.abs(v_w))) if isinstance(v_w, np.ndarray) else float(v_w.abs().max().item())
+                del v_w
+                if v_max > 1.0:
+                    fold_attn_layers.add(l)
+                g_w = st.read_f32_gpu_or_np(f"model.layers.{l}.mlp.gate_proj.weight", use_cuda=quant._use_cuda)
+                g_max = float(np.max(np.abs(g_w))) if isinstance(g_w, np.ndarray) else float(g_w.abs().max().item())
+                del g_w
+                if g_max > 1.0:
+                    fold_ffn_layers.add(l)
+
+        attn_norms = np.stack([
+            np.ones(hidden, dtype=np.float16) if l in fold_attn_layers else attn_norms_f32[l].astype(np.float16)
+            for l in range(n_layers)
+        ])
+        ffn_norms = np.stack([
+            np.ones(hidden, dtype=np.float16) if l in fold_ffn_layers else ffn_norms_f32[l].astype(np.float16)
+            for l in range(n_layers)
+        ])
+        if fold_attn_layers or fold_ffn_layers:
+            print(f"  Auto zero-byte RMSNorm folding: attn={sorted(fold_attn_layers)}, ffn={sorted(fold_ffn_layers)}", flush=True)
+
+        lm_name = "lm_head.weight" if st.has("lm_head.weight") else emb_name
+        assert st.shape(lm_name) == (vocab, hidden), f"lm_head shape {st.shape(lm_name)}"
+        lm_sc_p, lm_s0_p, lm_s1_p, lm_s2_p = [], [], [], []
+        for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=16384):
+            sc, s0, s1, s2 = quant.quantize_hqsp0001(w_sub, stages=3)
+            lm_sc_p.append(tile_scales_128(sc))
+            lm_s0_p.append(s0)
+            lm_s1_p.append(s1)
+            lm_s2_p.append(s2)
+
+        trunk_parts = [
+            ("attn_norms", np.ascontiguousarray(attn_norms).tobytes()),
+            ("ffn_norms", np.ascontiguousarray(ffn_norms).tobytes()),
+            ("out_norm", np.ascontiguousarray(out_norm).tobytes()),
+            ("rope_freqs", np.ascontiguousarray(rope_freqs).tobytes()),
+            ("lm_sc", np.concatenate(lm_sc_p, axis=0).tobytes()),
+            ("lm_s0", np.concatenate(lm_s0_p, axis=0).tobytes()),
+            ("lm_s1", np.concatenate(lm_s1_p, axis=0).tobytes()),
+            ("lm_s2", np.concatenate(lm_s2_p, axis=0).tobytes()),
+        ]
+        cur_off = ALIGN
+        sec_meta = []
+        for name, blob in trunk_parts:
+            c = crc32c(blob)
+            sec_meta.append((name, cur_off, len(blob), c))
+            cur_off += align_up(len(blob), ALIGN)
+
+        hdr = bytearray(ALIGN)
+        struct.pack_into(
+            "<8sIIIIIIIIIIffIII",
+            hdr,
+            0,
+            b"HQDN0001",
+            1,
+            n_layers,
+            hidden,
+            inter,
+            q_dim,
+            kv_dim,
+            head_dim,
+            n_heads,
+            n_kv_heads,
+            vocab,
+            rms_eps,
+            rope_theta,
+            layer_s0_pkt,
+            layer_s1_pkt,
+            len(sec_meta),
+        )
+        for idx_s, (_, soff, slen, scrc) in enumerate(sec_meta):
+            struct.pack_into("<QQII", hdr, 128 + idx_s * 24, soff, slen, scrc, 0)
+
+        trunk_path = out_dir / "trunk_dense.bin"
+        with trunk_path.open("wb") as ft:
+            ft.write(hdr)
+            for _, blob in trunk_parts:
+                ft.write(blob)
+                pad = align_up(len(blob), ALIGN) - len(blob)
+                if pad:
+                    ft.write(b"\x00" * pad)
+        print(f"  [2/3] Wrote {trunk_path.name} ({trunk_path.stat().st_size/1e6:.1f} MB) in {time.perf_counter()-t_tr:.2f}s", flush=True)
+
+        # 3. Pack all n_layers into layers_s0.bin & layers_s1.bin
+        t_ly = time.perf_counter()
+        p_s0 = out_dir / "layers_s0.bin"
+        p_s1 = out_dir / "layers_s1.bin"
+        buf_s0 = bytearray(layer_s0_pkt)
+        buf_s1 = bytearray(layer_s1_pkt)
+
+        with p_s0.open("wb") as fs0, p_s1.open("wb") as fs1:
+            for l in range(n_layers):
+                tl = time.perf_counter()
+                p0_off = 64
+                p1_off = 64
+                an_vec = None
+                fn_vec = None
+                if l in fold_attn_layers:
+                    an_vec = (
+                        quant._torch.from_numpy(attn_norms_f32[l]).cuda().unsqueeze(0)
+                        if quant._use_cuda
+                        else attn_norms_f32[l][None, :]
+                    )
+                if l in fold_ffn_layers:
+                    fn_vec = (
+                        quant._torch.from_numpy(ffn_norms_f32[l]).cuda().unsqueeze(0)
+                        if quant._use_cuda
+                        else ffn_norms_f32[l][None, :]
+                    )
+
+                for suffix, R, C in mat_specs:
+                    w = st.read_f32_gpu_or_np(f"model.layers.{l}.{suffix}.weight", use_cuda=quant._use_cuda)
+                    assert tuple(w.shape) == (R, C), f"Layer {l} {suffix} shape {w.shape} != {(R, C)}"
+                    if suffix == "self_attn.q_proj":
+                        w = permute_rope_split_to_interleaved(w, n_heads, head_dim)
+                    elif suffix == "self_attn.k_proj":
+                        w = permute_rope_split_to_interleaved(w, n_kv_heads, head_dim)
+                    if suffix in ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj") and an_vec is not None:
+                        w = w * an_vec
+                    elif suffix in ("mlp.gate_proj", "mlp.up_proj") and fn_vec is not None:
+                        w = w * fn_vec
+                    sc, s0, s1, _ = quant.quantize_hqsp0001(w, stages=2)
+                    del w
+                    sc_b = tile_scales_128(sc).tobytes()
+                    s0_b = s0.tobytes()
+                    s1_b = s1.tobytes()
+                    buf_s0[p0_off : p0_off + len(sc_b)] = sc_b; p0_off += len(sc_b)
+                    buf_s0[p0_off : p0_off + len(s0_b)] = s0_b; p0_off += len(s0_b)
+                    buf_s1[p1_off : p1_off + len(s1_b)] = s1_b; p1_off += len(s1_b)
+
+                assert p0_off == 64 + s0_pay_bytes and p1_off == 64 + s1_pay_bytes
+                c0 = crc32c(memoryview(buf_s0)[64 : 64 + s0_pay_bytes])
+                c1 = crc32c(memoryview(buf_s1)[64 : 64 + s1_pay_bytes])
+                struct.pack_into("<4sIIII", buf_s0, 0, b"HQL0", l, 0, s0_pay_bytes, c0)
+                struct.pack_into("<4sIIII", buf_s1, 0, b"HQL1", l, 1, s1_pay_bytes, c1)
+                fs0.write(buf_s0)
+                fs1.write(buf_s1)
+                if (l + 1) % 10 == 0 or l == 0 or l + 1 == n_layers:
+                    print(f"    Layer {l+1:2d}/{n_layers} packed ({time.perf_counter()-tl:.2f}s)", flush=True)
+
+        print(f"  [3/3] Wrote all {n_layers} layers (s0+s1) in {time.perf_counter()-t_ly:.2f}s", flush=True)
+
+        manifest = {
+            "format": "HQDN0001",
+            "source_gguf": None,
+            "source_safetensors": str(st.model_dir),
+            "source_precision": "bf16_safetensors",
+            "model_name": model_name,
+            "architecture": arch,
+            "n_layers": n_layers,
+            "hidden": hidden,
+            "inter": inter,
+            "q_dim": q_dim,
+            "kv_dim": kv_dim,
+            "head_dim": head_dim,
+            "n_heads": n_heads,
+            "n_kv_heads": n_kv_heads,
+            "vocab": vocab,
+            "rms_eps": rms_eps,
+            "rope_theta": rope_theta,
+            "layer_s0_pkt_bytes": layer_s0_pkt,
+            "layer_s1_pkt_bytes": layer_s1_pkt,
+            "layer_s0_pay_bytes": s0_pay_bytes,
+            "layer_s1_pay_bytes": s1_pay_bytes,
+            "files": {
+                "trunk_dense.bin": trunk_path.stat().st_size,
+                "token_embd_f16.bin": emb_path.stat().st_size,
+                "layers_s0.bin": p_s0.stat().st_size,
+                "layers_s1.bin": p_s1.stat().st_size,
+                TOKENIZER_FILENAME: tok_path.stat().st_size,
+            },
+            "pack_wall_s": round(time.perf_counter() - t0, 2),
+        }
+        (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        print(f"[HQDN0001-BF16] DENSE PACK COMPLETE in {manifest['pack_wall_s']}s -> {out_dir}", flush=True)
+        return manifest
+    finally:
+        st.close()
+
+
+def _pack_dense_gguf(gguf_path: Path, libggml_path: Path, so_path: Path, out_dir: Path) -> None:
+    import torch  # type: ignore
+
+    from .qwen3_moe import (
+        dequant_q4_k_gpu,
+        dequant_q6_k_gpu,
+        make_fwht128_matrix_gpu,
+        parse_gguf_header,
+        quantize_pack_hqsp0001_gpu,
+        verify_gpu_quant_matches_reference,
+    )
 
     t0 = time.perf_counter()
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    crc32c = load_crc32c_fn(args.so_path)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    crc32c = load_crc32c_fn(so_path)
 
-    ggml = ctypes.CDLL(str(args.libggml))
+    ggml = ctypes.CDLL(str(libggml_path))
     ggml.dequantize_row_q4_K.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64]
     ggml.dequantize_row_q5_K.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64]
     ggml.dequantize_row_q6_K.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64]
 
-    print(f"Parsing GGUF header: {args.gguf}", flush=True)
-    kv, tensors, _ = parse_gguf_header(args.gguf)
+    print(f"Parsing GGUF header: {gguf_path}", flush=True)
+    kv, tensors, _ = parse_gguf_header(gguf_path)
     arch = str(kv.get("general.architecture", "llama"))
     n_layers = int(kv[f"{arch}.block_count"])
     hidden = int(kv[f"{arch}.embedding_length"])
@@ -95,13 +429,9 @@ def main() -> None:
     h128 = make_fwht128_matrix_gpu()
     verify_gpu_quant_matches_reference(h128)
 
-    # Exact RHT-128 signs for max(hidden, inter, q_dim)
-    from harpq.hadamard_rotation import DEFAULT_RHT_SEED, rht128_signs
     max_col = max(hidden, inter, q_dim)
-    (args.out_dir / "rht_signs_max.bin").write_bytes(rht128_signs(max_col, DEFAULT_RHT_SEED).astype(np.int8).tobytes())
+    (out_dir / "rht_signs_max.bin").write_bytes(rht128_signs(max_col, DEFAULT_RHT_SEED).astype(np.int8).tobytes())
 
-    # Exact per-layer byte layout (7 matrices in order: q, k, v, o, gate, up, down)
-    # Every matrix uses HQSP0001 tiled scales [R//128, C//128, 128] so LaunchSymmetricProgressive* works directly!
     mat_specs = [
         ("attn_q",      q_dim,  hidden),
         ("attn_k",      kv_dim, hidden),
@@ -123,8 +453,8 @@ def main() -> None:
         flush=True,
     )
 
-    with args.gguf.open("rb") as fg:
-        def read_2d_gpu(name: str) -> torch.Tensor:
+    with gguf_path.open("rb") as fg:
+        def read_2d_gpu(name: str):
             dims, tt, off = tensors[name]
             C, R = dims
             numel = R * C
@@ -151,11 +481,10 @@ def main() -> None:
             fg.seek(off)
             return np.frombuffer(fg.read(dims[0] * 4), dtype=np.float32).copy()
 
-        # 1. token_embd_f16.bin (row bytes = hidden * 2 = 8192B for 7B or 16384B for 70B -> exact 4096B multiple!)
+        # 1. token_embd_f16.bin
         t_emb = time.perf_counter()
-        emb_path = args.out_dir / "token_embd_f16.bin"
+        emb_path = out_dir / "token_embd_f16.bin"
         assert (hidden * 2) % ALIGN == 0
-        # Stream chunks of 16384 rows so peak GPU RAM stays < 1 GB even for 70B!
         dims, tt, off = tensors["token_embd.weight"]
         assert dims == (hidden, vocab)
         row_raw_bytes = ggml_nbytes_ext(hidden, tt)
@@ -177,7 +506,7 @@ def main() -> None:
                 fe.write(w.to(torch.float16).contiguous().cpu().numpy().tobytes())
         print(f"  [1/3] Wrote {emb_path.name} ({emb_path.stat().st_size/1e9:.2f} GB) in {time.perf_counter()-t_emb:.2f}s", flush=True)
 
-        # 2. Load norms + detect anti-correlated Llama-3 outlier layers (max(|W|) > 1.0 -> exact zero-byte RMSNorm fold!)
+        # 2. Load norms + detect anti-correlated Llama-3 outlier layers
         t_tr = time.perf_counter()
         attn_norms_f32 = [read_1d(f"blk.{l}.attn_norm.weight") for l in range(n_layers)]
         ffn_norms_f32  = [read_1d(f"blk.{l}.ffn_norm.weight") for l in range(n_layers)]
@@ -187,8 +516,6 @@ def main() -> None:
         else:
             rope_freqs = np.ones(head_dim // 2, dtype=np.float32)
 
-        # Detect ONLY true anti-correlated outlier layers (max(|W|) > 1.0, e.g. Llama-3-70B L0 & L33!)
-        # Avoid folding normal layers whose small norm entries would push weights into FP16 subnormals.
         fold_attn_layers: set[int] = set()
         fold_ffn_layers: set[int] = set()
         if n_layers >= 40:
@@ -208,7 +535,6 @@ def main() -> None:
         if fold_attn_layers or fold_ffn_layers:
             print(f"  Auto zero-byte RMSNorm folding: attn={sorted(fold_attn_layers)}, ffn={sorted(fold_ffn_layers)}", flush=True)
 
-        # Pack lm_head in 16384-row chunks (tiled scales!; supports tied token_embd such as Llama-3.2-1B)
         dims, tt, off = tensors.get("output.weight", tensors["token_embd.weight"])
         assert dims == (hidden, vocab)
         row_raw_bytes = ggml_nbytes_ext(hidden, tt)
@@ -272,7 +598,7 @@ def main() -> None:
         for idx, (_, soff, slen, scrc) in enumerate(sec_meta):
             struct.pack_into("<QQII", hdr, 128 + idx * 24, soff, slen, scrc, 0)
 
-        trunk_path = args.out_dir / "trunk_dense.bin"
+        trunk_path = out_dir / "trunk_dense.bin"
         with trunk_path.open("wb") as ft:
             ft.write(hdr)
             for _, blob in trunk_parts:
@@ -282,10 +608,10 @@ def main() -> None:
                     ft.write(b"\x00" * pad)
         print(f"  [2/3] Wrote {trunk_path.name} ({trunk_path.stat().st_size/1e6:.1f} MB) in {time.perf_counter()-t_tr:.2f}s", flush=True)
 
-        # 3. Pack all n_layers into layers_s0.bin & layers_s1.bin (4096B aligned per-layer packets + SSE4.2 CRC32C)
+        # 3. Pack all n_layers into layers_s0.bin & layers_s1.bin
         t_ly = time.perf_counter()
-        p_s0 = args.out_dir / "layers_s0.bin"
-        p_s1 = args.out_dir / "layers_s1.bin"
+        p_s0 = out_dir / "layers_s0.bin"
+        p_s1 = out_dir / "layers_s1.bin"
         buf_s0 = bytearray(layer_s0_pkt)
         buf_s1 = bytearray(layer_s1_pkt)
 
@@ -326,7 +652,7 @@ def main() -> None:
 
     manifest = {
         "format": "HQDN0001",
-        "source_gguf": str(args.gguf),
+        "source_gguf": str(gguf_path),
         "model_name": str(kv.get("general.name", arch)),
         "n_layers": n_layers,
         "hidden": hidden,
@@ -351,8 +677,33 @@ def main() -> None:
         },
         "pack_wall_s": round(time.perf_counter() - t0, 2),
     }
-    (args.out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    print(f"DENSE PACK COMPLETE in {manifest['pack_wall_s']}s -> {args.out_dir}", flush=True)
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print(f"DENSE PACK COMPLETE in {manifest['pack_wall_s']}s -> {out_dir}", flush=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description="Pack dense Llama/Mistral (GGUF or BF16 .safetensors) into 4096B-aligned HQDN0001"
+    )
+    src_grp = ap.add_mutually_exclusive_group(required=True)
+    src_grp.add_argument("--gguf", type=Path, default=None)
+    src_grp.add_argument("--safetensors", type=Path, default=None)
+    ap.add_argument("--libggml", type=Path, default=None)
+    ap.add_argument("--so-path", type=Path, default=None)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--cpu", action="store_true", help="Force CPU packing without CUDA (safetensors only)")
+    args = ap.parse_args()
+    if args.safetensors is not None:
+        pack_dense_safetensors(
+            model_dir=args.safetensors,
+            out_dir=args.out_dir,
+            so_path=args.so_path,
+            use_cuda=not args.cpu,
+        )
+    else:
+        if args.libggml is None or args.so_path is None:
+            ap.error("--libggml and --so-path are required when packing from --gguf")
+        _pack_dense_gguf(args.gguf, args.libggml, args.so_path, args.out_dir)
 
 
 if __name__ == "__main__":
