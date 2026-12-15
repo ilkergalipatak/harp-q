@@ -18,8 +18,27 @@ import re
 import uuid
 from typing import Any
 
-_XML_FN_RE = re.compile(r"<function=([^\r\n>]+)>([\s\S]*?)(?:</function>|$)")
-_XML_PARAM_RE = re.compile(r"<parameter=([^\r\n>]+)>([\s\S]*?)</parameter>")
+# Tolerant XML/JSON/GLM tool call matchers (aligned with vLLM qwen3_xml/glm45, SGLang, llama.cpp):
+# 1. Qwen4 / Qwen3-Coder / GLM XML: <function=Name> or <function name="Name"> or <invoke name="Name">
+#    Closing tag </function> / </invoke> is optional (falls back to next <function= / <invoke / </tool_call> / EOF).
+_XML_FN_RE = re.compile(
+    r"<(?:function\s*=\s*['\"]?([^\r\n>'\"]+)['\"]?|(?:function|invoke)\s+name\s*=\s*['\"]([^\r\n'\"]+)['\"])\s*>"
+    r"([\s\S]*?)"
+    r"(?:</(?:function|invoke)>|(?=<(?:function\s*=|(?:function|invoke)\s+name\s*=))|(?=</tool_call>)|$)"
+)
+# 2. Parameters: <parameter=key> or <parameter name="key">
+#    Closing tag </parameter> is optional (falls back to next <parameter, </function>, </invoke>, </tool_call>, or EOF).
+_XML_PARAM_RE = re.compile(
+    r"<parameter(?:\s*=\s*['\"]?([^\r\n>'\"]+)['\"]?|\s+name\s*=\s*['\"]([^\r\n'\"]+)['\"])\s*>"
+    r"([\s\S]*?)"
+    r"(</parameter>|(?=<parameter(?:\s*=|\s+name\s*=))|(?=</(?:function|invoke)>)|(?=</tool_call>)|$)"
+)
+# 3. GLM-4.5 / GLM-5 native XML: fn_name<arg_key>k</arg_key><arg_value>v</arg_value>
+_GLM_ARG_PAIR_RE = re.compile(
+    r"<arg_key>([\s\S]*?)</arg_key>\s*<arg_value>([\s\S]*?)(?:</arg_value>|(?=<arg_key>)|(?=</tool_call>)|$)"
+)
+_BARE_FN_OPEN_RE = re.compile(r"<(?:function\s*=|(?:function|invoke)\s+name\s*=)")
+_THINK_TOOL_LEAK_RE = re.compile(r"<tool_call>\s*(?:<(?:function|invoke)\b|[\{\[])")
 _HARMONY_HEADER_RE = re.compile(
     r"^(?P<channel>[a-zA-Z0-9_]+)(?:\s+to=(?P<recipient>[^\s<]+))?(?:\s*<\|constrain\|>(?P<constrain>[^\s<]+))?\s*$"
 )
@@ -248,8 +267,22 @@ def _schema_expected_types(prop_schema: dict[str, Any]) -> set[str]:
     return types
 
 
-def coerce_tool_param_value(raw_val: str, prop_schema: dict[str, Any] | None) -> Any:
-    val = _strip_single_edge_newline(raw_val)
+def coerce_tool_param_value(
+    raw_val: str,
+    prop_schema: dict[str, Any] | None,
+    *,
+    unclosed: bool = False,
+) -> Any:
+    # Preserve multiline code indentation (vLLM issue: aggressive .strip() breaks old_string edits!),
+    # while trimming single-line inline padding (e.g. "<parameter=path> foo.php </tool_call>").
+    if "\n" not in raw_val and "\r" not in raw_val:
+        val = raw_val.strip()
+    else:
+        val = _strip_single_edge_newline(raw_val)
+        if unclosed:
+            val = val.rstrip("\r\n")
+            if "\n" not in val and "\r" not in val:
+                val = val.strip()
     expected = _schema_expected_types(prop_schema) if isinstance(prop_schema, dict) else set()
     if expected and expected <= {"string", "null"}:
         if "null" in expected and val.strip() == "null":
@@ -284,43 +317,121 @@ def _coerce_args_dict(args: dict[str, Any], fn_name: str, tool_schemas: dict[str
     return out
 
 
+def _extract_json_objects_tolerant(text: str) -> list[Any]:
+    """Decode one or more JSON objects/arrays, tolerating markdown fences and trailing commas."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    if not cleaned:
+        return []
+    # Strip trailing commas before '}' or ']' (common LLM JSON drift)
+    repaired = re.sub(r",\s*([}\]])", r"\1", cleaned)
+    dec = json.JSONDecoder()
+    objs: list[Any] = []
+    pos = 0
+    n = len(repaired)
+    while pos < n:
+        while pos < n and repaired[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= n:
+            break
+        if repaired[pos] not in "{[":
+            nxt_obj = repaired.find("{", pos)
+            nxt_arr = repaired.find("[", pos)
+            cands = [i for i in (nxt_obj, nxt_arr) if i != -1]
+            if not cands:
+                break
+            pos = min(cands)
+        try:
+            obj, end = dec.raw_decode(repaired, pos)
+            objs.append(obj)
+            pos = end
+        except (ValueError, TypeError):
+            break
+    return objs
+
+
 def parse_tool_calls_inner(inner: str, tool_schemas: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
-    """Parse one or more tool calls from XML <function=...>, JSON object, or JSON list."""
+    """Parse one or more tool calls from Qwen4/Qwen3-Coder XML, GLM <arg_key>, or JSON (with recovery)."""
     text = inner.strip()
     if not text:
         return []
+    # Strip stray nested <tool_call> / </tool_call> wrappers (happens when model omits an intermediate </tool_call>)
+    text = text.replace("<tool_call>", "\n").replace("</tool_call>", "\n").strip()
+    if not text:
+        return []
 
-    # 1. Qwen4 / GLM-5 native XML: <function=Name><parameter=k>v</parameter></function>
+    # 1. Qwen4 / Qwen3-Coder / Claude-XML: <function=Name><parameter=k>v</parameter></function>
+    #    Handles missing </parameter>, missing </function>, inline whitespace, and quoted attributes.
     fn_matches = list(_XML_FN_RE.finditer(text))
     if fn_matches:
         calls: list[tuple[str, dict[str, Any]]] = []
         for m_fn in fn_matches:
-            fn_name = m_fn.group(1).strip()
-            fn_body = m_fn.group(2)
+            fn_name = (m_fn.group(1) or m_fn.group(2) or "").strip()
+            fn_body = m_fn.group(3)
             if not fn_name:
                 continue
-            props = (tool_schemas.get(fn_name) or {}).get("properties")
+            schema = tool_schemas.get(fn_name) or {}
+            props = schema.get("properties")
             prop_map = props if isinstance(props, dict) else {}
+            zero_arg_schema = isinstance(props, dict) and len(props) == 0 and schema.get("additionalProperties") is not True
             args: dict[str, Any] = {}
-            for pm in _XML_PARAM_RE.finditer(fn_body):
-                pname = pm.group(1).strip()
-                pval = pm.group(2)
-                args[pname] = coerce_tool_param_value(pval, prop_map.get(pname))
+            param_matches = list(_XML_PARAM_RE.finditer(fn_body))
+            if param_matches:
+                for pm in param_matches:
+                    pname = (pm.group(1) or pm.group(2) or "").strip()
+                    pval = pm.group(3)
+                    closed = pm.group(4) == "</parameter>"
+                    if not pname:
+                        continue
+                    if zero_arg_schema and not pval.strip():
+                        continue
+                    args[pname] = coerce_tool_param_value(pval, prop_map.get(pname), unclosed=not closed)
+            else:
+                # Fallback: model wrote JSON object inside <function=Name>{...}</function>
+                body_s = fn_body.strip()
+                if body_s.startswith("{"):
+                    objs = _extract_json_objects_tolerant(body_s)
+                    if objs and isinstance(objs[0], dict):
+                        args = _coerce_args_dict(objs[0], fn_name, tool_schemas)
+                elif "<arg_key>" in fn_body:
+                    for gm in _GLM_ARG_PAIR_RE.finditer(fn_body):
+                        k = gm.group(1).strip()
+                        v = gm.group(2)
+                        if k:
+                            args[k] = coerce_tool_param_value(v, prop_map.get(k))
             calls.append((fn_name, args))
         return calls
 
-    # 2. JSON object or JSON array (Qwen2.5/3, Llama 3, Mistral [TOOL_CALLS], DeepSeek-R1)
-    if text.startswith(("{", "[")):
-        try:
-            obj = json.loads(text)
-        except (ValueError, TypeError):
-            return []
-        raw_list = obj if isinstance(obj, list) else [obj]
+    # 2. GLM-4.5 / GLM-5 native XML: tool_name\n<arg_key>k</arg_key><arg_value>v</arg_value>
+    if "<arg_key>" in text:
+        first_ak = text.find("<arg_key>")
+        fn_name = text[:first_ak].strip().strip("`'\"")
+        if fn_name and "\n" not in fn_name and " " not in fn_name:
+            props = (tool_schemas.get(fn_name) or {}).get("properties")
+            prop_map = props if isinstance(props, dict) else {}
+            args = {}
+            for gm in _GLM_ARG_PAIR_RE.finditer(text[first_ak:]):
+                k = gm.group(1).strip()
+                v = gm.group(2)
+                if k:
+                    args[k] = coerce_tool_param_value(v, prop_map.get(k))
+            return [(fn_name, args)]
+
+    # 3. JSON object, JSON array, or multiple concatenated JSON objects (Qwen2.5/3, Llama 3, Mistral, DeepSeek-R1)
+    if "{" in text or "[" in text:
+        decoded = _extract_json_objects_tolerant(text)
+        raw_list: list[Any] = []
+        for obj in decoded:
+            if isinstance(obj, list):
+                raw_list.extend(obj)
+            else:
+                raw_list.append(obj)
         calls = []
         for item in raw_list:
             if not isinstance(item, dict):
                 continue
-            # Support both {"name": ..., "arguments": ...} and {"function": {"name": ..., "arguments": ...}}
             fn_obj = item.get("function") if isinstance(item.get("function"), dict) else item
             raw_name = fn_obj.get("name")
             if not raw_name:
@@ -331,10 +442,12 @@ def parse_tool_calls_inner(inner: str, tool_schemas: dict[str, dict[str, Any]]) 
                 try:
                     raw_args = json.loads(raw_args)
                 except (ValueError, TypeError):
-                    raw_args = {}
+                    objs = _extract_json_objects_tolerant(raw_args)
+                    raw_args = objs[0] if (objs and isinstance(objs[0], dict)) else {}
             args_dict = raw_args if isinstance(raw_args, dict) else {}
             calls.append((fn_name, _coerce_args_dict(args_dict, fn_name, tool_schemas)))
-        return calls
+        if calls:
+            return calls
     return []
 
 
@@ -801,6 +914,8 @@ class ToolCallStreamParser:
     _THINK_CLOSE = "</think>"
     _TC_OPEN = "<tool_call>"
     _TC_CLOSE = "</tool_call>"
+    _BARE_FN = "<function="
+    _FN_CLOSE = "</function>"
     _MISTRAL_TC = "[TOOL_CALLS]"
     _LLAMA_PY = "<|python_tag|>"
     _H_CHAN = "<|channel|>"
@@ -828,10 +943,40 @@ class ToolCallStreamParser:
     def _open_tool_tags(self) -> tuple[str, ...]:
         if not self._enable_tools:
             return ()
-        tags = [self._TC_OPEN, self._MISTRAL_TC, self._LLAMA_PY]
+        tags = [self._TC_OPEN, self._BARE_FN, self._MISTRAL_TC, self._LLAMA_PY]
         if self._family == "harmony":
             tags.append(self._H_CHAN)
         return tuple(tags)
+
+    def _enter_open_tag(self, tag: str, rem: str) -> list[tuple[str, Any]]:
+        if tag == self._TC_OPEN:
+            self._state = "tool_call"
+            self._buf = ""
+            return self.feed(rem) if rem else []
+        if tag == self._BARE_FN:
+            self._state = "bare_xml_fn"
+            self._buf = self._BARE_FN
+            return self.feed(rem) if rem else []
+        if tag == self._H_CHAN:
+            self._state = "h_header"
+            self._buf = ""
+            return self.feed(rem) if rem else []
+        self._state = "raw_json_tool"
+        self._buf = ""
+        return self.feed(rem) if rem else []
+
+    def _emit_bare_xml_fn(self, raw_block: str) -> list[tuple[str, Any]]:
+        parsed_calls = parse_tool_calls_inner(raw_block, self._tool_schemas)
+        if parsed_calls:
+            # Guard against false positives on ordinary prose when tool schemas are declared
+            if not self._tool_schemas or any(fn_name in self._tool_schemas for fn_name, _ in parsed_calls):
+                valid = (
+                    [c for c in parsed_calls if c[0] in self._tool_schemas]
+                    if self._tool_schemas
+                    else parsed_calls
+                )
+                return [_make_tool_event(fn_name, fn_args) for fn_name, fn_args in valid]
+        return [("text", raw_block)]
 
     def _find_earliest(self, text: str, tags: tuple[str, ...]) -> tuple[int, str]:
         best_idx = -1
@@ -868,33 +1013,17 @@ class ToolCallStreamParser:
                     events.extend(self.feed(rem))
                 return events
             if self._enable_tools:
-                if ls.startswith(self._TC_OPEN):
-                    rem = ls[len(self._TC_OPEN) :]
-                    self._buf = ""
-                    self._state = "tool_call"
-                    if rem:
-                        events.extend(self.feed(rem))
-                    return events
-                if ls.startswith(self._MISTRAL_TC):
-                    rem = ls[len(self._MISTRAL_TC) :]
-                    self._buf = ""
-                    self._state = "raw_json_tool"
-                    if rem:
-                        events.extend(self.feed(rem))
-                    return events
-                if ls.startswith(self._LLAMA_PY):
-                    rem = ls[len(self._LLAMA_PY) :]
-                    self._buf = ""
-                    self._state = "raw_json_tool"
-                    if rem:
-                        events.extend(self.feed(rem))
-                    return events
+                for tag in (self._TC_OPEN, self._BARE_FN, self._MISTRAL_TC, self._LLAMA_PY):
+                    if ls.startswith(tag):
+                        rem = ls[len(tag) :]
+                        events.extend(self._enter_open_tag(tag, rem))
+                        return events
             # Check prefix of any start tag
             start_cands = [self._THINK_OPEN]
             if self._family == "harmony":
                 start_cands.append(self._H_CHAN)
             if self._enable_tools:
-                start_cands.extend([self._TC_OPEN, self._MISTRAL_TC, self._LLAMA_PY])
+                start_cands.extend([self._TC_OPEN, self._BARE_FN, self._MISTRAL_TC, self._LLAMA_PY])
             if any(tag.startswith(ls) for tag in start_cands):
                 return events
             out = self._buf
@@ -915,6 +1044,18 @@ class ToolCallStreamParser:
                 else:
                     return events
             idx = self._buf.find(self._THINK_CLOSE)
+            leak_m = _THINK_TOOL_LEAK_RE.search(self._buf) if self._enable_tools else None
+            if leak_m is not None and (idx == -1 or leak_m.start() < idx):
+                # Model emitted <tool_call><function= / <tool_call>{ without closing </think> first
+                before = self._buf[: leak_m.start()]
+                after = self._buf[leak_m.start() + len(self._TC_OPEN) :]
+                self._buf = ""
+                self._state = "tool_call"
+                if before:
+                    events.append(("thinking", before))
+                if after:
+                    events.extend(self.feed(after))
+                return events
             if idx != -1:
                 before = self._buf[:idx]
                 after = self._buf[idx + len(self._THINK_CLOSE) :]
@@ -926,7 +1067,21 @@ class ToolCallStreamParser:
                 if after:
                     events.extend(self.feed(after))
                 return events
-            hold = _longest_tag_prefix_suffix(self._buf, self._THINK_CLOSE)
+            if self._enable_tools:
+                tc_idx = self._buf.find(self._TC_OPEN)
+                if tc_idx != -1:
+                    after_tc = self._buf[tc_idx + len(self._TC_OPEN) :]
+                    # Hold while deciding whether <tool_call> is followed by <function / <invoke / { / [
+                    stripped_after = after_tc.lstrip()
+                    if not stripped_after or any(
+                        p.startswith(stripped_after) for p in ("<function", "<invoke")
+                    ):
+                        if tc_idx > 0:
+                            events.append(("thinking", self._buf[:tc_idx]))
+                            self._buf = self._buf[tc_idx:]
+                        return events
+            cands = (self._THINK_CLOSE, self._TC_OPEN) if self._enable_tools else (self._THINK_CLOSE,)
+            hold = _longest_any_tag_prefix_suffix(self._buf, cands)
             emit_len = len(self._buf) - hold
             if emit_len > 0:
                 events.append(("thinking", self._buf[:emit_len]))
@@ -1038,6 +1193,20 @@ class ToolCallStreamParser:
                     events.extend(self.feed(after))
             return events
 
+        if self._state == "bare_xml_fn":
+            self._buf += chunk
+            end_idx, end_tag = self._find_earliest(self._buf, (self._FN_CLOSE, self._TC_CLOSE))
+            if end_idx != -1:
+                raw_block = self._buf[: end_idx + len(end_tag)]
+                after = self._buf[end_idx + len(end_tag) :]
+                self._buf = ""
+                self._state = "text"
+                self._strip_leading_nl = True
+                events.extend(self._emit_bare_xml_fn(raw_block))
+                if after:
+                    events.extend(self.feed(after))
+            return events
+
         if self._state == "raw_json_tool":
             # Accumulates Mistral [TOOL_CALLS] [...] or Llama <|python_tag|>{...} until end of turn
             self._buf += chunk
@@ -1054,15 +1223,8 @@ class ToolCallStreamParser:
                 for tag in open_tags:
                     if ls.startswith(tag):
                         rem = ls[len(tag) :]
-                        self._buf = ""
                         self._strip_leading_nl = False
-                        self._state = (
-                            "tool_call"
-                            if tag == self._TC_OPEN
-                            else ("h_header" if tag == self._H_CHAN else "raw_json_tool")
-                        )
-                        if rem:
-                            events.extend(self.feed(rem))
+                        events.extend(self._enter_open_tag(tag, rem))
                         return events
                 if any(tag.startswith(ls) for tag in open_tags):
                     return events
@@ -1074,16 +1236,9 @@ class ToolCallStreamParser:
             if idx != -1:
                 before = self._buf[:idx]
                 after = self._buf[idx + len(tag) :]
-                self._buf = ""
-                self._state = (
-                    "tool_call"
-                    if tag == self._TC_OPEN
-                    else ("h_header" if tag == self._H_CHAN else "raw_json_tool")
-                )
                 if before.strip():
                     events.append(("text", before))
-                if after:
-                    events.extend(self.feed(after))
+                events.extend(self._enter_open_tag(tag, after))
                 return events
             hold = _longest_any_tag_prefix_suffix(self._buf, open_tags)
             emit_len = len(self._buf) - hold
@@ -1118,6 +1273,8 @@ class ToolCallStreamParser:
                 parsed_obj = {}
             args = _coerce_args_dict(parsed_obj if isinstance(parsed_obj, dict) else {}, fn_name, self._tool_schemas)
             return [_make_tool_event(fn_name, args)]
+        if self._state == "bare_xml_fn":
+            return self._emit_bare_xml_fn(out)
         if self._state in ("tool_call", "raw_json_tool"):
             parsed_calls = parse_tool_calls_inner(out, self._tool_schemas)
             if parsed_calls:

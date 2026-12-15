@@ -391,6 +391,121 @@ class UniversalToolCallingTests(unittest.TestCase):
         self.assertTrue(has_ds)
         self.assertEqual(blks_ds[1]["name"], "Bash")
 
+    def test_tolerant_xml_and_json_tool_recovery_vllm_sglang_llamacpp_patterns(self) -> None:
+        schemas = {
+            "read_file": {
+                "type": "object",
+                "properties": {"relative_workspace_path": {"type": "string"}},
+                "required": ["relative_workspace_path"],
+            },
+            "edit_file": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "line": {"type": "integer"},
+                    "old_string": {"type": "string"},
+                },
+            },
+            "ping": {"type": "object", "properties": {}},
+        }
+
+        def _stream_chunks(text: str, *, prefilled: bool = False, step: int = 5) -> list[tuple[str, Any]]:
+            p = ToolCallStreamParser(
+                tool_schemas=schemas,
+                prefilled_thinking=prefilled,
+                enable_tool_parsing=True,
+                family="qwen4",
+            )
+            evs: list[tuple[str, Any]] = []
+            for i in range(0, len(text), step):
+                evs.extend(p.feed(text[i : i + step]))
+            evs.extend(p.flush())
+            return evs
+
+        # 1. Exact production failure: missing </parameter> AND </function> with inline spaces
+        raw1 = "<tool_call> <function=read_file> <parameter=relative_workspace_path> grossToPurchaseForNettoSuppliers.php </tool_call>"
+        blks1, has1 = parse_output_to_structured(raw1, tool_schemas=schemas, prefilled_thinking=False, family="qwen4")
+        self.assertTrue(has1)
+        self.assertEqual(blks1[0]["type"], "tool_use")
+        self.assertEqual(blks1[0]["name"], "read_file")
+        self.assertEqual(blks1[0]["input"], {"relative_workspace_path": "grossToPurchaseForNettoSuppliers.php"})
+        # Also verify token-by-token streaming!
+        s1 = [v for k, v in _stream_chunks(raw1, step=3) if k == "tool_use"]
+        self.assertEqual(len(s1), 1)
+        self.assertEqual(s1[0]["input"], {"relative_workspace_path": "grossToPurchaseForNettoSuppliers.php"})
+
+        # 2. Multi-parameter missing </parameter> + integer coercion
+        raw2 = "<tool_call>\n<function=edit_file>\n<parameter=path>a.php\n<parameter=line>42\n</tool_call>"
+        blks2, has2 = parse_output_to_structured(raw2, tool_schemas=schemas, prefilled_thinking=False, family="qwen4")
+        self.assertTrue(has2)
+        self.assertEqual(blks2[0]["name"], "edit_file")
+        self.assertEqual(blks2[0]["input"], {"path": "a.php", "line": 42})
+        self.assertIs(type(blks2[0]["input"]["line"]), int)
+
+        # 3. Multiline code indentation MUST NOT be stripped (both closed & unclosed </parameter>)
+        code_body = "    if ($x) {\n        return 1;\n    }"
+        for tail in ("</parameter>\n</function>\n</tool_call>", "\n</tool_call>"):
+            raw3 = f"<tool_call>\n<function=edit_file>\n<parameter=old_string>\n{code_body}\n{tail}"
+            blks3, has3 = parse_output_to_structured(raw3, tool_schemas=schemas, prefilled_thinking=False, family="qwen4")
+            self.assertTrue(has3)
+            self.assertEqual(blks3[0]["input"]["old_string"], code_body)
+
+        # 4. Bare <function=...> without outer <tool_call> wrapper (llama.cpp lazy trigger) + prose safety
+        raw4 = "Checking file.\n<function=read_file>\n<parameter=relative_workspace_path>grossToPurchaseForNettoSuppliers.php</parameter>\n</function>"
+        s4 = _stream_chunks(raw4, step=4)
+        t4 = [v for k, v in s4 if k == "tool_use"]
+        self.assertEqual(len(t4), 1)
+        self.assertEqual(t4[0]["name"], "read_file")
+        self.assertEqual(t4[0]["input"], {"relative_workspace_path": "grossToPurchaseForNettoSuppliers.php"})
+        # Undeclared <function=demo> stays plain text (no false positive!)
+        blks4_prose, has4_prose = parse_output_to_structured(
+            "Example: <function=demo><parameter=x>1</parameter></function>",
+            tool_schemas=schemas,
+            prefilled_thinking=False,
+            family="qwen4",
+        )
+        self.assertFalse(has4_prose)
+        self.assertIn("<function=demo>", blks4_prose[0]["text"])
+
+        # 5. Missing </think> before <tool_call><function=...> + thinking prose safety
+        raw5 = "Need to inspect php file.<tool_call>\n<function=read_file>\n<parameter=relative_workspace_path>grossToPurchaseForNettoSuppliers.php\n</tool_call>"
+        s5 = _stream_chunks(raw5, prefilled=True, step=4)
+        think5 = "".join(v for k, v in s5 if k == "thinking")
+        tools5 = [v for k, v in s5 if k == "tool_use"]
+        self.assertEqual(think5, "Need to inspect php file.")
+        self.assertEqual(len(tools5), 1)
+        self.assertEqual(tools5[0]["name"], "read_file")
+        self.assertEqual(tools5[0]["input"], {"relative_workspace_path": "grossToPurchaseForNettoSuppliers.php"})
+        # Mentioning <tool_call> in thinking prose does NOT break thinking!
+        s5_prose = _stream_chunks("Remember to use <tool_call> tags properly.</think>All good.", prefilled=True, step=4)
+        self.assertIn("<tool_call> tags properly.", "".join(v for k, v in s5_prose if k == "thinking"))
+        self.assertEqual("".join(v for k, v in s5_prose if k == "text"), "All good.")
+
+        # 6. GLM-4.5 / GLM-5 native <arg_key>/<arg_value>
+        raw6 = "<tool_call>read_file<arg_key>relative_workspace_path</arg_key><arg_value>grossToPurchaseForNettoSuppliers.php</arg_value></tool_call>"
+        blks6, has6 = parse_output_to_structured(raw6, tool_schemas=schemas, prefilled_thinking=False, family="glm5")
+        self.assertTrue(has6)
+        self.assertEqual(blks6[0]["name"], "read_file")
+        self.assertEqual(blks6[0]["input"], {"relative_workspace_path": "grossToPurchaseForNettoSuppliers.php"})
+
+        # 7. Claude-style <invoke name="..."><parameter name="..."> + markdown fenced JSON with trailing comma
+        raw7 = '<tool_call><invoke name="read_file"><parameter name="relative_workspace_path">a.php</parameter></invoke></tool_call>'
+        blks7, has7 = parse_output_to_structured(raw7, tool_schemas=schemas, prefilled_thinking=False, family="qwen4")
+        self.assertTrue(has7)
+        self.assertEqual(blks7[0]["input"], {"relative_workspace_path": "a.php"})
+
+        raw8 = '<tool_call>\n```json\n{"name": "edit_file", "arguments": {"path": "b.php", "line": "7",},}\n```\n</tool_call>'
+        blks8, has8 = parse_output_to_structured(raw8, tool_schemas=schemas, prefilled_thinking=False, family="chatml")
+        self.assertTrue(has8)
+        self.assertEqual(blks8[0]["input"], {"path": "b.php", "line": 7})
+
+        # 8. Zero-arg tool ignores empty hallucinated parameter
+        raw9 = "<tool_call><function=ping><parameter=sql></parameter></function></tool_call>"
+        blks9, has9 = parse_output_to_structured(raw9, tool_schemas=schemas, prefilled_thinking=False, family="qwen4")
+        self.assertTrue(has9)
+        self.assertEqual(blks9[0]["name"], "ping")
+        self.assertEqual(blks9[0]["input"], {})
+
 
 class DynamicModelManagerAndMultiApiTests(unittest.TestCase):
     def setUp(self) -> None:
