@@ -1352,8 +1352,9 @@ def _build_session_for_pack(
     if not is_qwen4:
         eff_max_seq = min(eff_max_seq, 131072)
         kv_bpt = int(getattr(info, "kv_bytes_per_token", 0) or 0)
-        if kv_bpt > 0 and (kv_bpt * eff_max_seq) > 4_000_000_000:
-            eff_max_seq = max(2048, min(eff_max_seq, int(4_000_000_000 // kv_bpt)))
+        kv_cap_bytes = 3_000_000_000 if info.format == "HQGLM001" else 4_000_000_000
+        if kv_bpt > 0 and (kv_bpt * eff_max_seq) > kv_cap_bytes:
+            eff_max_seq = max(2048, min(eff_max_seq, int(kv_cap_bytes // kv_bpt)))
         manifest_ctx = info.manifest.get("context_length") or info.manifest.get("max_position_embeddings")
         if isinstance(manifest_ctx, (int, float)) and int(manifest_ctx) >= 64:
             eff_max_seq = min(eff_max_seq, int(manifest_ctx))

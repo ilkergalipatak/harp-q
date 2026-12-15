@@ -2163,6 +2163,28 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n_devs; ++i) {
       auto m = std::make_unique<SmallPcGlm5Manager>();
       size_t mb = (i == 0) ? vram_expert_mb : peer_vram_mb;
+      if (mode != "resident_p1" && mode != "resident_p2") {
+        // Hard physical OOM guard: clamp paged expert pool to actual remaining free VRAM on this GPU
+        // AFTER trunk, KV cache, and scratch have already been allocated on pipe_devs[i].
+        CUDA_CHECK(cudaSetDevice(pipe_devs[i]));
+        size_t dev_free_b = 0, dev_tot_b = 0;
+        CUDA_CHECK(cudaMemGetInfo(&dev_free_b, &dev_tot_b));
+        size_t reserve_mb = 1024ULL;
+#ifdef _WIN32
+        reserve_mb = 1536ULL;
+#endif
+        if (i == 0 && mtp_k > 0) reserve_mb += (mtp_vram_mb + 256ULL);
+        size_t max_safe_mb = (dev_free_b > (reserve_mb << 20)) ? ((dev_free_b >> 20) - reserve_mb) : 256ULL;
+        if (mb > max_safe_mb) {
+          if (!serve_stdio) {
+            std::fprintf(stderr,
+                         "[HQGLM001] Auto-clamped GPU %d expert pool %zu MB -> %zu MB (free=%zu MB, reserve=%zu MB)\n",
+                         pipe_devs[i], mb, max_safe_mb, dev_free_b >> 20, reserve_mb);
+          }
+          mb = max_safe_mb;
+        }
+        CUDA_CHECK(cudaSetDevice(0));
+      }
       uint8_t** shared_st = (i == 0) ? nullptr : dev_mgrs[0]->stage_buf;
       size_t shared_cap = (i == 0) ? 0 : dev_mgrs[0]->stage_cap;
       m->Init(pack_dir, mode, mb, dev_moe_cnt[i] * E, top_k, th.exp_s0_pkt, th.exp_s1_pkt,
@@ -3031,10 +3053,50 @@ int main(int argc, char** argv) {
         req_prompt.resize(max_seq - 1);
       }
 
+      auto emit_glm_trace = [&](const char* phase, int trace_pos, int trace_tok,
+                                const char* drafter_name, int n_dr, int n_ac) {
+        int ex_ids[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        if (h_topk_pinned) {
+          for (int ei = 0; ei < std::min(top_k, 8); ++ei) ex_ids[ei] = h_topk_pinned[ei];
+        }
+        uint64_t t_act = 0, t_hits = 0, t_ev = 0, t_od = 0, t_crc = 0;
+        for (const auto& m : dev_mgrs) {
+          t_act += m->stats.total_activations;
+          t_hits += m->stats.vram_hits;
+          t_ev += m->stats.evictions;
+          t_od += m->stats.odirect_bytes.load();
+          t_crc += m->stats.crc32c_verified.load();
+        }
+        if (mtp_enabled) {
+          t_od += mtp_mgr.stats.odirect_bytes.load();
+          t_crc += mtp_mgr.stats.crc32c_verified.load();
+        }
+        double hit_pct = (t_act > 0) ? (100.0 * static_cast<double>(t_hits) / static_cast<double>(t_act)) : 100.0;
+        std::printf(
+            "{\"event\":\"trace\",\"id\":\"%s\",\"phase\":\"%s\",\"pos\":%d,\"max_seq\":%d,"
+            "\"token_id\":%d,\"drafter\":\"%s\",\"n_draft\":%d,\"n_acc\":%d,"
+            "\"experts\":[%d,%d,%d,%d,%d,%d,%d,%d],"
+            "\"ple_odirect_mb\":0.0,\"ple_rows\":0,\"ple_cache_hits\":0,\"ple_dedup_hits\":0,"
+            "\"ssd_mb\":%.4f,\"evictions\":%llu,\"vram_hit_pct\":%.2f,\"crc_ok\":%llu,"
+            "\"kv_mb\":%.2f,\"kv_slabs\":%d}\n",
+            req_id.c_str(), phase, trace_pos, max_seq, trace_tok, drafter_name, n_dr, n_ac,
+            ex_ids[0], ex_ids[1], ex_ids[2], ex_ids[3], ex_ids[4], ex_ids[5], ex_ids[6], ex_ids[7],
+            static_cast<double>(t_od) / 1e6,
+            static_cast<unsigned long long>(t_ev),
+            hit_pct,
+            static_cast<unsigned long long>(t_crc),
+            static_cast<double>(kv_total_bytes) / (1024.0 * 1024.0),
+            std::max(1, (trace_pos + 4095) / 4096));
+        std::fflush(stdout);
+      };
+
+      reset_all_stats();
+      if (mtp_enabled) mtp_mgr.stats.Reset();
       auto rt0 = std::chrono::steady_clock::now();
       int pos = 0;
       int cur_tok = prefill_prompt(req_prompt, pos);
       double req_ttft_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
+      emit_glm_trace("prefill", pos, cur_tok, mtp_enabled ? "mtp" : "base", 0, 0);
 
       reset_all_stats();
       if (mtp_enabled) mtp_mgr.stats.Reset();
@@ -3060,6 +3122,7 @@ int main(int argc, char** argv) {
                           req_id.c_str(), cur_tok, emitted);
               std::fflush(stdout);
               emitted++;
+              emit_glm_trace("decode", pos, cur_tok, "base", 0, 0);
             } else {
               int rem = req_max_tokens - emitted;
               int k_draft = std::min(mtp_k, std::min(rem - 1, (max_seq - 2) - pos));
@@ -3071,6 +3134,7 @@ int main(int argc, char** argv) {
                             req_id.c_str(), cur_tok, emitted);
                 std::fflush(stdout);
                 emitted++;
+                emit_glm_trace("decode", pos, cur_tok, "base", 0, 0);
               } else {
                 std::vector<int> draft_batch(k_draft + 1);
                 draft_batch[0] = cur_tok;
@@ -3112,6 +3176,7 @@ int main(int argc, char** argv) {
                                            H * sizeof(float), cudaMemcpyDeviceToDevice, stream));
                 cur_tok = next_tok;
                 pos += acc + 1;
+                emit_glm_trace("decode", pos, cur_tok, "mtp", k_draft, acc);
               }
             }
           }

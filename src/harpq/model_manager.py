@@ -635,6 +635,9 @@ class ModelManager:
                     evicted_session.close()
                 except Exception:
                     pass
+                if os.name == "nt":
+                    # Give Windows WDDM a brief moment to reclaim multi-GPU VRAM pages before next process allocates
+                    time.sleep(0.5)
                 if evicted_entry is not None and self._on_model_swap is not None:
                     try:
                         self._on_model_swap(

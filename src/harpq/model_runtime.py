@@ -1437,7 +1437,14 @@ def plan_execution(
     if is_pipeline:
         env_overrides["CUDA_VISIBLE_DEVICES"] = ",".join(str(idx) for idx in gpu_ids)
         peer_rel_csv = ",".join(str(i) for i in range(1, n_pipe_devs))
-        args.extend(["--peer-gpus", peer_rel_csv, "--peer-vram-mb", str(max(512, int(peer_vram_gb * 1024)))])
+        if info.format == "HQGLM001":
+            # HQGLM001 splits trunk + KV across all pipeline GPUs; --peer-vram-mb is the expert-only
+            # pool budget on each peer GPU (allocated AFTER peer trunk, KV, scratch, and CUDA/WDDM context).
+            peer_stage_overhead_gb = ((info.trunk_bytes / 1e9) + kv_gb) / n_pipe_devs + 1.55
+            peer_pool_gb = max(0.5, peer_vram_gb - peer_stage_overhead_gb)
+        else:
+            peer_pool_gb = max(0.5, peer_vram_gb - 1.15)
+        args.extend(["--peer-gpus", peer_rel_csv, "--peer-vram-mb", str(max(512, int(peer_pool_gb * 1024)))])
     elif chosen_strategy == "single" and chosen_gpus and (chosen_gpus[0].index != 0 or is_explicit_gpus):
         env_overrides["CUDA_VISIBLE_DEVICES"] = str(chosen_gpus[0].index)
 
@@ -1447,9 +1454,14 @@ def plan_execution(
 
     if info.format in ("HQMOE001", "HQGOE001", "HQGLM001", "HQQW4001"):
         # For pipeline execution, expert/layer memory pools span ALL pipeline GPUs!
-        # HQGLM001 splits trunk+KV across all pipeline GPUs; HQQW4001 keeps trunk+KV on GPU 0 and offloads L2 experts to peer GPUs.
+        # HQGLM001 splits trunk+KV across all pipeline GPUs (with lm_head + dense layers on GPU 0);
+        # HQQW4001 keeps trunk+KV on GPU 0 and offloads L2 experts to peer GPUs.
         avail_exp_gb = aggregate_vram_gb - base_overhead_gb
-        gpu0_overhead_gb = (base_overhead_gb / n_pipe_devs) if (is_pipeline and info.format == "HQGLM001") else base_overhead_gb
+        if is_pipeline and info.format == "HQGLM001":
+            # GPU 0 hosts lm_head (~0.85 GB) + all dense FFN layers + d_logits + its share of MoE trunk/KV
+            gpu0_overhead_gb = ((trunk_gb + kv_gb) / n_pipe_devs) + 1.55 + 1.75
+        else:
+            gpu0_overhead_gb = base_overhead_gb
         avail_exp_gpu0_gb = target_vram_gb - gpu0_overhead_gb
 
         if avail_exp_gb < 0.50 or (is_pipeline and info.format == "HQQW4001" and avail_exp_gpu0_gb < 0.50):

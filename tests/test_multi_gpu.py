@@ -192,6 +192,26 @@ class MultiGpuTests(unittest.TestCase):
             self.assertIn("1,2,3", plan744.engine_args)
             self.assertEqual(plan744.engine_mode, "paged_prog_p1_p2")
 
+            # Regression test: 744B HQGLM001 at 32K ctx on 4x 24 GB RTX 4090 must subtract per-GPU
+            # trunk + KV + lm_head/dense + CUDA/WDDM overhead from --vram-expert-mb and --peer-vram-mb
+            # so peer GPUs never OOM!
+            plan744_32k = plan_execution(
+                p744,
+                host=host,
+                vram_budget="21.5G",
+                gpus="0,1,2,3",
+                max_seq=32768,
+                require_binary=False,
+            )
+            p_idx = plan744_32k.engine_args.index("--peer-vram-mb") + 1
+            e_idx = plan744_32k.engine_args.index("--vram-expert-mb") + 1
+            peer_mb = int(plan744_32k.engine_args[p_idx])
+            exp0_mb = int(plan744_32k.engine_args[e_idx])
+            self.assertLess(peer_mb, 18000)
+            self.assertGreater(peer_mb, 12000)
+            self.assertLess(exp0_mb, peer_mb)
+            self.assertGreater(exp0_mb, 10000)
+
     def test_auto_replica_serving_and_qwen4_1m_q8_pipeline(self) -> None:
         host = self._four_4090_host()
         with tempfile.TemporaryDirectory() as td:
