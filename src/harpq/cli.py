@@ -2040,7 +2040,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--default-max-tokens",
         type=int,
         default=None,
-        help="default max generated tokens when client omits max_tokens / num_predict=-1 (default: min(262144, max_seq, max_tokens_cap))",
+        help="default max generated tokens when client omits max_tokens / num_predict=-1 (default: min(524288, max_seq, max_tokens_cap))",
     )
     serve_cmd.add_argument(
         "--async-max-jobs",

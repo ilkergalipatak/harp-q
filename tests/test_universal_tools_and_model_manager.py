@@ -477,6 +477,7 @@ class DynamicModelManagerAndMultiApiTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual([m["id"] for m in v1m["data"]], ["qwen4-35b-a3b", "llama-3.2-1b", "gpt-oss-120b"])
         self.assertTrue(all(not m["harpq"]["loaded"] for m in v1m["data"]))
+        self.assertTrue(all(m["type"] == "model" and m["max_tokens"] >= 4096 and m["max_input_tokens"] >= 4096 for m in v1m["data"]))
 
         st, _, tags = _http_req(f"{self.base}/api/tags")
         self.assertEqual(st, 200)

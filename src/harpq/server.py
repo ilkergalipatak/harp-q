@@ -321,7 +321,7 @@ class HarpqHttpServer(ThreadingHTTPServer):
         elif cap > 0:
             base = min(cap, max_seq)
         else:
-            base = min(262144, max_seq)
+            base = min(524288, max_seq)
         return self.scheduler.clamp_max_tokens(max(1, base))
 
     def ollama_model_name(self, entry: ModelEntry | None = None) -> str:
@@ -374,18 +374,25 @@ class HarpqHttpServer(ThreadingHTTPServer):
 
         if loaded_sess is not None:
             tel = loaded_sess.telemetry()
+            max_seq = int(tel["max_seq"])
+            max_out = self.default_max_tokens(loaded_sess, ent)
             return {
                 "id": ent.model_id,
                 "object": "model",
+                "type": "model",
+                "display_name": ent.model_id,
                 "created": ent.created_at,
                 "owned_by": "harpq",
-                "max_model_len": tel["max_seq"],
+                "max_model_len": max_seq,
+                "max_input_tokens": max_seq,
+                "max_tokens": max_out,
                 "harpq": {
                     "loaded": True,
                     "format": tel["format"],
                     "engine_mode": tel["engine_mode"],
                     "vram_budget_gb": tel["vram_budget_gb"],
-                    "max_seq": tel["max_seq"],
+                    "max_seq": max_seq,
+                    "max_tokens": max_out,
                     "gpu_ids": tel.get("gpu_ids", []),
                     "gpu_count": tel.get("gpu_count", 1),
                     "multi_gpu_strategy": tel.get("multi_gpu_strategy", "single"),
@@ -395,12 +402,18 @@ class HarpqHttpServer(ThreadingHTTPServer):
                 },
             }
 
+        max_seq_u = ent.default_max_seq()
+        max_out_u = self.default_max_tokens(None, ent)
         return {
             "id": ent.model_id,
             "object": "model",
+            "type": "model",
+            "display_name": ent.model_id,
             "created": ent.created_at,
             "owned_by": "harpq",
-            "max_model_len": ent.default_max_seq(),
+            "max_model_len": max_seq_u,
+            "max_input_tokens": max_seq_u,
+            "max_tokens": max_out_u,
             "harpq": {
                 "loaded": False,
                 "format": ent.pack_info.format,
