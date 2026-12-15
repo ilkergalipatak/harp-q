@@ -84,8 +84,8 @@ harpq push ./qwen4-35b.hqqw4 <user>/Qwen4-35B-A3B-HARPQ --base-model Qwen/Qwen4-
 harpq pack /path/to/hf_bf16_dir -o ./model.hq --dry-run
 harpq pack /path/to/model.gguf -o ./model.hq --dry-run
 
-# Direct BF16 .safetensors single-pass pack (Qwen4 MoE+PLE+MTP, Dense Llama/Mistral):
-harpq pack /path/to/Qwen4-35B-A3B-BF16 -o ./qwen4.hqqw4 --ple-gguf ./qwen4_ngram_q8.gguf
+# Direct BF16 .safetensors single-pass pack (uses per-group MSE-optimal clipping + LS by default; pass --scale-mode absmax for legacy):
+harpq pack /path/to/Qwen4-35B-A3B-BF16 -o ./qwen4.hqqw4 --ple-gguf ./qwen4_ngram_q8.gguf --scale-mode mse
 
 # Auto-pack from GGUF (Llama/Mistral/DeepSeek dense, Qwen3 MoE, Qwen4 Hybrid MoE+PLE, gpt-oss MoE, GLM-5.3 MoE+MLA):
 harpq pack /path/to/model.gguf -o ./model.hq

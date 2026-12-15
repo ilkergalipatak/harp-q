@@ -839,6 +839,7 @@ def _pack_safetensors(source_path: Path, out_dir: Path, arguments: argparse.Name
     ple_gguf = getattr(arguments, "ple_gguf", None)
     ple_mode = getattr(arguments, "ple_mode", "reference") or "reference"
     stages = getattr(arguments, "stages", None)
+    scale_mode = getattr(arguments, "scale_mode", "mse") or "mse"
     force_cpu = bool(getattr(arguments, "cpu", False))
 
     plan_report: dict[str, Any] = {
@@ -849,6 +850,7 @@ def _pack_safetensors(source_path: Path, out_dir: Path, arguments: argparse.Name
         "output_dir": str(out_dir),
         "packer_module": packer_module,
         "ple_gguf": str(ple_gguf) if ple_gguf is not None else None,
+        "scale_mode": scale_mode,
         "estimated_pack_gb": round(est_pack_gb, 2),
         "free_disk_gb": round(host.free_disk_gb, 2),
     }
@@ -880,6 +882,8 @@ def _pack_safetensors(source_path: Path, out_dir: Path, arguments: argparse.Name
             cmd.extend(["--ple-mode", str(ple_mode)])
         if stages is not None:
             cmd.extend(["--stages", str(int(stages))])
+    if target_fmt in ("HQQW4001", "HQDN0001"):
+        cmd.extend(["--scale-mode", str(scale_mode)])
     if force_cpu:
         cmd.append("--cpu")
 
@@ -1059,6 +1063,8 @@ def _pack(arguments: argparse.Namespace) -> int:
             cmd.extend(["--ple-mode", str(arguments.ple_mode)])
         if getattr(arguments, "stages", None) is not None:
             cmd.extend(["--stages", str(int(arguments.stages))])
+        if getattr(arguments, "scale_mode", None):
+            cmd.extend(["--scale-mode", str(arguments.scale_mode)])
         if getattr(arguments, "cpu", False):
             cmd.append("--cpu")
     rc = subprocess.call(cmd)
@@ -1134,6 +1140,7 @@ def _pull_model(arguments: argparse.Namespace) -> int:
             ple_gguf=getattr(arguments, "ple_gguf", None),
             ple_mode=getattr(arguments, "ple_mode", "reference"),
             stages=getattr(arguments, "stages", None),
+            scale_mode=getattr(arguments, "scale_mode", "mse"),
             cpu=getattr(arguments, "cpu", False),
             libggml=getattr(arguments, "libggml", None),
             so_path=getattr(arguments, "so_path", None),
@@ -1785,6 +1792,7 @@ def build_parser() -> argparse.ArgumentParser:
     pack_cmd.add_argument("--ple-gguf", type=Path, default=None, help="optional existing Qwen4 PLE n-gram GGUF (e.g. qwen4_ngram_q8.gguf) to reuse")
     pack_cmd.add_argument("--ple-mode", choices=("reference", "copy"), default="reference", help="Qwen4 PLE storage mode: zero-copy reference vs copy")
     pack_cmd.add_argument("--stages", type=int, choices=(2, 3), default=None, help="number of Qwen4 routed expert 2-bit stages (2=p2, 3=p3)")
+    pack_cmd.add_argument("--scale-mode", choices=("mse", "absmax"), default="mse", help="per-group scale selection: mse (MSE-optimal clipping + LS, default) or absmax")
     pack_cmd.add_argument("--cpu", action="store_true", help="force CPU packing without CUDA (supported for BF16 safetensors & Qwen4)")
     pack_cmd.add_argument("--libggml", type=Path, help="path to libggml-base.so for GGUF packing (not needed for BF16 safetensors)")
     pack_cmd.add_argument("--so-path", type=Path, help="path to libharpq_sym_gemv.so for SSE4.2 CRC32C")
@@ -1821,6 +1829,7 @@ def build_parser() -> argparse.ArgumentParser:
     pull_cmd.add_argument("--ple-gguf", type=Path, default=None, help="optional existing Qwen4 PLE n-gram GGUF to reuse (skips downloading 40 GB BF16 PLE shards)")
     pull_cmd.add_argument("--ple-mode", choices=("reference", "copy"), default="reference", help="Qwen4 PLE storage mode: zero-copy reference vs copy")
     pull_cmd.add_argument("--stages", type=int, choices=(2, 3), default=None, help="number of Qwen4 routed expert 2-bit stages (2=p2, 3=p3)")
+    pull_cmd.add_argument("--scale-mode", choices=("mse", "absmax"), default="mse", help="per-group scale selection: mse (MSE-optimal clipping + LS, default) or absmax")
     pull_cmd.add_argument("--cpu", action="store_true", help="force CPU packing without CUDA")
     pull_cmd.add_argument("--revision", default="main", help="Hugging Face git branch/tag/commit (default: main)")
     pull_cmd.add_argument("--token", default=None, help="Hugging Face token (or set HF_TOKEN / huggingface-cli login)")

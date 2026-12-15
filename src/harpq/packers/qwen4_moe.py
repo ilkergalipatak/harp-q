@@ -301,15 +301,87 @@ def quantize_q8_128_np(w_f32: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     return np.ascontiguousarray(sc_f16.view(np.uint16)), np.ascontiguousarray(q.reshape(R, C))
 
 
-def quantize_pack_hqsp0001_np(w_f32: np.ndarray, stages: int = 3) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray]]:
+VALID_SCALE_MODES = ("mse", "absmax")
+# Deterministic per-128-group clipping grids (always include 1.0 so MSE <= absmax per group).
+MSE_CLIP_GRID_P2 = (1.0, 0.94, 0.88, 0.82, 0.76, 0.70, 0.64, 0.58, 0.52, 0.46)
+MSE_CLIP_GRID_P3 = (1.04, 1.00, 0.96, 0.92, 0.88, 0.84, 0.80, 0.74, 0.68)
+
+
+def _select_mse_scale_np(
+    w_rot: np.ndarray,
+    maxabs: np.ndarray,
+    stages: int,
+    *,
+    ls_steps: int = 2,
+) -> np.ndarray:
+    """Select per-128-group FP16 scale s1 minimizing progressive nested MSE (grid + exact LS)."""
+    grid = MSE_CLIP_GRID_P3 if stages >= 3 else MSE_CLIP_GRID_P2
+    best_sc = (maxabs / np.float32(3.75)).astype(np.float16)
+    best_sse = np.full(maxabs.shape, np.inf, dtype=np.float32)
+
+    def eval_sse(sc_f16: np.ndarray) -> np.ndarray:
+        s1 = sc_f16.astype(np.float32)
+        res = w_rot
+        for k in range(stages):
+            sc = s1 * np.float32(0.25**k)
+            safe = np.where(sc > 0.0, sc, np.float32(1.0))[:, :, None]
+            q = np.clip(np.floor((res / safe + np.float32(4.0)) * np.float32(0.5)), 0.0, 3.0)
+            q = np.where((sc > 0.0)[:, :, None], q, np.float32(0.0))
+            res = res - (np.float32(2.0) * q - np.float32(3.0)) * sc[:, :, None]
+        return np.sum(res * res, axis=2, dtype=np.float32)
+
+    for alpha in grid:
+        cand = (maxabs * np.float32(alpha) / np.float32(3.75)).astype(np.float16)
+        sse = eval_sse(cand)
+        better = sse < best_sse
+        best_sse = np.where(better, sse, best_sse)
+        best_sc = np.where(better, cand, best_sc)
+
+    # Exact closed-form alternating least-squares refinement on the discrete nested grid.
+    for _ in range(ls_steps):
+        s1 = best_sc.astype(np.float32)
+        res = w_rot
+        c_tot = np.zeros_like(w_rot, dtype=np.float32)
+        for k in range(stages):
+            sc = s1 * np.float32(0.25**k)
+            safe = np.where(sc > 0.0, sc, np.float32(1.0))[:, :, None]
+            q = np.clip(np.floor((res / safe + np.float32(4.0)) * np.float32(0.5)), 0.0, 3.0)
+            q = np.where((sc > 0.0)[:, :, None], q, np.float32(0.0))
+            lvl = np.float32(2.0) * q - np.float32(3.0)
+            c_tot = c_tot + lvl * np.float32(0.25**k)
+            res = res - lvl * sc[:, :, None]
+        num = np.sum(w_rot * c_tot, axis=2, dtype=np.float32)
+        den = np.sum(c_tot * c_tot, axis=2, dtype=np.float32)
+        cand_f32 = np.where((maxabs > 0.0) & (den > 0.0) & (num > 0.0), num / np.maximum(den, np.float32(1e-30)), np.float32(0.0))
+        cand = cand_f32.astype(np.float16)
+        sse = eval_sse(cand)
+        better = sse < best_sse
+        best_sse = np.where(better, sse, best_sse)
+        best_sc = np.where(better, cand, best_sc)
+
+    return np.where(maxabs > 0.0, best_sc, np.float16(0.0))
+
+
+def quantize_pack_hqsp0001_np(
+    w_f32: np.ndarray,
+    stages: int = 3,
+    *,
+    scale_mode: str = "absmax",
+    ls_steps: int = 2,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray]]:
     """CPU NumPy reference HQSP0001 (g=128, RHT-128, nested symmetric 2+2+2+2) packer for tests & CPU fallback."""
+    if scale_mode not in VALID_SCALE_MODES:
+        raise ValueError(f"Unsupported scale_mode={scale_mode!r}; expected one of {VALID_SCALE_MODES}")
     R, C = w_f32.shape
     assert C % 128 == 0
     nb = C // 128
     signs = rht128_signs(C, DEFAULT_RHT_SEED).astype(np.float32)
     w_rot = fwht128((w_f32.astype(np.float32) * signs).reshape(R * nb, 128)).reshape(R, nb, 128)
     maxabs = np.max(np.abs(w_rot), axis=2)
-    sc_f16 = (maxabs / 3.75).astype(np.float16)
+    if scale_mode == "mse":
+        sc_f16 = _select_mse_scale_np(w_rot, maxabs, stages=stages, ls_steps=ls_steps)
+    else:
+        sc_f16 = (maxabs / np.float32(3.75)).astype(np.float16)
     s1 = sc_f16.astype(np.float32)
 
     def qstage(res: np.ndarray, sc: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -335,7 +407,11 @@ def quantize_pack_hqsp0001_np(w_f32: np.ndarray, stages: int = 3) -> Tuple[np.nd
 class GpuQuantizer:
     """Vectorized CUDA (or CPU NumPy fallback) HQSP0001 + Q8_128 quantizer."""
 
-    def __init__(self, use_cuda: bool = True) -> None:
+    def __init__(self, use_cuda: bool = True, scale_mode: str = "mse", ls_steps: int = 2) -> None:
+        if scale_mode not in VALID_SCALE_MODES:
+            raise ValueError(f"Unsupported scale_mode={scale_mode!r}; expected one of {VALID_SCALE_MODES}")
+        self.scale_mode = scale_mode
+        self.ls_steps = int(ls_steps)
         self._use_cuda = False
         self._torch = None
         self._h128 = None
@@ -381,12 +457,66 @@ class GpuQuantizer:
                 q.view(R, C).contiguous().cpu().numpy(),
             )
 
+    def _select_mse_scale_gpu(self, w_rot, maxabs, stages: int):
+        torch = self._torch
+        grid = MSE_CLIP_GRID_P3 if stages >= 3 else MSE_CLIP_GRID_P2
+        best_sc = (maxabs / 3.75).to(torch.float16)
+        best_sse = torch.full_like(maxabs, float("inf"), dtype=torch.float32)
+        ones = torch.ones_like(maxabs, dtype=torch.float32)
+        zeros_f16 = torch.zeros_like(best_sc)
+
+        def eval_sse(sc_f16):
+            s1 = sc_f16.to(torch.float32)
+            res = w_rot
+            for k in range(stages):
+                sc = s1 * (0.25**k)
+                pos = sc > 0.0
+                safe = torch.where(pos, sc, ones).unsqueeze(2)
+                q = torch.floor((res / safe + 4.0) * 0.5).clamp(0.0, 3.0)
+                q = torch.where(pos.unsqueeze(2), q, torch.zeros_like(q))
+                res = res - (2.0 * q - 3.0) * sc.unsqueeze(2)
+            return (res * res).sum(dim=2)
+
+        for alpha in grid:
+            cand = (maxabs * (alpha / 3.75)).to(torch.float16)
+            sse = eval_sse(cand)
+            better = sse < best_sse
+            best_sse = torch.where(better, sse, best_sse)
+            best_sc = torch.where(better, cand, best_sc)
+
+        for _ in range(self.ls_steps):
+            s1 = best_sc.to(torch.float32)
+            res = w_rot
+            c_tot = torch.zeros_like(w_rot)
+            for k in range(stages):
+                sc = s1 * (0.25**k)
+                pos = sc > 0.0
+                safe = torch.where(pos, sc, ones).unsqueeze(2)
+                q = torch.floor((res / safe + 4.0) * 0.5).clamp(0.0, 3.0)
+                q = torch.where(pos.unsqueeze(2), q, torch.zeros_like(q))
+                lvl = 2.0 * q - 3.0
+                c_tot = c_tot + lvl * (0.25**k)
+                res = res - lvl * sc.unsqueeze(2)
+            num = (w_rot * c_tot).sum(dim=2)
+            den = (c_tot * c_tot).sum(dim=2)
+            valid = (maxabs > 0.0) & (den > 0.0) & (num > 0.0)
+            cand = torch.where(valid, num / den.clamp_min(1e-30), torch.zeros_like(num)).to(torch.float16)
+            sse = eval_sse(cand)
+            better = sse < best_sse
+            best_sse = torch.where(better, sse, best_sse)
+            best_sc = torch.where(better, cand, best_sc)
+
+        return torch.where(maxabs > 0.0, best_sc, zeros_f16)
+
     def quantize_hqsp0001(
-        self, w_t, stages: int = 3
+        self, w_t, stages: int = 3, scale_mode: Optional[str] = None
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray]]:
+        eff_mode = self.scale_mode if scale_mode is None else scale_mode
+        if eff_mode not in VALID_SCALE_MODES:
+            raise ValueError(f"Unsupported scale_mode={eff_mode!r}; expected one of {VALID_SCALE_MODES}")
         if not self._use_cuda:
             arr = w_t if isinstance(w_t, np.ndarray) else w_t.detach().cpu().numpy()
-            return quantize_pack_hqsp0001_np(arr, stages=stages)
+            return quantize_pack_hqsp0001_np(arr, stages=stages, scale_mode=eff_mode, ls_steps=self.ls_steps)
         torch = self._torch
         with torch.no_grad():
             if isinstance(w_t, np.ndarray):
@@ -397,7 +527,10 @@ class GpuQuantizer:
             signs = self._signs_gpu(C)
             w_rot = torch.matmul((w_t * signs).view(R * nb, 128), self._h128).view(R, nb, 128)
             maxabs = w_rot.abs().amax(dim=2)
-            sc_f16 = (maxabs / 3.75).to(torch.float16)
+            if eff_mode == "mse":
+                sc_f16 = self._select_mse_scale_gpu(w_rot, maxabs, stages=stages)
+            else:
+                sc_f16 = (maxabs / 3.75).to(torch.float16)
             s1 = sc_f16.to(torch.float32)
 
             def qstage(res, sc):
@@ -426,7 +559,7 @@ class GpuQuantizer:
         rng = np.random.default_rng(202604)
         w = rng.standard_normal((128, 256)).astype(np.float32) * 0.15
         ref = quantize_symmetric_progressive(w, mode="nested", rotated=True, group_size=128)
-        sc, s0, s1, s2 = self.quantize_hqsp0001(w, stages=3)
+        sc, s0, s1, s2 = self.quantize_hqsp0001(w, stages=3, scale_mode="absmax")
         ref_sc = np.transpose(ref.stages[0].scales, (0, 2, 1, 3)).reshape(128, 2).view(np.uint16)
         sc_diff = int(np.sum(sc != ref_sc))
         ref_s0 = np.frombuffer(ref.stages[0].packed_codes, dtype=np.uint8).reshape(128, 64)
@@ -436,11 +569,17 @@ class GpuQuantizer:
         d1 = int(np.sum(s1 != ref_s1))
         d2 = int(np.sum(s2 != ref_s2))
         print(
-            f"  [quant self-test vs Python ref] cuda={self._use_cuda} "
+            f"  [quant self-test vs Python ref] cuda={self._use_cuda} scale_mode={self.scale_mode} "
             f"scale_diffs={sc_diff}/256 byte_diffs=(s0:{d0}, s1:{d1}, s2:{d2})/8192",
             flush=True,
         )
         assert sc_diff == 0 and d0 <= 4 and d1 <= 16 and d2 <= 32, (sc_diff, d0, d1, d2)
+        if self.scale_mode == "mse":
+            sc_m2, m2_s0, m2_s1, _ = self.quantize_hqsp0001(w, stages=2, scale_mode="mse")
+            ref_m2_sc, _, _, _ = quantize_pack_hqsp0001_np(w, stages=2, scale_mode="mse", ls_steps=self.ls_steps)
+            mse_sc_diff = int(np.sum(sc_m2 != ref_m2_sc))
+            assert mse_sc_diff <= 4, f"CUDA vs CPU MSE scale mismatch: {mse_sc_diff}/256"
+            print(f"  [quant MSE self-test] p2 CUDA-vs-CPU scale_diffs={mse_sc_diff}/256", flush=True)
 
 
 def _read_tensor_f32_gpu(
@@ -742,10 +881,13 @@ def pack_qwen4_gguf(
     stages: int = 2,
     threads: int = 16,
     use_cuda: bool = True,
+    scale_mode: str = "mse",
 ) -> dict:
     """Pack a Qwen4-35B-A3B (qwen4exp) GGUF checkpoint into a 4096B-aligned HQQW4001 directory."""
     t0 = time.perf_counter()
     assert stages in (2, 3), f"stages must be 2 or 3, got {stages}"
+    if scale_mode not in VALID_SCALE_MODES:
+        raise ValueError(f"Unsupported scale_mode={scale_mode!r}; expected one of {VALID_SCALE_MODES}")
     out_dir.mkdir(parents=True, exist_ok=True)
     crc32c_fn = load_crc32c_fn(so_path)
 
@@ -849,7 +991,7 @@ def pack_qwen4_gguf(
     ple_table_rel = ""
 
     deq = GgmlDequantizer(libggml_path, threads=threads)
-    quant = GpuQuantizer(use_cuda=use_cuda)
+    quant = GpuQuantizer(use_cuda=use_cuda, scale_mode=scale_mode)
     quant.self_verify()
 
     if ple_layer_id >= 0:
@@ -1349,6 +1491,7 @@ def pack_qwen4_gguf(
         "rope_theta": rope_theta,
         "expert_weights_scale": expert_weights_scale,
         "group_size": GROUP_SIZE,
+        "scale_mode": scale_mode,
         "stages": stages,
         "exp_s0_pkt_bytes": exp_s0_pkt,
         "exp_s1_pkt_bytes": exp_s1_pkt,
@@ -1617,10 +1760,13 @@ def pack_qwen4_safetensors(
     ple_mode: str = "reference",
     stages: int = 2,
     use_cuda: bool = True,
+    scale_mode: str = "mse",
 ) -> dict:
     """Direct single-pass BF16/FP16/F32 HF .safetensors -> 4096B-aligned HQQW4001 packer (zero double-quantization)."""
     t0 = time.perf_counter()
     assert stages in (2, 3), f"stages must be 2 or 3, got {stages}"
+    if scale_mode not in VALID_SCALE_MODES:
+        raise ValueError(f"Unsupported scale_mode={scale_mode!r}; expected one of {VALID_SCALE_MODES}")
     out_dir.mkdir(parents=True, exist_ok=True)
     crc32c_fn = load_crc32c_fn(so_path)
 
@@ -1713,7 +1859,7 @@ def pack_qwen4_safetensors(
         ple_table_rel = ""
         eff_ple_mode = ple_mode
 
-        quant = GpuQuantizer(use_cuda=use_cuda)
+        quant = GpuQuantizer(use_cuda=use_cuda, scale_mode=scale_mode)
         quant.self_verify()
 
         if ple_layer_id >= 0:
@@ -2291,6 +2437,7 @@ def pack_qwen4_safetensors(
             "rope_theta": rope_theta,
             "expert_weights_scale": expert_weights_scale,
             "group_size": GROUP_SIZE,
+            "scale_mode": scale_mode,
             "stages": stages,
             "exp_s0_pkt_bytes": exp_s0_pkt,
             "exp_s1_pkt_bytes": exp_s1_pkt,
@@ -2338,6 +2485,7 @@ def main() -> None:
     ap.add_argument("--so-path", type=Path, default=None, help="Path to libharpq_crc32c.so (falls back to pure Python)")
     ap.add_argument("--out-dir", type=Path, required=True, help="Output directory for HQQW4001 pack")
     ap.add_argument("--stages", type=int, choices=(2, 3), default=2, help="Number of routed expert 2-bit stages (2=p2, 3=p3)")
+    ap.add_argument("--scale-mode", choices=VALID_SCALE_MODES, default="mse", help="Per-group scale selection: mse (MSE-optimal clipping + LS) or absmax")
     ap.add_argument("--threads", type=int, default=16, help="CPU threads for libggml dequantization")
     ap.add_argument("--cpu", action="store_true", help="Force CPU packing without CUDA")
     args = ap.parse_args()
@@ -2350,6 +2498,7 @@ def main() -> None:
             ple_mode=args.ple_mode,
             stages=args.stages,
             use_cuda=not args.cpu,
+            scale_mode=args.scale_mode,
         )
     else:
         pack_qwen4_gguf(
@@ -2362,6 +2511,7 @@ def main() -> None:
             stages=args.stages,
             threads=args.threads,
             use_cuda=not args.cpu,
+            scale_mode=args.scale_mode,
         )
 
 

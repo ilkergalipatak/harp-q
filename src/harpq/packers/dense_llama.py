@@ -32,7 +32,7 @@ from harpq.gguf_tokenizer import TOKENIZER_FILENAME, GgufTokenizer
 from harpq.hadamard_rotation import DEFAULT_RHT_SEED, rht128_signs
 from harpq.safetensors_io import SafetensorsIndex
 
-from .qwen4_moe import ALIGN, GpuQuantizer, align_up, load_crc32c_fn, tile_scales_128
+from .qwen4_moe import ALIGN, VALID_SCALE_MODES, GpuQuantizer, align_up, load_crc32c_fn, tile_scales_128
 
 
 def ggml_nbytes_ext(numel: int, ttype: int) -> int:
@@ -102,9 +102,12 @@ def pack_dense_safetensors(
     out_dir: Path,
     so_path: Optional[Path] = None,
     use_cuda: bool = True,
+    scale_mode: str = "mse",
 ) -> dict:
     """Direct single-pass BF16/FP16/F32 HF .safetensors -> 4096B-aligned HQDN0001 packer (zero double-quantization)."""
     t0 = time.perf_counter()
+    if scale_mode not in VALID_SCALE_MODES:
+        raise ValueError(f"Unsupported scale_mode={scale_mode!r}; expected one of {VALID_SCALE_MODES}")
     out_dir.mkdir(parents=True, exist_ok=True)
     crc32c = load_crc32c_fn(so_path)
 
@@ -153,7 +156,7 @@ def pack_dense_safetensors(
             flush=True,
         )
 
-        quant = GpuQuantizer(use_cuda=use_cuda)
+        quant = GpuQuantizer(use_cuda=use_cuda, scale_mode=scale_mode)
         quant.self_verify()
 
         # Portable tokenizer
@@ -350,6 +353,7 @@ def pack_dense_safetensors(
             "source_gguf": None,
             "source_safetensors": str(st.model_dir),
             "source_precision": "bf16_safetensors",
+            "scale_mode": scale_mode,
             "model_name": model_name,
             "architecture": arch,
             "n_layers": n_layers,
@@ -691,6 +695,7 @@ def main() -> None:
     ap.add_argument("--libggml", type=Path, default=None)
     ap.add_argument("--so-path", type=Path, default=None)
     ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--scale-mode", choices=VALID_SCALE_MODES, default="mse", help="Per-group scale selection: mse (MSE-optimal clipping + LS) or absmax")
     ap.add_argument("--cpu", action="store_true", help="Force CPU packing without CUDA (safetensors only)")
     args = ap.parse_args()
     if args.safetensors is not None:
@@ -699,6 +704,7 @@ def main() -> None:
             out_dir=args.out_dir,
             so_path=args.so_path,
             use_cuda=not args.cpu,
+            scale_mode=args.scale_mode,
         )
     else:
         if args.libggml is None or args.so_path is None:

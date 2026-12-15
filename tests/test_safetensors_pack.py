@@ -905,6 +905,97 @@ class TestSafetensorsPackAndHub(unittest.TestCase):
                 finally:
                     httpd.shutdown()
 
+    def test_mse_scale_clipping_beats_absmax_and_preserves_zero_rows(self) -> None:
+        from harpq.hadamard_rotation import DEFAULT_RHT_SEED, fwht128, rht128_signs
+        from harpq.packers.qwen4_moe import GpuQuantizer, quantize_pack_hqsp0001_np
+
+        def _deq_rot(sc_u16: np.ndarray, p0: np.ndarray, p1: np.ndarray, p2: np.ndarray | None, prefix: int) -> np.ndarray:
+            R, nb = sc_u16.shape
+            C = nb * 128
+            s1 = sc_u16.view(np.float16).astype(np.float32)
+
+            def _u2(p: np.ndarray) -> np.ndarray:
+                out = np.empty((R, C), dtype=np.float32)
+                out[:, 0::4] = p & 3
+                out[:, 1::4] = (p >> 2) & 3
+                out[:, 2::4] = (p >> 4) & 3
+                out[:, 3::4] = (p >> 6) & 3
+                return out.reshape(R, nb, 128)
+
+            acc = (2.0 * _u2(p0) - 3.0) * s1[:, :, None]
+            if prefix >= 2:
+                acc = acc + (2.0 * _u2(p1) - 3.0) * (s1 * 0.25)[:, :, None]
+            if prefix >= 3:
+                assert p2 is not None
+                acc = acc + (2.0 * _u2(p2) - 3.0) * (s1 * 0.0625)[:, :, None]
+            return acc
+
+        rng = np.random.default_rng(20261215)
+        w = (rng.standard_t(df=4.5, size=(128, 256)) * 0.025).astype(np.float32)
+        w[:, ::32] *= 4.0  # channel outliers
+        w[0, :] = 0.0  # all-zero row invariant
+        signs = rht128_signs(256, DEFAULT_RHT_SEED).astype(np.float32)
+        w_rot = fwht128((w * signs).reshape(128 * 2, 128)).reshape(128, 2, 128)
+
+        # Stage-2 (4-bit experts / dense layers): MSE beats absmax on BOTH p1 and p2 and on every single group!
+        sc_a2, a2_0, a2_1, _ = quantize_pack_hqsp0001_np(w, stages=2, scale_mode="absmax")
+        sc_m2, m2_0, m2_1, _ = quantize_pack_hqsp0001_np(w, stages=2, scale_mode="mse")
+        self.assertTrue(np.all(sc_m2[0] == 0))
+        self.assertTrue(np.all(m2_0[0] == 0) and np.all(m2_1[0] == 0))
+
+        err_a2_p1 = np.mean((w_rot - _deq_rot(sc_a2, a2_0, a2_1, None, 1)) ** 2)
+        err_m2_p1 = np.mean((w_rot - _deq_rot(sc_m2, m2_0, m2_1, None, 1)) ** 2)
+        err_a2_p2 = np.mean((w_rot - _deq_rot(sc_a2, a2_0, a2_1, None, 2)) ** 2, axis=2)
+        err_m2_p2 = np.mean((w_rot - _deq_rot(sc_m2, m2_0, m2_1, None, 2)) ** 2, axis=2)
+        self.assertLess(err_m2_p1, err_a2_p1 * 0.88)
+        self.assertLess(float(err_m2_p2.mean()), float(err_a2_p2.mean()) * 0.86)
+        self.assertTrue(np.all(err_m2_p2 <= err_a2_p2 + 1e-10))
+
+        # Stage-3 (6-bit trunk / lm_head): MSE beats absmax on p3 AND every single group!
+        sc_a3, a3_0, a3_1, a3_2 = quantize_pack_hqsp0001_np(w, stages=3, scale_mode="absmax")
+        sc_m3, m3_0, m3_1, m3_2 = quantize_pack_hqsp0001_np(w, stages=3, scale_mode="mse")
+        err_a3_p3 = np.mean((w_rot - _deq_rot(sc_a3, a3_0, a3_1, a3_2, 3)) ** 2, axis=2)
+        err_m3_p3 = np.mean((w_rot - _deq_rot(sc_m3, m3_0, m3_1, m3_2, 3)) ** 2, axis=2)
+        self.assertLess(float(err_m3_p3.mean()), float(err_a3_p3.mean()) * 0.90)
+        self.assertTrue(np.all(err_m3_p3 <= err_a3_p3 + 1e-10))
+
+        # GpuQuantizer CPU fallback matches reference identically and passes self_verify()
+        q = GpuQuantizer(use_cuda=False, scale_mode="mse")
+        q.self_verify()
+        sc_q2, q2_0, q2_1, _ = q.quantize_hqsp0001(w, stages=2)
+        self.assertTrue(np.array_equal(sc_q2, sc_m2))
+        self.assertTrue(np.array_equal(q2_0, m2_0))
+        self.assertTrue(np.array_equal(q2_1, m2_1))
+
+    def test_dense_bf16_scale_mode_manifest_and_cli_dry_run(self) -> None:
+        from harpq.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            st_dir = root / "dense_bf16"
+            _build_synthetic_dense_safetensors(st_dir)
+
+            out_mse = root / "pack_mse"
+            out_abs = root / "pack_abs"
+            m_mse = pack_dense_safetensors(st_dir, out_mse, use_cuda=False, scale_mode="mse")
+            m_abs = pack_dense_safetensors(st_dir, out_abs, use_cuda=False, scale_mode="absmax")
+            self.assertEqual(m_mse["scale_mode"], "mse")
+            self.assertEqual(m_abs["scale_mode"], "absmax")
+            # Same binary layout & size, different optimized scales/codes
+            self.assertEqual(
+                (out_mse / "layers_s0.bin").stat().st_size,
+                (out_abs / "layers_s0.bin").stat().st_size,
+            )
+            self.assertNotEqual(
+                (out_mse / "layers_s0.bin").read_bytes(),
+                (out_abs / "layers_s0.bin").read_bytes(),
+            )
+            self.assertTrue(verify_model_pack(out_mse, deep=True).verified)
+
+            # CLI dry-run exposes scale_mode cleanly
+            rc = cli_main(["pack", str(st_dir), "-o", str(root / "dry_out"), "--scale-mode", "mse", "--dry-run"])
+            self.assertEqual(rc, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
