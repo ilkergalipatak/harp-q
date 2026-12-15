@@ -61,15 +61,33 @@ ctest --test-dir build --output-on-failure
 
 ---
 
-## 3. Convert a GGUF Model (`harpq pack`)
+## 3. Pull or Convert a Model (`harpq pull` / `harpq pack`)
 
-`harpq pack` inspects the GGUF header, selects the matching HARP-Q format, packs weights into 4096-byte aligned progressive bit-planes with SSE4.2 CRC32C checksums, and saves a portable `tokenizer.hqtok.json` inside the pack directory.
+`harpq pull` downloads pre-packed HARP-Q repositories directly from Hugging Face Hub, or automatically downloads & packs official **BF16 `.safetensors`** checkpoints (zero double-quantization, zero `libggml` required) and **`.gguf`** models:
+
+```bash
+# Direct single-pass BF16 .safetensors -> HARP-Q (zero double-quantization!):
+# Reusing an existing Qwen4 PLE n-gram table skips downloading 38.4 GB of BF16 PLE shards:
+harpq pull Qwen/Qwen4-35B-A3B --ple-gguf ./qwen4_ngram_q8.gguf -o ./qwen4-35b.hqqw4
+
+# Pull a pre-packed HARP-Q repo directly (resumable HTTP Range + CRC32C verify):
+harpq pull <org>/<model>-HARPQ
+
+# Publish a verified local HARP-Q pack with auto-generated model card:
+harpq push ./qwen4-35b.hqqw4 <user>/Qwen4-35B-A3B-HARPQ --base-model Qwen/Qwen4-35B-A3B --license apache-2.0
+```
+
+`harpq pack` converts either a local **HF BF16 `.safetensors` directory** or a **`.gguf` file** into a 4096-byte aligned HARP-Q pack + portable `tokenizer.hqtok.json`:
 
 ```bash
 # Preview architecture detection, recommended format, and estimated disk size:
+harpq pack /path/to/hf_bf16_dir -o ./model.hq --dry-run
 harpq pack /path/to/model.gguf -o ./model.hq --dry-run
 
-# Auto-pack (supports Llama/Mistral/DeepSeek dense, Qwen3 MoE, Qwen4 Hybrid MoE+PLE, gpt-oss MoE, GLM-5.3 MoE+MLA):
+# Direct BF16 .safetensors single-pass pack (Qwen4 MoE+PLE+MTP, Dense Llama/Mistral):
+harpq pack /path/to/Qwen4-35B-A3B-BF16 -o ./qwen4.hqqw4 --ple-gguf ./qwen4_ngram_q8.gguf
+
+# Auto-pack from GGUF (Llama/Mistral/DeepSeek dense, Qwen3 MoE, Qwen4 Hybrid MoE+PLE, gpt-oss MoE, GLM-5.3 MoE+MLA):
 harpq pack /path/to/model.gguf -o ./model.hq
 
 # Dense per-neuron Linux io_uring sparse format (requires hidden % 4096 == 0, e.g. 7B / 70B):
