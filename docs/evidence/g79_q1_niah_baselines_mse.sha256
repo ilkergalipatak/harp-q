@@ -1,0 +1,35 @@
+# Gate G79 Cryptographically Sealed Evidence Ledger — Supplemental Q1 Evaluation
+# Captured 2026-12-16/17 on isolated NVIDIA GeForce RTX 4090 GPU 3 (PCI 00000000:D1:00.0, 45 MiB / 0% pre-run)
+# (GPUs 0-2 concurrently hosted 3-replica qwen4-35b-a3b service; host PCIe/RAM shared, GPU 3 compute/VRAM dedicated)
+# Includes: (1) 20-cell multi-depth NIAH (128K-1M x 10-90%, rht2+vmm, 20 unique passkeys) + 3 BF16-MSE 50% NIAH cells
+#           (2) Same-host Mistral-7B-v0.1 academic baselines (vLLM 0.21.0: BF16, FP8, AWQ-Marlin, GPTQ-Marlin)
+#               on exact wikitest_16x512.bin (8,176 targets) + official Any-Precision LLM (any_precision_ext.so) sm_89 kernels
+382598b1fa1cef3b52928d5fe15874b0e3b31e9f5b658d3b608f8e426d7e773d  niah_matrix_summary.json
+e963489b0d5e44c1eee059a875229445910514c7d53e47b47b48e6bb46f015ab  c2_anyprec_kernels.json
+f03ee5e91668e9fa1de367c705c3291a9bc14674d00061c9bf8d9a0a3832c81f  c2_awq_marlin.json
+af0e7e1d99a871e578a74335f6e5c5de0a9a48fed0218b2cb6b1890b9a315674  c2_bf16.json
+2634be1ac683c0962f39ea17aa04644e79526269d59c658e5a890049e94cf2c5  c2_fp8.json
+7e679b2efcf845167b539e074df2ad54df8031b7f1fd110aa10ac5c3b07318e0  c2_gptq_marlin.json
+029b1e12c2fb4937809b8596691ea4e574fccaf95048080b957d804e6f035fe6  niah/niah_128k_d10.json
+4c8cf5704d3274c6f2ee68b082a43f97e2006dadbb830f7470ba044163f76401  niah/niah_128k_d25.json
+bc48406223f131fe4b9a5fa93d34d7f3c322dfa5580b0327764183c7ca1ec7a0  niah/niah_128k_d50.json
+854730f71ccd0df4dd3c46e3ff0d60f8ed53905c9c6a824a2785a6ac71ebd737  niah/niah_128k_d75.json
+9634272fab8d8bd6e428dffe47e309721741477b6c42c5d879556051d55ccf58  niah/niah_128k_d90.json
+4ae93cf5e8df76e8ba77b9df9e0a14e078176843b4db7f9b3bb384be0f5e98af  niah/niah_1m_d10.json
+9d032598d2aa42437945fce689e2d0c4b69dc84131aafea625c11b9a02f25162  niah/niah_1m_d25.json
+afd75e6cd4b5cf78b699be1b762551ddb5fb7c33432981140a9c6b38f94a50ef  niah/niah_1m_d50.json
+3218a32ae1f6fc4514ce90c18e942930d1e6b68c33ad103b094e9ea794bebb3d  niah/niah_1m_d75.json
+c3176092b85a273ee1c7b9062d0dc0b9fbb5f122d59372387f5dd1834d99c721  niah/niah_1m_d90.json
+3a8e6eec919665eb5e04171a1f6877e16a66e082fc52c3d7bf1e2007d9683bb0  niah/niah_256k_d10.json
+43d40ed1ac36e67c1e3e867d8785c2b8b4761022b63b5dbdff0b09e78b805bf9  niah/niah_256k_d25.json
+9e01d64d3716fd5546468cce73d6815fd57631b57ed6bb0a91fc4006ba033ed8  niah/niah_256k_d50.json
+227dc24329105334be75e348be71bc975a83c3467ac446a47ddae4f239330e69  niah/niah_256k_d75.json
+72c700d1a95dad9109611170a680587a51eab1b4c5354ca97291d68d9400a72d  niah/niah_256k_d90.json
+e18b351d2ff5eed809c007df5a6db077be47635f810dc7a883ce64d900a38628  niah/niah_512k_d10.json
+9bc33d53f1ea8685805fe28ee0572573ad351749bcb183c7bd25fe05915b9717  niah/niah_512k_d25.json
+990b0b98ba0b728b577072627c1265b17e556f86ce871be7b184c881fb0e48c0  niah/niah_512k_d50.json
+3d24f2d3a06bab0a1c889d02bcbcf705a34f1a27c41f6496901ee90f436eb928  niah/niah_512k_d75.json
+65d641825b125bc51e7ea82c6425c1ad44bae6be05de8b0a0c1308198c668928  niah/niah_512k_d90.json
+d4eda720be218a57573eeb271edb8e1a215cfe504db4ea6b784c02455c791bab  niah/niah_bf16mse_128k_d50.json
+9477afabc8405515b09596066e904b1acf908762675e762fcd6d041df85128dd  niah/niah_bf16mse_1m_d50.json
+79663e505377af46d9086eb157ab411efe2e702494c49abce1de978449bbf582  niah/niah_bf16mse_512k_d50.json

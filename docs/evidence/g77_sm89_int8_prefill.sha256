@@ -1,0 +1,8 @@
+# Gate G77 Cryptographically Sealed Evidence Ledger — Mistral-7B-v0.1 sm_89 INT8 (RHT-128 -> Q8_128) Prefill ABBA
+# Captured on exclusive NVIDIA GeForce RTX 4090 GPU 0 (24 GB GDDR6X, sm_89, CUDA 12.8/12.9, Ubuntu Linux / WSL2)
+# Recorded: 2026-12-11 (sha256sum of sealed JSON receipts on RTX 4090 work host)
+c24a8d9efee30435fca2df98b0c48ce1d3b7fc7cee3e1f08368879d1baec77d9  receipt_g77_sm89_int8_prefill.json
+9c7493d30519f55b10e4560c635df65f68a16bd393f5ae820fb9eec0c49d66d7  abba_a1.json
+af8f172b3a564298edca90950b4ea1a82be34955a1abdfe23f7f579895430505  abba_b1.json
+1a7b2fd00ac4b8d3a7e7acf6e1f7b9c8ff334a5d97e0474ada10525faebfa1fe  abba_b2.json
+d86f9c7b89b01dcbfd0b4f1a72f508ede56671cc0441f31b98455e06f7df8095  abba_a2_full.json

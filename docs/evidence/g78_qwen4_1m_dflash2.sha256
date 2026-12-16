@@ -1,0 +1,57 @@
+# Gate G78 Cryptographically Sealed Evidence Ledger — Qwen4-35B-A3B (HQQW4001 + HQMTP401 + DFlash2)
+# Captured on exclusive NVIDIA GeForce RTX 4090 GPU 0 (24 GB GDDR6X, sm_89, CUDA 12.9, Ubuntu 24.04 container)
+# Format: <sha256_prefix_16>  <artifact_path_on_rtx4090_work>  <summary>
+# Generated: 2026-12-13
+
+# Phase 1: Native Linux AIO (QD=512) O_DIRECT PLE, Progressive s0+s1->s2 Pruned lm_head, __dp4a Tile-8 HC/MoE/Sh, MTP6
+d1de29fba3c51bb5  p1_v2/full_b1.json                     resident_p2 ctx=59 plain full-lm 174.19 tok/s VRAM=19.20GB RSS=0.298GB
+2a9b473cd5acaf34  p1_v2/pruned_b1.json                   resident_p2 ctx=59 plain pruned-lm 184.38 tok/s VRAM=19.22GB RSS=0.298GB
+d4c530caf963a220  p1_v2/code_256.json                    resident_p2 ctx=388 mtp=6 ng=1 263.32 tok/s VRAM=20.23GB RSS=0.350GB
+ec1a14fb1eb20ce0  p1_v2/prose_256.json                   resident_p2 ctx=59 mtp=6 ng=1 276.93 tok/s VRAM=20.23GB RSS=0.350GB
+5a6980e160a2c5a4  p1_v2/python_256.json                  resident_p2 ctx=52 mtp=6 ng=1 255.18 tok/s VRAM=20.23GB RSS=0.350GB
+d7dacb31c84e32da  p1_v2/ctx128k.json                     resident_p2 ctx=131072 mtp=6 ng=1 pf=5818.6 dec=293.10 VRAM=21.69GB RSS=0.350GB
+48011ac1df809b90  p1_v2/ctx440k.json                     prog_p1_hot_p2 ctx=440000 mtp=6 ng=1 pf=6523.1 dec=276.09 VRAM=21.36GB RSS=0.350GB
+
+# Phase 2: Compressed QSA KV (q8_0/k8v4/q4_0/k4v2/rht2) + CUDA Driver API VMM Elastic Slabs (--kv-grow) up to 1M
+85c692ae3e880bb8  p2_eval/run_q8_0.json                  resident_p2 ctx=59 kv=q8_0 ppl=28.50 dec=185.35 VRAM=19.22GB RSS=0.298GB
+83b6273fb21d48fc  p2_eval/run_k8v4.json                  resident_p2 ctx=59 kv=k8v4 ppl=28.67 dec=186.29 VRAM=19.21GB RSS=0.299GB
+7a9266e50d85f875  p2_eval/run_q4_0.json                  resident_p2 ctx=59 kv=q4_0 ppl=28.30 dec=186.28 VRAM=19.20GB RSS=0.298GB
+974b151622b84ef3  p2_eval/run_k4v2.json                  resident_p2 ctx=59 kv=k4v2 ppl=28.38 dec=186.20 VRAM=19.20GB RSS=0.298GB
+a57a3a4612c8b394  p2_eval/run_rht2.json                  resident_p2 ctx=59 kv=rht2 ppl=28.85 dec=187.33 VRAM=19.20GB RSS=0.298GB
+940689c507900b52  p2_eval/vmm_1m_short.json              resident_p2 ctx=59/1048576 kv=rht2+vmm KV=0.09GB VRAM=20.25GB RSS=0.349GB
+29766b3caf9913d6  p2_eval/ctx512k_resp2_rht2.json        resident_p2 ctx=524288/1048576 kv=rht2+vmm pf=3887.0 dec=240.70 VRAM=22.13GB KV=1.98GB RSS=0.349GB
+457c2b4fbd860309  p2_eval/ctx1m_prog_rht2.json           prog_p1_hot_p2 ctx=1000000/1048576 kv=rht2+vmm pf=4056.7 dec=408.59 VRAM=19.78GB KV=3.67GB RSS=0.350GB
+
+# Phase 3: Chunked Parallel WY-Representation Tensor Core GDN, Parallel Conv1d, BN=32 MoE, Fused HC Up+Gate+Mean
+0f393c9a74d9e5cf  p3_eval/128k_c1024.json                resident_p2 ctx=131072 kv=q8_0 pf=8163.7 dec=234.60 VRAM=21.98GB RSS=0.355GB
+7e66d668619b74b0  p3_eval/440k_c1024.json                prog_p1_hot_p2 ctx=440000 kv=q8_0 pf=8691.4 dec=482.87 VRAM=22.08GB RSS=0.356GB
+aae5a7450bc9fed9  p3_eval/512k_rht2_mtp6_nong.json       resident_p2 ctx=524288 kv=rht2+vmm mtp=6 ng=0 pf=5186.1 dec=239.81 VRAM=22.41GB KV=1.98GB RSS=0.356GB
+db84ab70d1acb891  p3_eval/1m_rht2_mtp6_nong.json         prog_p1_hot_p2 ctx=1000000 kv=rht2+vmm mtp=6 ng=0 pf=5261.6 dec=325.79 VRAM=19.09GB KV=3.67GB RSS=0.356GB
+
+# Phase 4: Native Apache-2.0 Q8_128 DFlash2 Parallel Block-Diffusion Drafter, 4-Worker PLE, AIO Emb, & 6/6 NIAH (128K/512K/1M)
+ffe36106264128d6  p4_eval/par22_plain_c1.json            resident_p2 ctx=52 c1 plain 203.32 tok/s VRAM=19.03GB RSS=0.299GB
+c7317cae6e1af048  p4_eval/par22_df2_c1.json              resident_p2 ctx=52 c1 df2=1 ng=0 372.16 tok/s 5.50 t/r (64.3%) 73/73=100% parity VRAM=20.06GB RSS=0.299GB
+fab55a60e476b357  p4_eval/ppl_p3_clean.json              resident_p2 trunk=3 lm=3 154-target WikiText PPL=28.7456 VRAM=19.25GB RSS=0.299GB
+033444e606805562  p4_eval/s1_prose_plain.json            resident_p2 ctx=59 256t plain 203.47 tok/s VRAM=19.29GB RSS=0.298GB
+d457e01109111467  p4_eval/s1_prose_mtp6.json             resident_p2 ctx=59 256t mtp=6 ng=0 252.41 tok/s (2.91 t/r) VRAM=20.26GB RSS=0.350GB
+4a3b59aaae3e974f  p4_eval/chk_prose_noprof.json          resident_p2 ctx=59 256t df2=1 ng=0 219.67 tok/s (3.13 t/r) VRAM=20.33GB RSS=0.299GB
+9d31967152a86bf1  p4_eval/s1_python_plain.json           resident_p2 ctx=52 256t plain 201.28 tok/s VRAM=19.29GB RSS=0.299GB
+b61043e1a8d8765a  p4_eval/s1_python_mtp6.json            resident_p2 ctx=52 256t mtp=6 ng=0 289.90 tok/s (3.25 t/r) VRAM=20.26GB RSS=0.350GB
+252bf4c19ae5f892  p4_eval/s1_python_df2_ng0.json         resident_p2 ctx=52 256t df2=1 ng=0 233.71 tok/s (3.30 t/r) VRAM=20.33GB RSS=0.299GB
+a488c09b361b2ee5  p4_eval/s1_python_df2_ng1.json         resident_p2 ctx=52 256t df2=1 ng=1 262.86 tok/s (3.62 t/r) VRAM=20.34GB RSS=0.299GB
+4d5edbd647dbfebf  p4_eval/s1_code_edit_plain.json        resident_p2 ctx=388 256t plain 202.01 tok/s VRAM=19.29GB RSS=0.299GB
+a0dcb8bc17d4b6ce  p4_eval/s1_code_edit_mtp6.json         resident_p2 ctx=388 256t mtp=6 ng=0 261.44 tok/s (2.50 t/r) VRAM=20.26GB RSS=0.350GB
+ca5a57af9649af13  p4_eval/s1_code_edit_df2_ng0.json      resident_p2 ctx=388 256t df2=1 ng=0 226.62 tok/s (3.20 t/r) VRAM=20.33GB RSS=0.299GB
+2416b7868ea0f497  p4_eval/ctx128k_resp2_q8_df2_ng0.json  resident_p2 ctx=131072 kv=q8_0 df2=1 ng=0 pf=8766.1 dec=160.03 VRAM=21.87GB KV=1.38GB RSS=0.299GB
+c1ad28ea8a5040bf  p4_eval/ctx128k_resp2_q8_df2_ng1.json  resident_p2 ctx=131072 kv=q8_0 df2=1 ng=1 pf=8834.8 dec=202.06 VRAM=21.88GB KV=1.38GB RSS=0.299GB
+82772eb599c43e57  p4_eval/ctx440k_prog_q8_df2_ng0.json   prog_p1_hot_p2 ctx=440000 kv=q8_0 df2=1 ng=0 pf=9494.2 dec=157.01 VRAM=22.65GB KV=4.62GB RSS=0.299GB
+0d53788ea45b5e35  p4_eval/ctx440k_prog_q8_df2_ng1.json   prog_p1_hot_p2 ctx=440000 kv=q8_0 df2=1 ng=1 pf=9494.6 dec=129.78 VRAM=22.66GB KV=4.62GB RSS=0.299GB
+232f2651e6d3dfb6  p4_eval/ctx512k_resp2_rht2_df2_pysuffix.json resident_p2 ctx=524288 non-rep python suffix kv=rht2+vmm df2=1 ng=0 pf=5479.4 dec=215.28 (4.25 t/r) VRAM=22.30GB KV=1.80GB RSS=0.299GB
+54e65b13180ef982  p4_eval/ctx512k_resp2_rht2_df2_hay.json resident_p2 ctx=524288 haystack kv=rht2+vmm df2=1 ng=0 pf=5474.5 dec=179.30 (3.37 t/r) VRAM=22.30GB KV=1.80GB RSS=0.299GB
+de80826bf1c57b0b  p4_eval/ctx1m_prog_rht2_df2_ng0.json   prog_p1_hot_p2 ctx=1000000/1048576 kv=rht2+vmm df2=1 ng=0 pf=5553.4 dec=219.90 (4.53 t/r) VRAM=21.38GB KV=3.34GB RSS=0.299GB
+60f62559dfb6653f  p4_eval/niah_128k_q8_0.json            NIAH 128K needle@50% kv=q8_0+vmm PASS ('739184.<|im_end|>') pf=8964.3 VRAM=20.87GB KV=1.45GB RSS=0.299GB
+d9498b5a050c742f  p4_eval/niah_128k_k4v2.json            NIAH 128K needle@50% kv=k4v2+vmm PASS ('739184.<|im_end|>') pf=8006.2 VRAM=20.09GB KV=0.66GB RSS=0.299GB
+b6f5cc60af5ea6c7  p4_eval/niah_128k_rht2.json            NIAH 128K needle@50% kv=rht2+vmm PASS ('739184.') pf=5961.3 VRAM=19.94GB KV=0.51GB RSS=0.299GB
+c813ee37033f8c07  p4_eval/niah_512k_k4v2.json            NIAH 128K->512K needle@50% kv=k4v2+vmm PASS ('739184.<|im_end|>') pf=7339.0 VRAM=21.86GB KV=2.42GB RSS=0.298GB
+48f99caf266bab8a  p4_eval/niah_512k_rht2.json            NIAH 512K needle@50% kv=rht2+vmm PASS ('739184.') pf=5580.7 VRAM=21.24GB KV=1.80GB RSS=0.298GB
+694eb2e6e847e0aa  p4_eval/niah_1m_rht2.json              NIAH 1,000,000 needle@50% (pos=499,952) kv=rht2+vmm prog PASS ('739184.') pf=5551.6 dec=120.6 VRAM=20.31GB KV=3.34GB RSS=0.300GB
