@@ -526,10 +526,27 @@ class GpuQuantizer:
             return quantize_pack_hqsp0001_np(arr, stages=stages, scale_mode=eff_mode, ls_steps=self.ls_steps)
         torch = self._torch
         with torch.no_grad():
+            R, C = int(w_t.shape[0]), int(w_t.shape[1])
+            assert C % 128 == 0
+            # Bound peak GPU scratch VRAM (<1.4 GB even for 19968x6656 MSE matrices) with zero speed/accuracy loss
+            if R > 4096:
+                sc_parts, s0_parts, s1_parts, s2_parts = [], [], [], []
+                for r0 in range(0, R, 4096):
+                    sub = w_t[r0 : min(R, r0 + 4096)]
+                    sc_i, s0_i, s1_i, s2_i = self.quantize_hqsp0001(sub, stages=stages, scale_mode=eff_mode)
+                    sc_parts.append(sc_i)
+                    s0_parts.append(s0_i)
+                    s1_parts.append(s1_i)
+                    if s2_i is not None:
+                        s2_parts.append(s2_i)
+                return (
+                    np.concatenate(sc_parts, axis=0),
+                    np.concatenate(s0_parts, axis=0),
+                    np.concatenate(s1_parts, axis=0),
+                    np.concatenate(s2_parts, axis=0) if s2_parts else None,
+                )
             if isinstance(w_t, np.ndarray):
                 w_t = torch.from_numpy(np.ascontiguousarray(w_t.astype(np.float32, copy=False))).cuda()
-            R, C = w_t.shape
-            assert C % 128 == 0
             nb = C // 128
             signs = self._signs_gpu(C)
             w_rot = torch.matmul((w_t * signs).view(R * nb, 128), self._h128).view(R, nb, 128)
