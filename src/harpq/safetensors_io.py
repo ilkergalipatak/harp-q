@@ -32,7 +32,7 @@ _ST_DTYPE_ITEMSIZE = {
     "BOOL": 1,
 }
 
-_SUPPORTED_ST_DENSE_TYPES = frozenset({"llama", "mistral", "qwen2", "qwen3"})
+_SUPPORTED_ST_DENSE_TYPES = frozenset({"llama", "mistral", "qwen2", "qwen3", "muse_glimmer", "muse_glimmer_text"})
 _SUPPORTED_ST_QWEN4_TYPES = frozenset({"qwen4_moe", "qwen4_moe_text", "qwen4exp"})
 
 
@@ -319,13 +319,19 @@ def inspect_safetensors_dir(source: Path | str) -> SafetensorsModelInfo:
     elif not is_moe and (model_type in _SUPPORTED_ST_DENSE_TYPES or text_type in _SUPPORTED_ST_DENSE_TYPES):
         rec_fmt = "HQDN0001"
         supported = True
-        note = "Supported dense BF16 safetensors -> direct single-pass HQDN0001 progressive pack (zero double-quantization)"
+        if model_type in ("muse_glimmer", "muse_glimmer_text") or text_type in ("muse_glimmer", "muse_glimmer_text"):
+            note = (
+                "Supported Muse-Glimmer BF16 safetensors (text backbone: SWA+NoPE, QK-Norm, Gated Attn, "
+                "Centered Post-Norm, Softcap) -> direct single-pass HQDN0001 v2 progressive pack"
+            )
+        else:
+            note = "Supported dense BF16 safetensors -> direct single-pass HQDN0001 progressive pack (zero double-quantization)"
     else:
         rec_fmt = "unsupported"
         supported = False
         note = (
             f"Direct BF16 safetensors packing is currently validated for Qwen4 ({sorted(_SUPPORTED_ST_QWEN4_TYPES)}) "
-            f"and dense Llama/Mistral/Qwen2/Qwen3 ({sorted(_SUPPORTED_ST_DENSE_TYPES)}); got '{model_type}' ({arch_cls})."
+            f"and dense Llama/Mistral/Qwen2/Qwen3/Muse-Glimmer ({sorted(_SUPPORTED_ST_DENSE_TYPES)}); got '{model_type}' ({arch_cls})."
         )
 
     return SafetensorsModelInfo(

@@ -34,6 +34,56 @@ from harpq.safetensors_io import SafetensorsIndex
 
 from .qwen4_moe import ALIGN, VALID_SCALE_MODES, GpuQuantizer, align_up, load_crc32c_fn, tile_scales_128
 
+# HQDN0001 v2 architecture extension flags (stored at trunk header offset 72..128; 0 for v1 Llama/Mistral)
+DENSE_FLAG_NORMED_EMBED = 1 << 0       # Weightless RMSNorm applied to token embeddings after lookup
+DENSE_FLAG_POST_ATTN_MLP_NORM = 1 << 1  # Sections 8 & 9 hold post_attn_norms & post_ffn_norms (post_norm_eps)
+DENSE_FLAG_QK_NORM_NOSCALE = 1 << 2    # Weightless per-head QK-Norm (rms_eps) + Q *= qk_scale_factor
+DENSE_FLAG_ATTN_GATE_PROJ = 1 << 3     # 8th per-layer matrix self_attn.gate_proj [q_dim, hidden] -> attn *= sigmoid(gate)
+DENSE_FLAG_SLIDING_NOPE = 1 << 4       # Hybrid SWA+RoPE local layers / full+NoPE global layers (period/offset)
+DENSE_FLAG_LOGIT_SOFTCAP = 1 << 5      # logits = softcap * tanh(logits * (output_multiplier / softcap))
+
+DENSE_EXT_V2_OFFSET = 72               # Byte offset inside trunk page 0 (DenseTrunkHeader ends at 68, SectionEntry starts at 128)
+DENSE_EXT_V2_FMT = "<IIIIIIffffIIII"   # 56 bytes: 6x u32 + 4x f32 + 4x u32 reserved -> 72 + 56 = 128
+
+
+def infer_sliding_nope_pattern(
+    n_layers: int,
+    layer_types: list[str] | None,
+    layer_rope_theta: list[float] | None,
+) -> tuple[int, int, list[bool]]:
+    """Infer periodic global/NoPE pattern ``(period, offset, is_global_mask)`` from HF config."""
+    is_global = [False] * n_layers
+    if layer_types and len(layer_types) == n_layers:
+        is_global = [str(t) == "full_attention" for t in layer_types]
+    elif layer_rope_theta and len(layer_rope_theta) == n_layers:
+        is_global = [float(t) == 0.0 for t in layer_rope_theta]
+    else:
+        return 0, 0, [True] * n_layers
+
+    if all(is_global) or not any(is_global):
+        return 0, 0, is_global
+
+    global_idxs = [i for i, g in enumerate(is_global) if g]
+    if len(global_idxs) == 1:
+        period = n_layers
+        offset = global_idxs[0]
+    else:
+        diffs = {global_idxs[k + 1] - global_idxs[k] for k in range(len(global_idxs) - 1)}
+        if len(diffs) != 1:
+            raise ValueError(
+                f"Non-periodic global attention layer indices {global_idxs} are not supported by HQDN0001 v2"
+            )
+        period = next(iter(diffs))
+        offset = global_idxs[0] % period
+
+    for i in range(n_layers):
+        expected = (i % period) == offset
+        if is_global[i] != expected:
+            raise ValueError(
+                f"Layer {i} attention pattern mismatch (got global={is_global[i]}, expected period={period} offset={offset})"
+            )
+    return period, offset, is_global
+
 
 def ggml_nbytes_ext(numel: int, ttype: int) -> int:
     if ttype == 0:
@@ -117,6 +167,7 @@ def pack_dense_safetensors(
         cfg = st.config
         tc = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
         arch = str(tc.get("model_type") or cfg.get("model_type") or "llama").lower()
+        is_muse = arch in ("muse_glimmer", "muse_glimmer_text") or str(cfg.get("model_type", "")).lower() == "muse_glimmer"
         n_layers = int(tc["num_hidden_layers"])
         hidden = int(tc["hidden_size"])
         inter = int(tc["intermediate_size"])
@@ -125,22 +176,64 @@ def pack_dense_safetensors(
         head_dim = int(tc.get("head_dim", hidden // n_heads))
         rms_eps = float(tc.get("rms_norm_eps", 1e-5))
         rope_params = tc.get("rope_parameters") if isinstance(tc.get("rope_parameters"), dict) else {}
-        rope_theta = float(tc.get("rope_theta", rope_params.get("rope_theta", 10000.0)))
-        rope_scaling = tc.get("rope_scaling") or (rope_params if rope_params.get("rope_type") else None)
+        layer_rope_theta = tc.get("layer_rope_theta") if isinstance(tc.get("layer_rope_theta"), list) else []
+        layer_types = tc.get("layer_types") if isinstance(tc.get("layer_types"), list) else []
+        default_rope_theta = next((float(t) for t in layer_rope_theta if float(t) > 0.0), 10000.0)
+        rope_theta = float(tc.get("rope_theta", rope_params.get("rope_theta", default_rope_theta)))
+        rope_scaling = tc.get("rope_scaling") or (
+            rope_params if str(rope_params.get("rope_type", "default")).lower() not in ("", "default") else None
+        )
         q_dim = n_heads * head_dim
         kv_dim = n_kv_heads * head_dim
 
-        emb_name = "model.embed_tokens.weight"
-        if not st.has(emb_name):
-            raise KeyError(f"Missing {emb_name} in {st.model_dir}")
+        # Auto-detect multimodal text backbone prefix (e.g. Muse-Glimmer uses model.language_model.*)
+        if st.has("model.language_model.embed_tokens.weight"):
+            lm_prefix = "model.language_model."
+        elif st.has("model.embed_tokens.weight"):
+            lm_prefix = "model."
+        else:
+            raise KeyError(
+                f"Missing model.embed_tokens.weight / model.language_model.embed_tokens.weight in {st.model_dir}"
+            )
+        emb_name = f"{lm_prefix}embed_tokens.weight"
         emb_shape = st.shape(emb_name)
         vocab = int(emb_shape[0])
+        vocab_padded = align_up(vocab, 128)
         assert int(emb_shape[1]) == hidden, f"embed_tokens shape {emb_shape} != hidden={hidden}"
-        assert hidden % 128 == 0 and inter % 128 == 0 and q_dim % 128 == 0 and kv_dim % 128 == 0 and vocab % 128 == 0
+        assert hidden % 128 == 0 and inter % 128 == 0 and q_dim % 128 == 0 and kv_dim % 128 == 0
 
-        if st.has("model.layers.0.self_attn.q_proj.bias") or st.has("model.layers.0.self_attn.q_norm.weight"):
+        has_attn_gate = st.has(f"{lm_prefix}layers.0.self_attn.gate_proj.weight")
+        has_post_ffn = st.has(f"{lm_prefix}layers.0.post_feedforward_layernorm.weight")
+        sliding_window = int(tc.get("sliding_window") or 0)
+        global_period, global_offset, is_global_mask = infer_sliding_nope_pattern(
+            n_layers, layer_types, layer_rope_theta
+        )
+        post_norm_eps = float(tc.get("post_norm_eps", rms_eps))
+        qk_scale_factor = float(tc.get("qk_scale_factor", 1.0))
+        output_multiplier = float(tc.get("output_multiplier", 1.0))
+        logit_softcap = float(tc.get("final_logit_softcapping") or 0.0)
+
+        arch_flags = 0
+        if is_muse:
+            arch_flags |= DENSE_FLAG_NORMED_EMBED | DENSE_FLAG_QK_NORM_NOSCALE
+        if has_post_ffn:
+            arch_flags |= DENSE_FLAG_POST_ATTN_MLP_NORM
+        if has_attn_gate:
+            arch_flags |= DENSE_FLAG_ATTN_GATE_PROJ
+        if sliding_window > 0 and global_period > 0:
+            arch_flags |= DENSE_FLAG_SLIDING_NOPE
+        if logit_softcap > 0.0:
+            arch_flags |= DENSE_FLAG_LOGIT_SOFTCAP
+
+        use_v2 = (arch_flags != 0) or (vocab_padded != vocab)
+        trunk_version = 2 if use_v2 else 1
+        emb_row_align = align_up(hidden * 2, ALIGN) if use_v2 else (hidden * 2)
+
+        if not is_muse and (
+            st.has(f"{lm_prefix}layers.0.self_attn.q_proj.bias") or st.has(f"{lm_prefix}layers.0.self_attn.q_norm.weight")
+        ):
             print(
-                "  [WARN] Checkpoint includes QKV biases or QK-norms; HQDN0001 dense stream runtime omits those terms.",
+                "  [WARN] Checkpoint includes QKV biases or QK-norms; HQDN0001 v1 dense stream runtime omits those terms.",
                 flush=True,
             )
 
@@ -151,8 +244,11 @@ def pack_dense_safetensors(
             model_name = arch
 
         print(
-            f"[HQDN0001-BF16] Dense Model: {model_name} ({arch}) | L={n_layers} H={hidden} I={inter} "
-            f"Q={q_dim} KV={kv_dim} heads={n_heads}:{n_kv_heads} D={head_dim} V={vocab} eps={rms_eps} theta={rope_theta}",
+            f"[HQDN0001-BF16 v{trunk_version}] Dense Model: {model_name} ({arch}) | L={n_layers} H={hidden} I={inter} "
+            f"Q={q_dim} KV={kv_dim} heads={n_heads}:{n_kv_heads} D={head_dim} V={vocab}"
+            + (f" (padded {vocab_padded})" if vocab_padded != vocab else "")
+            + f" eps={rms_eps} theta={rope_theta}"
+            + (f" flags=0x{arch_flags:x} swa={sliding_window} global={global_offset}/{global_period}" if use_v2 else ""),
             flush=True,
         )
 
@@ -175,42 +271,78 @@ def pack_dense_safetensors(
             ("mlp.up_proj", inter, hidden),
             ("mlp.down_proj", hidden, inter),
         ]
+        if has_attn_gate:
+            mat_specs.append(("self_attn.gate_proj", q_dim, hidden))
         s0_pay_bytes = sum(R * (C // 128) * 2 + R * (C // 4) for _, R, C in mat_specs)
         s1_pay_bytes = sum(R * (C // 4) for _, R, C in mat_specs)
         layer_s0_pkt = align_up(64 + s0_pay_bytes, ALIGN)
         layer_s1_pkt = align_up(64 + s1_pay_bytes, ALIGN)
 
-        # 1. token_embd_f16.bin
+        # 1. token_embd_f16.bin (v2 pads each row to 4096B emb_row_align so O_DIRECT works for non-4096B rows like H=6656!)
         t_emb = time.perf_counter()
         emb_path = out_dir / "token_embd_f16.bin"
         total_emb_bytes = 0
+        raw_row_bytes = hidden * 2
+        pad_tail = emb_row_align - raw_row_bytes
         with emb_path.open("wb") as fe:
             for _r0, chunk_f32 in st.iter_rows_f32(emb_name, chunk_rows=16384):
-                b = np.ascontiguousarray(chunk_f32.astype(np.float16)).tobytes()
+                f16_blk = np.ascontiguousarray(chunk_f32.astype(np.float16))
+                if pad_tail > 0:
+                    nr = f16_blk.shape[0]
+                    out_blk = np.zeros((nr, emb_row_align), dtype=np.uint8)
+                    out_blk[:, :raw_row_bytes] = f16_blk.view(np.uint8).reshape(nr, raw_row_bytes)
+                    b = out_blk.tobytes()
+                else:
+                    b = f16_blk.tobytes()
                 fe.write(b)
                 total_emb_bytes += len(b)
             pad = align_up(total_emb_bytes, ALIGN) - total_emb_bytes
             if pad:
                 fe.write(b"\x00" * pad)
-        print(f"  [1/3] Wrote {emb_path.name} ({emb_path.stat().st_size/1e9:.3f} GB) in {time.perf_counter()-t_emb:.2f}s", flush=True)
+        print(
+            f"  [1/3] Wrote {emb_path.name} ({emb_path.stat().st_size/1e9:.3f} GB, row_align={emb_row_align}B) "
+            f"in {time.perf_counter()-t_emb:.2f}s",
+            flush=True,
+        )
 
         # 2. Norms + rope_freqs + lm_head -> trunk_dense.bin
         t_tr = time.perf_counter()
-        attn_norms_f32 = [st.read_f32(f"model.layers.{l}.input_layernorm.weight") for l in range(n_layers)]
-        ffn_norms_f32 = [st.read_f32(f"model.layers.{l}.post_attention_layernorm.weight") for l in range(n_layers)]
-        out_norm = st.read_f32("model.norm.weight").astype(np.float16)
+        norm_bias = 1.0 if is_muse else 0.0  # MuseGlimmerTextCenteredRMSNorm uses (1.0 + weight) for all 4 per-layer norms
+        attn_norms_f32 = [st.read_f32(f"{lm_prefix}layers.{l}.input_layernorm.weight") + norm_bias for l in range(n_layers)]
+        if has_post_ffn:
+            ffn_norms_f32 = [
+                st.read_f32(f"{lm_prefix}layers.{l}.pre_feedforward_layernorm.weight") + norm_bias
+                for l in range(n_layers)
+            ]
+            post_attn_norms_f32 = [
+                st.read_f32(f"{lm_prefix}layers.{l}.post_attention_layernorm.weight") + norm_bias
+                for l in range(n_layers)
+            ]
+            post_ffn_norms_f32 = [
+                st.read_f32(f"{lm_prefix}layers.{l}.post_feedforward_layernorm.weight") + norm_bias
+                for l in range(n_layers)
+            ]
+        else:
+            ffn_norms_f32 = [
+                st.read_f32(f"{lm_prefix}layers.{l}.post_attention_layernorm.weight") + norm_bias
+                for l in range(n_layers)
+            ]
+            post_attn_norms_f32 = []
+            post_ffn_norms_f32 = []
+        # NOTE: Final model norm is standard non-centered MuseGlimmerRMSNorm / LlamaRMSNorm!
+        out_norm = st.read_f32(f"{lm_prefix}norm.weight").astype(np.float16)
         rope_freqs = compute_llama3_rope_freqs(head_dim, rope_theta, rope_scaling)
 
         fold_attn_layers: set[int] = set()
         fold_ffn_layers: set[int] = set()
         if n_layers >= 40:
             for l in range(n_layers):
-                v_w = st.read_f32_gpu_or_np(f"model.layers.{l}.self_attn.v_proj.weight", use_cuda=quant._use_cuda)
+                v_w = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.self_attn.v_proj.weight", use_cuda=quant._use_cuda)
                 v_max = float(np.max(np.abs(v_w))) if isinstance(v_w, np.ndarray) else float(v_w.abs().max().item())
                 del v_w
                 if v_max > 1.0:
                     fold_attn_layers.add(l)
-                g_w = st.read_f32_gpu_or_np(f"model.layers.{l}.mlp.gate_proj.weight", use_cuda=quant._use_cuda)
+                g_w = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.mlp.gate_proj.weight", use_cuda=quant._use_cuda)
                 g_max = float(np.max(np.abs(g_w))) if isinstance(g_w, np.ndarray) else float(g_w.abs().max().item())
                 del g_w
                 if g_max > 1.0:
@@ -231,6 +363,10 @@ def pack_dense_safetensors(
         assert st.shape(lm_name) == (vocab, hidden), f"lm_head shape {st.shape(lm_name)}"
         lm_sc_p, lm_s0_p, lm_s1_p, lm_s2_p = [], [], [], []
         for _r0, w_sub in st.iter_rows_f32(lm_name, chunk_rows=16384):
+            rem = w_sub.shape[0] % 128
+            if rem != 0:
+                pad_r = 128 - rem
+                w_sub = np.pad(w_sub, ((0, pad_r), (0, 0)), mode="constant", constant_values=0.0)
             sc, s0, s1, s2 = quant.quantize_hqsp0001(w_sub, stages=3)
             lm_sc_p.append(tile_scales_128(sc))
             lm_s0_p.append(s0)
@@ -247,6 +383,12 @@ def pack_dense_safetensors(
             ("lm_s1", np.concatenate(lm_s1_p, axis=0).tobytes()),
             ("lm_s2", np.concatenate(lm_s2_p, axis=0).tobytes()),
         ]
+        if has_post_ffn:
+            post_attn_norms = np.stack([w.astype(np.float16) for w in post_attn_norms_f32])
+            post_ffn_norms = np.stack([w.astype(np.float16) for w in post_ffn_norms_f32])
+            trunk_parts.append(("post_attn_norms", np.ascontiguousarray(post_attn_norms).tobytes()))
+            trunk_parts.append(("post_ffn_norms", np.ascontiguousarray(post_ffn_norms).tobytes()))
+
         cur_off = ALIGN
         sec_meta = []
         for name, blob in trunk_parts:
@@ -260,7 +402,7 @@ def pack_dense_safetensors(
             hdr,
             0,
             b"HQDN0001",
-            1,
+            trunk_version,
             n_layers,
             hidden,
             inter,
@@ -276,6 +418,26 @@ def pack_dense_safetensors(
             layer_s1_pkt,
             len(sec_meta),
         )
+        if use_v2:
+            struct.pack_into(
+                DENSE_EXT_V2_FMT,
+                hdr,
+                DENSE_EXT_V2_OFFSET,
+                arch_flags,
+                vocab_padded,
+                emb_row_align,
+                sliding_window,
+                global_period,
+                global_offset,
+                post_norm_eps,
+                qk_scale_factor,
+                output_multiplier,
+                logit_softcap,
+                0,
+                0,
+                0,
+                0,
+            )
         for idx_s, (_, soff, slen, scrc) in enumerate(sec_meta):
             struct.pack_into("<QQII", hdr, 128 + idx_s * 24, soff, slen, scrc, 0)
 
@@ -315,15 +477,16 @@ def pack_dense_safetensors(
                         if quant._use_cuda
                         else ffn_norms_f32[l][None, :]
                     )
+                layer_uses_rope = not (bool(arch_flags & DENSE_FLAG_SLIDING_NOPE) and is_global_mask[l])
 
                 for suffix, R, C in mat_specs:
-                    w = st.read_f32_gpu_or_np(f"model.layers.{l}.{suffix}.weight", use_cuda=quant._use_cuda)
+                    w = st.read_f32_gpu_or_np(f"{lm_prefix}layers.{l}.{suffix}.weight", use_cuda=quant._use_cuda)
                     assert tuple(w.shape) == (R, C), f"Layer {l} {suffix} shape {w.shape} != {(R, C)}"
-                    if suffix == "self_attn.q_proj":
+                    if layer_uses_rope and suffix == "self_attn.q_proj":
                         w = permute_rope_split_to_interleaved(w, n_heads, head_dim)
-                    elif suffix == "self_attn.k_proj":
+                    elif layer_uses_rope and suffix == "self_attn.k_proj":
                         w = permute_rope_split_to_interleaved(w, n_kv_heads, head_dim)
-                    if suffix in ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj") and an_vec is not None:
+                    if suffix in ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.gate_proj") and an_vec is not None:
                         w = w * an_vec
                     elif suffix in ("mlp.gate_proj", "mlp.up_proj") and fn_vec is not None:
                         w = w * fn_vec
@@ -348,15 +511,21 @@ def pack_dense_safetensors(
 
         print(f"  [3/3] Wrote all {n_layers} layers (s0+s1) in {time.perf_counter()-t_ly:.2f}s", flush=True)
 
+        n_global_layers = sum(1 for g in is_global_mask if g) if (arch_flags & DENSE_FLAG_SLIDING_NOPE) else n_layers
+        n_local_layers = n_layers - n_global_layers
         manifest = {
             "format": "HQDN0001",
+            "version": trunk_version,
             "source_gguf": None,
             "source_safetensors": str(st.model_dir),
             "source_precision": "bf16_safetensors",
             "scale_mode": scale_mode,
             "model_name": model_name,
             "architecture": arch,
+            "arch_flags": arch_flags,
             "n_layers": n_layers,
+            "n_global_layers": n_global_layers,
+            "n_local_layers": n_local_layers,
             "hidden": hidden,
             "inter": inter,
             "q_dim": q_dim,
@@ -365,8 +534,18 @@ def pack_dense_safetensors(
             "n_heads": n_heads,
             "n_kv_heads": n_kv_heads,
             "vocab": vocab,
+            "vocab_padded": vocab_padded,
+            "emb_row_align": emb_row_align,
             "rms_eps": rms_eps,
+            "post_norm_eps": post_norm_eps,
             "rope_theta": rope_theta,
+            "sliding_window": sliding_window,
+            "global_layer_period": global_period,
+            "global_layer_offset": global_offset,
+            "qk_scale_factor": qk_scale_factor,
+            "output_multiplier": output_multiplier,
+            "final_logit_softcapping": logit_softcap,
+            "has_attn_gate": has_attn_gate,
             "layer_s0_pkt_bytes": layer_s0_pkt,
             "layer_s1_pkt_bytes": layer_s1_pkt,
             "layer_s0_pay_bytes": s0_pay_bytes,

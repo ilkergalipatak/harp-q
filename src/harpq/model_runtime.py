@@ -646,6 +646,20 @@ def _qwen4_kv_bytes_per_token(manifest: dict[str, Any], kv_quant: str = "q8_0") 
     return n_full_layers * (n_kv_heads * n_blocks * (kb + vb) + 33)
 
 
+def _dense_kv_bytes(manifest: dict[str, Any], max_seq: int, max_batch: int = 128) -> int:
+    """Exact FP16 K+V cache bytes for HQDN0001 (accounting for hybrid sliding-window + global NoPE layers)."""
+    n_layers = int(manifest["n_layers"])
+    kv_dim = int(manifest["kv_dim"])
+    sw = int(manifest.get("sliding_window") or 0)
+    n_global = int(manifest.get("n_global_layers") or n_layers)
+    n_local = int(manifest.get("n_local_layers") or max(0, n_layers - n_global))
+    per_layer_tok_b = 2 * kv_dim * 2  # FP16 K + FP16 V
+    if sw > 0 and n_local > 0:
+        local_cap = min(max_seq, sw + max_batch)
+        return (n_global * max_seq + n_local * local_cap) * per_layer_tok_b
+    return n_layers * max_seq * per_layer_tok_b
+
+
 def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
     """Inspect a HARP-Q streaming model pack directory and compute memory footprints."""
     pdir = Path(pack_dir)
@@ -689,7 +703,10 @@ def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
         kv_dim = int(manifest["kv_dim"])
         head_dim = int(manifest["head_dim"])
         n_kv_heads = int(manifest["n_kv_heads"])
-        kv_bytes_per_token = 2 * n_layers * kv_dim * 2  # FP16 K + FP16 V
+        sw = int(manifest.get("sliding_window") or 0)
+        n_global = int(manifest.get("n_global_layers") or n_layers)
+        eff_kv_layers = n_global if (fmt == "HQDN0001" and sw > 0 and n_global < n_layers) else n_layers
+        kv_bytes_per_token = 2 * eff_kv_layers * kv_dim * 2  # Asymptotic FP16 K + FP16 V per token
     vocab = int(manifest["vocab"])
     n_experts = int(manifest.get("n_experts", 0))
     top_k = int(manifest.get("top_k", 0))
@@ -797,12 +814,12 @@ def inspect_model_pack(pack_dir: Path | str) -> ModelPackInfo:
                 avail_stages.append(st)
         if 0 not in avail_stages:
             raise FileNotFoundError(f"Missing mandatory base stage file: {pdir / 'layers_s0.bin'}")
-        kv_2k_gb = (kv_bytes_per_token * 2048) / 1e9
+        kv_2k_gb = _dense_kv_bytes(manifest, 2048) / 1e9
         layer_p2_b = int(manifest["layer_s0_pkt_bytes"]) + (
             int(manifest["layer_s1_pkt_bytes"]) if 1 in avail_stages else 0
         )
         min_vram_gb = (trunk_bytes + 2 * layer_p2_b) / 1e9 + kv_2k_gb + 1.25
-        rec_vram_gb = min((trunk_bytes + n_layers * layer_p2_b) / 1e9 + kv_2k_gb + 1.35, 16.0)
+        rec_vram_gb = min((trunk_bytes + n_layers * layer_p2_b) / 1e9 + kv_2k_gb + 1.35, 22.0)
         host_rss_gb = 0.55 if hidden >= 8192 else 0.25
     else:  # HQDN0002
         trunk_path = pdir / "trunk_dense.bin"
@@ -1227,7 +1244,8 @@ def plan_execution(
         raise PreflightError(f"--max-gpus must be >= 1, got {max_gpus}")
 
     info = inspect_model_pack(pack_dir)
-    if info.format != "HQQW4001" and max_seq > 131072:
+    is_hybrid_swa = info.format == "HQDN0001" and int(info.manifest.get("sliding_window") or 0) > 0
+    if info.format != "HQQW4001" and not is_hybrid_swa and max_seq > 131072:
         raise PreflightError(f"--max-seq must be between 64 and 131072 for {info.format}, got {max_seq}")
     res = host if host is not None else query_host_resources(info.pack_dir)
     warnings: list[str] = []
@@ -1241,9 +1259,12 @@ def plan_execution(
     eff_kv_quant = (kv_quant.strip().lower() if kv_quant else "q8_0")
     if info.format == "HQQW4001":
         kv_bpt = _qwen4_kv_bytes_per_token(info.manifest, eff_kv_quant)
+        kv_gb = (kv_bpt * max_seq) / 1e9
+    elif info.format == "HQDN0001":
+        kv_gb = _dense_kv_bytes(info.manifest, max_seq) / 1e9
     else:
         kv_bpt = info.kv_bytes_per_token
-    kv_gb = (kv_bpt * max_seq) / 1e9
+        kv_gb = (kv_bpt * max_seq) / 1e9
     requested_vram = parse_size_gb(vram_budget)
 
     # ---- Step 1: Auto-detect / filter GPUs ----

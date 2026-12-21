@@ -450,6 +450,22 @@ def fetch_hf_json_file(
         raise HubError(f"Failed to fetch '{file_path}' from '{repo_id}': {exc}") from exc
 
 
+_VISUAL_TENSOR_PREFIXES = (
+    "visual.",
+    "model.visual.",
+    "vision_tower.",
+    "model.vision_tower.",
+    "vision_adapter.",
+    "model.vision_adapter.",
+    "vision_projection.",
+    "model.vision_projection.",
+    "vision_model.",
+    "model.vision_model.",
+    "multi_modal_projector.",
+    "model.multi_modal_projector.",
+)
+
+
 def select_safetensors_shards(
     inspection: HubRepoInspection,
     weight_map: dict[str, str] | None = None,
@@ -462,9 +478,7 @@ def select_safetensors_shards(
         return list(inspection.safetensors_files), []
     needed_names: set[str] = set()
     for tensor_name, shard_name in weight_map.items():
-        if skip_visual and (
-            ".visual." in tensor_name or tensor_name.startswith("visual.") or tensor_name.startswith("model.visual.")
-        ):
+        if skip_visual and (".visual." in tensor_name or tensor_name.startswith(_VISUAL_TENSOR_PREFIXES)):
             continue
         if skip_ple_shards and "ngram_embedding.shard_" in tensor_name:
             continue

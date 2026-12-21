@@ -6,6 +6,7 @@ OpenAI (/v1/chat/completions), and Ollama (/api/chat) APIs:
   - Qwen2.5 / Qwen3 / Qwen3-MoE (ChatML): <tools> + JSON/XML <tool_call> + <tool_response>
   - GLM-5.3 (HQGLM001): [gMASK]<sop><|system|>...# Tools... + <|observation|> / <tool_response>
   - gpt-oss (HQGOE001 Harmony): developer tools + <|channel|>commentary to=functions.NAME <|constrain|>json<|message|>{...}<|call|>
+  - Meta Muse-Glimmer-1.5 (HQDN0001 v2): <|start|>assistant to=self/commentary/user/FUNC<|message|> + <atem:function_calls>
   - Llama 3 / 3.1 / 3.2 / 3.3 (HQDN0001/2): <|start_header_id|> + <tools> + JSON/XML <tool_call> or <|python_tag|>
   - Mistral / Mixtral: [AVAILABLE_TOOLS] / [INST] # Tools + [TOOL_CALLS] or <tool_call>
   - DeepSeek-R1: <｜begin▁of▁sentence｜> + <tools> + <think> + JSON/XML <tool_call>
@@ -13,6 +14,7 @@ OpenAI (/v1/chat/completions), and Ollama (/api/chat) APIs:
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import uuid
@@ -42,12 +44,29 @@ _THINK_TOOL_LEAK_RE = re.compile(r"<tool_call>\s*(?:<(?:function|invoke)\b|[\{\[
 _HARMONY_HEADER_RE = re.compile(
     r"^(?P<channel>[a-zA-Z0-9_]+)(?:\s+to=(?P<recipient>[^\s<]+))?(?:\s*<\|constrain\|>(?P<constrain>[^\s<]+))?\s*$"
 )
+# 4. Meta Muse-Glimmer 1.5 ATEM XML tool calls & recipient headers
+_ATEM_INVOKE_RE = re.compile(
+    r"<atem:invoke\s+name\s*=\s*['\"]([^\r\n'\"]+)['\"]\s*>"
+    r"([\s\S]*?)"
+    r"(?:</atem:invoke>|(?=<atem:invoke\b)|(?=</atem:function_calls>)|$)"
+)
+_ATEM_PARAM_RE = re.compile(
+    r"<atem:parameter\s+name\s*=\s*['\"]([^\r\n'\"]+)['\"]\s*>"
+    r"([\s\S]*?)"
+    r"(?:</atem:parameter>|(?=<atem:parameter\b)|(?=</atem:invoke>)|(?=</atem:function_calls>)|$)"
+)
+_MUSE_HEADER_RE = re.compile(
+    r"^(?:<\|start\|>)?\s*(?:assistant\s+)?to=(?P<recipient>[^\s<]+)\s*$"
+)
 
 
 def detect_tool_family(tokenizer: Any, pack_format: str = "") -> str:
     """Return canonical tool-calling family for a loaded tokenizer + pack format."""
     fmt = str(pack_format or "").upper()
     style = str(tokenizer.detect_chat_style())
+    arch = str(getattr(tokenizer, "architecture", "") or "").lower()
+    if style == "muse_glimmer" or arch in ("muse_glimmer", "muse_glimmer_text"):
+        return "muse_glimmer"
     if fmt == "HQQW4001" and style == "chatml":
         return "qwen4"
     if fmt == "HQGLM001" or style == "glm5":
@@ -57,6 +76,75 @@ def detect_tool_family(tokenizer: Any, pack_format: str = "") -> str:
     if style in ("chatml", "llama3", "mistral", "deepseek_r1"):
         return style
     return "plain"
+
+
+def _muse_esc(value: Any) -> str:
+    return str(value).replace("<|", "< |").replace("<image>", "< image>").replace("<video>", "< video>")
+
+
+def _muse_esc_header(value: Any) -> str:
+    return _muse_esc(value).replace("\r", " ").replace("\n", " ")
+
+
+def _muse_esc_attr(value: Any) -> str:
+    return (
+        _muse_esc_header(value)
+        .replace("&", "&amp;")
+        .replace('"', "&quot;")
+        .replace("'", "&#39;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def _render_atem_tool_call(name: str, arguments: Any) -> str:
+    """Format a tool call in Muse-Glimmer 1.5 native <atem:function_calls> XML syntax."""
+    args_obj = arguments
+    if isinstance(args_obj, str):
+        try:
+            parsed = json.loads(args_obj)
+            if isinstance(parsed, dict):
+                args_obj = parsed
+        except (ValueError, TypeError):
+            args_obj = {}
+    if not isinstance(args_obj, dict):
+        args_obj = {}
+    parts = [f'<atem:function_calls>\n<atem:invoke name="{_muse_esc_attr(name)}">\n']
+    for k, v in args_obj.items():
+        if isinstance(v, bool):
+            val_str = "true" if v else "false"
+        elif v is None:
+            val_str = "null"
+        elif isinstance(v, (dict, list)):
+            val_str = _muse_esc(json.dumps(v, ensure_ascii=False))
+        else:
+            val_str = _muse_esc(v)
+        parts.append(f'<atem:parameter name="{_muse_esc_attr(k)}">{val_str}</atem:parameter>\n')
+    parts.append("</atem:invoke>\n</atem:function_calls>")
+    return "".join(parts)
+
+
+def _render_muse_valid_recipients(normalized_tools: list[dict[str, Any]]) -> str:
+    recipients = ['"self"', '"commentary"']
+    lines = [
+        "Use the appropriate recipient for each message:",
+        "",
+        '- "self": private reasoning and tool planning.',
+        '- "commentary": user-visible intermediate updates while the assistant will continue working, '
+        "including messages sent to the user before or between tool calls.",
+    ]
+    if normalized_tools:
+        first_fn = normalized_tools[0]["function"]["name"]
+        recipients.append(f'"[func_name] (e.g., {_muse_esc_header(first_fn)})"')
+        lines.append('- "tool" or "[tool name]": the name of the tool to call.')
+    recipients.append('"user"')
+    lines.append(
+        '- "user": messages that end the assistant turn, such as a completed response or clarification '
+        "question that waits for the user's reply; do not use for pre-tool updates or partial responses."
+    )
+    lines.append("")
+    lines.append(f"# Valid recipients: {', '.join(recipients)}.")
+    return "\n".join(lines)
 
 
 def _render_xml_tool_call(name: str, arguments: Any) -> str:
@@ -154,6 +242,52 @@ def render_tools_section(
     """Render the # Tools block in the exact format trained for ``family``."""
     if not normalized_tools:
         return ""
+
+    if family == "muse_glimmer":
+        lines = [
+            "In this environment you have access to a set of tools you can use to answer the user's question.",
+            "",
+            'You can invoke a function by writing a "<atem:function_calls>" block like the following:',
+            "<atem:function_calls>",
+            '<atem:invoke name="$FUNCTION_NAME">',
+            '<atem:parameter name="$PARAMETER_NAME">$PARAMETER_VALUE</atem:parameter>',
+            "...",
+            "</atem:invoke>",
+            "</atem:function_calls>",
+            "",
+            "String and scalar parameters should be specified as is, while lists and objects should use JSON format. "
+            "Note that spaces for string values are not stripped. The output is not expected to be valid XML and is "
+            "parsed with regular expressions.",
+            "Here are the functions available in JSONSchema format:",
+            "// Tool metadata",
+            '{"name": "", "description": ""}',
+            "// Function schemas",
+        ]
+        for tool in normalized_tools:
+            fn = tool["function"]
+            params = dict(fn.get("parameters") or {"type": "object", "properties": {}})
+            if not params:
+                params = {"type": "object", "properties": {}, "additionalProperties": False}
+            elif "additionalProperties" not in params:
+                params["additionalProperties"] = False
+            fn_obj = {
+                "name": fn["name"],
+                "description": fn.get("description", ""),
+                "parameters": params,
+            }
+            lines.append(_muse_esc(json.dumps(fn_obj, ensure_ascii=False)))
+        lines.extend(
+            [
+                "",
+                "Tool Use Constraints:",
+                "You can only invoke one tool call in a single message. To invoke multiple tools in parallel, "
+                "emit them across separate messages in the same assistant turn, one per message.",
+            ]
+        )
+        directive = _tool_choice_directive(tool_choice, fmt_hint="a <atem:function_calls> block")
+        if directive:
+            lines.extend(["", directive])
+        return "\n".join(lines)
 
     if family == "harmony":
         lines = [
@@ -352,8 +486,54 @@ def _extract_json_objects_tolerant(text: str) -> list[Any]:
     return objs
 
 
+def _parse_atem_calls(
+    text: str,
+    tool_schemas: dict[str, dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Parse Meta Muse-Glimmer 1.5 <atem:function_calls><atem:invoke name="..."><atem:parameter name="..."> blocks."""
+    inv_matches = list(_ATEM_INVOKE_RE.finditer(text))
+    if not inv_matches:
+        return []
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for im in inv_matches:
+        fn_name = html.unescape(im.group(1)).strip()
+        fn_body = im.group(2)
+        if not fn_name:
+            continue
+        schema = tool_schemas.get(fn_name) or {}
+        props = schema.get("properties")
+        prop_map = props if isinstance(props, dict) else {}
+        args: dict[str, Any] = {}
+        for pm in _ATEM_PARAM_RE.finditer(fn_body):
+            pname = html.unescape(pm.group(1)).strip()
+            raw_val = pm.group(2)
+            if not pname:
+                continue
+            pschema = prop_map.get(pname) if isinstance(prop_map.get(pname), dict) else None
+            expected = _schema_expected_types(pschema) if pschema is not None else set()
+            stripped = raw_val.strip()
+            if expected and expected <= {"string", "null"}:
+                args[pname] = None if ("null" in expected and stripped == "null") else raw_val
+            elif expected & {"integer", "number", "boolean", "array", "object"}:
+                try:
+                    args[pname] = json.loads(stripped)
+                except (ValueError, TypeError):
+                    args[pname] = raw_val
+            elif stripped in ("true", "false", "null") or (
+                stripped.startswith(("{", "[")) and stripped.endswith(("}", "]"))
+            ):
+                try:
+                    args[pname] = json.loads(stripped)
+                except (ValueError, TypeError):
+                    args[pname] = raw_val
+            else:
+                args[pname] = raw_val
+        calls.append((fn_name, args))
+    return calls
+
+
 def parse_tool_calls_inner(inner: str, tool_schemas: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
-    """Parse one or more tool calls from Qwen4/Qwen3-Coder XML, GLM <arg_key>, or JSON (with recovery)."""
+    """Parse one or more tool calls from ATEM XML, Qwen4/Qwen3-Coder XML, GLM <arg_key>, or JSON (with recovery)."""
     text = inner.strip()
     if not text:
         return []
@@ -361,6 +541,12 @@ def parse_tool_calls_inner(inner: str, tool_schemas: dict[str, dict[str, Any]]) 
     text = text.replace("<tool_call>", "\n").replace("</tool_call>", "\n").strip()
     if not text:
         return []
+
+    # 0. Meta Muse-Glimmer 1.5 ATEM XML: <atem:invoke name="..."><atem:parameter name="...">v</atem:parameter></atem:invoke>
+    if "<atem:invoke" in text:
+        atem_calls = _parse_atem_calls(text, tool_schemas)
+        if atem_calls:
+            return atem_calls
 
     # 1. Qwen4 / Qwen3-Coder / Claude-XML: <function=Name><parameter=k>v</parameter></function>
     #    Handles missing </parameter>, missing </function>, inline whitespace, and quoted attributes.
@@ -677,7 +863,7 @@ def build_tool_aware_prompt(
                 pass
         if isinstance(body.get("reasoning_effort"), str):
             re_val = body["reasoning_effort"].strip().lower()
-            if re_val in ("off", "low", "high", "xhigh"):
+            if re_val in ("off", "low", "medium", "high", "xhigh"):
                 effort = re_val
 
     family = detect_tool_family(tokenizer, pack_format=pack_format)
@@ -782,6 +968,63 @@ def build_tool_aware_prompt(
             else:
                 parts.append(f"<|start|>user<|message|>{turn['text']}<|end|>")
         parts.append("<|start|>assistant")
+        return "".join(parts), tool_schemas, False, family
+
+    # 4b. Meta Muse-Glimmer 1.5 (HQDN0001 v2) — official chat_template.jinja format
+    if family == "muse_glimmer":
+        bos = "<|begin_of_text|>" if "<|begin_of_text|>" in t2i else ""
+        strength_map = {"off": 8, "low": 8, "medium": 32, "high": 256, "xhigh": 512}
+        strength = strength_map.get(effort, 256)
+        sys_parts = [
+            "You are an open source large language model trained by Meta Superintelligence Labs",
+            "Knowledge cutoff: 2026-02-28.",
+        ]
+        if caller_sys:
+            norm_sys = (
+                _muse_esc(caller_sys)
+                .replace("Reasoning effort", "Reasoning strength")
+                .replace("Reasoning Effort", "Reasoning Strength")
+                .replace("reasoning effort", "reasoning strength")
+                .replace("REASONING EFFORT", "REASONING STRENGTH")
+            )
+            sys_parts.append(norm_sys)
+        if tools_sec:
+            sys_parts.append(tools_sec.strip())
+        if "reasoning strength:" not in caller_sys.lower():
+            sys_parts.append(f"Reasoning strength: {strength}.")
+        sys_parts.append(_render_muse_valid_recipients(norm_tools).strip())
+        parts = [f"{bos}<|start|>system<|message|>" + "\n\n".join(sys_parts) + "<|eot|>"]
+        for t_idx, turn in enumerate(turns):
+            role = turn["role"]
+            same_next = (t_idx + 1 < len(turns)) and (turns[t_idx + 1]["role"] == role)
+            end_tok = "<|eom|>" if same_next else "<|eot|>"
+            if role == "assistant":
+                if turn["thinking"]:
+                    parts.append(f"<|start|>assistant to=self<|message|>{_muse_esc(turn['thinking'])}<|eom|>")
+                body_str = _muse_esc(turn["text"])
+                if turn["tool_calls"]:
+                    if body_str.strip():
+                        parts.append(f"<|start|>assistant to=commentary<|message|>{body_str}<|eom|>")
+                    for tc_i, tc in enumerate(turn["tool_calls"]):
+                        tc_end = end_tok if (tc_i + 1 == len(turn["tool_calls"])) else "<|eom|>"
+                        parts.append(
+                            f"<|start|>assistant to={_muse_esc_header(tc['name'])}<|message|>"
+                            f"{_render_atem_tool_call(tc['name'], tc['arguments'])}{tc_end}"
+                        )
+                elif body_str or not turn["thinking"]:
+                    parts.append(f"<|start|>assistant to=user<|message|>{body_str}<|eot|>")
+            elif role == "tool":
+                tname = turn.get("name") or turn.get("tool_call_id") or "tool"
+                parts.append(
+                    f'<|start|>tool {_muse_esc_header(tname)}<|message|><tool_output name="{_muse_esc_attr(tname)}">\n'
+                    f"{_muse_esc(turn['content'])}\n</tool_output><|eot|>"
+                )
+            else:
+                parts.append(f"<|start|>user<|message|>{_muse_esc(turn['text'])}<|eot|>")
+        if (thinking_disabled or effort == "off") and not norm_tools:
+            parts.append("<|start|>assistant to=user<|message|>")
+        else:
+            parts.append("<|start|>assistant")
         return "".join(parts), tool_schemas, False, family
 
     # 5. Llama 3 / 3.1 / 3.2 / 3.3 & DeepSeek-R1-Distill-Llama
@@ -921,6 +1164,9 @@ class ToolCallStreamParser:
     _H_CHAN = "<|channel|>"
     _H_MSG = "<|message|>"
     _H_CALL = "<|call|>"
+    _MG_EOM = "<|eom|>"
+    _MG_ATEM_OPEN = "<atem:function_calls>"
+    _MG_ATEM_CLOSE = "</atem:function_calls>"
 
     def __init__(
         self,
@@ -933,12 +1179,17 @@ class ToolCallStreamParser:
         self._tool_schemas = tool_schemas or {}
         self._enable_tools = enable_tool_parsing
         self._family = family
-        self._state = "thinking" if prefilled_thinking else "start"
+        if family == "muse_glimmer" and not prefilled_thinking:
+            self._state = "mg_header"
+        else:
+            self._state = "thinking" if prefilled_thinking else "start"
         # States: start | thinking | text | tool_call | raw_json_tool | h_header | h_analysis | h_tool | h_final
+        #         | mg_header | mg_self | mg_final | mg_tool
         self._buf = ""
         self._strip_leading_nl = False
         self._strip_redundant_think_open = prefilled_thinking
         self._h_tool_name = ""
+        self._mg_tool_name = ""
 
     def _open_tool_tags(self) -> tuple[str, ...]:
         if not self._enable_tools:
@@ -988,10 +1239,164 @@ class ToolCallStreamParser:
                 best_tag = tag
         return best_idx, best_tag
 
+    def _emit_mg_tool_block(self, raw_block: str) -> list[tuple[str, Any]]:
+        fn_hint = self._mg_tool_name
+        self._mg_tool_name = ""
+        parsed_calls = _parse_atem_calls(raw_block, self._tool_schemas)
+        if not parsed_calls:
+            parsed_calls = parse_tool_calls_inner(raw_block, self._tool_schemas)
+        if not parsed_calls and fn_hint:
+            objs = _extract_json_objects_tolerant(raw_block)
+            if objs and isinstance(objs[0], dict):
+                parsed_calls = [(fn_hint, _coerce_args_dict(objs[0], fn_hint, self._tool_schemas))]
+            elif not raw_block.strip():
+                parsed_calls = [(fn_hint, {})]
+        if parsed_calls:
+            return [_make_tool_event(fn_name, fn_args) for fn_name, fn_args in parsed_calls]
+        return [("text", raw_block)] if raw_block else []
+
     def feed(self, chunk: str) -> list[tuple[str, Any]]:
         if not chunk:
             return []
         events: list[tuple[str, Any]] = []
+
+        if self._state == "mg_header":
+            self._buf += chunk
+            idx = self._buf.find(self._H_MSG)
+            if idx != -1:
+                hdr = self._buf[:idx].strip()
+                after = self._buf[idx + len(self._H_MSG) :]
+                self._buf = ""
+                m = _MUSE_HEADER_RE.match(hdr)
+                if m:
+                    recip = m.group("recipient").strip()
+                    if recip == "self":
+                        self._state = "mg_self"
+                    elif recip in ("user", "commentary"):
+                        self._state = "mg_final"
+                    elif self._enable_tools:
+                        self._mg_tool_name = recip
+                        self._state = "mg_tool"
+                    else:
+                        self._state = "mg_final"
+                else:
+                    self._state = "mg_final"
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            ls = self._buf.lstrip()
+            if not ls:
+                return events
+            # Check if buffer could still be a Muse-Glimmer header ("to=...", "assistant to=...", "<|start|>assistant to=...")
+            hdr_prefixes = ("<|start|>", "assistant", "to=")
+            could_be_hdr = (
+                any(ls.startswith(p) or p.startswith(ls) for p in hdr_prefixes)
+                and len(self._buf) <= 128
+            )
+            if could_be_hdr:
+                return events
+            out = self._buf
+            self._buf = ""
+            self._state = "mg_final"
+            events.extend(self.feed(out))
+            return events
+
+        if self._state == "mg_self":
+            self._buf += chunk
+            idx = self._buf.find(self._MG_EOM)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(self._MG_EOM) :]
+                self._buf = ""
+                self._state = "mg_header"
+                if before:
+                    events.append(("thinking", before))
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            hold = _longest_tag_prefix_suffix(self._buf, self._MG_EOM)
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("thinking", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
+
+        if self._state == "mg_tool":
+            self._buf += chunk
+            end_idx, end_tag = self._find_earliest(self._buf, (self._MG_EOM, self._MG_ATEM_CLOSE))
+            if end_idx != -1:
+                if end_tag == self._MG_ATEM_CLOSE:
+                    raw_block = self._buf[: end_idx + len(end_tag)]
+                    after = self._buf[end_idx + len(end_tag) :]
+                    self._buf = ""
+                    events.extend(self._emit_mg_tool_block(raw_block))
+                    self._state = "mg_final"
+                    self._strip_leading_nl = True
+                else:
+                    raw_block = self._buf[:end_idx]
+                    after = self._buf[end_idx + len(end_tag) :]
+                    self._buf = ""
+                    events.extend(self._emit_mg_tool_block(raw_block))
+                    self._state = "mg_header"
+                if after:
+                    events.extend(self.feed(after))
+            return events
+
+        if self._state == "mg_final":
+            self._buf += chunk
+            cands = (
+                (self._MG_EOM, self._MG_ATEM_OPEN, self._TC_OPEN)
+                if self._enable_tools
+                else (self._MG_EOM,)
+            )
+            if self._strip_leading_nl:
+                if not self._buf.strip():
+                    return events
+                ls = self._buf.lstrip()
+                for tag in cands:
+                    if ls.startswith(tag):
+                        rem = ls[len(tag) :]
+                        self._strip_leading_nl = False
+                        self._buf = ""
+                        if tag == self._MG_EOM:
+                            self._state = "mg_header"
+                        elif tag == self._MG_ATEM_OPEN:
+                            self._mg_tool_name = ""
+                            self._state = "mg_tool"
+                            self._buf = self._MG_ATEM_OPEN
+                        else:
+                            self._state = "tool_call"
+                        if rem:
+                            events.extend(self.feed(rem))
+                        return events
+                if any(tag.startswith(ls) for tag in cands):
+                    return events
+                self._buf = self._buf.lstrip("\r\n")
+                self._strip_leading_nl = False
+            idx, tag = self._find_earliest(self._buf, cands)
+            if idx != -1:
+                before = self._buf[:idx]
+                after = self._buf[idx + len(tag) :]
+                self._buf = ""
+                if before:
+                    events.append(("text", before))
+                if tag == self._MG_EOM:
+                    self._state = "mg_header"
+                elif tag == self._MG_ATEM_OPEN:
+                    self._mg_tool_name = ""
+                    self._state = "mg_tool"
+                    self._buf = self._MG_ATEM_OPEN
+                else:
+                    self._state = "tool_call"
+                if after:
+                    events.extend(self.feed(after))
+                return events
+            hold = _longest_any_tag_prefix_suffix(self._buf, cands)
+            emit_len = len(self._buf) - hold
+            if emit_len > 0:
+                events.append(("text", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            return events
 
         if self._state == "start":
             self._buf += chunk
@@ -1259,11 +1664,15 @@ class ToolCallStreamParser:
                 fn_name = self._h_tool_name
                 self._h_tool_name = ""
                 return [_make_tool_event(fn_name, {})]
+            if self._state == "mg_tool" and self._mg_tool_name:
+                return self._emit_mg_tool_block("")
             return []
         out = self._buf
         self._buf = ""
-        if self._state in ("thinking", "h_analysis"):
+        if self._state in ("thinking", "h_analysis", "mg_self"):
             return [("thinking", out)]
+        if self._state == "mg_tool":
+            return self._emit_mg_tool_block(out)
         if self._state == "h_tool" and self._h_tool_name:
             fn_name = self._h_tool_name
             self._h_tool_name = ""

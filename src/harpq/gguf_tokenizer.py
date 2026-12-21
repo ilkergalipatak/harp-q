@@ -308,6 +308,8 @@ _PRESERVED_STRUCTURAL_TOKENS = frozenset(
         "<|constrain|>",
         "<|message|>",
         "<|call|>",
+        # Meta Muse-Glimmer 1.5 multi-message turn separator (pairs with <|message|>)
+        "<|eom|>",
     }
 )
 
@@ -364,6 +366,8 @@ class GgufTokenizer:
             "<|channel|>",
             "<|start|>",
             "<|end|>",
+            "<|eot|>",
+            "<|eom|>",
             "<|message|>",
             "<|call|>",
             "<|endofprompt|>",
@@ -401,6 +405,7 @@ class GgufTokenizer:
         for tok in (
             "<|im_end|>",
             "<|eot_id|>",
+            "<|eot|>",
             "<|end_of_text|>",
             "<|endoftext|>",
             "<|return|>",
@@ -827,6 +832,12 @@ class GgufTokenizer:
     def detect_chat_style(self) -> str:
         t2i = self.token_to_id
         name = self.model_name.lower()
+        arch = self.architecture.lower()
+        if (
+            arch in ("muse_glimmer", "muse_glimmer_text")
+            or ("<|start|>" in t2i and "<|message|>" in t2i and "<|eot|>" in t2i and "<|end|>" not in t2i)
+        ):
+            return "muse_glimmer"
         if "<|start|>" in t2i and "<|message|>" in t2i and "<|end|>" in t2i:
             return "harmony"
         if "[gMASK]" in t2i and "<sop>" in t2i and "<|user|>" in t2i and "<|assistant|>" in t2i:
@@ -844,6 +855,42 @@ class GgufTokenizer:
     def format_chat_prompt(self, messages: Sequence[dict[str, str]]) -> str:
         """Render OpenAI-style chat messages into the model's native chat prompt format."""
         style = self.detect_chat_style()
+        if style == "muse_glimmer":
+            t2i = self.token_to_id
+            bos = "<|begin_of_text|>" if "<|begin_of_text|>" in t2i else ""
+            sys_parts = [
+                "You are an open source large language model trained by Meta Superintelligence Labs",
+            ]
+            caller_sys = [
+                str(m.get("content", "")).strip()
+                for m in messages
+                if str(m.get("role", "")).strip() in ("system", "developer") and str(m.get("content", "")).strip()
+            ]
+            if caller_sys:
+                sys_parts.extend(caller_sys)
+            sys_parts.append("Reasoning strength: 256.")
+            sys_parts.append(
+                'Use the appropriate recipient for each message:\n\n'
+                '- "self": private reasoning and tool planning.\n'
+                '- "commentary": user-visible intermediate updates while the assistant will continue working, '
+                'including messages sent to the user before or between tool calls.\n'
+                '- "user": messages that end the assistant turn, such as a completed response or clarification '
+                'question that waits for the user\'s reply; do not use for pre-tool updates or partial responses.\n\n'
+                '# Valid recipients: "self", "commentary", "user".'
+            )
+            parts = [f"{bos}<|start|>system<|message|>" + "\n\n".join(sys_parts) + "<|eot|>"]
+            for msg in messages:
+                role = str(msg.get("role", "user")).strip()
+                content = str(msg.get("content", ""))
+                if role in ("system", "developer"):
+                    continue
+                if role == "assistant":
+                    parts.append(f"<|start|>assistant to=user<|message|>{content}<|eot|>")
+                else:
+                    parts.append(f"<|start|>user<|message|>{content}<|eot|>")
+            parts.append("<|start|>assistant")
+            return "".join(parts)
+
         if style == "harmony":
             parts: list[str] = []
             has_sys = any(str(m.get("role", "")).strip() == "system" for m in messages)
