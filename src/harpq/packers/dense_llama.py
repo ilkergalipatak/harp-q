@@ -241,7 +241,11 @@ def pack_dense_safetensors(
         if "/" in model_name:
             model_name = model_name.rsplit("/", 1)[-1]
         if not model_name or model_name.startswith("."):
-            model_name = arch
+            cand = out_dir.name
+            for suf in ("_pack", "-pack"):
+                if cand.lower().endswith(suf) and len(cand) > len(suf):
+                    cand = cand[: -len(suf)]
+            model_name = cand if (cand and not cand.startswith(".")) else arch
 
         print(
             f"[HQDN0001-BF16 v{trunk_version}] Dense Model: {model_name} ({arch}) | L={n_layers} H={hidden} I={inter} "

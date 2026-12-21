@@ -1348,9 +1348,10 @@ def _build_session_for_pack(
 ) -> NativeEngineSession | SpeculativeEngineSession | MultiGpuReplicaSession:
     info = entry.pack_info if entry is not None else inspect_model_pack(pack_dir)
     is_qwen4 = info.format == "HQQW4001"
+    is_hybrid_swa = info.format == "HQDN0001" and int(info.manifest.get("sliding_window") or 0) > 0
     eff_max_seq = int(arguments.max_seq)
     if not is_qwen4:
-        eff_max_seq = min(eff_max_seq, 131072)
+        eff_max_seq = min(eff_max_seq, 262144 if is_hybrid_swa else 131072)
         kv_bpt = int(getattr(info, "kv_bytes_per_token", 0) or 0)
         kv_cap_bytes = 3_000_000_000 if info.format == "HQGLM001" else 4_000_000_000
         if kv_bpt > 0 and (kv_bpt * eff_max_seq) > kv_cap_bytes:

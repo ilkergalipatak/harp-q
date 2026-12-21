@@ -311,6 +311,8 @@ def _make_entry(
     aliases = set(extra_aliases or ())
     if cid.startswith("qwen4-35b-a3b"):
         aliases.update({"qwen4:35b-a3b", "qwen4-35b-a3b", "qwen4"})
+    elif cid.startswith("muse-glimmer"):
+        aliases.update({"muse-glimmer", "muse-glimmer-1.5", "muse-glimmer-1.5-30b", "muse-glimmer:30b", "muse-glimmer-1.5:30b"})
     return ModelEntry(
         model_id=cid,
         pack_info=pack_info,
