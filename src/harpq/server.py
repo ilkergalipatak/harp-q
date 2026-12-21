@@ -93,6 +93,15 @@ from .tool_calling import (
 _SERVER_VERSION = "0.1.0"
 
 
+def _is_structured_reasoning_model(entry: ModelEntry, tokenizer: Any) -> bool:
+    if entry.pack_info.format in ("HQQW4001", "HQGLM001", "HQGOE001"):
+        return True
+    try:
+        return str(tokenizer.detect_chat_style()) in ("muse_glimmer", "harmony", "glm5", "deepseek_r1")
+    except Exception:
+        return False
+
+
 def _utc_iso_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
@@ -1727,7 +1736,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             sess = model_lease.session
             entry = model_lease.entry
             use_tools = bool(body.get("tools")) or _has_tool_messages(body.get("messages"))
-            use_structured = use_tools or (entry.pack_info.format in ("HQQW4001", "HQGLM001", "HQGOE001"))
+            use_structured = use_tools or _is_structured_reasoning_model(entry, sess.tokenizer)
             try:
                 if use_structured:
                     prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
@@ -2297,7 +2306,8 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                             steady_tok_s=round(float(ev.get("live_tok_s") or 0.0), 1) or None,
                         )
 
-                    if use_tools:
+                    use_structured_async = use_tools or _is_structured_reasoning_model(entry, sess.tokenizer)
+                    if use_structured_async:
                         prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
                             body_copy,
                             sess.tokenizer,
@@ -2336,7 +2346,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             prompt_toks = final_res.prompt_tokens if final_res is not None else 0
             comp_toks = final_res.completion_tokens if final_res is not None else rec.generated_tokens
             tc_cnt = 0
-            if use_tools:
+            if use_structured_async:
                 blocks, _ = parse_output_to_structured(
                     text,
                     tool_schemas=tool_schemas,
@@ -3062,7 +3072,7 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
             entry = model_lease.entry
             options = body.get("options") if isinstance(body.get("options"), dict) else {}
             use_tools = bool(body.get("tools")) or _has_tool_messages(raw_messages)
-            use_structured = use_tools or (entry.pack_info.format in ("HQQW4001", "HQGLM001", "HQGOE001"))
+            use_structured = use_tools or _is_structured_reasoning_model(entry, sess.tokenizer)
             try:
                 if use_structured:
                     prompt_text, tool_schemas, prefilled_thinking, family = build_tool_aware_prompt(
