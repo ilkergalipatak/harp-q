@@ -1310,6 +1310,35 @@ def _model_inspect(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _model_calibrate(arguments: argparse.Namespace) -> int:
+    from .calibrate import calibrate_dense_pack
+
+    cal_text = None
+    if arguments.text_file:
+        cal_text = Path(arguments.text_file).read_text(encoding="utf-8")
+    try:
+        report = calibrate_dense_pack(
+            arguments.pack_dir,
+            method=arguments.method,
+            output_path=arguments.output,
+            calibration_text=cal_text,
+            max_tokens=arguments.max_tokens,
+            native_build=arguments.native_build,
+        )
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
+        return 1
+    if arguments.json:
+        print(json.dumps(report, indent=2))
+    else:
+        out_p = arguments.output or (Path(arguments.pack_dir) / "sensitivity.json")
+        print(
+            f"[CALIBRATED] method={report.get('method')} | matrices={report.get('n_matrices')} "
+            f"| elapsed={report.get('elapsed_s', 0):.1f}s -> {out_p}"
+        )
+    return 0
+
+
 def _model_verify(arguments: argparse.Namespace) -> int:
     try:
         report = verify_model_pack(
@@ -1902,6 +1931,24 @@ def build_parser() -> argparse.ArgumentParser:
     mverify.add_argument("--native-build", type=Path, help="optional build dir with libharpq_sym_gemv.so for SSE4.2 CRC32C")
     mverify.add_argument("--json", action="store_true", help="emit JSON output")
     mverify.set_defaults(handler=_model_verify)
+
+    mcal = subparsers.add_parser(
+        "calibrate",
+        help="compute per-(layer, matrix) RCO sensitivity.json for zero-repack 8-12 GB mixed-precision",
+    )
+    mcal.add_argument("pack_dir", help="HQDN0001 model pack directory")
+    mcal.add_argument(
+        "--method",
+        choices=("auto", "ppl", "energy"),
+        default="auto",
+        help="calibration method: auto (GPU empirical Delta-NLL if available, else CPU energy), ppl, or energy",
+    )
+    mcal.add_argument("--output", "-o", type=Path, default=None, help="output path (default: <pack_dir>/sensitivity.json)")
+    mcal.add_argument("--text-file", type=Path, default=None, help="optional custom calibration text file for --method ppl")
+    mcal.add_argument("--max-tokens", type=int, default=160, help="max calibration tokens for --method ppl (default: 160)")
+    mcal.add_argument("--native-build", type=Path, default=None, help="directory containing compiled HARP-Q CUDA binaries")
+    mcal.add_argument("--json", action="store_true", help="emit JSON output")
+    mcal.set_defaults(handler=_model_calibrate)
 
     def _add_runtime_args(p: argparse.ArgumentParser, *, optional_pack: bool = False) -> None:
         if optional_pack:

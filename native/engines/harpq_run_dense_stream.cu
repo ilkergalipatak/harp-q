@@ -869,6 +869,7 @@ int main(int argc, char** argv) {
   int lm_head_prefix_arg = 2;           // 1 (2-bit s0, saves 336 MB on 30B) or 2 (4-bit p2)
   int prefill_batch_arg = 0;            // 0 = auto (128), or explicit (e.g. 32 on 8 GB GPUs)
   std::string sensitivity_file;         // optional per-matrix sensitivity.json for RCO ordering
+  std::string calibrate_out;            // optional: measure exact per-(layer,matrix) Delta-NLL -> sensitivity.json
   std::string dflash2_dir;              // optional native DFlash-2 drafter directory (config.json + model.safetensors)
   bool use_cuda_graph = true;
   bool df_norm_embed = false;           // default false: matches SGLang target.get_input_embeddings() raw embed_tokens
@@ -906,6 +907,7 @@ int main(int argc, char** argv) {
     else if (a == "--lm-head-prefix" && i + 1 < argc) lm_head_prefix_arg = std::stoi(argv[++i]);
     else if (a == "--prefill-batch" && i + 1 < argc) prefill_batch_arg = std::stoi(argv[++i]);
     else if (a == "--sensitivity-file" && i + 1 < argc) sensitivity_file = argv[++i];
+    else if (a == "--calibrate-out" && i + 1 < argc) calibrate_out = argv[++i];
     else if (a == "--dflash2-dir" && i + 1 < argc) dflash2_dir = argv[++i];
     else if (a == "--no-cuda-graph") use_cuda_graph = false;
     else if (a == "--dflash2-norm-embed") df_norm_embed = true;
@@ -2540,6 +2542,72 @@ int main(int argc, char** argv) {
     std::printf("[PPL Audit L=%d p%d scout=%s keep=%.2f] targets=%d mean_nll=%.5f ppl=%.4f\n",
                 L, prefix, mlp_scout_mode.c_str(), mlp_keep_frac, eval_targets, eval_mean_nll, eval_ppl);
     if (dump_f.is_open()) dump_f.close();
+
+    // Exact Empirical RCO Sensitivity Calibration: ablate each (layer, matrix) p2->p1 in-place in VRAM (0 reloads!)
+    if (!calibrate_out.empty() && prefix >= 2 && resident_layers == L) {
+      auto t_cal0 = std::chrono::steady_clock::now();
+      auto eval_nll_once = [&]() -> double {
+        step_batch(inp, 0, 1, /*need_logits_all=*/true, false, false);
+        CrossEntropyBatchF16Kernel<<<T, 256, 0, compute_stream>>>(d_logits, d_targets, d_nll, V);
+        CUDA_CHECK(cudaMemcpyAsync(h_nll.data(), d_nll, T * sizeof(float), cudaMemcpyDeviceToHost, compute_stream));
+        CUDA_CHECK(cudaStreamSynchronize(compute_stream));
+        double sum_v = 0.0;
+        for (float v : h_nll) sum_v += static_cast<double>(v);
+        return sum_v / T;
+      };
+      const double base_nll = eval_mean_nll;
+      double lm_delta = 0.0;
+      if (lm_prefix >= 2) {
+        lm_prefix = 1;
+        lm_delta = std::max(1e-7, eval_nll_once() - base_nll);
+        lm_prefix = 2;
+      }
+      struct CalEntry { std::string key; double delta; size_t bytes; };
+      std::vector<CalEntry> entries;
+      entries.reserve(static_cast<size_t>(L) * n_mats);
+      for (int l = 0; l < L; ++l) {
+        int* p_ptrs[8] = {
+            &res_views[l].p_q, &res_views[l].p_k, &res_views[l].p_v, &res_views[l].p_o,
+            &res_views[l].p_gate, &res_views[l].p_up, &res_views[l].p_down, &res_views[l].p_attn_gate
+        };
+        for (int m = 0; m < n_mats; ++m) {
+          if (*p_ptrs[m] < 2) continue;
+          *p_ptrs[m] = 1;
+          double nll_ab = eval_nll_once();
+          *p_ptrs[m] = 2;
+          double dnll = std::max(1e-7, nll_ab - base_nll);
+          entries.push_back({"L" + std::to_string(l) + "." + mat_names[m], dnll, mat_s1_bytes_arr[m]});
+        }
+        if (((l + 1) % 8 == 0) || (l + 1 == L)) {
+          double el_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_cal0).count();
+          std::printf("  [Calibrate RCO] Layer %2d/%2d done (%.1fs)\n", l + 1, L, el_s);
+          std::fflush(stdout);
+        }
+      }
+      double cal_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_cal0).count();
+      const size_t lm_s1_b = static_cast<size_t>(V_pad) * (H / 4);
+      std::ofstream cf(calibrate_out);
+      cf << "{\n";
+      cf << "  \"method\": \"empirical_delta_nll_rco\",\n";
+      cf << "  \"n_layers\": " << L << ",\n";
+      cf << "  \"n_matrices\": " << entries.size() << ",\n";
+      cf << "  \"eval_targets\": " << T << ",\n";
+      cf << "  \"baseline_p2_nll\": " << base_nll << ",\n";
+      cf << "  \"baseline_p2_ppl\": " << eval_ppl << ",\n";
+      cf << "  \"lm_head_delta_nll\": " << lm_delta << ",\n";
+      cf << "  \"lm_head_s1_mb\": " << (static_cast<double>(lm_s1_b) / (1024.0 * 1024.0)) << ",\n";
+      cf << "  \"lm_head_density\": " << (lm_delta / std::max(1e-6, static_cast<double>(lm_s1_b) / (1024.0 * 1024.0))) << ",\n";
+      cf << "  \"elapsed_s\": " << cal_s << ",\n";
+      cf << "  \"matrices\": {\n";
+      for (size_t i = 0; i < entries.size(); ++i) {
+        cf << "    \"" << entries[i].key << "\": " << entries[i].delta
+           << ((i + 1 < entries.size()) ? ",\n" : "\n");
+      }
+      cf << "  }\n}\n";
+      std::printf("[Calibrate RCO] Wrote %zu empirical sensitivities to %s in %.1fs (lm_head dNLL=%.5f, density=%.6f/MB)\n",
+                  entries.size(), calibrate_out.c_str(), cal_s, lm_delta,
+                  lm_delta / std::max(1e-6, static_cast<double>(lm_s1_b) / (1024.0 * 1024.0)));
+    }
   }
 
   // Batched prompt prefill!
