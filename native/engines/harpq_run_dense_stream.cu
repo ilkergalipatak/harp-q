@@ -44,9 +44,13 @@
 #include "harpq/symmetric_progressive_gemv.hpp"
 
 using harpq::native_runtime::LaunchRht128InputBatchF16;
+using harpq::native_runtime::LaunchRht128InputBatchQ8;
 using harpq::native_runtime::LaunchSymmetricProgressiveFusedGateUpSiluF16;
+using harpq::native_runtime::LaunchSymmetricProgressiveFusedGateUpSiluQ8;
 using harpq::native_runtime::LaunchSymmetricProgressiveFusedQkvF16;
+using harpq::native_runtime::LaunchSymmetricProgressiveFusedQkvQ8;
 using harpq::native_runtime::LaunchSymmetricProgressiveGemvPreRotatedF16;
+using harpq::native_runtime::LaunchSymmetricProgressiveGemvPreRotatedQ8;
 using harpq::native_runtime::SymmetricGemvDeviceView;
 
 namespace {
@@ -867,8 +871,9 @@ int main(int argc, char** argv) {
   std::string sensitivity_file;         // optional per-matrix sensitivity.json for RCO ordering
   std::string dflash2_dir;              // optional native DFlash-2 drafter directory (config.json + model.safetensors)
   bool use_cuda_graph = true;
-  bool df_raw_embed = false;
-  bool df_no_softcap = false;
+  bool df_norm_embed = false;           // default false: matches SGLang target.get_input_embeddings() raw embed_tokens
+  bool df_apply_softcap = false;        // default false: matches SGLang dflash_config (no softcap unless set in draft config)
+  int q8_mma_min_b = 8;                 // use sm_89 INT8 Tensor Core MMA for B >= q8_mma_min_b (0 = disabled)
   bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -902,8 +907,11 @@ int main(int argc, char** argv) {
     else if (a == "--sensitivity-file" && i + 1 < argc) sensitivity_file = argv[++i];
     else if (a == "--dflash2-dir" && i + 1 < argc) dflash2_dir = argv[++i];
     else if (a == "--no-cuda-graph") use_cuda_graph = false;
-    else if (a == "--dflash2-raw-embed") df_raw_embed = true;
-    else if (a == "--dflash2-no-softcap") df_no_softcap = true;
+    else if (a == "--dflash2-norm-embed") df_norm_embed = true;
+    else if (a == "--dflash2-raw-embed") df_norm_embed = false;
+    else if (a == "--dflash2-softcap") df_apply_softcap = true;
+    else if (a == "--dflash2-no-softcap") df_apply_softcap = false;
+    else if (a == "--q8-mma-min-b" && i + 1 < argc) q8_mma_min_b = std::stoi(argv[++i]);
     else if (a == "--test-tamper") test_tamper = true;
     else if (a == "--serve-stdio") serve_stdio = true;
   }
@@ -1221,6 +1229,8 @@ int main(int argc, char** argv) {
     __half* d_hidden = nullptr;
     __half* d_norm = nullptr;
     __half* d_rot = nullptr;
+    int8_t* d_rot_q8 = nullptr;
+    float* d_rot_xsc = nullptr;
     __half* d_q = nullptr;
     __half* d_k = nullptr;
     __half* d_v = nullptr;
@@ -1258,6 +1268,9 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaMalloc(&d_v_cache, gpu0_kv_total_elems * sizeof(__half)));
 
   __half *d_hidden = nullptr, *d_norm = nullptr, *d_rot = nullptr;
+  int8_t* d_rot_q8 = nullptr;
+  float* d_rot_xsc = nullptr;
+  const size_t max_rot_cols = static_cast<size_t>(std::max(H, std::max(Q, I)));
   __half *d_q = nullptr, *d_k = nullptr, *d_v = nullptr, *d_attn_gate = nullptr;
   __half *d_attn_out = nullptr, *d_attn_rot = nullptr, *d_o_out = nullptr;
   __half *d_mlp_mid = nullptr, *d_mlp_rot = nullptr, *d_down_out = nullptr, *d_logits = nullptr;
@@ -1269,6 +1282,8 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaMalloc(&d_hidden,   static_cast<size_t>(max_batch) * H * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_norm,     static_cast<size_t>(max_batch) * H * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_rot,      static_cast<size_t>(max_batch) * H * sizeof(__half)));
+  CUDA_CHECK(cudaMalloc(&d_rot_q8,   static_cast<size_t>(max_batch) * max_rot_cols * sizeof(int8_t)));
+  CUDA_CHECK(cudaMalloc(&d_rot_xsc,  static_cast<size_t>(max_batch) * (max_rot_cols / 128) * sizeof(float)));
   CUDA_CHECK(cudaMalloc(&d_q,        static_cast<size_t>(max_batch) * Q * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_k,        static_cast<size_t>(max_batch) * KV * sizeof(__half)));
   CUDA_CHECK(cudaMalloc(&d_v,        static_cast<size_t>(max_batch) * KV * sizeof(__half)));
@@ -1312,6 +1327,8 @@ int main(int argc, char** argv) {
   stages[0].d_hidden = d_hidden;
   stages[0].d_norm = d_norm;
   stages[0].d_rot = d_rot;
+  stages[0].d_rot_q8 = d_rot_q8;
+  stages[0].d_rot_xsc = d_rot_xsc;
   stages[0].d_q = d_q;
   stages[0].d_k = d_k;
   stages[0].d_v = d_v;
@@ -1366,6 +1383,8 @@ int main(int argc, char** argv) {
       CUDA_CHECK(cudaMalloc(&st.d_hidden,   static_cast<size_t>(max_batch) * H * sizeof(__half)));
       CUDA_CHECK(cudaMalloc(&st.d_norm,     static_cast<size_t>(max_batch) * H * sizeof(__half)));
       CUDA_CHECK(cudaMalloc(&st.d_rot,      static_cast<size_t>(max_batch) * H * sizeof(__half)));
+      CUDA_CHECK(cudaMalloc(&st.d_rot_q8,   static_cast<size_t>(max_batch) * max_rot_cols * sizeof(int8_t)));
+      CUDA_CHECK(cudaMalloc(&st.d_rot_xsc,  static_cast<size_t>(max_batch) * (max_rot_cols / 128) * sizeof(float)));
       CUDA_CHECK(cudaMalloc(&st.d_q,        static_cast<size_t>(max_batch) * Q * sizeof(__half)));
       CUDA_CHECK(cudaMalloc(&st.d_k,        static_cast<size_t>(max_batch) * KV * sizeof(__half)));
       CUDA_CHECK(cudaMalloc(&st.d_v,        static_cast<size_t>(max_batch) * KV * sizeof(__half)));
@@ -1564,7 +1583,7 @@ int main(int argc, char** argv) {
   std::vector<int> df_tap_idx(L, -1);
   if (use_dflash2) {
     df.Load(dflash2_dir, H, V, max_batch, fd_emb, emb_row_bytes, emb_row_stride, h_emb_buf,
-            flag_normed_embed && !df_raw_embed, th.rms_eps, compute_stream);
+            flag_normed_embed && df_norm_embed, th.rms_eps, compute_stream);
     for (int ti = 0; ti < df.n_taps; ++ti) {
       int l_id = df.target_layer_ids[ti];
       if (l_id < 0 || l_id >= L) {
@@ -1623,15 +1642,27 @@ int main(int argc, char** argv) {
 
   auto run_one_layer_batch = [&](DenseStageCtx& st, int l, int kv_slot, int pos0, int B, int p_streams,
                                  const LayerDeviceViews& lv, bool do_dump) {
+    const bool use_q8_mma = (q8_mma_min_b > 0 && B >= q8_mma_min_b);
     RmsNormBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
         st.d_hidden, st.d_attn_norms + static_cast<size_t>(l) * H, st.d_norm, H, th.rms_eps);
-    CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_norm), st.d_signs, u16(st.d_rot), B, H, H, true, st.compute_stream));
-    CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
-        cu16(st.d_rot), u16(st.d_q), u16(st.d_k), u16(st.d_v), B,
-        lv.q, lv.p_q, lv.k, lv.p_k, lv.v, lv.p_v, st.compute_stream));
-    if (flag_attn_gate) {
-      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          cu16(st.d_rot), nullptr, u16(st.d_attn_gate), B, lv.attn_gate, lv.p_attn_gate, st.compute_stream));
+    if (use_q8_mma) {
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(st.d_norm), st.d_signs, st.d_rot_q8, st.d_rot_xsc, B, H, H, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvQ8(
+          st.d_rot_q8, st.d_rot_xsc, u16(st.d_q), u16(st.d_k), u16(st.d_v), B,
+          lv.q, lv.p_q, lv.k, lv.p_k, lv.v, lv.p_v, st.compute_stream));
+      if (flag_attn_gate) {
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+            st.d_rot_q8, st.d_rot_xsc, nullptr, u16(st.d_attn_gate), B, lv.attn_gate, lv.p_attn_gate, st.compute_stream));
+      }
+    } else {
+      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_norm), st.d_signs, u16(st.d_rot), B, H, H, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
+          cu16(st.d_rot), u16(st.d_q), u16(st.d_k), u16(st.d_v), B,
+          lv.q, lv.p_q, lv.k, lv.p_k, lv.v, lv.p_v, st.compute_stream));
+      if (flag_attn_gate) {
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            cu16(st.d_rot), nullptr, u16(st.d_attn_gate), B, lv.attn_gate, lv.p_attn_gate, st.compute_stream));
+      }
     }
     if (flag_qk_norm) {
       QkNormNoScaleBatchF16Kernel<<<dim3(th.n_heads + th.n_kv_heads, B), 32, 0, st.compute_stream>>>(
@@ -1678,9 +1709,15 @@ int main(int argc, char** argv) {
           st.d_attn_out, st.d_attn_gate, total_q);
     }
 
-    CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_attn_out), st.d_signs, u16(st.d_attn_rot), B, Q, Q, true, st.compute_stream));
-    CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-        cu16(st.d_attn_rot), nullptr, u16(st.d_o_out), B, lv.o, lv.p_o, st.compute_stream));
+    if (use_q8_mma) {
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(st.d_attn_out), st.d_signs, st.d_rot_q8, st.d_rot_xsc, B, Q, Q, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+          st.d_rot_q8, st.d_rot_xsc, nullptr, u16(st.d_o_out), B, lv.o, lv.p_o, st.compute_stream));
+    } else {
+      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_attn_out), st.d_signs, u16(st.d_attn_rot), B, Q, Q, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+          cu16(st.d_attn_rot), nullptr, u16(st.d_o_out), B, lv.o, lv.p_o, st.compute_stream));
+    }
 
     if (flag_post_norms && st.d_post_attn_norms != nullptr) {
       PostNormResidualAddBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
@@ -1691,13 +1728,18 @@ int main(int argc, char** argv) {
       ResidualAddRmsNormBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
           st.d_hidden, st.d_o_out, st.d_ffn_norms + static_cast<size_t>(l) * H, st.d_norm, H, th.rms_eps);
     }
-    CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_norm), st.d_signs, u16(st.d_rot), B, H, H, true, st.compute_stream));
-
     bool is_protected = (l < mlp_protect_ends || l >= L - mlp_protect_ends);
     int p_gate_eff = (mixed_mlp_p1 && !is_protected && lv.p_gate >= 2) ? 1 : lv.p_gate;
     int p_up_eff   = (mixed_mlp_p1 && !is_protected && lv.p_up >= 2) ? 1 : lv.p_up;
-    CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
-        cu16(st.d_rot), u16(st.d_mlp_mid), B, lv.gate, p_gate_eff, lv.up, p_up_eff, st.compute_stream));
+    if (use_q8_mma && !need_scout) {
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(st.d_norm), st.d_signs, st.d_rot_q8, st.d_rot_xsc, B, H, H, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluQ8(
+          st.d_rot_q8, st.d_rot_xsc, u16(st.d_mlp_mid), B, lv.gate, p_gate_eff, lv.up, p_up_eff, st.compute_stream));
+    } else {
+      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_norm), st.d_signs, u16(st.d_rot), B, H, H, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
+          cu16(st.d_rot), u16(st.d_mlp_mid), B, lv.gate, p_gate_eff, lv.up, p_up_eff, st.compute_stream));
+    }
 
     if (need_scout && (!is_protected || do_dump)) {
       int scout_p = (mlp_scout_mode == "neuron_p2" || mlp_scout_prefix == 2) ? lv.p_gate : 1;
@@ -1751,9 +1793,15 @@ int main(int argc, char** argv) {
       }
     }
 
-    CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_mlp_mid), st.d_signs, u16(st.d_mlp_rot), B, I, I, true, st.compute_stream));
-    CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-        cu16(st.d_mlp_rot), nullptr, u16(st.d_down_out), B, lv.down, lv.p_down, st.compute_stream));
+    if (use_q8_mma) {
+      CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(st.d_mlp_mid), st.d_signs, st.d_rot_q8, st.d_rot_xsc, B, I, I, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+          st.d_rot_q8, st.d_rot_xsc, nullptr, u16(st.d_down_out), B, lv.down, lv.p_down, st.compute_stream));
+    } else {
+      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_mlp_mid), st.d_signs, u16(st.d_mlp_rot), B, I, I, true, st.compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+          cu16(st.d_mlp_rot), nullptr, u16(st.d_down_out), B, lv.down, lv.p_down, st.compute_stream));
+    }
     if (flag_post_norms && st.d_post_ffn_norms != nullptr) {
       PostNormResidualAddBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
           st.d_hidden, st.d_down_out, st.d_post_ffn_norms + static_cast<size_t>(l) * H, H, post_norm_eps);
@@ -1884,9 +1932,15 @@ int main(int argc, char** argv) {
     std::vector<int> out;
     if (need_logits_all) {
       RmsNormBatchF16Kernel<<<B, 256, 0, compute_stream>>>(d_hidden, out_norm, d_norm, H, th.rms_eps);
-      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_norm), d_signs, u16(d_rot), B, H, H, true, compute_stream));
-      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          cu16(d_rot), nullptr, u16(d_logits), B, lm_view, lm_prefix, compute_stream));
+      if (q8_mma_min_b > 0 && B >= q8_mma_min_b) {
+        CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(d_norm), d_signs, d_rot_q8, d_rot_xsc, B, H, H, true, compute_stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+            d_rot_q8, d_rot_xsc, nullptr, u16(d_logits), B, lm_view, lm_prefix, compute_stream));
+      } else {
+        CUDA_CHECK(LaunchRht128InputBatchF16(cu16(d_norm), d_signs, u16(d_rot), B, H, H, true, compute_stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            cu16(d_rot), nullptr, u16(d_logits), B, lm_view, lm_prefix, compute_stream));
+      }
       if (flag_logit_softcap && ext.logit_softcap > 0.0f) {
         int n_el = B * V;
         LogitSoftcapBatchF16Kernel<<<(n_el + 255) / 256, 256, 0, compute_stream>>>(
@@ -1964,7 +2018,7 @@ int main(int argc, char** argv) {
       DfInitBlockInputNormKernel<<<blk, 256, 0, compute_stream>>>(
           df.d_anchor_emb, df.d_mask_emb, df.layers[0].input_ln,
           df.d_blk_res, df.d_blk_hnorm, H, df.rms_eps,
-          (flag_normed_embed && !df_raw_embed) ? 1 : 0, th.rms_eps);
+          (flag_normed_embed && df_norm_embed) ? 1 : 0, th.rms_eps);
       for (int dl = 0; dl < df.n_layers; ++dl) {
         const auto& lw = df.layers[dl];
         DfQuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, compute_stream>>>(
@@ -2015,13 +2069,19 @@ int main(int argc, char** argv) {
             df.d_blk_res, df.d_blk_hnorm, H, blk, df.conv_group_size, df.rms_eps);
       }
 
-      // Run target lm_head on all `blk` rows (B=16 hits single-pass sm_89 MMA!) and Top-16 on rows 1..blk-1
+      // Run target lm_head on all `blk` rows (B=16 hits single-pass sm_89 INT8 MMA!) and Top-16 on rows 1..blk-1
       const __half* pred_h = df.d_blk_hnorm + static_cast<size_t>(H);
-      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(df.d_blk_hnorm), d_signs, u16(d_rot), blk, H, H, true, compute_stream));
-      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          cu16(d_rot), nullptr, u16(d_logits), blk, lm_view, lm_prefix, compute_stream));
+      if (q8_mma_min_b > 0 && blk >= q8_mma_min_b) {
+        CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(df.d_blk_hnorm), d_signs, d_rot_q8, d_rot_xsc, blk, H, H, true, compute_stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
+            d_rot_q8, d_rot_xsc, nullptr, u16(d_logits), blk, lm_view, lm_prefix, compute_stream));
+      } else {
+        CUDA_CHECK(LaunchRht128InputBatchF16(cu16(df.d_blk_hnorm), d_signs, u16(d_rot), blk, H, H, true, compute_stream));
+        CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+            cu16(d_rot), nullptr, u16(d_logits), blk, lm_view, lm_prefix, compute_stream));
+      }
       __half* pred_logits = d_logits + static_cast<size_t>(V);
-      if (flag_logit_softcap && !df_no_softcap && ext.logit_softcap > 0.0f) {
+      if (flag_logit_softcap && df_apply_softcap && ext.logit_softcap > 0.0f) {
         int n_el = n_slots * V;
         LogitSoftcapBatchF16Kernel<<<(n_el + 255) / 256, 256, 0, compute_stream>>>(
             pred_logits, n_el, ext.output_multiplier / ext.logit_softcap, ext.logit_softcap);
@@ -2398,6 +2458,8 @@ int main(int argc, char** argv) {
       if (st.d_hidden) cudaFree(st.d_hidden);
       if (st.d_norm) cudaFree(st.d_norm);
       if (st.d_rot) cudaFree(st.d_rot);
+      if (st.d_rot_q8) cudaFree(st.d_rot_q8);
+      if (st.d_rot_xsc) cudaFree(st.d_rot_xsc);
       if (st.d_q) cudaFree(st.d_q);
       if (st.d_k) cudaFree(st.d_k);
       if (st.d_v) cudaFree(st.d_v);
@@ -2429,6 +2491,8 @@ int main(int argc, char** argv) {
     for (void* p : d_secs) if (p) cudaFree(p);
     cudaFree(d_k_cache); cudaFree(d_v_cache);
     cudaFree(d_hidden); cudaFree(d_norm); cudaFree(d_rot);
+    if (d_rot_q8) cudaFree(d_rot_q8);
+    if (d_rot_xsc) cudaFree(d_rot_xsc);
     cudaFree(d_q); cudaFree(d_k); cudaFree(d_v);
     if (d_attn_gate) cudaFree(d_attn_gate);
     cudaFree(d_attn_out); cudaFree(d_attn_rot); cudaFree(d_o_out);
