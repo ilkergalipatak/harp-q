@@ -2555,16 +2555,25 @@ int main(int argc, char** argv) {
         for (float v : h_nll) sum_v += static_cast<double>(v);
         return sum_v / T;
       };
-      const double base_nll = eval_mean_nll;
+      const double base_p2_nll = eval_mean_nll;
       double lm_delta = 0.0;
       if (lm_prefix >= 2) {
         lm_prefix = 1;
-        lm_delta = std::max(1e-7, eval_nll_once() - base_nll);
+        lm_delta = std::max(1e-7, eval_nll_once() - base_p2_nll);
         lm_prefix = 2;
       }
-      struct CalEntry { std::string key; double delta; size_t bytes; };
+      struct CalEntry {
+        std::string key;
+        int layer;
+        int mat;
+        double d_p2;   // loss when ablating p2 -> p1 from full p2
+        double d_p1;   // gain when promoting p1 -> p2 from all p1
+        double score;  // Empirical Bayes dual-endpoint RCO score
+        size_t bytes;
+      };
       std::vector<CalEntry> entries;
       entries.reserve(static_cast<size_t>(L) * n_mats);
+      // Pass 1: p2 -> p1 single-matrix ablation from full 4-bit operating point
       for (int l = 0; l < L; ++l) {
         int* p_ptrs[8] = {
             &res_views[l].p_q, &res_views[l].p_k, &res_views[l].p_v, &res_views[l].p_o,
@@ -2575,38 +2584,92 @@ int main(int argc, char** argv) {
           *p_ptrs[m] = 1;
           double nll_ab = eval_nll_once();
           *p_ptrs[m] = 2;
-          double dnll = std::max(1e-7, nll_ab - base_nll);
-          entries.push_back({"L" + std::to_string(l) + "." + mat_names[m], dnll, mat_s1_bytes_arr[m]});
+          double dnll = std::max(0.0, nll_ab - base_p2_nll);
+          entries.push_back({"L" + std::to_string(l) + "." + mat_names[m], l, m, dnll, 0.0, 0.0, mat_s1_bytes_arr[m]});
         }
-        if (((l + 1) % 8 == 0) || (l + 1 == L)) {
+        if (((l + 1) % 13 == 0) || (l + 1 == L)) {
           double el_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_cal0).count();
-          std::printf("  [Calibrate RCO] Layer %2d/%2d done (%.1fs)\n", l + 1, L, el_s);
+          std::printf("  [Calibrate RCO p2->p1] Layer %2d/%2d done (%.1fs)\n", l + 1, L, el_s);
           std::fflush(stdout);
         }
+      }
+      // Pass 2: p1 -> p2 single-matrix promotion from all-2-bit operating point (exact low-VRAM gradient!)
+      for (int l = 0; l < L; ++l) {
+        res_views[l].p_q = res_views[l].p_k = res_views[l].p_v = res_views[l].p_o = 1;
+        res_views[l].p_gate = res_views[l].p_up = res_views[l].p_down = res_views[l].p_attn_gate = 1;
+      }
+      const double base_p1_nll = eval_nll_once();
+      size_t ei = 0;
+      for (int l = 0; l < L; ++l) {
+        int* p_ptrs[8] = {
+            &res_views[l].p_q, &res_views[l].p_k, &res_views[l].p_v, &res_views[l].p_o,
+            &res_views[l].p_gate, &res_views[l].p_up, &res_views[l].p_down, &res_views[l].p_attn_gate
+        };
+        for (int m = 0; m < n_mats; ++m) {
+          if (ei >= entries.size() || entries[ei].layer != l || entries[ei].mat != m) continue;
+          *p_ptrs[m] = 2;
+          double nll_pr = eval_nll_once();
+          *p_ptrs[m] = 1;
+          entries[ei].d_p1 = std::max(0.0, base_p1_nll - nll_pr);
+          ei++;
+        }
+        if (((l + 1) % 13 == 0) || (l + 1 == L)) {
+          double el_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_cal0).count();
+          std::printf("  [Calibrate RCO p1->p2] Layer %2d/%2d done (%.1fs)\n", l + 1, L, el_s);
+          std::fflush(stdout);
+        }
+      }
+      // Restore full p2 views
+      for (int l = 0; l < L; ++l) {
+        res_views[l].p_q = res_views[l].p_k = res_views[l].p_v = res_views[l].p_o = 2;
+        res_views[l].p_gate = res_views[l].p_up = res_views[l].p_down = 2;
+        res_views[l].p_attn_gate = flag_attn_gate ? 2 : 1;
+      }
+      // Empirical Bayes shrinkage: combine normalized p1->p2 promotion + p2->p1 ablation + family mean
+      // so finite-sample variance never drops critical tiny (0.41 MB) K/V matrices!
+      double fam_p2[8] = {0}, fam_p1[8] = {0};
+      int fam_cnt[8] = {0};
+      double sum_p2 = 1e-9, sum_p1 = 1e-9;
+      for (const auto& e : entries) {
+        fam_p2[e.mat] += e.d_p2;
+        fam_p1[e.mat] += e.d_p1;
+        fam_cnt[e.mat]++;
+        sum_p2 += e.d_p2;
+        sum_p1 += e.d_p1;
+      }
+      for (int m = 0; m < 8; ++m) {
+        if (fam_cnt[m] > 0) { fam_p2[m] /= fam_cnt[m]; fam_p1[m] /= fam_cnt[m]; }
+      }
+      const double scale_p1_to_p2 = sum_p2 / sum_p1;
+      for (auto& e : entries) {
+        double raw_dual = 0.50 * e.d_p2 + 0.50 * (e.d_p1 * scale_p1_to_p2);
+        double fam_dual = 0.50 * fam_p2[e.mat] + 0.50 * (fam_p1[e.mat] * scale_p1_to_p2);
+        e.score = std::max(1e-7, 0.55 * raw_dual + 0.45 * fam_dual);
       }
       double cal_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_cal0).count();
       const size_t lm_s1_b = static_cast<size_t>(V_pad) * (H / 4);
       std::ofstream cf(calibrate_out);
       cf << "{\n";
-      cf << "  \"method\": \"empirical_delta_nll_rco\",\n";
+      cf << "  \"method\": \"empirical_dual_rco_eb\",\n";
       cf << "  \"n_layers\": " << L << ",\n";
       cf << "  \"n_matrices\": " << entries.size() << ",\n";
       cf << "  \"eval_targets\": " << T << ",\n";
-      cf << "  \"baseline_p2_nll\": " << base_nll << ",\n";
+      cf << "  \"baseline_p2_nll\": " << base_p2_nll << ",\n";
       cf << "  \"baseline_p2_ppl\": " << eval_ppl << ",\n";
+      cf << "  \"baseline_p1_nll\": " << base_p1_nll << ",\n";
+      cf << "  \"baseline_p1_ppl\": " << std::exp(base_p1_nll) << ",\n";
       cf << "  \"lm_head_delta_nll\": " << lm_delta << ",\n";
       cf << "  \"lm_head_s1_mb\": " << (static_cast<double>(lm_s1_b) / (1024.0 * 1024.0)) << ",\n";
       cf << "  \"lm_head_density\": " << (lm_delta / std::max(1e-6, static_cast<double>(lm_s1_b) / (1024.0 * 1024.0))) << ",\n";
       cf << "  \"elapsed_s\": " << cal_s << ",\n";
       cf << "  \"matrices\": {\n";
       for (size_t i = 0; i < entries.size(); ++i) {
-        cf << "    \"" << entries[i].key << "\": " << entries[i].delta
+        cf << "    \"" << entries[i].key << "\": " << entries[i].score
            << ((i + 1 < entries.size()) ? ",\n" : "\n");
       }
       cf << "  }\n}\n";
-      std::printf("[Calibrate RCO] Wrote %zu empirical sensitivities to %s in %.1fs (lm_head dNLL=%.5f, density=%.6f/MB)\n",
-                  entries.size(), calibrate_out.c_str(), cal_s, lm_delta,
-                  lm_delta / std::max(1e-6, static_cast<double>(lm_s1_b) / (1024.0 * 1024.0)));
+      std::printf("[Calibrate RCO] Wrote %zu dual-endpoint EB sensitivities to %s in %.1fs (p1 PPL=%.2f -> p2 PPL=%.2f, lm_head dNLL=%.5f)\n",
+                  entries.size(), calibrate_out.c_str(), cal_s, std::exp(base_p1_nll), eval_ppl, lm_delta);
     }
   }
 

@@ -1619,13 +1619,15 @@ def plan_execution(
             eff_scratch = scratch_low_gb if low_vram else scratch_gb
             runtime_margin = 0.42 if low_vram else 0.75
             avail_above_s0 = max(0.0, aggregate_vram_gb - (trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + eff_scratch + runtime_margin + 0.75 * (n_pipe_devs - 1)))
-            # Keep lm_head at p2 (4-bit) once we have >= 1.0 GB beyond s0 + attn_v/k/o; otherwise p1 saves 336 MB for layers!
-            if avail_above_s0 >= lm_s1_gb + 0.60:
+            # Empirical RCO finding: lm_head s1 (321 MB on 30B) has 9x-749x lower dNLL/MB than layer matrices;
+            # keep lm_head at p1 until ALL layer s1 matrices fit, then promote lm_head to p2!
+            total_layer_s1_gb = info.n_layers * per_layer_s1_gb
+            if avail_above_s0 >= total_layer_s1_gb + lm_s1_gb:
                 lm_p = 2
-                s1_budget_gb = min(info.n_layers * per_layer_s1_gb, max(0.0, avail_above_s0 - lm_s1_gb))
+                s1_budget_gb = total_layer_s1_gb
             else:
                 lm_p = 1
-                s1_budget_gb = min(info.n_layers * per_layer_s1_gb, avail_above_s0)
+                s1_budget_gb = min(total_layer_s1_gb, avail_above_s0)
             s1_budget_mb = max(0, int(s1_budget_gb * 1024))
             eff_bpw = 2.0 + (2.0 * s1_budget_gb / max(1e-6, info.n_layers * per_layer_s1_gb))
             engine_mode = f"dense_mixed_{eff_bpw:.2f}bpw_res{info.n_layers}" + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
