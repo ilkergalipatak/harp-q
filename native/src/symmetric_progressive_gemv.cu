@@ -3459,6 +3459,188 @@ __global__ __launch_bounds__(256, 4) void SymmetricFusedQkvMmaSm89I8B16Kernel(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Zero-SMEM 128B-Coalesced Warp-Per-Row __dp4a Tile-16 Kernels (B <= 16)
+// Matches B=1 (21.2 ms) 100% 128B cache-line coalescing (32 lanes read 128B
+// contiguous per row, zero SMEM, zero __syncthreads()) while amortizing weight
+// reads & bit-plane decode across all B <= 16 speculative tokens via __dp4a!
+// ---------------------------------------------------------------------------
+constexpr int kDp4aB16BN = 16;
+
+template <int kPrefix, int kBTile>
+__device__ __forceinline__ void WarpDotRowMultiTokenDp4a(
+    const std::int8_t* __restrict__ x_q8,
+    const float* __restrict__ x_scales,
+    std::uint64_t batch_size,
+    const SymmetricGemvDeviceView& mat,
+    std::uint64_t row,
+    int lane,
+    float (&acc)[kBTile]) noexcept {
+#pragma unroll
+  for (int t = 0; t < kBTile; ++t) acc[t] = 0.0F;
+
+  const std::uint64_t nb = mat.padded_columns >> 7;
+  const int sub_b = lane >> 3;  // 0..3 (8 lanes = 128 weights per group; 32 lanes = 512 weights = 128B/warp!)
+  const int bn = static_cast<int>(batch_size < static_cast<std::uint64_t>(kBTile)
+                                      ? batch_size
+                                      : static_cast<std::uint64_t>(kBTile));
+  constexpr float kIntScale = (kPrefix == 1) ? 1.0F : (kPrefix == 2) ? 0.25F : 0.0625F;
+
+  const std::uint32_t* c0_u32 = reinterpret_cast<const std::uint32_t*>(mat.stages[0].packed_codes);
+  const std::uint32_t* c1_u32 = (kPrefix >= 2) ? reinterpret_cast<const std::uint32_t*>(mat.stages[1].packed_codes) : nullptr;
+  const std::uint32_t* c2_u32 = (kPrefix >= 3) ? reinterpret_cast<const std::uint32_t*>(mat.stages[2].packed_codes) : nullptr;
+  const std::uint16_t* scales = mat.stages[0].scale_fp16_bits;
+
+  const std::uint64_t row_u32_base = row * (mat.padded_columns >> 4);
+  const std::uint64_t tile_row = row >> 7;
+  const std::uint64_t row_in_tile = row & 127ULL;
+  const std::uint64_t scale_row_base = ((tile_row * nb) << 7) + row_in_tile;
+  const std::uint64_t x_int4_stride = mat.padded_columns >> 4;
+  const int4* x_all16 = reinterpret_cast<const int4*>(x_q8);
+
+  for (std::uint64_t g0 = 0ULL; g0 < nb; g0 += 4ULL) {
+    const int rem_g = static_cast<int>((nb - g0 < 4ULL) ? (nb - g0) : 4ULL);
+    const bool lane_ok = (sub_b < rem_g);
+    const std::uint64_t word_off = g0 * 8ULL + static_cast<std::uint64_t>(lane);
+    const std::uint32_t w0 = lane_ok ? __ldg(c0_u32 + row_u32_base + word_off) : 0U;
+    const std::uint32_t w1 = (kPrefix >= 2 && lane_ok) ? __ldg(c1_u32 + row_u32_base + word_off) : 0U;
+    const std::uint32_t w2 = (kPrefix >= 3 && lane_ok) ? __ldg(c2_u32 + row_u32_base + word_off) : 0U;
+    const uint4 w16 = lane_ok ? DecodeNestedU32ToInt8x16<kPrefix>(w0, w1, w2) : make_uint4(0U, 0U, 0U, 0U);
+    const std::uint64_t g_idx = g0 + static_cast<std::uint64_t>(sub_b);
+    const float ws = lane_ok
+                         ? (__half2float(__ushort_as_half(__ldg(scales + scale_row_base + (g_idx << 7)))) * kIntScale)
+                         : 0.0F;
+    const float* xs_grp = lane_ok ? (x_scales + g_idx * batch_size) : nullptr;
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      if (t < bn && lane_ok) {
+        const int4 x16 = __ldg(x_all16 + static_cast<std::uint64_t>(t) * x_int4_stride + word_off);
+        int d = 0;
+        d = __dp4a(static_cast<int>(w16.x), x16.x, d);
+        d = __dp4a(static_cast<int>(w16.y), x16.y, d);
+        d = __dp4a(static_cast<int>(w16.z), x16.z, d);
+        d = __dp4a(static_cast<int>(w16.w), x16.w, d);
+        acc[t] = fmaf(static_cast<float>(d), ws * __ldg(xs_grp + t), acc[t]);
+      }
+    }
+  }
+#pragma unroll
+  for (int t = 0; t < kBTile; ++t) {
+    if (t < bn) acc[t] = WarpReduceSum(acc[t]);
+  }
+}
+
+template <int kPrefix, int kBTile>
+__global__ void SymmetricProgressiveMultiTokenDp4aKernel(
+    const std::int8_t* __restrict__ x_q8,
+    const float* __restrict__ x_scales,
+    const __half* __restrict__ bias,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView mat) {
+  const int warp = static_cast<int>(threadIdx.x >> 5);
+  const int lane = static_cast<int>(threadIdx.x & 31);
+  const std::uint64_t row = static_cast<std::uint64_t>(blockIdx.x) * static_cast<std::uint64_t>(kWarpsPerBlock) +
+                            static_cast<std::uint64_t>(warp);
+  if (row >= mat.original_rows) return;
+  float acc[kBTile];
+  WarpDotRowMultiTokenDp4a<kPrefix, kBTile>(x_q8, x_scales, batch_size, mat, row, lane, acc);
+  if (lane == 0) {
+    const float bval = (bias != nullptr) ? __half2float(__ldg(bias + row)) : 0.0F;
+    const int bn = static_cast<int>(batch_size < static_cast<std::uint64_t>(kBTile)
+                                        ? batch_size
+                                        : static_cast<std::uint64_t>(kBTile));
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      if (t < bn) output[static_cast<std::uint64_t>(t) * mat.original_rows + row] = __float2half(acc[t] + bval);
+    }
+  }
+}
+
+template <int kGatePrefix, int kUpPrefix, int kBTile>
+__global__ void SymmetricFusedGateUpSiluMultiTokenDp4aKernel(
+    const std::int8_t* __restrict__ x_q8,
+    const float* __restrict__ x_scales,
+    __half* __restrict__ output,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView gate_mat,
+    SymmetricGemvDeviceView up_mat) {
+  const int warp = static_cast<int>(threadIdx.x >> 5);
+  const int lane = static_cast<int>(threadIdx.x & 31);
+  const std::uint64_t row = static_cast<std::uint64_t>(blockIdx.x) * static_cast<std::uint64_t>(kWarpsPerBlock) +
+                            static_cast<std::uint64_t>(warp);
+  if (row >= gate_mat.original_rows) return;
+  float acc_g[kBTile];
+  float acc_u[kBTile];
+  WarpDotRowMultiTokenDp4a<kGatePrefix, kBTile>(x_q8, x_scales, batch_size, gate_mat, row, lane, acc_g);
+  WarpDotRowMultiTokenDp4a<kUpPrefix, kBTile>(x_q8, x_scales, batch_size, up_mat, row, lane, acc_u);
+  if (lane == 0) {
+    const int bn = static_cast<int>(batch_size < static_cast<std::uint64_t>(kBTile)
+                                        ? batch_size
+                                        : static_cast<std::uint64_t>(kBTile));
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      if (t < bn) {
+        const float g = acc_g[t];
+        const float y = (g / (1.0F + expf(-g))) * acc_u[t];
+        output[static_cast<std::uint64_t>(t) * gate_mat.original_rows + row] = __float2half(y);
+      }
+    }
+  }
+}
+
+template <int kQPrefix, int kKPrefix, int kVPrefix, int kBTile>
+__global__ void SymmetricFusedQkvMultiTokenDp4aKernel(
+    const std::int8_t* __restrict__ x_q8,
+    const float* __restrict__ x_scales,
+    __half* __restrict__ out_q,
+    __half* __restrict__ out_k,
+    __half* __restrict__ out_v,
+    std::uint64_t batch_size,
+    SymmetricGemvDeviceView q_mat,
+    SymmetricGemvDeviceView k_mat,
+    SymmetricGemvDeviceView v_mat) {
+  const int warp = static_cast<int>(threadIdx.x >> 5);
+  const int lane = static_cast<int>(threadIdx.x & 31);
+  const std::uint64_t grow = static_cast<std::uint64_t>(blockIdx.x) * static_cast<std::uint64_t>(kWarpsPerBlock) +
+                             static_cast<std::uint64_t>(warp);
+  const std::uint64_t q_rows = q_mat.original_rows;
+  const std::uint64_t qk_rows = q_rows + k_mat.original_rows;
+  const std::uint64_t total_rows = qk_rows + v_mat.original_rows;
+  if (grow >= total_rows) return;
+  const int bn = static_cast<int>(batch_size < static_cast<std::uint64_t>(kBTile)
+                                      ? batch_size
+                                      : static_cast<std::uint64_t>(kBTile));
+  float acc[kBTile];
+  if (grow < q_rows) {
+    WarpDotRowMultiTokenDp4a<kQPrefix, kBTile>(x_q8, x_scales, batch_size, q_mat, grow, lane, acc);
+    if (lane == 0) {
+#pragma unroll
+      for (int t = 0; t < kBTile; ++t) {
+        if (t < bn) out_q[static_cast<std::uint64_t>(t) * q_rows + grow] = __float2half(acc[t]);
+      }
+    }
+  } else if (grow < qk_rows) {
+    const std::uint64_t lrow = grow - q_rows;
+    WarpDotRowMultiTokenDp4a<kKPrefix, kBTile>(x_q8, x_scales, batch_size, k_mat, lrow, lane, acc);
+    if (lane == 0) {
+#pragma unroll
+      for (int t = 0; t < kBTile; ++t) {
+        if (t < bn) out_k[static_cast<std::uint64_t>(t) * k_mat.original_rows + lrow] = __float2half(acc[t]);
+      }
+    }
+  } else {
+    const std::uint64_t lrow = grow - qk_rows;
+    WarpDotRowMultiTokenDp4a<kVPrefix, kBTile>(x_q8, x_scales, batch_size, v_mat, lrow, lane, acc);
+    if (lane == 0) {
+#pragma unroll
+      for (int t = 0; t < kBTile; ++t) {
+        if (t < bn) out_v[static_cast<std::uint64_t>(t) * v_mat.original_rows + lrow] = __float2half(acc[t]);
+      }
+    }
+  }
+}
+
 // Ada sm_89 Tensor Core WMMA (64x64x32 tile, FP16xFP16 -> FP32 accumulate) fallback for < sm_80 or unaligned X.
 constexpr int kWmmaBM = 64;
 constexpr int kWmmaBN = 64;
@@ -4401,23 +4583,26 @@ cudaError_t LaunchSymmetricProgressiveGemvPreRotatedQ8(
   }
   const auto* b_h = reinterpret_cast<const __half*>(bias_f16);
   auto* out_h = reinterpret_cast<__half*>(output_f16);
-  if (batch_size <= static_cast<std::uint64_t>(kMmaB16BN)) {
-    dim3 b16_grid(1U, static_cast<unsigned int>((matrix.original_rows + kMmaBM - 1ULL) / kMmaBM));
+  if (batch_size <= static_cast<std::uint64_t>(kDp4aB16BN)) {
+    const unsigned int rgrid = static_cast<unsigned int>(
+        (matrix.original_rows + static_cast<std::uint64_t>(kWarpsPerBlock) - 1ULL) /
+        static_cast<std::uint64_t>(kWarpsPerBlock));
+    auto launch_dp4a = [&](auto p_tag) -> cudaError_t {
+      constexpr int kP = decltype(p_tag)::value;
+      if (batch_size <= 8ULL) {
+        SymmetricProgressiveMultiTokenDp4aKernel<kP, 8><<<rgrid, kThreadsPerBlock, 0, stream>>>(
+            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
+      } else {
+        SymmetricProgressiveMultiTokenDp4aKernel<kP, 16><<<rgrid, kThreadsPerBlock, 0, stream>>>(
+            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
+      }
+      return cudaGetLastError();
+    };
     switch (prefix) {
-      case 1:
-        SymmetricProgressiveMmaSm89I8B16Kernel<1><<<b16_grid, 256, 0, stream>>>(
-            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
-        return cudaGetLastError();
-      case 2:
-        SymmetricProgressiveMmaSm89I8B16Kernel<2><<<b16_grid, 256, 0, stream>>>(
-            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
-        return cudaGetLastError();
-      case 3:
-        SymmetricProgressiveMmaSm89I8B16Kernel<3><<<b16_grid, 256, 0, stream>>>(
-            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
-        return cudaGetLastError();
-      default:
-        return cudaErrorInvalidValue;
+      case 1: return launch_dp4a(std::integral_constant<int, 1>{});
+      case 2: return launch_dp4a(std::integral_constant<int, 2>{});
+      case 3: return launch_dp4a(std::integral_constant<int, 3>{});
+      default: return cudaErrorInvalidValue;
     }
   }
   dim3 mgrid(static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
@@ -4470,16 +4655,24 @@ cudaError_t LaunchSymmetricProgressiveFusedGateUpSiluQ8(
   if ((reinterpret_cast<std::uintptr_t>(prepared_input_q8) & 15ULL) != 0ULL) {
     return cudaErrorInvalidValue;
   }
-  const bool use_b16 = (batch_size <= static_cast<std::uint64_t>(kMmaB16BN));
-  dim3 mgrid(use_b16 ? 1U : static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
+  const bool use_b16 = (batch_size <= static_cast<std::uint64_t>(kDp4aB16BN));
+  const unsigned int dp4a_rgrid = static_cast<unsigned int>(
+      (gate_mat.original_rows + static_cast<std::uint64_t>(kWarpsPerBlock) - 1ULL) /
+      static_cast<std::uint64_t>(kWarpsPerBlock));
+  dim3 mgrid(static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
              static_cast<unsigned int>((gate_mat.original_rows + kMmaGuBM - 1ULL) / kMmaGuBM));
   auto* out_h = reinterpret_cast<__half*>(output_f16);
   auto dispatch = [&](auto g_tag, auto u_tag) -> cudaError_t {
     constexpr int kGP = decltype(g_tag)::value;
     constexpr int kUP = decltype(u_tag)::value;
     if (use_b16) {
-      SymmetricFusedGateUpSiluMmaSm89I8B16Kernel<kGP, kUP><<<mgrid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
+      if (batch_size <= 8ULL) {
+        SymmetricFusedGateUpSiluMultiTokenDp4aKernel<kGP, kUP, 8><<<dp4a_rgrid, kThreadsPerBlock, 0, stream>>>(
+            prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
+      } else {
+        SymmetricFusedGateUpSiluMultiTokenDp4aKernel<kGP, kUP, 16><<<dp4a_rgrid, kThreadsPerBlock, 0, stream>>>(
+            prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
+      }
     } else {
       SymmetricFusedGateUpSiluMmaSm89I8Kernel<kGP, kUP><<<mgrid, 256, 0, stream>>>(
           prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
@@ -4540,53 +4733,54 @@ cudaError_t LaunchSymmetricProgressiveFusedQkvQ8(
   if ((reinterpret_cast<std::uintptr_t>(prepared_input_q8) & 15ULL) != 0ULL) {
     return cudaErrorInvalidValue;
   }
+  const bool use_b16 = (batch_size <= static_cast<std::uint64_t>(kDp4aB16BN));
+  const std::uint64_t total_qkv_rows = q_mat.original_rows + k_mat.original_rows + v_mat.original_rows;
+  const unsigned int dp4a_qkv_grid = static_cast<unsigned int>(
+      (total_qkv_rows + static_cast<std::uint64_t>(kWarpsPerBlock) - 1ULL) /
+      static_cast<std::uint64_t>(kWarpsPerBlock));
   const unsigned int q_blk = static_cast<unsigned int>((q_mat.original_rows + kMmaBM - 1ULL) / kMmaBM);
   const unsigned int k_blk = static_cast<unsigned int>((k_mat.original_rows + kMmaBM - 1ULL) / kMmaBM);
   const unsigned int v_blk = static_cast<unsigned int>((v_mat.original_rows + kMmaBM - 1ULL) / kMmaBM);
-  const bool use_b16 = (batch_size <= static_cast<std::uint64_t>(kMmaB16BN));
-  const dim3 qkv_grid(use_b16 ? 1U : static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
+  const dim3 qkv_grid(static_cast<unsigned int>((batch_size + kMmaBN - 1ULL) / kMmaBN),
                       q_blk + k_blk + v_blk);
   auto* oq = reinterpret_cast<__half*>(out_q_f16);
   auto* ok = reinterpret_cast<__half*>(out_k_f16);
   auto* ov = reinterpret_cast<__half*>(out_v_f16);
-  if (q_prefix == 1 && k_prefix == 1 && v_prefix == 1) {
-    if (use_b16) {
-      SymmetricFusedQkvMmaSm89I8B16Kernel<1, 1, 1><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
+  auto launch_qkv_b16 = [&](auto qp, auto kp, auto vp) -> cudaError_t {
+    constexpr int kQ = decltype(qp)::value;
+    constexpr int kK = decltype(kp)::value;
+    constexpr int kV = decltype(vp)::value;
+    if (batch_size <= 8ULL) {
+      SymmetricFusedQkvMultiTokenDp4aKernel<kQ, kK, kV, 8><<<dp4a_qkv_grid, kThreadsPerBlock, 0, stream>>>(
+          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
     } else {
-      SymmetricFusedQkvMmaSm89I8Kernel<1, 1, 1><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
+      SymmetricFusedQkvMultiTokenDp4aKernel<kQ, kK, kV, 16><<<dp4a_qkv_grid, kThreadsPerBlock, 0, stream>>>(
+          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
     }
+    return cudaGetLastError();
+  };
+  if (q_prefix == 1 && k_prefix == 1 && v_prefix == 1) {
+    if (use_b16) return launch_qkv_b16(std::integral_constant<int,1>{}, std::integral_constant<int,1>{}, std::integral_constant<int,1>{});
+    SymmetricFusedQkvMmaSm89I8Kernel<1, 1, 1><<<qkv_grid, 256, 0, stream>>>(
+        prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
     return cudaGetLastError();
   }
   if (q_prefix == 2 && k_prefix == 2 && v_prefix == 2) {
-    if (use_b16) {
-      SymmetricFusedQkvMmaSm89I8B16Kernel<2, 2, 2><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
-    } else {
-      SymmetricFusedQkvMmaSm89I8Kernel<2, 2, 2><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
-    }
+    if (use_b16) return launch_qkv_b16(std::integral_constant<int,2>{}, std::integral_constant<int,2>{}, std::integral_constant<int,2>{});
+    SymmetricFusedQkvMmaSm89I8Kernel<2, 2, 2><<<qkv_grid, 256, 0, stream>>>(
+        prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
     return cudaGetLastError();
   }
   if (q_prefix == 2 && k_prefix == 2 && v_prefix == 3) {
-    if (use_b16) {
-      SymmetricFusedQkvMmaSm89I8B16Kernel<2, 2, 3><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
-    } else {
-      SymmetricFusedQkvMmaSm89I8Kernel<2, 2, 3><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
-    }
+    if (use_b16) return launch_qkv_b16(std::integral_constant<int,2>{}, std::integral_constant<int,2>{}, std::integral_constant<int,3>{});
+    SymmetricFusedQkvMmaSm89I8Kernel<2, 2, 3><<<qkv_grid, 256, 0, stream>>>(
+        prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
     return cudaGetLastError();
   }
   if (q_prefix == 3 && k_prefix == 3 && v_prefix == 3) {
-    if (use_b16) {
-      SymmetricFusedQkvMmaSm89I8B16Kernel<3, 3, 3><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
-    } else {
-      SymmetricFusedQkvMmaSm89I8Kernel<3, 3, 3><<<qkv_grid, 256, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
-    }
+    if (use_b16) return launch_qkv_b16(std::integral_constant<int,3>{}, std::integral_constant<int,3>{}, std::integral_constant<int,3>{});
+    SymmetricFusedQkvMmaSm89I8Kernel<3, 3, 3><<<qkv_grid, 256, 0, stream>>>(
+        prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat, q_blk, q_blk + k_blk);
     return cudaGetLastError();
   }
   cudaError_t err = LaunchSymmetricProgressiveGemvPreRotatedQ8(
