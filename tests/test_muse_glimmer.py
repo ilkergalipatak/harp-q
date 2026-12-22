@@ -932,6 +932,136 @@ class MuseGlimmerEndToEndTests(unittest.TestCase):
         self.assertFalse(has_tc2)
         self.assertEqual(blocks_plain, [{"type": "text", "text": "Hello direct answer!"}])
 
+    def test_muse_glimmer_hardened_tool_harness_and_o200k_pretok(self) -> None:
+        from harpq.tool_calling import blocks_to_ollama_message
+
+        # 1. Verify o200k_base pre-tokenizer produces native Muse-Glimmer merged tokens (=self, :function, _calls)
+        vocab = [
+            "<|begin_of_text|>", "<|end_of_text|>", "<|start|>", "<|message|>", "<|eot|>", "<|eom|>",
+            "assistant", "Ġto", "=self", "<", "atem", ":function", "_calls", ">", "get", "_weather",
+            "=", "self", ":", "function", "_", "calls", "weather", "Ġ", "to",
+        ]
+        tok = GgufTokenizer(
+            model_type="gpt2",
+            tokens=vocab,
+            merges=[],
+            token_types=[3] * 6 + [1] * (len(vocab) - 6),
+            bos_token_id=0,
+            eos_token_id=1,
+            add_bos_token=False,
+            architecture="muse_glimmer_text",
+            model_name="Muse-Glimmer-1.5-30B",
+        )
+        ids = tok.encode("<|start|>assistant to=self<|message|><atem:function_calls>get_weather", add_bos=False)
+        pieces = [tok.tokens[i] for i in ids]
+        self.assertIn("=self", pieces)
+        self.assertIn(":function", pieces)
+        self.assertIn("_calls", pieces)
+        self.assertIn("_weather", pieces)
+
+        # 2. Verify official few-shot ATEM examples, Current date, multi-turn Anthropic & Ollama tool_name resolution
+        tools = [
+            {
+                "name": "Read",
+                "description": "Read a file",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"file_path": {"type": "string"}, "limit": {"type": "integer"}},
+                    "required": ["file_path"],
+                },
+            },
+            {
+                "name": "Grep",
+                "description": "Search text",
+                "input_schema": {"type": "object", "properties": {"pattern": {"type": "string"}}},
+            },
+        ]
+        body = {
+            "tools": tools,
+            "current_date": "2026-12-22",
+            "messages": [
+                {"role": "user", "content": "Check files"},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "tool_use", "id": "toolu_01", "name": "Read", "input": {"file_path": "a.py"}},
+                        {"type": "tool_use", "id": "toolu_02", "name": "Grep", "input": {"pattern": "TODO"}},
+                    ],
+                },
+                # Intermediate assistant turn without tools must NOT erase toolu_01/toolu_02 names!
+                {"role": "assistant", "content": "Waiting for tool outputs."},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "toolu_01", "content": "line 1"},
+                        {"type": "tool_result", "tool_use_id": "toolu_02", "content": "match 2"},
+                    ],
+                },
+                # Ollama-style tool message with tool_name instead of name
+                {"role": "tool", "tool_name": "Grep", "content": "match 3"},
+            ],
+        }
+        prompt, schemas, _pf, fam = build_tool_aware_prompt(body, tok, pack_format="HQDN0001")
+        self.assertEqual(fam, "muse_glimmer")
+        self.assertIn("Current date: 2026-12-22.", prompt)
+        self.assertIn("to=example_tool_name_1.example_function_name_1", prompt)
+        self.assertIn("to=example_tool_name_2.example_function_name_2", prompt)
+        self.assertIn('<|start|>tool Read<|message|><tool_output name="Read">\nline 1\n</tool_output><|eot|>', prompt)
+        self.assertIn('<|start|>tool Grep<|message|><tool_output name="Grep">\nmatch 2\n</tool_output><|eot|>', prompt)
+        self.assertIn('<|start|>tool Grep<|message|><tool_output name="Grep">\nmatch 3\n</tool_output><|eot|>', prompt)
+
+        # 3a. Model follows few-shot example WITHOUT <|message|> and short <128 byte turn
+        short_no_msg = (
+            ' to=Read\n\n<atem:function_calls>\n'
+            '<atem:invoke name="functions.Read">\n'
+            '<atem:parameter name="file_path">main.py</atem:parameter>\n'
+            '<atem:parameter name="limit">20</atem:parameter>\n'
+            '</atem:invoke>\n</atem:function_calls>'
+        )
+        blocks_a, has_a = parse_output_to_structured(short_no_msg, tool_schemas=schemas, family="muse_glimmer")
+        self.assertTrue(has_a)
+        tc_a = [b for b in blocks_a if b["type"] == "tool_use"]
+        self.assertEqual(len(tc_a), 1)
+        self.assertEqual(tc_a[0]["name"], "Read")  # normalized from functions.Read!
+        self.assertEqual(tc_a[0]["input"], {"file_path": "main.py", "limit": 20})
+
+        # Verify Ollama conversion preserves id + index for Open WebUI correlation
+        oll_msg, oll_has_tc = blocks_to_ollama_message(blocks_a)
+        self.assertTrue(oll_has_tc)
+        self.assertTrue(str(oll_msg["tool_calls"][0]["id"]).startswith("call_"))
+        self.assertEqual(oll_msg["tool_calls"][0]["function"]["name"], "Read")
+
+        # 3b. Tool call leaked directly inside to=self without <|eom|>
+        leaked = (
+            ' to=self<|message|>Need to grep.<atem:function_calls>'
+            '<atem:invoke name="Grep"><atem:parameter name="pattern">foo</atem:parameter></atem:invoke>'
+            '</atem:function_calls>'
+        )
+        blocks_b, has_b = parse_output_to_structured(leaked, tool_schemas=schemas, family="muse_glimmer")
+        self.assertTrue(has_b)
+        self.assertEqual(blocks_b[0], {"type": "thinking", "thinking": "Need to grep."})
+        self.assertEqual(blocks_b[1]["type"], "tool_use")
+        self.assertEqual(blocks_b[1]["name"], "Grep")
+        self.assertEqual(blocks_b[1]["input"], {"pattern": "foo"})
+
+        # 3c. Bare <atem:invoke> inside to=commentary (missing <atem:function_calls> wrapper)
+        bare_inv = ' to=commentary<|message|>Checking now.<atem:invoke name="Read"><atem:parameter name="file_path">x.py</atem:parameter></atem:invoke>'
+        blocks_c, has_c = parse_output_to_structured(bare_inv, tool_schemas=schemas, family="muse_glimmer")
+        self.assertTrue(has_c)
+        self.assertEqual(blocks_c[0], {"type": "text", "text": "Checking now."})
+        self.assertEqual(blocks_c[1]["type"], "tool_use")
+        self.assertEqual(blocks_c[1]["name"], "Read")
+        self.assertEqual(blocks_c[1]["input"], {"file_path": "x.py"})
+
+        # 3d. Spurious `to=tool<|message|>` with empty body must NOT emit a fake tool named "tool"
+        bogus_blocks, bogus_has = parse_output_to_structured(
+            " to=tool<|message|>",
+            tool_schemas=schemas,
+            family="muse_glimmer",
+        )
+        self.assertFalse(bogus_has)
+        self.assertEqual(bogus_blocks, [{"type": "text", "text": ""}])
+
 
 if __name__ == "__main__":
     unittest.main()

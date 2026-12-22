@@ -8,9 +8,11 @@ files without requiring ``torch``, ``transformers``, ``tokenizers``, or ``gguf``
 from __future__ import annotations
 
 import codecs
+import datetime
 import json
 import re
 import struct
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -48,6 +50,50 @@ _GPT2_PRETOK_RE = re.compile(
     r"|\s+",
     re.UNICODE,
 )
+
+# Lazily constructed exact o200k_base pre-tokenizer regex (used by Meta Muse-Glimmer 1.5 & gpt-oss Harmony).
+# Built once from stdlib `unicodedata` so zero third-party regex packages are required.
+_O200K_PRETOK_RE: re.Pattern[str] | None = None
+
+
+def _unicode_cat_ranges(prefixes: tuple[str, ...]) -> str:
+    chars = [cp for cp in range(0x110000) if unicodedata.category(chr(cp)).startswith(prefixes)]
+    if not chars:
+        return ""
+    ranges: list[tuple[int, int]] = []
+    start = prev = chars[0]
+    for cp in chars[1:]:
+        if cp == prev + 1:
+            prev = cp
+        else:
+            ranges.append((start, prev))
+            start = prev = cp
+    ranges.append((start, prev))
+
+    def _esc(cp: int) -> str:
+        ch = chr(cp)
+        return ("\\" + ch) if ch in "\\-[]^" else ch
+
+    return "".join(f"{_esc(a)}-{_esc(b)}" if a != b else _esc(a) for a, b in ranges)
+
+
+def _get_o200k_pretok_re() -> re.Pattern[str]:
+    global _O200K_PRETOK_RE
+    if _O200K_PRETOK_RE is None:
+        cat_l = _unicode_cat_ranges(("L",))
+        cat_n = _unicode_cat_ranges(("N",))
+        cat_u = _unicode_cat_ranges(("Lu", "Lt", "Lm", "Lo", "M"))
+        cat_lo = _unicode_cat_ranges(("Ll", "Lm", "Lo", "M"))
+        _O200K_PRETOK_RE = re.compile(
+            rf"[^\r\n{cat_l}{cat_n}]?[{cat_u}]*[{cat_lo}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+            rf"|[^\r\n{cat_l}{cat_n}]?[{cat_u}]+[{cat_lo}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+            rf"|[{cat_n}]{{1,3}}"
+            rf"| ?[^\s{cat_l}{cat_n}]+[\r\n/]*"
+            rf"|\s*[\r\n]+"
+            rf"|\s+(?!\S)"
+            rf"|\s+"
+        )
+    return _O200K_PRETOK_RE
 
 
 def _bytes_to_unicode() -> dict[int, str]:
@@ -378,12 +424,25 @@ class GgufTokenizer:
                 specials.add(cand)
         self._special_tokens: set[str] = specials
         if specials:
-            ordered = sorted(specials, key=len, reverse=True)
+            # Exclude hundreds/thousands of `<|reserved_special_token_*|>` placeholders from the hot regex
+            # (keeps encode() ~50x faster on 202K-vocab models like Muse-Glimmer); fall back to full regex
+            # automatically if caller text literally contains "reserved_special_token".
+            fast_specials = [s for s in specials if "reserved_special_token" not in s]
+            ordered_fast = sorted(fast_specials or list(specials), key=len, reverse=True)
             self._special_re: re.Pattern[str] | None = re.compile(
-                "(" + "|".join(re.escape(s) for s in ordered) + ")"
+                "(" + "|".join(re.escape(s) for s in ordered_fast) + ")"
             )
+            self._has_reserved_specials = len(fast_specials) < len(specials)
+            self._full_special_re: re.Pattern[str] | None = None
         else:
             self._special_re = None
+            self._has_reserved_specials = False
+            self._full_special_re = None
+
+        self._use_o200k_pretok: bool = (
+            self.architecture.lower() in ("muse_glimmer", "muse_glimmer_text", "gptoss")
+            or self.detect_chat_style() in ("muse_glimmer", "harmony")
+        )
 
         self._bpe_cache: dict[str, list[str]] = {}
         self._spm_byte_ids: dict[int, int] = {}
@@ -725,7 +784,8 @@ class GgufTokenizer:
 
     def _encode_gpt2_plain(self, text: str) -> list[int]:
         ids: list[int] = []
-        for chunk in _GPT2_PRETOK_RE.findall(text):
+        pretok = _get_o200k_pretok_re() if self._use_o200k_pretok else _GPT2_PRETOK_RE
+        for chunk in pretok.findall(text):
             encoded = "".join(_BYTE_ENCODER[b] for b in chunk.encode("utf-8"))
             for piece in self._bpe_word(encoded):
                 tid = self.token_to_id.get(piece)
@@ -781,8 +841,14 @@ class GgufTokenizer:
             if not (bos_tok and text.startswith(bos_tok)):
                 ids.append(self.bos_token_id)
 
-        if self._special_re is not None:
-            segments = self._special_re.split(text)
+        special_re = self._special_re
+        if self._has_reserved_specials and "reserved_special_token" in text:
+            if self._full_special_re is None:
+                ordered_all = sorted(self._special_tokens, key=len, reverse=True)
+                self._full_special_re = re.compile("(" + "|".join(re.escape(s) for s in ordered_all) + ")")
+            special_re = self._full_special_re
+        if special_re is not None:
+            segments = special_re.split(text)
         else:
             segments = [text]
 
@@ -860,6 +926,8 @@ class GgufTokenizer:
             bos = "<|begin_of_text|>" if "<|begin_of_text|>" in t2i else ""
             sys_parts = [
                 "You are an open source large language model trained by Meta Superintelligence Labs",
+                "Knowledge cutoff: 2026-02-28.",
+                f"Current date: {datetime.date.today().isoformat()}.",
             ]
             caller_sys = [
                 str(m.get("content", "")).strip()

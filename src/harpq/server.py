@@ -312,6 +312,73 @@ def _inspect_model_compartments(
             last = tel.get("last_request") or {}
             kv_gb = float(last.get("kv_committed_gb", 0.0))
             comps.append({"name": "Elastic KV VMM (rht2 2-bit)", "size_gb": round(max(kv_gb, 0.08), 3), "size_label": f"{kv_gb:.2f} GB live" if kv_gb > 0 else "Elastic VMM", "location": "GPU VMM", "tier": "kv"})
+    elif fmt in ("HQDN0001", "HQDN0002"):
+        trunk_b = _fsize(pack_dir / "trunk_dense.bin")
+        embd_b = _fsize(pack_dir / "token_embd_f16.bin")
+        s0_b = _fsize(pack_dir / "layers_s0.bin")
+        s1_b = _fsize(pack_dir / "layers_s1.bin")
+        if not s0_b:
+            s0_b = sum(_fsize(p) for p in pack_dir.glob("*_s0.bin")) if pack_dir.is_dir() else 0
+        if not s1_b:
+            s1_b = sum(_fsize(p) for p in pack_dir.glob("*_s1.bin")) if pack_dir.is_dir() else 0
+        manifest = entry.pack_info.manifest or {}
+        n_layers = int(entry.pack_info.n_layers or manifest.get("n_layers") or 0)
+        n_local = int(manifest.get("n_local_layers", 0))
+        n_global = int(manifest.get("n_global_layers", 0))
+        emb_align = int(manifest.get("emb_row_align", 4096))
+        if trunk_b > 0:
+            comps.append(
+                {
+                    "name": "Trunk Norms + Softcap lm_head (4-bit)",
+                    "size_gb": round(trunk_b / 1e9, 3),
+                    "size_label": _fmt_size_gb(trunk_b),
+                    "location": "GPU VRAM",
+                    "tier": "trunk",
+                }
+            )
+        if s0_b + s1_b > 0:
+            comps.append(
+                {
+                    "name": f"{n_layers}L Dense Bit-Planes (s0+s1 4-bit)",
+                    "size_gb": round((s0_b + s1_b) / 1e9, 3),
+                    "size_label": _fmt_size_gb(s0_b + s1_b),
+                    "location": "GPU VRAM / O_DIRECT",
+                    "tier": "experts",
+                }
+            )
+        if embd_b > 0:
+            comps.append(
+                {
+                    "name": f"Token Embedding ({emb_align // 1024} KiB O_DIRECT)",
+                    "size_gb": round(embd_b / 1e9, 3),
+                    "size_label": _fmt_size_gb(embd_b),
+                    "location": "NVMe O_DIRECT",
+                    "tier": "nvme",
+                }
+            )
+            nvme_discs.append({"name": "token_embd_f16.bin", "size_label": _fmt_size_gb(embd_b)})
+        if s0_b > 0:
+            nvme_discs.append({"name": "layers_s0.bin (2-bit)", "size_label": _fmt_size_gb(s0_b)})
+        if s1_b > 0:
+            nvme_discs.append({"name": "layers_s1.bin (+2-bit)", "size_label": _fmt_size_gb(s1_b)})
+        if sess is not None:
+            tel = sess.telemetry()
+            last = tel.get("last_request") or {}
+            kv_gb = float(last.get("kv_committed_gb", 0.0))
+            kv_name = (
+                f"Hybrid KV ({n_local} SWA + {n_global} NoPE)"
+                if (n_local > 0 and n_global > 0)
+                else f"Dense KV Cache ({n_layers}L)"
+            )
+            comps.append(
+                {
+                    "name": kv_name,
+                    "size_gb": round(max(kv_gb, 0.08), 3),
+                    "size_label": f"{kv_gb:.2f} GB live" if kv_gb > 0 else "GPU VRAM",
+                    "location": "GPU VRAM",
+                    "tier": "kv",
+                }
+            )
     else:
         total_b = int(getattr(entry.pack_info, "disk_bytes", 0) or 0)
         vram_b = int(float(sess.telemetry().get("gpu_vram_used_gb", 0.0)) * 1e9) if sess is not None else 0
@@ -437,10 +504,74 @@ class HarpqHttpServer(ThreadingHTTPServer):
             fmt_str = ent.pack_info.format if ent is not None else ""
         comps, nvme_discs = _inspect_model_compartments(ent, sess)
         snap = self.telemetry_bus.hierarchy_snapshot()
+        arch_profile: dict[str, Any] = {
+            "kind": "dense" if fmt_str in ("HQDN0001", "HQDN0002") else "moe",
+            "format": fmt_str,
+            "architecture": "",
+            "n_layers": 0,
+            "n_local_layers": 0,
+            "n_global_layers": 0,
+            "sliding_window": 0,
+            "global_layer_period": 0,
+            "global_layer_offset": 0,
+            "has_attn_gate": False,
+            "final_logit_softcapping": 0.0,
+            "emb_row_align": 4096,
+            "n_experts": 0,
+            "top_k": 0,
+            "max_seq": 0,
+            "resident_layers": 0,
+            "prefix": 2,
+        }
+        if ent is not None:
+            pack = ent.pack_info
+            m = pack.manifest or {}
+            n_layers = int(pack.n_layers or m.get("n_layers") or 0)
+            res_layers = n_layers
+            pref = 2
+            if sess is not None and getattr(sess, "plan", None) is not None:
+                eargs = list(getattr(sess.plan, "engine_args", ()) or ())
+                if "--resident-layers" in eargs:
+                    idx = eargs.index("--resident-layers")
+                    if idx + 1 < len(eargs):
+                        try:
+                            res_layers = int(eargs[idx + 1])
+                        except ValueError:
+                            pass
+                if "--prefix" in eargs:
+                    idx = eargs.index("--prefix")
+                    if idx + 1 < len(eargs):
+                        try:
+                            pref = int(eargs[idx + 1])
+                        except ValueError:
+                            pass
+                max_seq_val = int(getattr(sess.plan, "max_seq", 0) or 0)
+            else:
+                max_seq_val = ent.default_max_seq()
+            arch_profile.update(
+                {
+                    "architecture": str(m.get("architecture") or ent.family_name()),
+                    "n_layers": n_layers,
+                    "n_local_layers": int(m.get("n_local_layers", 0)),
+                    "n_global_layers": int(m.get("n_global_layers", 0)),
+                    "sliding_window": int(m.get("sliding_window", 0)),
+                    "global_layer_period": int(m.get("global_layer_period", 0)),
+                    "global_layer_offset": int(m.get("global_layer_offset", 0)),
+                    "has_attn_gate": bool(m.get("has_attn_gate", False)),
+                    "final_logit_softcapping": float(m.get("final_logit_softcapping", 0.0)),
+                    "emb_row_align": int(m.get("emb_row_align", 4096)),
+                    "n_experts": int(pack.n_experts or 0),
+                    "top_k": int(pack.top_k or 0),
+                    "max_seq": max_seq_val,
+                    "resident_layers": res_layers,
+                    "prefix": pref,
+                }
+            )
         return {
             "active_model": ent.model_id if ent is not None else "none",
             "active_format": fmt_str,
             "active_mode": mode_str,
+            "arch_profile": arch_profile,
             "gpu_vram_used_gb": round(vram_gb, 3),
             "host_peak_rss_gb": round(rss_gb, 3),
             "models": self.model_manager.summary(),
@@ -2356,7 +2487,17 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                 )
                 msg_obj, has_tc = blocks_to_openai_message(blocks)
                 tc_cnt = len(msg_obj.get("tool_calls") or [])
-                finish_reason = "tool_calls" if has_tc else (final_res.finish_reason if final_res is not None else "stop")
+                raw_fin = final_res.finish_reason if final_res is not None else "stop"
+                if (
+                    not use_tools
+                    and not has_tc
+                    and not msg_obj.get("content")
+                    and msg_obj.get("reasoning_content")
+                    and raw_fin == "stop"
+                    and "</think>" not in text
+                ):
+                    msg_obj = {"role": "assistant", "content": msg_obj["reasoning_content"]}
+                finish_reason = "tool_calls" if has_tc else raw_fin
             else:
                 msg_obj = {"role": "assistant", "content": text}
                 finish_reason = final_res.finish_reason if final_res is not None else "stop"
@@ -3231,7 +3372,11 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                         }
                                     )
                                 elif kind == "tool_use":
-                                    tc_cnt_stream += 1
+                                    call_id = (
+                                        piece["id"].replace("toolu_", "call_", 1)
+                                        if str(piece.get("id", "")).startswith("toolu_")
+                                        else piece.get("id")
+                                    )
                                     self._write_ndjson(
                                         {
                                             "model": model_label,
@@ -3240,12 +3385,19 @@ class _HarpqRequestHandler(BaseHTTPRequestHandler):
                                                 "role": "assistant",
                                                 "content": "",
                                                 "tool_calls": [
-                                                    {"function": {"name": piece["name"], "arguments": piece["input"]}}
+                                                    {
+                                                        "id": call_id,
+                                                        "function": {
+                                                            "name": piece["name"],
+                                                            "arguments": piece["input"],
+                                                        },
+                                                    }
                                                 ],
                                             },
                                             "done": False,
                                         }
                                     )
+                                    tc_cnt_stream += 1
 
                         for delta, res in self._call_generate_stream(
                             sess,

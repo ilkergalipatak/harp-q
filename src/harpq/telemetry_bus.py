@@ -42,6 +42,7 @@ class LiveTelemetryBus:
         self._total_prompt_tokens = 0
         self._total_completion_tokens = 0
         self._total_ple_odirect_mb = 0.0
+        self._total_emb_odirect_mb = 0.0
         self._total_ssd_odirect_mb = 0.0
         self._total_evictions = 0
         self._total_model_swaps = 0
@@ -302,6 +303,11 @@ class LiveTelemetryBus:
                 "total_prompt_tokens": self._total_prompt_tokens,
                 "total_completion_tokens": self._total_completion_tokens,
                 "total_ple_odirect_mb": round(self._total_ple_odirect_mb, 3),
+                "total_emb_odirect_mb": round(self._total_emb_odirect_mb, 3),
+                "total_nvme_odirect_mb": round(
+                    self._total_ple_odirect_mb + self._total_emb_odirect_mb + self._total_ssd_odirect_mb,
+                    3,
+                ),
                 "total_ssd_odirect_mb": round(self._total_ssd_odirect_mb, 3),
                 "total_evictions": self._total_evictions,
                 "total_model_swaps": self._total_model_swaps,
@@ -370,28 +376,42 @@ class LiveTelemetryBus:
         now_iso = _iso_now()
         phase = str(trace.get("phase") or "decode")
         tok_id = int(trace.get("token_id") or 0)
+        emb_row_align = max(4096, int(trace.get("emb_row_align") or 4096))
         ple_mb = float(trace.get("ple_odirect_mb") or 0.0)
+        emb_mb = float(trace.get("emb_odirect_mb") or 0.0)
         ssd_mb = float(trace.get("ssd_mb") or 0.0)
         evicts = int(trace.get("evictions") or 0)
         experts = [int(x) for x in (trace.get("experts") or [])][:8]
+        eff_fmt = str(format_id or trace.get("format") or "")
+        is_dense = str(trace.get("arch") or "").lower() == "dense" or eff_fmt in ("HQDN0001", "HQDN0002")
 
         with self._lock:
-            prev = self._gpu_prev_counters.get(gid) or {"ple_mb": 0.0, "ssd_mb": 0.0, "evicts": 0.0, "req_id": ""}
-            if prev.get("req_id") != req_id or ple_mb < float(prev["ple_mb"]):
+            prev = self._gpu_prev_counters.get(gid) or {
+                "ple_mb": 0.0,
+                "emb_mb": 0.0,
+                "ssd_mb": 0.0,
+                "evicts": 0.0,
+                "req_id": "",
+            }
+            if prev.get("req_id") != req_id or ple_mb < float(prev["ple_mb"]) or emb_mb < float(prev.get("emb_mb", 0.0)):
                 ple_delta_mb = ple_mb
+                emb_delta_mb = emb_mb
                 ssd_delta_mb = ssd_mb
                 evict_delta = evicts
             else:
                 ple_delta_mb = max(0.0, ple_mb - float(prev["ple_mb"]))
+                emb_delta_mb = max(0.0, emb_mb - float(prev.get("emb_mb", 0.0)))
                 ssd_delta_mb = max(0.0, ssd_mb - float(prev["ssd_mb"]))
                 evict_delta = max(0, evicts - int(prev["evicts"]))
             self._gpu_prev_counters[gid] = {
                 "ple_mb": ple_mb,
+                "emb_mb": emb_mb,
                 "ssd_mb": ssd_mb,
                 "evicts": float(evicts),
                 "req_id": req_id,
             }
             self._total_ple_odirect_mb += ple_delta_mb
+            self._total_emb_odirect_mb += emb_delta_mb
             self._total_ssd_odirect_mb += ssd_delta_mb
             self._total_evictions += evict_delta
 
@@ -408,19 +428,37 @@ class LiveTelemetryBus:
                 experts_out = [e for e in prev_experts if e not in cur_set]
             else:
                 experts_in, experts_kept, experts_out = [], [], []
+            n_layers = int(trace.get("n_layers") or slot.get("n_layers") or 0)
+            resident_layers = int(trace.get("resident_layers") or slot.get("resident_layers") or 0)
+            streamed_layers = int(trace.get("streamed_layers") or 0)
+            n_local_layers = int(trace.get("n_local_layers") or slot.get("n_local_layers") or 0)
+            n_global_layers = int(trace.get("n_global_layers") or slot.get("n_global_layers") or 0)
+            sliding_window = int(trace.get("sliding_window") or slot.get("sliding_window") or 0)
+            swa_ring_pos = int(trace.get("swa_ring_pos") or 0)
+            prefix_val = int(trace.get("prefix") or slot.get("prefix") or 0)
+            arch_flags = int(trace.get("arch_flags") or slot.get("arch_flags") or 0)
+            kv_swa_mb = round(float(trace.get("kv_swa_mb") or 0.0), 2)
+            kv_global_mb = round(float(trace.get("kv_global_mb") or 0.0), 2)
+            emb_reads = int(trace.get("emb_reads") or 0)
+
             slot.update(
                 {
                     "gpu_id": gid,
                     "state": "prefill" if phase == "prefill" else "decoding",
                     "model": model or slot.get("model", ""),
-                    "format": format_id or slot.get("format", ""),
+                    "format": eff_fmt or slot.get("format", ""),
                     "mode": mode or slot.get("mode", ""),
+                    "arch": "dense" if is_dense else "moe",
                     "req_id": req_id,
                     "client_ip": client_ip,
                     "pos": int(trace.get("pos") or 0),
                     "max_seq": int(trace.get("max_seq") or slot.get("max_seq") or 0),
                     "token_id": tok_id,
-                    "embd_sector_offset": tok_id * 4096,
+                    "emb_row_align": emb_row_align,
+                    "embd_sector_offset": tok_id * emb_row_align,
+                    "emb_odirect_mb": round(emb_mb, 4),
+                    "emb_delta_kb": round(emb_delta_mb * 1000.0, 2),
+                    "emb_reads": emb_reads,
                     "experts": experts,
                     "experts_in": experts_in,
                     "experts_out": experts_out,
@@ -440,17 +478,38 @@ class LiveTelemetryBus:
                     "vram_hit_pct": round(float(trace.get("vram_hit_pct", 100.0)), 2),
                     "crc_ok": int(trace.get("crc_ok") or 0),
                     "kv_mb": round(float(trace.get("kv_mb") or 0.0), 2),
+                    "kv_swa_mb": kv_swa_mb,
+                    "kv_global_mb": kv_global_mb,
                     "kv_slabs": int(trace.get("kv_slabs") or 0),
+                    "swa_ring_pos": swa_ring_pos,
+                    "n_layers": n_layers,
+                    "resident_layers": resident_layers,
+                    "streamed_layers": streamed_layers,
+                    "n_local_layers": n_local_layers,
+                    "n_global_layers": n_global_layers,
+                    "sliding_window": sliding_window,
+                    "prefix": prefix_val,
+                    "arch_flags": arch_flags,
                     "live_tok_s": round(float(live_tok_s), 1),
                     "updated_at": now_iso,
                 }
             )
 
             self._op_seq += 1
+            if ssd_delta_mb > 0 or evict_delta > 0:
+                op_kind = "ssd_swap"
+            elif ple_delta_mb > 0:
+                op_kind = "ple_stream"
+            elif is_dense:
+                op_kind = "dense_step"
+            else:
+                op_kind = "expert_activate"
             op = {
                 "seq": self._op_seq,
                 "ts": now_iso,
-                "kind": "ssd_swap" if (ssd_delta_mb > 0 or evict_delta > 0) else ("ple_stream" if ple_delta_mb > 0 else "expert_activate"),
+                "kind": op_kind,
+                "arch": "dense" if is_dense else "moe",
+                "format": slot["format"],
                 "gpu_id": gid,
                 "req_id": req_id,
                 "client_ip": client_ip,
@@ -458,7 +517,11 @@ class LiveTelemetryBus:
                 "phase": phase,
                 "pos": slot["pos"],
                 "token_id": tok_id,
-                "embd_sector_hex": f"0x{tok_id * 4096:08x}",
+                "emb_row_align": emb_row_align,
+                "embd_sector_hex": f"0x{tok_id * emb_row_align:08x}",
+                "emb_odirect_mb": slot["emb_odirect_mb"],
+                "emb_delta_kb": slot["emb_delta_kb"],
+                "emb_reads": emb_reads,
                 "experts": experts,
                 "experts_in": experts_in,
                 "experts_out": experts_out,
@@ -475,7 +538,18 @@ class LiveTelemetryBus:
                 "vram_hit_pct": slot["vram_hit_pct"],
                 "crc_ok": slot["crc_ok"],
                 "kv_mb": slot["kv_mb"],
+                "kv_swa_mb": kv_swa_mb,
+                "kv_global_mb": kv_global_mb,
                 "kv_slabs": slot["kv_slabs"],
+                "swa_ring_pos": swa_ring_pos,
+                "n_layers": n_layers,
+                "resident_layers": resident_layers,
+                "streamed_layers": streamed_layers,
+                "n_local_layers": n_local_layers,
+                "n_global_layers": n_global_layers,
+                "sliding_window": sliding_window,
+                "prefix": prefix_val,
+                "arch_flags": arch_flags,
                 "live_tok_s": slot["live_tok_s"],
             }
             self._disc_ops.append(op)

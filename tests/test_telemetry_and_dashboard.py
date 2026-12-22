@@ -561,6 +561,160 @@ class TestServerLiveObservability(unittest.TestCase):
         self.assertEqual(decode_traces[0]["gpu_id"], 3)
         self.assertEqual(decode_traces[0]["experts"], [3, 17, 45, 88, 120, 155, 201, 240])
 
+    def test_dense_muse_glimmer_telemetry_hierarchy_and_dashboard_ui(self) -> None:
+        # 1. LiveTelemetryBus dense HQDN0001 trace ingestion (16 KiB aligned embd sectors, SWA/Global KV, CRC32C)
+        bus = LiveTelemetryBus(max_logs=32, max_disc_ops=32)
+        bus.ensure_gpu_slots([0, 1], model="muse-glimmer-1.5-30b", format_id="HQDN0001", mode="dense_p2_res52")
+        op1 = bus.record_engine_trace(
+            0,
+            {
+                "arch": "dense",
+                "format": "HQDN0001",
+                "phase": "prefill",
+                "pos": 128,
+                "max_seq": 262144,
+                "token_id": 512,
+                "emb_row_align": 16384,
+                "emb_odirect_mb": 2.097,
+                "emb_reads": 128,
+                "ssd_mb": 0.0,
+                "evictions": 0,
+                "vram_hit_pct": 100.0,
+                "crc_ok": 114,
+                "kv_mb": 6.81,
+                "kv_swa_mb": 5.11,
+                "kv_global_mb": 1.70,
+                "kv_slabs": 1,
+                "swa_ring_pos": 128,
+                "n_layers": 52,
+                "resident_layers": 52,
+                "streamed_layers": 0,
+                "n_local_layers": 39,
+                "n_global_layers": 13,
+                "sliding_window": 2048,
+                "prefix": 2,
+                "arch_flags": 63,
+                "drafter": "prefill",
+                "n_draft": 0,
+                "n_acc": 0,
+            },
+            req_id="req-dense-1",
+            client_ip="192.168.1.104",
+            model="muse-glimmer-1.5-30b",
+            format_id="HQDN0001",
+            mode="dense_p2_res52",
+            live_tok_s=47.2,
+        )
+        self.assertEqual(op1["kind"], "dense_step")
+        self.assertEqual(op1["arch"], "dense")
+        self.assertEqual(op1["embd_sector_hex"], f"0x{512 * 16384:08x}")
+        self.assertAlmostEqual(op1["emb_delta_kb"], 2097.0, places=0)
+        self.assertEqual(op1["n_layers"], 52)
+        self.assertEqual(op1["n_local_layers"], 39)
+        self.assertEqual(op1["n_global_layers"], 13)
+        self.assertEqual(op1["crc_ok"], 114)
+        logs_snap = bus.list_logs(limit=10)
+        self.assertAlmostEqual(logs_snap["stats"]["total_emb_odirect_mb"], 2.097, places=2)
+        self.assertAlmostEqual(logs_snap["stats"]["total_nvme_odirect_mb"], 2.097, places=2)
+
+        # 2. Server /v1/harpq/hierarchy returns rich HQDN0001 arch_profile + NVMe/VRAM compartments
+        with tempfile.TemporaryDirectory() as td:
+            pdir = Path(td) / "muse_pack"
+            pdir.mkdir(parents=True)
+            (pdir / "trunk_dense.bin").write_bytes(b"\x00" * 4096)
+            (pdir / "token_embd_f16.bin").write_bytes(b"\x00" * 16384)
+            (pdir / "layers_s0.bin").write_bytes(b"\x00" * 8192)
+            (pdir / "layers_s1.bin").write_bytes(b"\x00" * 8192)
+
+            dense_sess = _TracingFakeSession(pdir, model_name="muse-glimmer-1.5-30b")
+            dense_sess.pack_info = ModelPackInfo(
+                pack_dir=pdir,
+                format="HQDN0001",
+                model_name="muse-glimmer-1.5-30b",
+                n_layers=52,
+                hidden=6656,
+                inter=19968,
+                q_dim=4096,
+                kv_dim=256,
+                head_dim=128,
+                n_heads=32,
+                n_kv_heads=2,
+                vocab=202048,
+                n_experts=0,
+                top_k=0,
+                disk_bytes=17_319_000_000,
+                trunk_bytes=1_032_757_248,
+                emb_bytes=3_310_354_432,
+                stage_files={"s0": 6_684_327_936, "s1": 6_291_144_704},
+                available_stages=[0, 1],
+                has_tokenizer=True,
+                source_gguf=None,
+                min_vram_gb=2.89,
+                recommended_vram_gb=15.47,
+                estimated_host_rss_gb=0.43,
+                kv_bytes_per_token=1024,
+                manifest={
+                    "architecture": "muse_glimmer_text",
+                    "n_layers": 52,
+                    "n_local_layers": 39,
+                    "n_global_layers": 13,
+                    "sliding_window": 2048,
+                    "global_layer_period": 4,
+                    "global_layer_offset": 3,
+                    "has_attn_gate": True,
+                    "final_logit_softcapping": 20.0,
+                    "emb_row_align": 16384,
+                },
+            )
+            dense_sess.plan = ExecutionPlan(
+                pack_info=dense_sess.pack_info,
+                binary_path=None,
+                binary_name="harpq_run_dense_stream",
+                vram_budget_gb=22.0,
+                max_seq=262144,
+                engine_mode="dense_p2_res52",
+                engine_args=["--prefix", "2", "--resident-layers", "52"],
+                estimated_vram_gb=17.7,
+                estimated_host_rss_gb=0.43,
+                estimated_kv_gb=3.58,
+                estimated_ssd_gb_per_tok=0.0,
+                warnings=[],
+                gpu_ids=(0, 1, 2, 3),
+                multi_gpu_strategy="replica",
+            )
+            srv = create_server("127.0.0.1", 0, dense_sess, served_model_name="muse-glimmer-1.5-30b")
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                st, _h, body = _http_req(f"http://127.0.0.1:{port}/v1/harpq/hierarchy")
+                self.assertEqual(st, 200)
+                hier = json.loads(body.decode("utf-8"))
+                self.assertEqual(hier["active_format"], "HQDN0001")
+                ap = hier["arch_profile"]
+                self.assertEqual(ap["kind"], "dense")
+                self.assertEqual(ap["n_layers"], 52)
+                self.assertEqual(ap["n_local_layers"], 39)
+                self.assertEqual(ap["n_global_layers"], 13)
+                self.assertEqual(ap["sliding_window"], 2048)
+                self.assertEqual(ap["resident_layers"], 52)
+                self.assertEqual(ap["emb_row_align"], 16384)
+                self.assertTrue(ap["has_attn_gate"])
+                self.assertTrue(any("token_embd_f16.bin" == d["name"] for d in hier["nvme_discs"]))
+                self.assertTrue(any("layers_s0.bin" in d["name"] for d in hier["nvme_discs"]))
+
+                st_ui, _h_ui, html_b = _http_req(f"http://127.0.0.1:{port}/ui")
+                self.assertEqual(st_ui, 200)
+                html_txt = html_b.decode("utf-8")
+                self.assertIn("syncArchitectureMode", html_txt)
+                self.assertIn("buildDenseLayerMatrix", html_txt)
+                self.assertIn("renderDenseModuleTray", html_txt)
+                self.assertIn("dense_step", html_txt)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3.0)
+
 
 if __name__ == "__main__":
     unittest.main()

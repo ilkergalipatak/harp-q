@@ -14,6 +14,7 @@ OpenAI (/v1/chat/completions), and Ollama (/api/chat) APIs:
 
 from __future__ import annotations
 
+import datetime
 import html
 import json
 import re
@@ -57,6 +58,9 @@ _ATEM_PARAM_RE = re.compile(
 )
 _MUSE_HEADER_RE = re.compile(
     r"^(?:<\|start\|>)?\s*(?:assistant\s+)?to=(?P<recipient>[^\s<]+)\s*$"
+)
+_MUSE_INLINE_HEADER_RE = re.compile(
+    r"^(?:<\|start\|>)?\s*(?:assistant\s+)?to=(?P<recipient>[^\s<]+)(?:\s*\r?\n+)(?P<rest>[\s\S]*)$"
 )
 
 
@@ -124,7 +128,11 @@ def _render_atem_tool_call(name: str, arguments: Any) -> str:
     return "".join(parts)
 
 
-def _render_muse_valid_recipients(normalized_tools: list[dict[str, Any]]) -> str:
+def _render_muse_valid_recipients(
+    normalized_tools: list[dict[str, Any]],
+    *,
+    raw_tools: Any = None,
+) -> str:
     recipients = ['"self"', '"commentary"']
     lines = [
         "Use the appropriate recipient for each message:",
@@ -134,8 +142,25 @@ def _render_muse_valid_recipients(normalized_tools: list[dict[str, Any]]) -> str
         "including messages sent to the user before or between tool calls.",
     ]
     if normalized_tools:
-        first_fn = normalized_tools[0]["function"]["name"]
-        recipients.append(f'"[func_name] (e.g., {_muse_esc_header(first_fn)})"')
+        tool_recips: list[str] = []
+        first_loose: str | None = None
+        if isinstance(raw_tools, list):
+            for item in raw_tools:
+                if isinstance(item, dict) and item.get("type") == "namespace" and item.get("name"):
+                    ns_pat = f"{str(item['name']).strip()}.*"
+                    if ns_pat not in tool_recips:
+                        tool_recips.append(ns_pat)
+                elif isinstance(item, dict):
+                    fn = item.get("function") if isinstance(item.get("function"), dict) else item
+                    nm = str(fn.get("name", "")).strip()
+                    if nm and first_loose is None:
+                        first_loose = nm
+                        tool_recips.append(f"[func_name] (e.g., {nm})")
+        if not tool_recips:
+            first_fn = normalized_tools[0]["function"]["name"]
+            tool_recips.append(f"[func_name] (e.g., {first_fn})")
+        for rname in sorted(set(tool_recips)):
+            recipients.append(f'"{_muse_esc_header(rname)}"')
         lines.append('- "tool" or "[tool name]": the name of the tool to call.')
     recipients.append('"user"')
     lines.append(
@@ -180,36 +205,44 @@ def _render_json_tool_call(name: str, arguments: Any) -> str:
 
 
 def extract_tool_schemas(raw_tools: Any) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Normalize Anthropic, OpenAI, or Ollama tool definitions into standard function dicts + schema map."""
+    """Normalize Anthropic, OpenAI, Ollama, or Muse-Glimmer namespace tool definitions into standard function dicts."""
     if not isinstance(raw_tools, list) or not raw_tools:
         return [], {}
     normalized: list[dict[str, Any]] = []
     schemas: dict[str, dict[str, Any]] = {}
+
+    def _add_fn(name: str, desc: Any, raw_params: Any) -> None:
+        clean_name = name.strip()
+        if not clean_name:
+            return
+        params = raw_params if isinstance(raw_params, dict) else {"type": "object", "properties": {}}
+        fn_entry: dict[str, Any] = {"name": clean_name, "parameters": params}
+        if desc is not None:
+            fn_entry["description"] = str(desc)
+        normalized.append({"type": "function", "function": fn_entry})
+        schemas[clean_name] = params
+
     for item in raw_tools:
         if not isinstance(item, dict):
             continue
-        if item.get("type") == "function" and isinstance(item.get("function"), dict):
+        if item.get("type") == "namespace" and item.get("name") and isinstance(item.get("tools"), list):
+            ns = str(item["name"]).strip()
+            for member in item["tools"]:
+                if not isinstance(member, dict):
+                    continue
+                mfn = member.get("function") if isinstance(member.get("function"), dict) else member
+                mname = str(mfn.get("name", "")).strip()
+                if not mname:
+                    continue
+                full_name = f"{ns}.{mname}" if ns and "." not in mname else mname
+                raw_schema = mfn.get("input_schema") if isinstance(mfn.get("input_schema"), dict) else mfn.get("parameters")
+                _add_fn(full_name, mfn.get("description"), raw_schema)
+        elif item.get("type") == "function" and isinstance(item.get("function"), dict):
             fn = item["function"]
-            name = str(fn.get("name", "")).strip()
-            if not name:
-                continue
-            params = fn.get("parameters") if isinstance(fn.get("parameters"), dict) else {"type": "object", "properties": {}}
-            fn_entry: dict[str, Any] = {"name": name, "parameters": params}
-            if fn.get("description") is not None:
-                fn_entry["description"] = str(fn["description"])
-            normalized.append({"type": "function", "function": fn_entry})
-            schemas[name] = params
+            _add_fn(str(fn.get("name", "")), fn.get("description"), fn.get("parameters"))
         elif item.get("name"):
-            name = str(item["name"]).strip()
-            if not name:
-                continue
             raw_schema = item.get("input_schema") if isinstance(item.get("input_schema"), dict) else item.get("parameters")
-            params = raw_schema if isinstance(raw_schema, dict) else {"type": "object", "properties": {}}
-            fn_entry = {"name": name, "parameters": params}
-            if item.get("description") is not None:
-                fn_entry["description"] = str(item["description"])
-            normalized.append({"type": "function", "function": fn_entry})
-            schemas[name] = params
+            _add_fn(str(item["name"]), item.get("description"), raw_schema)
     return normalized, schemas
 
 
@@ -265,11 +298,13 @@ def render_tools_section(
         ]
         for tool in normalized_tools:
             fn = tool["function"]
-            params = dict(fn.get("parameters") or {"type": "object", "properties": {}})
-            if not params:
-                params = {"type": "object", "properties": {}, "additionalProperties": False}
-            elif "additionalProperties" not in params:
-                params["additionalProperties"] = False
+            raw_params = fn.get("parameters")
+            if not isinstance(raw_params, dict) or not raw_params:
+                params: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+            else:
+                params = dict(raw_params)
+                if "additionalProperties" not in params:
+                    params["additionalProperties"] = False
             fn_obj = {
                 "name": fn["name"],
                 "description": fn.get("description", ""),
@@ -279,12 +314,40 @@ def render_tools_section(
         lines.extend(
             [
                 "",
+                "Here are examples of how to call functions in the tool set. To make parallel tool calls, emit each "
+                "call as its own message (one tool call per message) in consecutive messages, as shown below:",
+                "(If the tool namespace is not specified, invoke the function directly as `example_function_name_1` "
+                "rather than `example_tool_name_1.example_function_name_1`)",
+                "",
+                "to=example_tool_name_1.example_function_name_1",
+                "",
+                "<atem:function_calls>",
+                '<atem:invoke name="example_tool_name_1.example_function_name_1">',
+                '<atem:parameter name="example_parameter_1">value_1</atem:parameter>',
+                "</atem:invoke>",
+                "</atem:function_calls>",
+                "",
+                "to=example_tool_name_2.example_function_name_2",
+                "",
+                "<atem:function_calls>",
+                '<atem:invoke name="example_tool_name_2.example_function_name_2">',
+                '<atem:parameter name="example_parameter_2">This is the value for the second parameter',
+                "that can span",
+                '"multiple" lines',
+                "</atem:parameter>",
+                '<atem:parameter name="example_parameter_3">value_3</atem:parameter>',
+                "</atem:invoke>",
+                "</atem:function_calls>",
+                "",
                 "Tool Use Constraints:",
                 "You can only invoke one tool call in a single message. To invoke multiple tools in parallel, "
                 "emit them across separate messages in the same assistant turn, one per message.",
             ]
         )
-        directive = _tool_choice_directive(tool_choice, fmt_hint="a <atem:function_calls> block")
+        directive = _tool_choice_directive(
+            tool_choice,
+            fmt_hint="recipient `to=<function_name>` followed by a <atem:function_calls> block",
+        )
         if directive:
             lines.extend(["", directive])
         return "\n".join(lines)
@@ -486,6 +549,31 @@ def _extract_json_objects_tolerant(text: str) -> list[Any]:
     return objs
 
 
+def _resolve_declared_tool_name(raw_name: str, tool_schemas: dict[str, dict[str, Any]]) -> str:
+    """Resolve model-emitted function name (including optional namespace prefixes) against declared tool schemas."""
+    name = raw_name.strip()
+    if not name or not tool_schemas:
+        return name
+    if name in tool_schemas:
+        return name
+    # Strip spurious namespace prefixes like `functions.Read`, `default.Read`, `tool.Read`
+    if "." in name:
+        tail = name.rsplit(".", 1)[-1]
+        if tail in tool_schemas:
+            return tail
+    # Unique case-insensitive fallback (e.g. `read` -> `Read`)
+    low = name.lower()
+    ci_matches = [k for k in tool_schemas if k.lower() == low]
+    if len(ci_matches) == 1:
+        return ci_matches[0]
+    if "." in low:
+        tail_low = low.rsplit(".", 1)[-1]
+        ci_tail = [k for k in tool_schemas if k.lower() == tail_low]
+        if len(ci_tail) == 1:
+            return ci_tail[0]
+    return name
+
+
 def _parse_atem_calls(
     text: str,
     tool_schemas: dict[str, dict[str, Any]],
@@ -496,10 +584,11 @@ def _parse_atem_calls(
         return []
     calls: list[tuple[str, dict[str, Any]]] = []
     for im in inv_matches:
-        fn_name = html.unescape(im.group(1)).strip()
+        raw_fn_name = html.unescape(im.group(1)).strip()
         fn_body = im.group(2)
-        if not fn_name:
+        if not raw_fn_name:
             continue
+        fn_name = _resolve_declared_tool_name(raw_fn_name, tool_schemas)
         schema = tool_schemas.get(fn_name) or {}
         props = schema.get("properties")
         prop_map = props if isinstance(props, dict) else {}
@@ -692,7 +781,8 @@ def _normalize_universal_turns(
 
     turns: list[dict[str, Any]] = []
     last_call_ids: list[str] = []
-    last_call_names: dict[str, str] = {}
+    all_call_names: dict[str, str] = {}
+    pending_call_names: list[str] = []
 
     for msg in raw_messages:
         if not isinstance(msg, dict):
@@ -753,8 +843,12 @@ def _normalize_universal_turns(
                     cid = str(tc["id"]) if tc.get("id") is not None else None
                     calls.append({"id": cid, "name": cname, "arguments": raw_args if isinstance(raw_args, dict) else {}})
 
-            last_call_ids = [c["id"] for c in calls if c.get("id")]
-            last_call_names = {c["id"]: c["name"] for c in calls if c.get("id")}
+            if calls:
+                last_call_ids = [c["id"] for c in calls if c.get("id")]
+                for c in calls:
+                    if c.get("id"):
+                        all_call_names[c["id"]] = c["name"]
+                pending_call_names = [c["name"] for c in calls]
             turns.append(
                 {
                     "role": "assistant",
@@ -767,7 +861,15 @@ def _normalize_universal_turns(
 
         if role == "tool":
             cid = str(msg["tool_call_id"]) if msg.get("tool_call_id") is not None else None
-            cname = str(msg["name"]) if msg.get("name") else (last_call_names.get(cid) if cid else None)
+            explicit_name = msg.get("name") or msg.get("tool_name")
+            if explicit_name:
+                cname: str | None = str(explicit_name).strip() or None
+            elif cid and cid in all_call_names:
+                cname = all_call_names[cid]
+            elif pending_call_names:
+                cname = pending_call_names.pop(0)
+            else:
+                cname = None
             turns.append(
                 {
                     "role": "tool",
@@ -788,11 +890,14 @@ def _normalize_universal_turns(
                     if blk.get("is_error"):
                         res_txt = f"[Error] {res_txt}"
                     cid = str(blk["tool_use_id"]) if blk.get("tool_use_id") is not None else None
+                    tname = all_call_names.get(cid) if cid else None
+                    if not tname and pending_call_names:
+                        tname = pending_call_names.pop(0)
                     tool_results.append(
                         {
                             "role": "tool",
                             "tool_call_id": cid,
-                            "name": last_call_names.get(cid) if cid else None,
+                            "name": tname,
                             "content": res_txt,
                         }
                     )
@@ -975,10 +1080,13 @@ def build_tool_aware_prompt(
         bos = "<|begin_of_text|>" if "<|begin_of_text|>" in t2i else ""
         strength_map = {"off": 8, "low": 8, "medium": 32, "high": 256, "xhigh": 512}
         strength = strength_map.get(effort, 256)
+        cur_date = str(body.get("current_date") or datetime.date.today().isoformat()).strip()
         sys_parts = [
             "You are an open source large language model trained by Meta Superintelligence Labs",
             "Knowledge cutoff: 2026-02-28.",
         ]
+        if cur_date:
+            sys_parts.append(f"Current date: {cur_date}.")
         if caller_sys:
             norm_sys = (
                 _muse_esc(caller_sys)
@@ -990,9 +1098,20 @@ def build_tool_aware_prompt(
             sys_parts.append(norm_sys)
         if tools_sec:
             sys_parts.append(tools_sec.strip())
+        resp_fmt = body.get("response_format")
+        if (
+            isinstance(resp_fmt, dict)
+            and resp_fmt.get("type") == "json_schema"
+            and isinstance(resp_fmt.get("json_schema"), dict)
+            and isinstance(resp_fmt["json_schema"].get("schema"), dict)
+        ):
+            sys_parts.append(
+                "In your final response to the user's latest message the output must adhere to the following "
+                "json schema: " + _muse_esc(json.dumps(resp_fmt["json_schema"]["schema"], ensure_ascii=False))
+            )
         if "reasoning strength:" not in caller_sys.lower():
             sys_parts.append(f"Reasoning strength: {strength}.")
-        sys_parts.append(_render_muse_valid_recipients(norm_tools).strip())
+        sys_parts.append(_render_muse_valid_recipients(norm_tools, raw_tools=body.get("tools")).strip())
         parts = [f"{bos}<|start|>system<|message|>" + "\n\n".join(sys_parts) + "<|eot|>"]
         for t_idx, turn in enumerate(turns):
             role = turn["role"]
@@ -1164,8 +1283,10 @@ class ToolCallStreamParser:
     _H_CHAN = "<|channel|>"
     _H_MSG = "<|message|>"
     _H_CALL = "<|call|>"
+    _MG_START = "<|start|>"
     _MG_EOM = "<|eom|>"
     _MG_ATEM_OPEN = "<atem:function_calls>"
+    _MG_ATEM_INVOKE = "<atem:invoke"
     _MG_ATEM_CLOSE = "</atem:function_calls>"
 
     def __init__(
@@ -1245,15 +1366,43 @@ class ToolCallStreamParser:
         parsed_calls = _parse_atem_calls(raw_block, self._tool_schemas)
         if not parsed_calls:
             parsed_calls = parse_tool_calls_inner(raw_block, self._tool_schemas)
-        if not parsed_calls and fn_hint:
+        if parsed_calls:
+            resolved_calls = [
+                (_resolve_declared_tool_name(fn_name, self._tool_schemas), fn_args)
+                for fn_name, fn_args in parsed_calls
+            ]
+            return [_make_tool_event(fn_name, fn_args) for fn_name, fn_args in resolved_calls]
+        # Fallback when model emitted JSON args directly under `to=<func_name>` (or zero-arg tool call)
+        resolved_hint = _resolve_declared_tool_name(fn_hint, self._tool_schemas) if fn_hint else ""
+        is_valid_hint = bool(
+            resolved_hint
+            and resolved_hint.lower() not in ("tool", "self", "user", "commentary", "assistant")
+            and (not self._tool_schemas or resolved_hint in self._tool_schemas)
+        )
+        if is_valid_hint:
             objs = _extract_json_objects_tolerant(raw_block)
             if objs and isinstance(objs[0], dict):
-                parsed_calls = [(fn_hint, _coerce_args_dict(objs[0], fn_hint, self._tool_schemas))]
-            elif not raw_block.strip():
-                parsed_calls = [(fn_hint, {})]
-        if parsed_calls:
-            return [_make_tool_event(fn_name, fn_args) for fn_name, fn_args in parsed_calls]
+                return [
+                    _make_tool_event(
+                        resolved_hint,
+                        _coerce_args_dict(objs[0], resolved_hint, self._tool_schemas),
+                    )
+                ]
+            if not raw_block.strip():
+                return [_make_tool_event(resolved_hint, {})]
         return [("text", raw_block)] if raw_block else []
+
+    def _enter_mg_recipient(self, recip: str) -> None:
+        r = recip.strip()
+        if r == "self":
+            self._state = "mg_self"
+        elif r in ("user", "commentary"):
+            self._state = "mg_final"
+        elif self._enable_tools:
+            self._mg_tool_name = r
+            self._state = "mg_tool"
+        else:
+            self._state = "mg_final"
 
     def feed(self, chunk: str) -> list[tuple[str, Any]]:
         if not chunk:
@@ -1269,29 +1418,50 @@ class ToolCallStreamParser:
                 self._buf = ""
                 m = _MUSE_HEADER_RE.match(hdr)
                 if m:
-                    recip = m.group("recipient").strip()
-                    if recip == "self":
-                        self._state = "mg_self"
-                    elif recip in ("user", "commentary"):
-                        self._state = "mg_final"
-                    elif self._enable_tools:
-                        self._mg_tool_name = recip
-                        self._state = "mg_tool"
-                    else:
-                        self._state = "mg_final"
+                    self._enter_mg_recipient(m.group("recipient"))
                 else:
                     self._state = "mg_final"
                 if after:
                     events.extend(self.feed(after))
                 return events
+            # Fallback: model followed the few-shot example `to=func_name\n\n<atem:function_calls>` without <|message|>
+            if self._enable_tools:
+                t_idx, t_tag = self._find_earliest(
+                    self._buf,
+                    (self._MG_ATEM_OPEN, self._MG_ATEM_INVOKE, self._TC_OPEN),
+                )
+                if t_idx != -1:
+                    prefix_hdr = self._buf[:t_idx].strip()
+                    rest = self._buf[t_idx:]
+                    self._buf = ""
+                    m_pre = _MUSE_HEADER_RE.match(prefix_hdr)
+                    self._mg_tool_name = m_pre.group("recipient").strip() if m_pre else ""
+                    if t_tag == self._TC_OPEN:
+                        self._state = "tool_call"
+                        rest = rest[len(self._TC_OPEN) :]
+                    else:
+                        self._state = "mg_tool"
+                    if rest:
+                        events.extend(self.feed(rest))
+                    return events
+            # Fallback: model wrote `to=self\n...`, `to=user\n...`, `to=commentary\n...`, or `to=FUNC\n...` without <|message|>
+            m_inl = _MUSE_INLINE_HEADER_RE.match(self._buf)
+            if m_inl is not None:
+                recip = m_inl.group("recipient").strip()
+                rest = m_inl.group("rest")
+                if rest.strip():
+                    self._buf = ""
+                    self._enter_mg_recipient(recip)
+                    events.extend(self.feed(rest))
+                    return events
             ls = self._buf.lstrip()
             if not ls:
                 return events
             # Check if buffer could still be a Muse-Glimmer header ("to=...", "assistant to=...", "<|start|>assistant to=...")
-            hdr_prefixes = ("<|start|>", "assistant", "to=")
+            hdr_prefixes = (self._MG_START, "assistant", "to=")
             could_be_hdr = (
                 any(ls.startswith(p) or p.startswith(ls) for p in hdr_prefixes)
-                and len(self._buf) <= 128
+                and len(self._buf) <= 256
             )
             if could_be_hdr:
                 return events
@@ -1303,18 +1473,28 @@ class ToolCallStreamParser:
 
         if self._state == "mg_self":
             self._buf += chunk
-            idx = self._buf.find(self._MG_EOM)
+            self_cands = (
+                (self._MG_EOM, self._MG_START, self._MG_ATEM_OPEN, self._MG_ATEM_INVOKE)
+                if self._enable_tools
+                else (self._MG_EOM, self._MG_START)
+            )
+            idx, tag = self._find_earliest(self._buf, self_cands)
             if idx != -1:
                 before = self._buf[:idx]
-                after = self._buf[idx + len(self._MG_EOM) :]
+                after = self._buf[idx + len(tag) :]
                 self._buf = ""
-                self._state = "mg_header"
                 if before:
                     events.append(("thinking", before))
+                if tag in (self._MG_EOM, self._MG_START):
+                    self._state = "mg_header"
+                else:
+                    self._mg_tool_name = ""
+                    self._state = "mg_tool"
+                    self._buf = tag
                 if after:
                     events.extend(self.feed(after))
                 return events
-            hold = _longest_tag_prefix_suffix(self._buf, self._MG_EOM)
+            hold = _longest_any_tag_prefix_suffix(self._buf, self_cands)
             emit_len = len(self._buf) - hold
             if emit_len > 0:
                 events.append(("thinking", self._buf[:emit_len]))
@@ -1323,7 +1503,10 @@ class ToolCallStreamParser:
 
         if self._state == "mg_tool":
             self._buf += chunk
-            end_idx, end_tag = self._find_earliest(self._buf, (self._MG_EOM, self._MG_ATEM_CLOSE))
+            end_idx, end_tag = self._find_earliest(
+                self._buf,
+                (self._MG_EOM, self._MG_ATEM_CLOSE, self._MG_START),
+            )
             if end_idx != -1:
                 if end_tag == self._MG_ATEM_CLOSE:
                     raw_block = self._buf[: end_idx + len(end_tag)]
@@ -1345,9 +1528,9 @@ class ToolCallStreamParser:
         if self._state == "mg_final":
             self._buf += chunk
             cands = (
-                (self._MG_EOM, self._MG_ATEM_OPEN, self._TC_OPEN)
+                (self._MG_EOM, self._MG_START, self._MG_ATEM_OPEN, self._MG_ATEM_INVOKE, self._TC_OPEN, self._BARE_FN)
                 if self._enable_tools
-                else (self._MG_EOM,)
+                else (self._MG_EOM, self._MG_START)
             )
             if self._strip_leading_nl:
                 if not self._buf.strip():
@@ -1358,12 +1541,15 @@ class ToolCallStreamParser:
                         rem = ls[len(tag) :]
                         self._strip_leading_nl = False
                         self._buf = ""
-                        if tag == self._MG_EOM:
+                        if tag in (self._MG_EOM, self._MG_START):
                             self._state = "mg_header"
-                        elif tag == self._MG_ATEM_OPEN:
+                        elif tag in (self._MG_ATEM_OPEN, self._MG_ATEM_INVOKE):
                             self._mg_tool_name = ""
                             self._state = "mg_tool"
-                            self._buf = self._MG_ATEM_OPEN
+                            self._buf = tag
+                        elif tag == self._BARE_FN:
+                            self._state = "bare_xml_fn"
+                            self._buf = self._BARE_FN
                         else:
                             self._state = "tool_call"
                         if rem:
@@ -1380,12 +1566,15 @@ class ToolCallStreamParser:
                 self._buf = ""
                 if before:
                     events.append(("text", before))
-                if tag == self._MG_EOM:
+                if tag in (self._MG_EOM, self._MG_START):
                     self._state = "mg_header"
-                elif tag == self._MG_ATEM_OPEN:
+                elif tag in (self._MG_ATEM_OPEN, self._MG_ATEM_INVOKE):
                     self._mg_tool_name = ""
                     self._state = "mg_tool"
-                    self._buf = self._MG_ATEM_OPEN
+                    self._buf = tag
+                elif tag == self._BARE_FN:
+                    self._state = "bare_xml_fn"
+                    self._buf = self._BARE_FN
                 else:
                     self._state = "tool_call"
                 if after:
@@ -1671,6 +1860,24 @@ class ToolCallStreamParser:
         self._buf = ""
         if self._state in ("thinking", "h_analysis", "mg_self"):
             return [("thinking", out)]
+        if self._state == "mg_header":
+            stripped = out.strip()
+            if not stripped or _MUSE_HEADER_RE.match(stripped) or stripped in ("assistant", "<|start|>", "to="):
+                return []
+            if self._enable_tools and ("<atem:invoke" in out or "<atem:function_calls>" in out or "<tool_call>" in out):
+                return self._emit_mg_tool_block(out)
+            m_inl = _MUSE_INLINE_HEADER_RE.match(out)
+            if m_inl is not None:
+                recip = m_inl.group("recipient").strip()
+                rest = m_inl.group("rest")
+                if recip == "self":
+                    return [("thinking", rest)] if rest else []
+                if recip in ("user", "commentary"):
+                    return [("text", rest)] if rest else []
+                if self._enable_tools:
+                    self._mg_tool_name = recip
+                    return self._emit_mg_tool_block(rest)
+            return [("text", out)]
         if self._state == "mg_tool":
             return self._emit_mg_tool_block(out)
         if self._state == "h_tool" and self._h_tool_name:
@@ -1790,12 +1997,14 @@ def blocks_to_ollama_message(blocks: list[dict[str, Any]]) -> tuple[dict[str, An
         elif bt == "text" and b.get("text"):
             text_parts.append(b["text"])
         elif bt == "tool_use":
+            call_id = b["id"].replace("toolu_", "call_", 1) if str(b.get("id", "")).startswith("toolu_") else b.get("id")
             tool_calls.append(
                 {
+                    "id": call_id,
                     "function": {
                         "name": b["name"],
                         "arguments": b["input"],
-                    }
+                    },
                 }
             )
     msg: dict[str, Any] = {

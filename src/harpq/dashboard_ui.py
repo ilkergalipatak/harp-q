@@ -672,6 +672,70 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
       background: var(--panel-well);
       border: 1px solid var(--border);
     }}
+    .expert-matrix.dense-grid {{
+      grid-template-columns: repeat(var(--dense-cols, 4), minmax(0, 1fr));
+      gap: 4px;
+    }}
+    .exp-cell.layer-cell {{
+      aspect-ratio: auto;
+      min-height: 20px;
+      padding: 2px 4px;
+      font-size: 9px;
+      letter-spacing: 0.02em;
+      color: var(--ink-muted);
+      border: 1px solid var(--border);
+    }}
+    .exp-cell.layer-cell:hover {{
+      transform: scale(1.08);
+      color: var(--ink);
+    }}
+    .exp-cell.layer-swa {{
+      background: rgba(34, 211, 238, 0.11);
+      border-color: rgba(34, 211, 238, 0.28);
+      color: var(--accent-cyan);
+    }}
+    .exp-cell.layer-global {{
+      background: rgba(167, 139, 250, 0.15);
+      border-color: rgba(167, 139, 250, 0.38);
+      color: var(--accent-violet);
+    }}
+    .exp-cell.layer-stream {{
+      border-style: dashed;
+      border-color: var(--accent-rose);
+    }}
+    .exp-cell.layer-firing-swa {{
+      background: var(--accent-cyan);
+      border-color: #cffafe;
+      color: #021c24;
+      box-shadow: 0 0 11px rgba(34, 211, 238, 0.78);
+      transform: scale(1.06);
+      z-index: 3;
+    }}
+    .exp-cell.layer-firing-global {{
+      background: var(--accent-violet);
+      border-color: #ede9fe;
+      color: #16092e;
+      box-shadow: 0 0 12px rgba(167, 139, 250, 0.82);
+      transform: scale(1.08);
+      z-index: 4;
+    }}
+    .exp-cell.layer-firing-stream {{
+      background: var(--accent-emerald);
+      border-color: #d1fae5;
+      color: #022016;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.85);
+      transform: scale(1.08);
+      z-index: 4;
+    }}
+    .tray-slot.slot-cyan {{
+      border-color: var(--accent-cyan);
+      background: var(--accent-cyan-soft);
+      transform: translateY(-2px);
+    }}
+    .tray-slot.slot-violet {{
+      border-color: var(--accent-violet);
+      background: var(--accent-violet-soft);
+    }}
 
     .exp-cell {{
       aspect-ratio: 1 / 1;
@@ -1103,7 +1167,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         <div class="brand-disc" aria-hidden="true"></div>
         <div>
           <h1 class="brand-title">HARP-Q Neural &amp; Optical Flow Simulator</h1>
-          <div class="brand-sub">Real-Time Modular Signal Graph &middot; 256-Expert Tak-Cikar Matrix &middot; Client IP Audit Console</div>
+          <div class="brand-sub" id="brand-sub">Real-Time Modular Signal Graph &middot; Live Tak-Cikar Matrix &middot; Client IP Audit Console</div>
         </div>
       </div>
 
@@ -1148,7 +1212,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
             <span class="panel-tag mono" id="sim-ops-tag">0 LIVE OPS</span>
             <span class="badge badge-muted mono" id="sim-phase-badge">STANDBY</span>
           </h2>
-          <div class="panel-sub">Watch live data packets flow from NVMe sectors through Host Ring, Trunk, KV VMM, and 256-Expert Tak-Cikar slots into active RTX 4090 GPUs</div>
+          <div class="panel-sub" id="sim-subtitle">Watch live data packets flow from NVMe sectors through Host Ring, Trunk, KV VMM, and Tak-Cikar module slots into active RTX 4090 GPUs</div>
         </div>
 
         <div class="sim-toolbar">
@@ -1194,7 +1258,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
                   <span class="mod-title mono"><span class="mod-led"></span><span id="sim-embd-name">token_embd_f16.bin</span></span>
                   <span class="badge badge-cyan" id="sim-embd-size">1.02 GB</span>
                 </div>
-                <div class="mod-meta mono"><span>4096 B page-aligned</span><span id="sim-embd-tok">tok #&mdash;</span></div>
+                <div class="mod-meta mono"><span id="sim-embd-sub">4096 B page-aligned</span><span id="sim-embd-tok">tok #&mdash;</span></div>
                 <div class="mod-readout mono">
                   <span style="color:var(--ink-dim)">Sector</span>
                   <strong id="sim-embd-hex">idle</strong>
@@ -1208,9 +1272,9 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
                   <span class="mod-title mono"><span class="mod-led"></span><span id="sim-ple-name">qwen4_ngram_q8.gguf</span></span>
                   <span class="badge badge-cyan" id="sim-ple-size">21.76 GB</span>
                 </div>
-                <div class="mod-meta mono"><span>PLE 16-Head Table</span><span id="sim-ple-cum">0.0 MB</span></div>
+                <div class="mod-meta mono"><span id="sim-ple-sub">PLE 16-Head Table</span><span id="sim-ple-cum">0.0 MB</span></div>
                 <div class="mod-readout mono">
-                  <span style="color:var(--ink-dim)">Burst</span>
+                  <span style="color:var(--ink-dim)" id="sim-ple-readout-lbl">Burst</span>
                   <strong id="sim-ple-delta">+0.0 KB</strong>
                 </div>
                 <div class="led-strip" id="ple-leds"></div>
@@ -1219,10 +1283,10 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
               <article class="mod-node standby" id="mod-ssd-pool">
                 <span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>Bit-Plane SSD Pool</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-ssd-title">Bit-Plane SSD Pool</span></span>
                   <span class="badge badge-muted" id="sim-ssd-badge">VRAM RESIDENT</span>
                 </div>
-                <div class="mod-meta mono"><span>s0 / s1 / s2 / s3</span><span id="sim-vram-hit">100% hit</span></div>
+                <div class="mod-meta mono"><span id="sim-ssd-sub">s0 / s1 / s2 / s3</span><span id="sim-vram-hit">100% hit</span></div>
                 <div class="mod-readout mono">
                   <span style="color:var(--ink-dim)">Swap / Evict</span>
                   <strong id="sim-ssd-delta">0 KB &middot; 0 ev</strong>
@@ -1238,7 +1302,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
               <article class="mod-node standby" id="mod-ring">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>32 MB Pinned Ring</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-ring-title">32 MB Pinned Ring</span></span>
                   <span class="badge badge-emerald" id="sim-crc-badge">CRC32C</span>
                 </div>
                 <div class="mod-meta mono"><span>Host RSS</span><span id="sim-host-rss">0.00 GB</span></div>
@@ -1252,12 +1316,12 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
               <article class="mod-node standby" id="mod-dedup">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>PLE Dedup &amp; Cache</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-dedup-title">PLE Dedup &amp; Cache</span></span>
                   <span class="badge badge-cyan" id="sim-dedup-badge">L1 HIT</span>
                 </div>
-                <div class="mod-meta mono"><span>Rows Read</span><span id="sim-ple-rows">0</span></div>
+                <div class="mod-meta mono"><span id="sim-dedup-meta-lbl">Rows Read</span><span id="sim-ple-rows">0</span></div>
                 <div class="mod-readout mono">
-                  <span style="color:var(--ink-dim)">Cache / Dedup</span>
+                  <span style="color:var(--ink-dim)" id="sim-dedup-readout-lbl">Cache / Dedup</span>
                   <strong id="sim-ple-hits">0 / 0</strong>
                 </div>
               </article>
@@ -1279,17 +1343,17 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
 
           <!-- COLUMN 3: RESIDENT TRUNK & ELASTIC KV VMM -->
           <div class="sim-col">
-            <div class="sim-col-head"><span>3. Trunk 6-bit &amp; KV</span><span class="mono">VRAM</span></div>
+            <div class="sim-col-head"><span id="sim-col3-head">3. Trunk 6-bit &amp; KV</span><span class="mono">VRAM</span></div>
             <div class="sim-col-body">
               <article class="mod-node standby" id="mod-gdn">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>GDN Linear Attn (30L)</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-gdn-title">GDN Linear Attn (30L)</span></span>
                   <span class="badge badge-emerald" id="sim-trunk-size">2.00 GB</span>
                 </div>
-                <div class="mod-meta mono"><span>6-bit s0+s1+s2</span><span id="sim-gdn-phase">standby</span></div>
+                <div class="mod-meta mono"><span id="sim-gdn-meta">6-bit s0+s1+s2</span><span id="sim-gdn-phase">standby</span></div>
                 <div class="mod-readout mono">
-                  <span style="color:var(--ink-dim)">Context Pos</span>
+                  <span style="color:var(--ink-dim)" id="sim-gdn-pos-lbl">Context Pos</span>
                   <strong id="sim-gdn-pos">0</strong>
                 </div>
               </article>
@@ -1297,19 +1361,19 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
               <article class="mod-node standby" id="mod-qsa">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>QSA Full Attn (10L)</span>
-                  <span class="badge badge-violet">FLASH-2</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-qsa-title">QSA Full Attn (10L)</span></span>
+                  <span class="badge badge-violet" id="sim-qsa-badge">FLASH-2</span>
                 </div>
-                <div class="mod-meta mono"><span>Sparse Top-K Index</span><span id="sim-qsa-max">524k ctx</span></div>
+                <div class="mod-meta mono"><span id="sim-qsa-meta">Sparse Top-K Index</span><span id="sim-qsa-max">524k ctx</span></div>
               </article>
 
               <article class="mod-node standby" id="mod-kv">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>Elastic KV VMM</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-kv-title">Elastic KV VMM</span></span>
                   <span class="badge badge-violet" id="sim-kv-slabs">0 slabs</span>
                 </div>
-                <div class="mod-meta mono"><span>rht2 2-bit Slabs</span><span id="sim-kv-mb">0.0 MB</span></div>
+                <div class="mod-meta mono"><span id="sim-kv-meta">rht2 2-bit Slabs</span><span id="sim-kv-mb">0.0 MB</span></div>
                 <div class="led-strip" id="kv-slab-leds"></div>
                 <div class="bar-track"><div class="bar-fill" id="sim-kv-bar" style="width:2%;background:var(--accent-violet)"></div></div>
               </article>
@@ -1317,37 +1381,37 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
               <article class="mod-node standby" id="mod-hc">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>HC / Shared + Router</span>
-                  <span class="badge badge-amber">TOP-8 GATE</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-hc-title">HC / Shared + Router</span></span>
+                  <span class="badge badge-amber" id="sim-hc-badge">TOP-8 GATE</span>
                 </div>
-                <div class="mod-meta mono"><span>Q8_128 Shared</span><span id="sim-router-gpu">GPU &mdash;</span></div>
+                <div class="mod-meta mono"><span id="sim-hc-meta">Q8_128 Shared</span><span id="sim-router-gpu">GPU &mdash;</span></div>
               </article>
             </div>
           </div>
 
-          <!-- COLUMN 4: 256 MoE EXPERTS — LIVE TAK-CIKAR MATRIX (SHOWPIECE) -->
+          <!-- COLUMN 4: LIVE ARCHITECTURE MATRIX — TAK-CIKAR SHOWPIECE (MoE 256E OR DENSE 52L) -->
           <div class="sim-col">
-            <div class="sim-col-head"><span>4. 256 MoE Experts &middot; Tak-Cikar</span><span class="mono" id="sim-moe-size">16.69 GB</span></div>
+            <div class="sim-col-head"><span id="sim-col4-head">4. 256 MoE Experts &middot; Tak-Cikar</span><span class="mono" id="sim-moe-size">16.69 GB</span></div>
             <div class="sim-col-body">
               <article class="mod-node moe-node" id="mod-moe">
                 <span class="port-in"></span><span class="port-out"></span>
                 <div class="mod-top">
-                  <span class="mod-title"><span class="mod-led"></span>Live 16&times;16 Expert Activation Matrix (E0&ndash;E255)</span>
+                  <span class="mod-title"><span class="mod-led"></span><span id="sim-moe-title">Live 16&times;16 Expert Activation Matrix (E0&ndash;E255)</span></span>
                   <span class="badge badge-amber mono" id="sim-moe-diff">IDLE</span>
                 </div>
                 <div class="mod-meta mono">
-                  <span>s0 2-bit + s1 +2-bit (4-bit p2)</span>
+                  <span id="sim-moe-meta">s0 2-bit + s1 +2-bit (4-bit p2)</span>
                   <span id="sim-moe-unique">0 / 256 visited</span>
                 </div>
 
-                <!-- 16x16 = 256 real expert tiles -->
-                <div class="expert-matrix mono" id="expert-matrix" aria-label="256 MoE expert activation matrix"></div>
+                <!-- 16x16 = 256 expert tiles (MoE) OR live N-layer SWA/Global grid (Dense HQDN0001) -->
+                <div class="expert-matrix mono" id="expert-matrix" aria-label="Live expert or layer activation matrix"></div>
 
                 <!-- 8-Slot Physical Plug-In / Eject (Tak-Cikar) Tray -->
                 <div class="tray-section">
                   <div class="mod-meta mono" style="font-size:10px;text-transform:uppercase;letter-spacing:0.05em;">
-                    <span>Active 8-Slot Expert Bay (Takili Moduller)</span>
-                    <span><span style="color:var(--accent-emerald)">&bull; TAKILDI (IN)</span> &nbsp; <span style="color:var(--accent-amber)">&bull; SABIT (HOT)</span></span>
+                    <span id="sim-tray-label">Active 8-Slot Expert Bay (Takili Moduller)</span>
+                    <span id="sim-tray-legend"><span style="color:var(--accent-emerald)">&bull; TAKILDI (IN)</span> &nbsp; <span style="color:var(--accent-amber)">&bull; SABIT (HOT)</span></span>
                   </div>
                   <div class="tray-grid mono" id="expert-tray"></div>
                   <div class="ejected-strip mono" id="ejected-strip">
@@ -1440,7 +1504,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
           <div class="kpi-card"><span class="kpi-label">429 Limited</span><span class="kpi-val mono" style="color:var(--accent-rose)" id="kpi-429">0</span></div>
           <div class="kpi-card"><span class="kpi-label">Prompt Tokens</span><span class="kpi-val mono" id="kpi-ptok">0</span></div>
           <div class="kpi-card"><span class="kpi-label">Generated Tokens</span><span class="kpi-val mono" style="color:var(--accent-amber)" id="kpi-ctok">0</span></div>
-          <div class="kpi-card"><span class="kpi-label">NVMe PLE Read</span><span class="kpi-val mono" style="color:var(--accent-violet)" id="kpi-ple">0.0 MB</span></div>
+          <div class="kpi-card"><span class="kpi-label" id="kpi-nvme-label">NVMe O_DIRECT</span><span class="kpi-val mono" style="color:var(--accent-violet)" id="kpi-ple">0.0 MB</span></div>
         </div>
 
         <div class="ip-bar" id="ip-bar" aria-label="Filter by client IP"></div>
@@ -1520,6 +1584,13 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         selectedReqId: "",
         busOpCounter: 0,
         recentOpTimes: [],
+        archMode: "moe",
+        denseKey: "",
+        denseProfile: null,
+        denseLayerCells: [],
+        denseLayerHits: new Uint32Array(128),
+        denseWaveCursor: 0,
+        denseFiringLayers: new Set(),
         expertHits: new Uint32Array(256),
         expertLastGpu: new Int16Array(256).fill(-1),
         activeExperts: new Set(),
@@ -1657,8 +1728,16 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         state.activeExperts.clear();
         state.inExperts.clear();
         state.outExperts.clear();
-        renderExpertMatrix();
-        renderExpertTray([], [], [], []);
+        state.denseLayerHits.fill(0);
+        state.denseFiringLayers.clear();
+        state.denseWaveCursor = 0;
+        if (state.archMode === "dense") {{
+          renderDenseLayerMatrix();
+          renderDenseModuleTray(null);
+        }} else {{
+          renderExpertMatrix();
+          renderExpertTray([], [], [], []);
+        }}
       }});
 
       $("auth-form").addEventListener("submit", (ev) => {{
@@ -1986,6 +2065,285 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         requestAnimationFrame(rebuildWires);
       }}
 
+      function isLayerLocalSwa(l, prof) {{
+        if (!prof || !prof.sliding_window || !prof.global_layer_period) return false;
+        return (l % Number(prof.global_layer_period)) !== Number(prof.global_layer_offset || 0);
+      }}
+
+      function buildDenseLayerMatrix(prof) {{
+        const mat = $("expert-matrix");
+        const nLayers = Math.max(1, Number((prof && prof.n_layers) || 52));
+        const resLayers = Number((prof && prof.resident_layers) || nLayers);
+        const period = Number((prof && prof.global_layer_period) || 0);
+        const cols = (period > 0 && period <= 8) ? period : (nLayers >= 32 ? 8 : 4);
+        mat.classList.add("dense-grid");
+        mat.style.setProperty("--dense-cols", String(cols));
+        state.denseLayerCells = [];
+        if (state.denseLayerHits.length < nLayers) state.denseLayerHits = new Uint32Array(nLayers);
+        const frag = document.createDocumentFragment();
+        for (let l = 0; l < nLayers; l++) {{
+          const isLocal = isLayerLocalSwa(l, prof);
+          const isStream = l >= resLayers;
+          const baseCls = "exp-cell layer-cell " + (isLocal ? "layer-swa" : "layer-global") + (isStream ? " layer-stream" : "");
+          const lbl = period > 0 ? (isLocal ? `L${{l}}` : `L${{l}}\u2605`) : `L${{l}}`;
+          const kindTxt = period > 0 ? (isLocal ? `Local SWA-${{prof.sliding_window}} + RoPE` : "Global Full + NoPE") : "Dense Transformer Layer";
+          const resTxt = isStream ? "NVMe O_DIRECT Streamed" : `VRAM Resident (p${{(prof && prof.prefix) || 2}})`;
+          const cell = el("div", {{
+            className: baseCls,
+            text: lbl,
+            title: `Layer L${{l}} \u00b7 ${{kindTxt}} \u00b7 ${{resTxt}} \u00b7 0 passes`,
+          }});
+          state.denseLayerCells.push(cell);
+          frag.appendChild(cell);
+        }}
+        mat.replaceChildren(frag);
+      }}
+
+      function renderDenseLayerMatrix() {{
+        const prof = state.denseProfile || {{}};
+        const nLayers = state.denseLayerCells.length;
+        const resLayers = Number(prof.resident_layers || nLayers);
+        const period = Number(prof.global_layer_period || 0);
+        let maxPass = 0;
+        for (let l = 0; l < nLayers; l++) {{
+          if (state.denseLayerHits[l] > maxPass) maxPass = state.denseLayerHits[l];
+        }}
+        $("sim-moe-unique").textContent = `${{resLayers}}/${{nLayers}} VRAM \u00b7 ${{fmtNum(maxPass)}} passes`;
+        for (let l = 0; l < nLayers; l++) {{
+          const cell = state.denseLayerCells[l];
+          const isLocal = isLayerLocalSwa(l, prof);
+          const isStream = l >= resLayers;
+          const firing = state.denseFiringLayers.has(l);
+          let cls = "exp-cell layer-cell ";
+          if (firing) {{
+            cls += isStream ? "layer-firing-stream" : (isLocal ? "layer-firing-swa" : "layer-firing-global");
+          }} else {{
+            cls += (isLocal ? "layer-swa" : "layer-global") + (isStream ? " layer-stream" : "");
+          }}
+          if (cell.className !== cls) cell.className = cls;
+          const passes = state.denseLayerHits[l];
+          const kindTxt = period > 0 ? (isLocal ? `Local SWA-${{prof.sliding_window}} + RoPE` : "Global Full + NoPE") : "Dense Transformer Layer";
+          const resTxt = isStream ? "NVMe O_DIRECT Streamed" : `VRAM Resident (p${{prof.prefix || 2}})`;
+          cell.title = `Layer L${{l}} \u00b7 ${{kindTxt}} \u00b7 ${{resTxt}} \u00b7 ${{passes}} pass${{passes === 1 ? "" : "es"}}`;
+        }}
+      }}
+
+      function renderDenseModuleTray(op) {{
+        const tray = $("expert-tray");
+        const prof = state.denseProfile || {{}};
+        const nL = Number((op && op.n_layers) || prof.n_layers || 52);
+        const resL = Number((op && op.resident_layers) || prof.resident_layers || nL);
+        const strL = Math.max(0, nL - resL);
+        const nLoc = Number((op && op.n_local_layers) || prof.n_local_layers || 0);
+        const nGlob = Number((op && op.n_global_layers) || prof.n_global_layers || 0);
+        const sw = Number((op && op.sliding_window) || prof.sliding_window || 0);
+        const hasGate = Boolean(prof.has_attn_gate || ((op && op.arch_flags) & 2));
+        const softcap = Number(prof.final_logit_softcapping || 0);
+        const live = Boolean(op);
+        const embKb = op ? Number(op.emb_delta_kb || 0) : 0;
+        const ssdKb = op ? Number(op.ssd_delta_kb || 0) : 0;
+        const stepParity = (state.denseWaveCursor & 1) === 0;
+
+        const slots = [
+          {{
+            num: "S1",
+            id: "EMBD",
+            tag: live ? (embKb > 0 ? `+${{embKb.toFixed(0)}}K \u2191` : "READ \u2191") : "NVMe",
+            cls: live ? "slot-cyan" : "",
+            color: live ? "color:var(--accent-cyan)" : "color:var(--ink-dim)",
+          }},
+          {{
+            num: "S2",
+            id: "s0 2-bit",
+            tag: strL > 0 && live ? "STREAM \u2191" : (live ? "HOT \u25cf" : "MOUNT"),
+            cls: strL > 0 && live ? "slot-in" : (live ? "slot-kept" : ""),
+            color: strL > 0 && live ? "color:var(--accent-emerald)" : (live ? "color:var(--accent-amber)" : "color:var(--ink-dim)"),
+          }},
+          {{
+            num: "S3",
+            id: "s1 +2-bit",
+            tag: strL > 0 && live ? "SWAP \u2191" : (live ? "p2 4b" : "MOUNT"),
+            cls: strL > 0 && live ? "slot-in" : (live ? "slot-kept" : ""),
+            color: strL > 0 && live ? "color:var(--accent-emerald)" : (live ? "color:var(--accent-amber)" : "color:var(--ink-dim)"),
+          }},
+          {{
+            num: "S4",
+            id: nLoc > 0 ? `SWA ${{nLoc}}L` : `GQA ${{nL}}L`,
+            tag: live ? (sw > 0 ? `R${{op.swa_ring_pos || 0}}` : "HOT \u25cf") : "READY",
+            cls: live ? (stepParity ? "slot-cyan" : "slot-kept") : "",
+            color: live ? "color:var(--accent-cyan)" : "color:var(--ink-dim)",
+          }},
+          {{
+            num: "S5",
+            id: nGlob > 0 ? `NoPE ${{nGlob}}L` : "RoPE",
+            tag: live ? `${{Number(op.kv_global_mb || op.kv_mb || 0).toFixed(1)}}M` : "READY",
+            cls: live ? "slot-violet" : "",
+            color: live ? "color:var(--accent-violet)" : "color:var(--ink-dim)",
+          }},
+          {{
+            num: "S6",
+            id: hasGate ? "GATE+QK" : "RHT-128",
+            tag: live ? (stepParity ? "IN \u2191" : "HOT \u25cf") : "READY",
+            cls: live ? (stepParity ? "slot-in" : "slot-kept") : "",
+            color: live ? "color:var(--accent-emerald)" : "color:var(--ink-dim)",
+          }},
+          {{
+            num: "S7",
+            id: hasGate ? "POST-NRM" : "SwiGLU",
+            tag: live ? "HOT \u25cf" : "READY",
+            cls: live ? "slot-kept" : "",
+            color: live ? "color:var(--accent-amber)" : "color:var(--ink-dim)",
+          }},
+          {{
+            num: "S8",
+            id: softcap > 0 ? `CAP ${{softcap.toFixed(0)}}` : "LM_HEAD",
+            tag: live ? (!stepParity ? "LOGIT \u2191" : "HOT \u25cf") : "READY",
+            cls: live ? (!stepParity ? "slot-in" : "slot-violet") : "",
+            color: live ? "color:var(--accent-emerald)" : "color:var(--ink-dim)",
+          }},
+        ];
+
+        const frag = document.createDocumentFragment();
+        for (const sl of slots) {{
+          frag.appendChild(el("div", {{ className: "tray-slot " + sl.cls }}, [
+            el("div", {{ className: "tray-slot-num" }}, [
+              el("span", {{ text: sl.num }}),
+              el("span", {{ style: sl.color, text: sl.tag }}),
+            ]),
+            el("div", {{ className: "tray-slot-id", text: sl.id }}),
+          ]));
+        }}
+        tray.replaceChildren(frag);
+
+        const ej = $("ejected-strip");
+        if (op) {{
+          const ef = document.createDocumentFragment();
+          ef.appendChild(el("span", {{ style: "color:var(--accent-cyan);font-weight:700", text: "LIVE BUS:" }}));
+          ef.appendChild(el("span", {{ className: "badge badge-cyan", text: `EMBD ${{op.embd_sector_hex || "\u2014"}}` }}));
+          ef.appendChild(el("span", {{ className: "badge badge-emerald", text: `${{op.crc_ok || 0}} CRC32C` }}));
+          if (strL > 0 || ssdKb > 0) {{
+            ef.appendChild(el("span", {{ className: "badge badge-rose", text: `STREAM ${{strL}}L (+${{ssdKb.toFixed(0)}}KB)` }}));
+          }} else {{
+            ef.appendChild(el("span", {{ className: "badge badge-violet", text: `${{resL}}/${{nL}}L p${{op.prefix || 2}} RESIDENT` }}));
+          }}
+          ej.replaceChildren(ef);
+        }} else {{
+          ej.replaceChildren(el("span", {{ style: "color:var(--ink-dim)", text: `Dense Cartridge: ${{resL}}/${{nL}}L mounted in VRAM \u00b7 token_embd_f16.bin NVMe O_DIRECT standby` }}));
+        }}
+      }}
+
+      function syncArchitectureMode(h) {{
+        const prof = (h && h.arch_profile) || null;
+        const fmt = String((h && h.active_format) || (prof && prof.format) || "");
+        const isDense = (prof && prof.kind === "dense") || fmt === "HQDN0001" || fmt === "HQDN0002";
+        const nextMode = isDense ? "dense" : "moe";
+        const nextKey = isDense
+          ? `${{fmt}}:${{prof ? prof.n_layers : 0}}:${{prof ? prof.resident_layers : 0}}:${{prof ? prof.sliding_window : 0}}:${{prof ? prof.has_attn_gate : false}}`
+          : "moe";
+
+        if (isDense) {{
+          state.archMode = "dense";
+          state.denseProfile = prof || {{ n_layers: 52, resident_layers: 52, n_local_layers: 39, n_global_layers: 13, sliding_window: 2048, global_layer_period: 4, global_layer_offset: 3, has_attn_gate: true, final_logit_softcapping: 20, emb_row_align: 16384, prefix: 2, max_seq: 262144 }};
+          const p = state.denseProfile;
+          const nL = Number(p.n_layers || 52);
+          const nLoc = Number(p.n_local_layers || 0);
+          const nGlob = Number(p.n_global_layers || 0);
+          const sw = Number(p.sliding_window || 0);
+          const alignKb = Math.max(4, Math.round(Number(p.emb_row_align || 4096) / 1024));
+          const maxK = Math.round(Number(p.max_seq || 262144) / 1024);
+
+          $("brand-sub").textContent = `Real-Time Modular Signal Graph \u00b7 ${{nL}}L Dense Tak-Cikar Pipeline \u00b7 Client IP Audit Console`;
+          $("sim-subtitle").textContent = `Watch live NVMe O_DIRECT token embeddings (${{alignKb}} KiB/tok), s0+s1 bit-planes, ${{nLoc > 0 ? `${{nLoc}} SWA-${{sw}} + ${{nGlob}} Global NoPE` : `${{nL}}L`}} layers, and Hybrid KV flow into active RTX 4090 GPUs`;
+          $("sim-embd-sub").textContent = `${{alignKb}} KiB O_DIRECT demand-read`;
+          $("sim-ple-sub").textContent = "2-bit Base Bit-Plane (s0)";
+          $("sim-ple-readout-lbl").textContent = "Mode";
+          $("sim-ssd-title").textContent = "Refine-1 Plane (s1)";
+          $("sim-ssd-sub").textContent = `p${{p.prefix || 2}} (${{p.resident_layers || nL}}/${{nL}}L VRAM)`;
+          $("sim-ring-title").textContent = "Pinned Host Ring";
+          $("sim-dedup-title").textContent = "RHT-128 & Normed Emb";
+          $("sim-dedup-badge").textContent = "FWHT-128";
+          $("sim-dedup-meta-lbl").textContent = "NVMe Embd Rows";
+          $("sim-dedup-readout-lbl").textContent = "Embd / Bit-Plane";
+          $("sim-col3-head").textContent = "3. Hybrid Attn & KV";
+          $("sim-gdn-title").textContent = nLoc > 0 ? `Local SWA-${{sw}} (${{nLoc}}L)` : `Dense Attn (${{nL}}L)`;
+          $("sim-gdn-meta").textContent = nLoc > 0 ? "Sliding Ring + RoPE" : "Grouped-Query Attn";
+          $("sim-gdn-pos-lbl").textContent = nLoc > 0 ? "Pos / SWA Ring" : "Context Pos";
+          $("sim-qsa-title").textContent = nGlob > 0 ? `Global NoPE (${{nGlob}}L)` : "Full Context RoPE";
+          $("sim-qsa-badge").textContent = nGlob > 0 ? "NOPE FULL" : "FLASH-GQA";
+          $("sim-qsa-meta").textContent = nGlob > 0 ? "3:1 Interleaved Global" : "Split-K Decode";
+          $("sim-qsa-max").textContent = `${{maxK}}k ctx`;
+          $("sim-kv-title").textContent = nLoc > 0 ? "Hybrid SWA+NoPE KV" : "Dense FP16 KV";
+          $("sim-kv-meta").textContent = nLoc > 0 ? `${{nLoc}} Ring + ${{nGlob}} Full` : `${{nL}}L KV Cache`;
+          $("sim-hc-title").textContent = p.has_attn_gate ? "Gated Attn + QK-Norm" : "RHT-128 SwiGLU MLP";
+          $("sim-hc-badge").textContent = p.has_attn_gate ? "SIGMOID \u00d73.87" : "INT8 MMA";
+          $("sim-hc-meta").textContent = p.final_logit_softcapping > 0 ? `Post-Norm + Cap ${{p.final_logit_softcapping}}` : "Centered RMSNorm";
+          $("sim-col4-head").textContent = `4. ${{nL}}L Dense Pipeline \u00b7 Tak-Cikar`;
+          $("sim-moe-title").textContent = nLoc > 0
+            ? `Live ${{nL}}-Layer SWA/NoPE Matrix (L0\u2013L${{nL - 1}})`
+            : `Live ${{nL}}-Layer Bit-Plane Matrix (L0\u2013L${{nL - 1}})`;
+          $("sim-moe-meta").textContent = `s0 2-bit + s1 +2-bit (p${{p.prefix || 2}}) \u00b7 ${{nLoc > 0 ? "Cyan=SWA \u00b7 Violet=NoPE\u2605" : "4096 B CRC32C"}}`;
+          $("sim-tray-label").textContent = "Active 8-Slot Hardware Module Bay (Takili Moduller)";
+          $("sim-tray-legend").innerHTML = '<span style="color:var(--accent-cyan)">&bull; NVMe READ</span> &nbsp; <span style="color:var(--accent-emerald)">&bull; ACTIVE (IN)</span> &nbsp; <span style="color:var(--accent-violet)">&bull; GLOBAL</span>';
+          $("kpi-nvme-label").textContent = "NVMe O_DIRECT";
+
+          if (state.denseKey !== nextKey) {{
+            state.denseKey = nextKey;
+            state.denseLayerHits.fill(0);
+            state.denseFiringLayers.clear();
+            state.denseWaveCursor = 0;
+            buildDenseLayerMatrix(p);
+            renderDenseLayerMatrix();
+            renderDenseModuleTray(null);
+            requestAnimationFrame(rebuildWires);
+          }}
+        }} else {{
+          const switched = state.archMode !== "moe";
+          state.archMode = "moe";
+          state.denseKey = "";
+          $("brand-sub").textContent = "Real-Time Modular Signal Graph \u00b7 256-Expert Tak-Cikar Matrix \u00b7 Client IP Audit Console";
+          $("sim-subtitle").textContent = "Watch live data packets flow from NVMe sectors through Host Ring, Trunk, KV VMM, and 256-Expert Tak-Cikar slots into active RTX 4090 GPUs";
+          $("sim-embd-sub").textContent = "4096 B page-aligned";
+          $("sim-ple-sub").textContent = "PLE 16-Head Table";
+          $("sim-ple-readout-lbl").textContent = "Burst";
+          $("sim-ssd-title").textContent = "Bit-Plane SSD Pool";
+          $("sim-ssd-sub").textContent = "s0 / s1 / s2 / s3";
+          $("sim-ring-title").textContent = "32 MB Pinned Ring";
+          $("sim-dedup-title").textContent = "PLE Dedup & Cache";
+          $("sim-dedup-badge").textContent = "L1 HIT";
+          $("sim-dedup-meta-lbl").textContent = "Rows Read";
+          $("sim-dedup-readout-lbl").textContent = "Cache / Dedup";
+          $("sim-col3-head").textContent = "3. Trunk 6-bit & KV";
+          $("sim-gdn-title").textContent = "GDN Linear Attn (30L)";
+          $("sim-gdn-meta").textContent = "6-bit s0+s1+s2";
+          $("sim-gdn-pos-lbl").textContent = "Context Pos";
+          $("sim-qsa-title").textContent = "QSA Full Attn (10L)";
+          $("sim-qsa-badge").textContent = "FLASH-2";
+          $("sim-qsa-meta").textContent = "Sparse Top-K Index";
+          $("sim-qsa-max").textContent = "524k ctx";
+          $("sim-kv-title").textContent = "Elastic KV VMM";
+          $("sim-kv-meta").textContent = "rht2 2-bit Slabs";
+          $("sim-hc-title").textContent = "HC / Shared + Router";
+          $("sim-hc-badge").textContent = "TOP-8 GATE";
+          $("sim-hc-meta").textContent = "Q8_128 Shared";
+          $("sim-col4-head").textContent = "4. 256 MoE Experts \u00b7 Tak-Cikar";
+          $("sim-moe-title").textContent = "Live 16\u00d716 Expert Activation Matrix (E0\u2013E255)";
+          $("sim-moe-meta").textContent = "s0 2-bit + s1 +2-bit (4-bit p2)";
+          $("sim-tray-label").textContent = "Active 8-Slot Expert Bay (Takili Moduller)";
+          $("sim-tray-legend").innerHTML = '<span style="color:var(--accent-emerald)">&bull; TAKILDI (IN)</span> &nbsp; <span style="color:var(--accent-amber)">&bull; SABIT (HOT)</span>';
+          $("kpi-nvme-label").textContent = "NVMe PLE Read";
+
+          if (switched) {{
+            const mat = $("expert-matrix");
+            mat.classList.remove("dense-grid");
+            mat.style.removeProperty("--dense-cols");
+            expertCells.length = 0;
+            initStaticGrids();
+            renderExpertMatrix();
+            requestAnimationFrame(rebuildWires);
+          }}
+        }}
+      }}
+
       // ---------- Apply Live Engine Trace Event to the 5-Column Simulator ----------
       function applyDiscOpToSimulator(op) {{
         if (!op) return;
@@ -2004,7 +2362,9 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         pb.textContent = `GPU ${{op.gpu_id}} \u00b7 ${{phase}}`;
         pb.className = "badge mono " + (phase === "PREFILL" ? "badge-cyan" : "badge-amber");
 
-        // Column 1: Embd & PLE NVMe Discs
+        const isDenseOp = state.archMode === "dense" || op.arch === "dense" || op.kind === "dense_step";
+
+        // Column 1: Embd & PLE (or Dense s0/s1) NVMe Discs
         if (op.embd_sector_hex) {{
           $("sim-embd-tok").textContent = `tok #${{op.token_id}}`;
           $("sim-embd-hex").textContent = op.embd_sector_hex;
@@ -2014,7 +2374,22 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         }}
 
         const pleKb = Number(op.ple_delta_kb || 0);
-        if (pleKb > 0 || Number(op.ple_dedup_hits || 0) > 0) {{
+        const embKb = Number(op.emb_delta_kb || 0);
+        const ssdKb = Number(op.ssd_delta_kb || 0);
+        const evDelta = Number(op.evict_delta || 0);
+
+        if (isDenseOp) {{
+          if (state.stats && (embKb > 0 || ssdKb > 0)) {{
+            state.stats.total_emb_odirect_mb = Number(state.stats.total_emb_odirect_mb || 0) + embKb / 1000.0;
+            state.stats.total_nvme_odirect_mb = Number(state.stats.total_nvme_odirect_mb || 0) + (embKb + ssdKb) / 1000.0;
+            renderKpis();
+          }}
+          $("sim-ple-cum").textContent = `${{Number(op.emb_odirect_mb || 0).toFixed(2)}} MB`;
+          $("sim-ple-delta").textContent = op.streamed_layers > 0 ? `STREAM ${{op.streamed_layers}}L` : `p${{op.prefix || 2}} VRAM`;
+          flashModule("mod-ple", "emerald");
+          setLedStrip("ple-leds", Math.max(2, Math.min(8, 2 + (state.busOpCounter % 7))), "on-emerald");
+          fireWire("w-ple-dedup", "emerald", true);
+        }} else if (pleKb > 0 || Number(op.ple_dedup_hits || 0) > 0) {{
           if (state.stats && pleKb > 0) {{
             state.stats.total_ple_odirect_mb = Number(state.stats.total_ple_odirect_mb || 0) + pleKb / 1000.0;
             renderKpis();
@@ -2026,8 +2401,6 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
           fireWire("w-ple-dedup", "cyan", true);
         }}
 
-        const ssdKb = Number(op.ssd_delta_kb || 0);
-        const evDelta = Number(op.evict_delta || 0);
         if (ssdKb > 0 || evDelta > 0) {{
           $("sim-ssd-badge").textContent = "NVMe SWAP";
           $("sim-ssd-badge").className = "badge badge-rose";
@@ -2035,23 +2408,41 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
           flashModule("mod-ssd-pool", "rose");
           fireWire("w-ssd-pcie", "rose", true);
         }} else {{
+          $("sim-ssd-badge").textContent = isDenseOp ? `p${{op.prefix || 2}} RESIDENT` : "VRAM RESIDENT";
+          $("sim-ssd-badge").className = "badge " + (isDenseOp ? "badge-emerald" : "badge-muted");
           $("sim-vram-hit").textContent = `${{Number(op.vram_hit_pct ?? 100).toFixed(0)}}% hit`;
+          if (isDenseOp) {{
+            $("sim-ssd-delta").textContent = `+${{embKb.toFixed(0)}} KB embd`;
+            flashModule("mod-ssd-pool", "amber");
+            fireWire("w-ssd-pcie", "amber", false);
+          }}
         }}
 
-        // Column 2: Host Ring, PLE Dedup, PCIe DMA
-        const ringKb = pleKb + ssdKb + (op.embd_sector_hex ? 4.0 : 0.0);
+        // Column 2: Host Ring, PLE Dedup (or RHT-128), PCIe DMA
+        const ringKb = isDenseOp ? (embKb + ssdKb) : (pleKb + ssdKb + (op.embd_sector_hex ? 4.0 : 0.0));
         $("sim-ring-kb").textContent = `+${{ringKb.toFixed(1)}} KB`;
-        $("sim-ring-bar").style.width = `${{Math.max(10, Math.min(100, (ringKb / 2600) * 100)).toFixed(0)}}%`;
+        $("sim-ring-bar").style.width = `${{Math.max(12, Math.min(100, (ringKb / (isDenseOp ? 512 : 2600)) * 100)).toFixed(0)}}%`;
+        if (Number(op.crc_ok || 0) > 0) {{
+          $("sim-crc-badge").textContent = `${{fmtNum(op.crc_ok)}} CRC`;
+        }}
         flashModule("mod-ring", "cyan");
         fireWire("w-ring-pcie", "cyan", true);
         fireWire("w-ring-gdn", "emerald", false);
 
-        $("sim-ple-rows").textContent = fmtNum(op.ple_rows || 0);
-        $("sim-ple-hits").textContent = `${{fmtNum(op.ple_cache_hits || 0)}} / ${{fmtNum(op.ple_dedup_hits || 0)}}`;
-        if (pleKb > 0 || Number(op.ple_rows || 0) > 0) {{
+        if (isDenseOp) {{
+          $("sim-ple-rows").textContent = fmtNum(op.emb_reads || op.pos || 0);
+          $("sim-ple-hits").textContent = `${{Number(op.emb_odirect_mb || 0).toFixed(2)}} MB / p${{op.prefix || 2}}`;
           flashModule("mod-dedup", "cyan");
           fireWire("w-dedup-pcie", "cyan", true);
-          fireWire("w-dedup-qsa", "cyan", false);
+          fireWire("w-dedup-qsa", "violet", false);
+        }} else {{
+          $("sim-ple-rows").textContent = fmtNum(op.ple_rows || 0);
+          $("sim-ple-hits").textContent = `${{fmtNum(op.ple_cache_hits || 0)}} / ${{fmtNum(op.ple_dedup_hits || 0)}}`;
+          if (pleKb > 0 || Number(op.ple_rows || 0) > 0) {{
+            flashModule("mod-dedup", "cyan");
+            fireWire("w-dedup-pcie", "cyan", true);
+            fireWire("w-dedup-qsa", "cyan", false);
+          }}
         }}
 
         $("sim-pcie-lane").textContent = `GPU ${{op.gpu_id}}`;
@@ -2059,21 +2450,33 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         $("sim-pcie-ip").textContent = op.client_ip || "local";
         flashModule("mod-pcie", "cyan");
 
-        // Column 3: Resident Trunk (GDN / QSA / KV VMM / HC Router)
+        // Column 3: Resident Trunk (GDN/QSA or SWA/NoPE, KV, HC/Gated Attn)
         $("sim-gdn-phase").textContent = phase.toLowerCase();
-        $("sim-gdn-pos").textContent = fmtNum(op.pos || 0);
-        flashModule("mod-gdn", "emerald");
-        flashModule("mod-qsa", "emerald");
-        fireWire("w-gdn-moe", "emerald", true);
-        fireWire("w-qsa-moe", "emerald", false);
+        if (isDenseOp && Number(op.sliding_window || 0) > 0) {{
+          $("sim-gdn-pos").textContent = `${{fmtNum(op.pos || 0)}} \u00b7 R${{op.swa_ring_pos || 0}}`;
+          flashModule("mod-gdn", "cyan");
+          flashModule("mod-qsa", "violet");
+          fireWire("w-gdn-moe", "cyan", true);
+          fireWire("w-qsa-moe", "violet", true);
+        }} else {{
+          $("sim-gdn-pos").textContent = fmtNum(op.pos || 0);
+          flashModule("mod-gdn", "emerald");
+          flashModule("mod-qsa", "emerald");
+          fireWire("w-gdn-moe", "emerald", true);
+          fireWire("w-qsa-moe", "emerald", false);
+        }}
 
         const kvMb = Number(op.kv_mb || 0);
         const kvSlabs = Number(op.kv_slabs || 0);
-        $("sim-kv-mb").textContent = `${{kvMb.toFixed(1)}} MB`;
+        if (isDenseOp && (Number(op.kv_swa_mb || 0) > 0 || Number(op.kv_global_mb || 0) > 0)) {{
+          $("sim-kv-mb").textContent = `${{kvMb.toFixed(1)}} MB (S:${{Number(op.kv_swa_mb || 0).toFixed(1)}} G:${{Number(op.kv_global_mb || 0).toFixed(1)}})`;
+        }} else {{
+          $("sim-kv-mb").textContent = `${{kvMb.toFixed(1)}} MB`;
+        }}
         $("sim-kv-slabs").textContent = `${{kvSlabs}} slab${{kvSlabs === 1 ? "" : "s"}}`;
         setLedStrip("kv-slab-leds", Math.max(kvSlabs > 0 ? 1 : 0, Math.min(8, kvSlabs)), "on-violet");
         const slotObj = state.gpuSlots.get(Number(op.gpu_id));
-        const maxSeq = Math.max(1, Number((slotObj && slotObj.max_seq) || 524288));
+        const maxSeq = Math.max(1, Number((slotObj && slotObj.max_seq) || (state.denseProfile && state.denseProfile.max_seq) || 524288));
         $("sim-kv-bar").style.width = `${{Math.max(3, Math.min(100, (Number(op.pos || 0) / maxSeq) * 100)).toFixed(1)}}%`;
         flashModule("mod-kv", "violet");
         fireWire("w-pcie-kv", "violet", false);
@@ -2084,9 +2487,36 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         fireWire("w-pcie-hc", "amber", false);
         fireWire("w-hc-moe", "amber", true);
 
-        // Column 4: 256 MoE Experts Tak-Cikar Matrix + 8-Slot Tray
+        // Column 4: Live Architecture Matrix (MoE 256 Experts OR Dense N-Layer SWA/NoPE Pipeline)
         const exps = Array.isArray(op.experts) ? op.experts : [];
-        if (exps.length > 0) {{
+        if (isDenseOp) {{
+          const nL = state.denseLayerCells.length || Number(op.n_layers || 52);
+          const period = Number((state.denseProfile && state.denseProfile.global_layer_period) || 4);
+          const groupSz = Math.max(1, Math.min(8, period || 4));
+          const nGroups = Math.max(1, Math.ceil(nL / groupSz));
+          const grp = state.denseWaveCursor % nGroups;
+          state.denseWaveCursor += 1;
+          state.denseFiringLayers.clear();
+          const l0 = grp * groupSz;
+          const l1 = Math.min(nL, l0 + groupSz);
+          for (let l = 0; l < nL; l++) {{
+            state.denseLayerHits[l] += 1;
+          }}
+          for (let l = l0; l < l1; l++) {{
+            state.denseFiringLayers.add(l);
+          }}
+          if (Number(op.streamed_layers || 0) > 0) {{
+            const resL = Number(op.resident_layers || 0);
+            const strIdx = resL + (state.denseWaveCursor % Math.max(1, nL - resL));
+            state.denseFiringLayers.add(strIdx);
+          }}
+          const tpsBadge = Number(op.live_tok_s || 0) > 0 ? `${{Number(op.live_tok_s).toFixed(1)}} t/s` : `L${{l0}}\u2013L${{l1 - 1}}`;
+          $("sim-moe-diff").textContent = `${{phase}} \u00b7 ${{tpsBadge}}`;
+          flashModule("mod-moe", phase === "PREFILL" ? "cyan" : "violet", 1200);
+          renderDenseLayerMatrix();
+          renderDenseModuleTray(op);
+          fireWire(`w-moe-gpu-${{op.gpu_id}}`, phase === "PREFILL" ? "cyan" : "amber", true);
+        }} else if (exps.length > 0) {{
           const inList = Array.isArray(op.experts_in) && op.experts_in.length ? op.experts_in : exps.filter((e) => !state.activeExperts.has(e));
           const keptList = Array.isArray(op.experts_kept) ? op.experts_kept : exps.filter((e) => state.activeExperts.has(e));
           const outList = Array.isArray(op.experts_out) ? op.experts_out : Array.from(state.activeExperts).filter((e) => !exps.includes(e));
@@ -2106,11 +2536,14 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
           fireWire(`w-moe-gpu-${{op.gpu_id}}`, "amber", true);
         }}
 
-        // Column 5: Speculative Drafter Head (DFlash2 / N-gram / MTP)
+        // Column 5: Speculative Drafter Head (DFlash2 / N-gram Lookup / Base)
         const drName = String(op.drafter || "base");
         const nDr = Number(op.n_draft || 0);
         const nAc = Number(op.n_acc || 0);
-        $("sim-draft-name").textContent = drName === "dflash2" ? "DFlash2 5L Drafter" : drName.toUpperCase();
+        $("sim-draft-name").textContent =
+          drName === "dflash2" ? "DFlash2 5L Drafter" :
+          drName === "lookup" ? "N-gram Lookup Spec" :
+          (isDenseOp ? "Dense p2 Greedy / Lookup" : drName.toUpperCase());
         if (nDr > 0) {{
           const pct = Math.round((nAc / nDr) * 100);
           $("sim-draft-badge").textContent = `${{pct}}% ACC`;
@@ -2122,7 +2555,12 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         }} else {{
           $("sim-draft-badge").textContent = phase;
           $("sim-draft-badge").className = "badge badge-cyan mono";
-          $("sim-draft-rate").textContent = `${{drName}}`;
+          $("sim-draft-rate").textContent = Number(op.live_tok_s || 0) > 0 ? `${{Number(op.live_tok_s).toFixed(1)}} t/s` : drName;
+          if (isDenseOp) {{
+            setLedStrip("draft-leds", 1 + (state.busOpCounter % 8), phase === "PREFILL" ? "on-cyan" : "on-amber");
+            flashModule("mod-dflash", phase === "PREFILL" ? "cyan" : "amber");
+            fireWire("w-moe-dflash", "cyan", false);
+          }}
         }}
       }}
 
@@ -2130,6 +2568,7 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
       function renderHeaderAndModules() {{
         const h = state.hierarchy;
         if (!h) return;
+        syncArchitectureMode(h);
         const activeModel = h.active_model || "none";
         const activeFmt = h.active_format ? ` \u00b7 ${{h.active_format}}` : "";
         $("hdr-model").textContent = `Model: ${{activeModel}}${{activeFmt}}`;
@@ -2174,6 +2613,9 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
           const nm = String(c.name || "");
           if (nm.includes("Trunk")) $("sim-trunk-size").textContent = c.size_label;
           if (nm.includes("MoE Experts") || nm.includes("Bit-Plane")) $("sim-moe-size").textContent = c.size_label;
+        }}
+        if (state.archMode === "dense" && discs[2]) {{
+          $("sim-ssd-sub").textContent = `${{discs[2].name}} \u00b7 ${{discs[2].size_label}}`;
         }}
       }}
 
@@ -2244,6 +2686,12 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
             const outCnt = (op.experts_out || []).length;
             const swapTag = (inCnt || outCnt) ? ` (+${{inCnt}}/-${{outCnt}} swap)` : "";
             detail = `${{op.embd_sector_hex || "\u2014"}} +${{Number(op.ple_delta_kb || 0).toFixed(0)}}KB \u00b7 E[${{(op.experts || []).join(",")}}]${{swapTag}} \u00b7 ${{op.drafter || ""}} ${{op.n_acc || 0}}/${{op.n_draft || 0}}`;
+          }} else if (kind === "dense_step") {{
+            bCls = op.phase === "prefill" ? "badge-cyan" : "badge-violet";
+            bTxt = op.phase === "prefill" ? "DENSE PRE" : "DENSE NVMe";
+            const tps = Number(op.live_tok_s || 0) > 0 ? ` \u00b7 ${{Number(op.live_tok_s).toFixed(1)}} t/s` : "";
+            const linfo = op.n_layers ? `${{op.resident_layers || op.n_layers}}/${{op.n_layers}}L p${{op.prefix || 2}}` : "dense";
+            detail = `${{op.embd_sector_hex || "\u2014"}} +${{Number(op.emb_delta_kb || 0).toFixed(0)}}KB \u00b7 ${{linfo}} \u00b7 KV ${{Number(op.kv_mb || 0).toFixed(1)}}MB \u00b7 pos=${{op.pos || 0}}${{tps}}`;
           }} else if (kind === "ssd_swap") {{
             bCls = "badge-rose"; bTxt = "SSD SWAP";
             detail = `+${{Number(op.ssd_delta_kb || 0).toFixed(1)}} KB \u00b7 evict=${{op.evict_delta || 0}} \u00b7 pos=${{op.pos || 0}}`;
@@ -2275,7 +2723,10 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
         $("kpi-429").textContent = fmtNum(st.total_429 || 0);
         $("kpi-ptok").textContent = fmtNum(st.total_prompt_tokens || 0);
         $("kpi-ctok").textContent = fmtNum(st.total_completion_tokens || 0);
-        $("kpi-ple").textContent = Number(st.total_ple_odirect_mb || 0).toFixed(2) + " MB";
+        const nvmeMb = state.archMode === "dense"
+          ? Number(st.total_nvme_odirect_mb || st.total_emb_odirect_mb || 0)
+          : Number(st.total_ple_odirect_mb || 0);
+        $("kpi-ple").textContent = nvmeMb.toFixed(2) + " MB";
       }}
 
       function renderIpBar() {{
@@ -2497,30 +2948,50 @@ def render_dashboard_html(*, title: str = "HARP-Q Live Neural & Optical Flow Sim
           }}
           state.tapeOps = (payload.hierarchy.recent_ops || []).slice(0, 80);
 
-          // Seed expert heatmap from recent historical ops on initial page open
+          syncArchitectureMode(payload.hierarchy);
+          // Seed expert heatmap OR dense layer matrix from recent historical ops on initial page open
           if (state.busOpCounter === 0 && state.tapeOps.length > 0) {{
-            for (let i = state.tapeOps.length - 1; i >= 0; i--) {{
-              const op = state.tapeOps[i];
-              if (Array.isArray(op.experts)) {{
-                for (const eid of op.experts) {{
-                  state.expertHits[Number(eid) & 255] += 1;
-                  state.expertLastGpu[Number(eid) & 255] = Number(op.gpu_id || 0);
+            if (state.archMode === "dense") {{
+              const denseOps = state.tapeOps.filter((o) => o.arch === "dense" || o.kind === "dense_step");
+              const nL = state.denseLayerCells.length;
+              for (let i = 0; i < denseOps.length; i++) {{
+                for (let l = 0; l < nL; l++) state.denseLayerHits[l] += 1;
+              }}
+              const latestD = denseOps[0];
+              if (latestD) {{
+                renderDenseLayerMatrix();
+                renderDenseModuleTray(latestD);
+                $("sim-embd-hex").textContent = latestD.embd_sector_hex || "idle";
+                $("sim-embd-tok").textContent = `tok #${{latestD.token_id || 0}}`;
+                $("sim-kv-mb").textContent = `${{Number(latestD.kv_mb || 0).toFixed(1)}} MB`;
+                $("sim-kv-slabs").textContent = `${{latestD.kv_slabs || 0}} slab${{latestD.kv_slabs === 1 ? "" : "s"}}`;
+                setLedStrip("kv-slab-leds", Math.max(latestD.kv_slabs > 0 ? 1 : 0, Math.min(8, Number(latestD.kv_slabs || 0))), "on-violet");
+                $("sim-gdn-pos").textContent = fmtNum(latestD.pos || 0);
+              }}
+            }} else {{
+              for (let i = state.tapeOps.length - 1; i >= 0; i--) {{
+                const op = state.tapeOps[i];
+                if (Array.isArray(op.experts)) {{
+                  for (const eid of op.experts) {{
+                    state.expertHits[Number(eid) & 255] += 1;
+                    state.expertLastGpu[Number(eid) & 255] = Number(op.gpu_id || 0);
+                  }}
                 }}
               }}
+              const latest = state.tapeOps.find((o) => Array.isArray(o.experts) && o.experts.length > 0);
+              if (latest) {{
+                state.activeExperts = new Set(latest.experts);
+                renderExpertTray(latest.experts, latest.experts_in || [], latest.experts_kept || [], latest.experts_out || []);
+                $("sim-embd-hex").textContent = latest.embd_sector_hex || "idle";
+                $("sim-embd-tok").textContent = `tok #${{latest.token_id || 0}}`;
+                $("sim-ple-cum").textContent = `${{Number((state.stats && state.stats.total_ple_odirect_mb) || 0).toFixed(2)}} MB`;
+                $("sim-kv-mb").textContent = `${{Number(latest.kv_mb || 0).toFixed(1)}} MB`;
+                $("sim-kv-slabs").textContent = `${{latest.kv_slabs || 0}} slab${{latest.kv_slabs === 1 ? "" : "s"}}`;
+                setLedStrip("kv-slab-leds", Math.max(latest.kv_slabs > 0 ? 1 : 0, Math.min(8, Number(latest.kv_slabs || 0))), "on-violet");
+                $("sim-gdn-pos").textContent = fmtNum(latest.pos || 0);
+              }}
+              renderExpertMatrix();
             }}
-            const latest = state.tapeOps.find((o) => Array.isArray(o.experts) && o.experts.length > 0);
-            if (latest) {{
-              state.activeExperts = new Set(latest.experts);
-              renderExpertTray(latest.experts, latest.experts_in || [], latest.experts_kept || [], latest.experts_out || []);
-              $("sim-embd-hex").textContent = latest.embd_sector_hex || "idle";
-              $("sim-embd-tok").textContent = `tok #${{latest.token_id || 0}}`;
-              $("sim-ple-cum").textContent = `${{Number((state.stats && state.stats.total_ple_odirect_mb) || 0).toFixed(2)}} MB`;
-              $("sim-kv-mb").textContent = `${{Number(latest.kv_mb || 0).toFixed(1)}} MB`;
-              $("sim-kv-slabs").textContent = `${{latest.kv_slabs || 0}} slab${{latest.kv_slabs === 1 ? "" : "s"}}`;
-              setLedStrip("kv-slab-leds", Math.max(latest.kv_slabs > 0 ? 1 : 0, Math.min(8, Number(latest.kv_slabs || 0))), "on-violet");
-              $("sim-gdn-pos").textContent = fmtNum(latest.pos || 0);
-            }}
-            renderExpertMatrix();
           }}
         }}
         renderHeaderAndModules();

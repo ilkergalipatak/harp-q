@@ -1044,6 +1044,8 @@ int main(int argc, char** argv) {
 
   std::atomic<uint64_t> odirect_reads{0};
   std::atomic<uint64_t> odirect_bytes{0};
+  std::atomic<uint64_t> emb_odirect_reads{0};
+  std::atomic<uint64_t> emb_odirect_bytes{0};
   std::atomic<uint64_t> crc_verified{0};
   std::atomic<uint64_t> integrity_fallbacks{0};
 
@@ -1126,6 +1128,11 @@ int main(int argc, char** argv) {
   auto layer_kv_cap = [&](int l) -> int {
     return layer_is_local(l) ? std::min<int>(max_seq, static_cast<int>(ext.sliding_window) + max_batch) : max_seq;
   };
+  int n_local_layers = 0, n_global_layers = 0;
+  for (int l = 0; l < L; ++l) {
+    if (layer_is_local(l)) n_local_layers++;
+    else n_global_layers++;
+  }
   bool need_scout = (mlp_scout_mode != "none" || !dump_gate_act_file.empty());
 
   struct DenseStageCtx {
@@ -1571,6 +1578,9 @@ int main(int argc, char** argv) {
       PreadAllAligned(fd_emb, static_cast<uint8_t*>(h_emb_buf) + static_cast<size_t>(b) * emb_row_stride,
                       emb_row_stride, static_cast<uint64_t>(tok_ids[b]) * static_cast<uint64_t>(emb_row_stride));
     }
+    emb_odirect_reads.fetch_add(static_cast<uint64_t>(B), std::memory_order_relaxed);
+    emb_odirect_bytes.fetch_add(static_cast<uint64_t>(B) * static_cast<uint64_t>(emb_row_stride),
+                                std::memory_order_relaxed);
     if (emb_row_stride == emb_row_bytes) {
       CUDA_CHECK(cudaMemcpyAsync(d_hidden, h_emb_buf, emb_row_bytes * B, cudaMemcpyHostToDevice, compute_stream));
     } else {
@@ -1817,7 +1827,49 @@ int main(int argc, char** argv) {
       std::string use_spec = (req_spec_mode == "default" || req_spec_mode.empty()) ? spec_mode : req_spec_mode;
       int use_spec_k = (req_spec_k > 0) ? std::min(req_spec_k, max_batch - 2) : std::min(spec_k, max_batch - 2);
 
-      odirect_reads.store(0); odirect_bytes.store(0); crc_verified.store(0);
+      odirect_reads.store(0); odirect_bytes.store(0);
+      emb_odirect_reads.store(0); emb_odirect_bytes.store(0);
+      crc_verified.store(0);
+      const size_t kv_bytes_per_layer_tok = static_cast<size_t>(2) * th.n_kv_heads * th.head_dim * sizeof(__half);
+      const double dense_vram_hit_pct = (L > 0) ? (100.0 * static_cast<double>(resident_layers) / static_cast<double>(L)) : 100.0;
+      const int streamed_layers = std::max(0, L - resident_layers);
+      auto emit_dense_trace = [&](const char* phase, int trace_pos, int trace_tok,
+                                  const char* drafter_name, int n_dr, int n_ac) {
+        int local_toks = (flag_sliding_nope && ext.sliding_window > 0)
+                             ? std::min<int>(trace_pos, static_cast<int>(ext.sliding_window))
+                             : trace_pos;
+        double kv_swa_mb = static_cast<double>(n_local_layers) * static_cast<double>(local_toks)
+                           * static_cast<double>(kv_bytes_per_layer_tok) / 1e6;
+        double kv_global_mb = static_cast<double>(n_global_layers) * static_cast<double>(trace_pos)
+                              * static_cast<double>(kv_bytes_per_layer_tok) / 1e6;
+        double kv_mb = kv_swa_mb + kv_global_mb;
+        int kv_slabs = std::max(1, (trace_pos + 2047) / 2048);
+        int swa_ring_pos = (ext.sliding_window > 0) ? (trace_pos % static_cast<int>(ext.sliding_window)) : 0;
+        uint64_t evicts = (streamed_layers > 0) ? (odirect_reads.load() / static_cast<uint64_t>(std::max(1, prefix))) : 0;
+        std::printf(
+            "{\"event\":\"trace\",\"id\":\"%s\",\"arch\":\"dense\",\"format\":\"HQDN0001\","
+            "\"phase\":\"%s\",\"pos\":%d,\"max_seq\":%d,\"token_id\":%d,"
+            "\"emb_row_align\":%zu,\"emb_odirect_mb\":%.4f,\"emb_reads\":%llu,"
+            "\"ssd_mb\":%.4f,\"evictions\":%llu,\"vram_hit_pct\":%.2f,\"crc_ok\":%llu,"
+            "\"kv_mb\":%.2f,\"kv_swa_mb\":%.2f,\"kv_global_mb\":%.2f,\"kv_slabs\":%d,\"swa_ring_pos\":%d,"
+            "\"n_layers\":%d,\"resident_layers\":%d,\"streamed_layers\":%d,"
+            "\"n_local_layers\":%d,\"n_global_layers\":%d,\"sliding_window\":%u,"
+            "\"prefix\":%d,\"arch_flags\":%u,\"drafter\":\"%s\",\"n_draft\":%d,\"n_acc\":%d}\n",
+            req_id.c_str(), phase, trace_pos, max_seq, trace_tok,
+            emb_row_stride,
+            static_cast<double>(emb_odirect_bytes.load()) / 1e6,
+            static_cast<unsigned long long>(emb_odirect_reads.load()),
+            static_cast<double>(odirect_bytes.load()) / 1e6,
+            static_cast<unsigned long long>(evicts),
+            dense_vram_hit_pct,
+            static_cast<unsigned long long>(boot_crc_total + crc_verified.load()),
+            kv_mb, kv_swa_mb, kv_global_mb, kv_slabs, swa_ring_pos,
+            L, resident_layers, streamed_layers,
+            n_local_layers, n_global_layers, ext.sliding_window,
+            prefix, ext.arch_flags, drafter_name, n_dr, n_ac);
+        std::fflush(stdout);
+      };
+
       auto rt0 = std::chrono::steady_clock::now();
       int cur_tok = 0;
       int pos = 0;
@@ -1827,6 +1879,7 @@ int main(int argc, char** argv) {
         std::vector<int> chunk(req_prompt.begin() + off, req_prompt.begin() + off + len);
         auto p_out = step_batch(chunk, pos, 1, false, is_last_chunk, false);
         pos += static_cast<int>(len);
+        emit_dense_trace("prefill", pos, chunk.back(), "prefill", 0, 0);
         if (is_last_chunk) cur_tok = p_out[0];
       }
       double req_ttft_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
@@ -1844,6 +1897,7 @@ int main(int argc, char** argv) {
           std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
                       req_id.c_str(), cur_tok, emitted);
           std::fflush(stdout);
+          emit_dense_trace("decode", pos, cur_tok, (use_spec == "lookup" ? "lookup" : "base"), 0, 0);
           emitted++;
           while (emitted < req_max_tokens && pos < max_seq - 1) {
             if (use_spec == "lookup" && use_spec_k > 0) {
@@ -1876,6 +1930,7 @@ int main(int argc, char** argv) {
                 cur_tok = tok;
               }
               pos += (acc + 1);
+              emit_dense_trace("decode", pos, cur_tok, "lookup", static_cast<int>(draft.size()), acc);
               if (hit_stop) break;
             } else {
               cur_tok = step_batch({cur_tok}, pos++, 1, false, true, false)[0];
@@ -1887,6 +1942,9 @@ int main(int argc, char** argv) {
               std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
                           req_id.c_str(), cur_tok, emitted);
               std::fflush(stdout);
+              if (emitted < 3 || (emitted % 4 == 0)) {
+                emit_dense_trace("decode", pos, cur_tok, "base", 0, 0);
+              }
               emitted++;
             }
           }
@@ -1899,15 +1957,23 @@ int main(int argc, char** argv) {
                              : ((emitted > 0 && req_ttft_ms > 0.0) ? (1000.0 / req_ttft_ms) : 0.0);
       double req_od_gb = static_cast<double>(odirect_bytes.load()) / 1e9;
       double req_od_gb_tok = (decode_steps > 0) ? (req_od_gb / decode_steps) : 0.0;
+      int fin_local_toks = (flag_sliding_nope && ext.sliding_window > 0)
+                               ? std::min<int>(pos, static_cast<int>(ext.sliding_window))
+                               : pos;
+      double fin_kv_gb = (static_cast<double>(n_local_layers) * static_cast<double>(fin_local_toks)
+                          + static_cast<double>(n_global_layers) * static_cast<double>(pos))
+                         * static_cast<double>(kv_bytes_per_layer_tok) / 1e9;
       size_t fv = 0, tv = 0;
       CUDA_CHECK(cudaMemGetInfo(&fv, &tv));
       double cur_vram_gb = static_cast<double>(tv - fv) / (1024.0 * 1024.0 * 1024.0);
       std::printf("{\"event\":\"done\",\"id\":\"%s\",\"finish_reason\":\"%s\","
                   "\"prompt_tokens\":%zu,\"gen_tokens\":%d,\"ttft_ms\":%.3f,\"steady_tok_s\":%.4f,"
-                  "\"steady_odirect_gb_per_tok\":%.5f,\"gpu_vram_used_gb\":%.4f,"
-                  "\"host_peak_rss_gb\":%.4f,\"vram_hit_pct\":100.0}\n",
+                  "\"steady_odirect_gb_per_tok\":%.5f,\"emb_odirect_mb\":%.4f,\"kv_committed_gb\":%.4f,"
+                  "\"gpu_vram_used_gb\":%.4f,\"host_peak_rss_gb\":%.4f,\"vram_hit_pct\":%.2f}\n",
                   req_id.c_str(), finish_reason.c_str(), req_prompt.size(), emitted, req_ttft_ms,
-                  req_tok_s, req_od_gb_tok, cur_vram_gb, ReadPeakRssGb());
+                  req_tok_s, req_od_gb_tok,
+                  static_cast<double>(emb_odirect_bytes.load()) / 1e6,
+                  fin_kv_gb, cur_vram_gb, ReadPeakRssGb(), dense_vram_hit_pct);
       std::fflush(stdout);
     }
     for (int l = 0; l < resident_layers; ++l) {
