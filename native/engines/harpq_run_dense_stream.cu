@@ -873,7 +873,8 @@ int main(int argc, char** argv) {
   bool use_cuda_graph = true;
   bool df_norm_embed = false;           // default false: matches SGLang target.get_input_embeddings() raw embed_tokens
   bool df_apply_softcap = false;        // default false: matches SGLang dflash_config (no softcap unless set in draft config)
-  int q8_mma_min_b = 8;                 // use sm_89 INT8 Tensor Core MMA for B >= q8_mma_min_b (0 = disabled)
+  int q8_mma_min_b = 5;                 // use zero-SMEM 128B-coalesced __dp4a / INT8 MMA for B >= 5 (0 = disabled)
+  int df_max_verify_k = 0;              // 0 = adaptive (7 on low-acc prose -> B=8 27ms; 15 on high-acc code -> B=16!)
   bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -912,6 +913,7 @@ int main(int argc, char** argv) {
     else if (a == "--dflash2-softcap") df_apply_softcap = true;
     else if (a == "--dflash2-no-softcap") df_apply_softcap = false;
     else if (a == "--q8-mma-min-b" && i + 1 < argc) q8_mma_min_b = std::stoi(argv[++i]);
+    else if (a == "--dflash2-verify-k" && i + 1 < argc) df_max_verify_k = std::stoi(argv[++i]);
     else if (a == "--test-tamper") test_tamper = true;
     else if (a == "--serve-stdio") serve_stdio = true;
   }
@@ -2316,6 +2318,7 @@ int main(int argc, char** argv) {
       std::string finish_reason = "length";
       int emitted = 0;
       const bool req_use_dflash2 = use_dflash2 && (use_spec == "dflash2");
+      int df_cur_k = (df_max_verify_k > 0) ? std::min(df_max_verify_k, df.block_size - 1) : std::min(7, df.block_size - 1);
       if (req_max_tokens > 0) {
         if (stop_set.count(cur_tok)) {
           finish_reason = "stop";
@@ -2330,7 +2333,7 @@ int main(int argc, char** argv) {
           while (emitted < req_max_tokens && pos < max_seq - 1) {
             if (req_use_dflash2) {
               int rem = std::min(req_max_tokens - emitted, (max_seq - 1) - pos);
-              int k_lim = std::min(df.block_size - 1, rem - 1);
+              int k_lim = std::min(df_cur_k, rem - 1);
               std::vector<int> draft = (k_lim > 0) ? dflash2_draft(cur_tok, pos, k_lim) : std::vector<int>{};
               std::vector<int> batch_in;
               batch_in.reserve(1 + draft.size());
@@ -2341,6 +2344,10 @@ int main(int argc, char** argv) {
               for (size_t j = 0; j < draft.size(); ++j) {
                 if (pred[j] == draft[j]) acc++;
                 else break;
+              }
+              if (df_max_verify_k <= 0 && !draft.empty()) {
+                // Adaptive verify horizon: B=8 (27ms) on high-entropy prose, expands to B=16 on high-acceptance code!
+                df_cur_k = (acc >= 5) ? (df.block_size - 1) : std::min(7, df.block_size - 1);
               }
               bool hit_stop = false;
               for (int j = 0; j <= acc; ++j) {
@@ -2608,11 +2615,12 @@ int main(int argc, char** argv) {
       spec_passes++;
     }
   } else {
+    int df_cur_k = (df_max_verify_k > 0) ? std::min(df_max_verify_k, df.block_size - 1) : std::min(7, df.block_size - 1);
     while (produced_steady < gen_tokens) {
       auto ts0 = std::chrono::steady_clock::now();
       if (spec_mode == "dflash2" && use_dflash2) {
         int rem = gen_tokens - produced_steady;
-        int k_lim = std::min(df.block_size - 1, rem - 1);
+        int k_lim = std::min(df_cur_k, rem - 1);
         std::vector<int> draft = (k_lim > 0) ? dflash2_draft(cur_tok, pos, k_lim) : std::vector<int>{};
         std::vector<int> batch_in;
         batch_in.reserve(1 + draft.size());
@@ -2632,6 +2640,9 @@ int main(int argc, char** argv) {
           }
         }
         spec_accepted_total += accepted;
+        if (df_max_verify_k <= 0 && !draft.empty()) {
+          df_cur_k = (accepted >= 5) ? (df.block_size - 1) : std::min(7, df.block_size - 1);
+        }
 
         for (int j = 0; j < accepted; ++j) {
           int tok = pred[j];

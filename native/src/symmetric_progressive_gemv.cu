@@ -3088,24 +3088,30 @@ __global__ void SymmetricFusedGateUpSiluMultiTokenDp4aKernel(
     std::uint64_t batch_size,
     SymmetricGemvDeviceView gate_mat,
     SymmetricGemvDeviceView up_mat) {
+  __shared__ float smem_g[kWarpsPerBlock][kBTile];
   const int warp = static_cast<int>(threadIdx.x >> 5);
   const int lane = static_cast<int>(threadIdx.x & 31);
   const std::uint64_t row = static_cast<std::uint64_t>(blockIdx.x) * static_cast<std::uint64_t>(kWarpsPerBlock) +
                             static_cast<std::uint64_t>(warp);
   if (row >= gate_mat.original_rows) return;
-  float acc_g[kBTile];
-  float acc_u[kBTile];
-  WarpDotRowMultiTokenDp4a<kGatePrefix, kBTile>(x_q8, x_scales, batch_size, gate_mat, row, lane, acc_g);
-  WarpDotRowMultiTokenDp4a<kUpPrefix, kBTile>(x_q8, x_scales, batch_size, up_mat, row, lane, acc_u);
+  const int bn = static_cast<int>(batch_size < static_cast<std::uint64_t>(kBTile)
+                                      ? batch_size
+                                      : static_cast<std::uint64_t>(kBTile));
+  float acc[kBTile];
+  WarpDotRowMultiTokenDp4a<kGatePrefix, kBTile>(x_q8, x_scales, batch_size, gate_mat, row, lane, acc);
   if (lane == 0) {
-    const int bn = static_cast<int>(batch_size < static_cast<std::uint64_t>(kBTile)
-                                        ? batch_size
-                                        : static_cast<std::uint64_t>(kBTile));
+#pragma unroll
+    for (int t = 0; t < kBTile; ++t) {
+      if (t < bn) smem_g[warp][t] = acc[t];
+    }
+  }
+  WarpDotRowMultiTokenDp4a<kUpPrefix, kBTile>(x_q8, x_scales, batch_size, up_mat, row, lane, acc);
+  if (lane == 0) {
 #pragma unroll
     for (int t = 0; t < kBTile; ++t) {
       if (t < bn) {
-        const float g = acc_g[t];
-        const float y = (g / (1.0F + expf(-g))) * acc_u[t];
+        const float g = smem_g[warp][t];
+        const float y = (g / (1.0F + expf(-g))) * acc[t];
         output[static_cast<std::uint64_t>(t) * gate_mat.original_rows + row] = __float2half(y);
       }
     }
