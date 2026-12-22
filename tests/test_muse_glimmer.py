@@ -801,8 +801,9 @@ class MuseGlimmerEndToEndTests(unittest.TestCase):
             self.assertLess(plan.estimated_kv_gb, 3.8)
             self.assertLess(plan.estimated_vram_gb, 21.5)
 
-            # Verify zero-repack 8GB / 10GB / 12GB GPUs automatically select 100% VRAM-resident mixed p1+p2!
-            for vgb, seq, exp_lm in ((8.0, 4096, "1"), (10.0, 8192, "2"), (12.0, 8192, "2")):
+            # Verify zero-repack 8GB / 10GB / 12GB GPUs automatically select 100% VRAM-resident mixed p1+p2
+            # and keep lm_head=p1 (empirical Dual-EB RCO: lm_head dNLL/MB is 9x-749x below layer matrices)!
+            for vgb, seq, exp_lm in ((8.0, 4096, "1"), (10.0, 8192, "1"), (12.0, 8192, "1")):
                 low_host = HostResources(
                     platform_name="Linux",
                     machine="x86_64",
@@ -1092,6 +1093,213 @@ class MuseGlimmerEndToEndTests(unittest.TestCase):
         )
         self.assertFalse(bogus_has)
         self.assertEqual(bogus_blocks, [{"type": "text", "text": ""}])
+
+    def test_phase2_3_4_dflash2_calibrate_and_q8_kv_planning(self) -> None:
+        from harpq.calibrate import calibrate_dense_pack_energy
+        from harpq.model_manager import detect_dense_dflash2_asset
+        from harpq.model_runtime import PreflightError, _dense_kv_bytes
+
+        # 1. Phase 3: Deterministic CPU energy calibration on synthetic 4L Muse-Glimmer HQDN0001 v2 pack
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src_dir, _weights, _cfg = _build_synthetic_muse_glimmer_dir(root / "hf_src", seed=4090)
+            pack_dir = root / "pack_v2"
+            pack_dense_safetensors(src_dir, pack_dir, scale_mode="absmax")
+
+            rep1 = calibrate_dense_pack_energy(pack_dir)
+            rep2 = calibrate_dense_pack_energy(pack_dir)
+            self.assertEqual(rep1["method"], "bitplane_energy_rco")
+            self.assertEqual(rep1["n_layers"], 4)
+            self.assertEqual(rep1["n_matrices"], 32)  # 4 layers * 8 matrices (incl. attn_gate)
+            self.assertEqual(rep1["matrices"], rep2["matrices"])
+            self.assertTrue((pack_dir / "sensitivity.json").is_file())
+            self.assertGreater(rep1["matrices"]["L0.v"], rep1["matrices"]["L0.k"])
+            self.assertGreater(rep1["matrices"]["L0.k"], rep1["matrices"]["L0.o"])
+            self.assertGreater(rep1["matrices"]["L0.o"], rep1["matrices"]["L0.gate"])
+
+        # 2. Phase 2 + Phase 4: Exact Q8_0 KV math, <pack_dir>/dflash2 auto-discovery, and 8GB..4x24GB planning
+        with tempfile.TemporaryDirectory() as td:
+            pdir = Path(td) / "muse_30b_full"
+            pdir.mkdir()
+            H, I, Q, KV = 6656, 19968, 4096, 256
+            mat_s0 = lambda r, c: r * (c // 128) * 2 + r * (c // 4)
+            mat_s1 = lambda r, c: r * (c // 4)
+            s0_pay = 2 * mat_s0(Q, H) + 2 * mat_s0(KV, H) + mat_s0(H, Q) + 2 * mat_s0(I, H) + mat_s0(H, I)
+            s1_pay = 2 * mat_s1(Q, H) + 2 * mat_s1(KV, H) + mat_s1(H, Q) + 2 * mat_s1(I, H) + mat_s1(H, I)
+            align = lambda n: ((n + 4095) // 4096) * 4096
+            manifest = {
+                "format": "HQDN0001",
+                "version": 2,
+                "model_name": "Muse-Glimmer-1.5-30B",
+                "architecture": "muse_glimmer_text",
+                "n_layers": 52,
+                "n_local_layers": 39,
+                "n_global_layers": 13,
+                "hidden": H,
+                "inter": I,
+                "q_dim": Q,
+                "kv_dim": KV,
+                "head_dim": 128,
+                "n_heads": 32,
+                "n_kv_heads": 2,
+                "vocab": 202048,
+                "vocab_padded": 202112,
+                "emb_row_align": 16384,
+                "sliding_window": 2048,
+                "global_layer_period": 4,
+                "global_layer_offset": 3,
+                "layer_s0_pkt_bytes": align(64 + s0_pay),
+                "layer_s1_pkt_bytes": align(64 + s1_pay),
+            }
+            (pdir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            for fname, sz in (
+                ("trunk_dense.bin", 710_000_000),
+                ("token_embd_f16.bin", 4096),
+                ("rht_signs_max.bin", 4096),
+                ("layers_s0.bin", 4096),
+                ("layers_s1.bin", 4096),
+            ):
+                with (pdir / fname).open("wb") as f:
+                    f.truncate(sz)
+
+            # Exact 1.88235x Q8_0 KV compression ratio (136 B vs 256 B per KV head per token)
+            kv_fp16 = _dense_kv_bytes(manifest, 262144, kv_quant="fp16")
+            kv_q8 = _dense_kv_bytes(manifest, 262144, kv_quant="q8_0")
+            self.assertAlmostEqual(kv_fp16 / kv_q8, 256.0 / 136.0, places=6)
+            with self.assertRaises(PreflightError):
+                _dense_kv_bytes(manifest, 4096, kv_quant="bogus_quant")
+
+            # Add DFlash-2 drafter directory (5.544 GB BF16 safetensors -> ~3.20 GB est Q8_128 VRAM)
+            df_dir = pdir / "dflash2"
+            df_dir.mkdir()
+            (df_dir / "config.json").write_text("{}", encoding="utf-8")
+            with (df_dir / "model.safetensors").open("wb") as f:
+                f.truncate(5_544_000_000)
+            self.assertEqual(detect_dense_dflash2_asset(pdir), df_dir.resolve())
+
+            # 4x RTX 4090 serving at 256K: fits 4 independent replicas with BOTH DFlash-2 AND auto Q8_0 KV!
+            quad_host = HostResources(
+                platform_name="Windows",
+                machine="AMD64",
+                total_ram_gb=128.0,
+                available_ram_gb=96.0,
+                free_disk_gb=500.0,
+                cuda_available=True,
+                gpu_name="NVIDIA GeForce RTX 4090",
+                gpu_total_vram_gb=24.0,
+                gpu_free_vram_gb=23.5,
+                io_uring_available=False,
+                gpus=tuple(
+                    GpuDevice(index=i, name="NVIDIA GeForce RTX 4090", total_vram_gb=24.0, free_vram_gb=23.5)
+                    for i in range(4)
+                ),
+            )
+            qplan = plan_execution(
+                pdir,
+                vram_budget="auto",
+                max_seq=262144,
+                for_serving=True,
+                host=quad_host,
+                require_binary=False,
+            )
+            self.assertEqual(qplan.multi_gpu_strategy, "replica")
+            self.assertEqual(qplan.replica_gpu_ids, (0, 1, 2, 3))
+            self.assertEqual(qplan.engine_mode, "dense_p2_res52_dflash2")
+            self.assertIn("--dflash2-dir", qplan.engine_args)
+            self.assertIn("--kv-quant", qplan.engine_args)
+            self.assertEqual(qplan.engine_args[qplan.engine_args.index("--kv-quant") + 1], "q8_0")
+            self.assertLess(qplan.estimated_kv_gb, 2.0)
+
+            # 8 GB GPU at 32K & 64K: auto-selects Q8_0 KV AND disables DFlash-2 to protect 100% VRAM-resident mixed weights!
+            host_8g = HostResources(
+                platform_name="Linux",
+                machine="x86_64",
+                total_ram_gb=16.0,
+                available_ram_gb=12.0,
+                free_disk_gb=200.0,
+                cuda_available=True,
+                gpu_name="RTX-4060-8GB",
+                gpu_total_vram_gb=8.0,
+                gpu_free_vram_gb=7.9,
+                io_uring_available=False,
+                gpus=(GpuDevice(index=0, name="RTX-4060-8GB", total_vram_gb=8.0, free_vram_gb=7.9),),
+            )
+            for seq in (32768, 65536):
+                p8 = plan_execution(pdir, vram_budget=8.0, max_seq=seq, host=host_8g, require_binary=False)
+                self.assertTrue(p8.engine_mode.startswith("dense_mixed_"), p8.engine_mode)
+                self.assertNotIn("--dflash2-dir", p8.engine_args)
+                self.assertIn("--kv-quant", p8.engine_args)
+                self.assertEqual(p8.engine_args[p8.engine_args.index("--kv-quant") + 1], "q8_0")
+                self.assertEqual(p8.estimated_ssd_gb_per_tok, 0.0)
+                self.assertLessEqual(p8.estimated_vram_gb, 8.05)
+
+            # Explicit --kv-quant fp16 is always honored
+            p_fp16 = plan_execution(pdir, vram_budget=22.9, max_seq=262144, kv_quant="fp16", host=quad_host, require_binary=False)
+            self.assertNotIn("--kv-quant", p_fp16.engine_args)
+            self.assertGreater(p_fp16.estimated_kv_gb, 3.4)
+
+            # Verify multi-model hot-swap isolation: Qwen4 server args (--dflash2-dir qwen4, --kv-quant rht2)
+            # must NOT leak onto Muse-Glimmer HQDN0001; it must pick entry.dflash2_dir + q8_0 KV instead!
+            import argparse
+            from unittest.mock import patch
+            from harpq.cli import _build_session_for_pack
+            from harpq.model_manager import _make_entry
+
+            GgufTokenizer(
+                model_type="gpt2",
+                tokens=["<|begin_of_text|>", "<|end_of_text|>", "<|start|>", "<|message|>", "<|eot|>", "<|eom|>"],
+                merges=[],
+                token_types=[3] * 6,
+                bos_token_id=0,
+                eos_token_id=1,
+                add_bos_token=False,
+                architecture="muse_glimmer_text",
+                model_name="Muse-Glimmer-1.5-30B",
+            ).save(pdir / "tokenizer.hqtok.json")
+            entry = _make_entry(inspect_model_pack(pdir))
+            self.assertEqual(entry.dflash2_dir, df_dir.resolve())
+            fake_args = argparse.Namespace(
+                pack_dir=str(Path(td) / "other_qwen4_pack"),
+                vram="21.5G",
+                max_seq=524288,
+                mode="resident_p2",
+                prefix=None,
+                spec_mode="none",
+                spec_k=12,
+                active_frac=0.4,
+                protect_ends=4,
+                max_gap=1,
+                ple_table=Path(td) / "qwen4_ngram_q8.gguf",
+                ple_cache_mb=None,
+                kv_quant="rht2",
+                kv_grow=True,
+                mtp=0,
+                mtp_tau=None,
+                dflash2_dir=Path(td) / "dflash2_qwen4",
+                ngram_lookup=True,
+                trunk_prefix=None,
+                gpus="0,1,2,3",
+                multi_gpu_strategy="auto",
+                max_gpus=None,
+                native_build=None,
+                gguf=None,
+                draft_pack=None,
+                draft_k=8,
+                draft_vram="auto",
+                draft_prefix=None,
+            )
+            with (
+                patch("harpq.model_runtime.query_host_resources", return_value=quad_host),
+                patch("harpq.model_runtime.find_native_binary", return_value=Path("/fake/harpq_run_dense_stream")),
+            ):
+                sess = _build_session_for_pack(pdir, fake_args, for_serving=True, entry=entry)
+            self.assertEqual(sess.plan.multi_gpu_strategy, "replica")
+            self.assertEqual(sess.plan.max_seq, 262144)
+            self.assertIn("--dflash2-dir", sess.plan.engine_args)
+            df_arg = sess.plan.engine_args[sess.plan.engine_args.index("--dflash2-dir") + 1]
+            self.assertEqual(Path(df_arg).resolve(), df_dir.resolve())
+            self.assertIn("--kv-quant", sess.plan.engine_args)
+            self.assertEqual(sess.plan.engine_args[sess.plan.engine_args.index("--kv-quant") + 1], "q8_0")
 
 
 if __name__ == "__main__":

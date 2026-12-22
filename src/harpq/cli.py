@@ -1390,23 +1390,23 @@ def _build_session_for_pack(
             eff_max_seq = min(eff_max_seq, int(manifest_ctx))
 
     is_dense_stream = info.format == "HQDN0001"
-    ple_table = getattr(arguments, "ple_table", None)
-    dflash2_dir = getattr(arguments, "dflash2_dir", None)
+    is_other_pack = False
+    if entry is not None and arguments.pack_dir:
+        try:
+            is_other_pack = Path(entry.pack_dir).resolve() != Path(arguments.pack_dir).resolve()
+        except OSError:
+            is_other_pack = False
+
+    ple_table = None if is_other_pack else getattr(arguments, "ple_table", None)
+    dflash2_dir = None if is_other_pack else getattr(arguments, "dflash2_dir", None)
     if entry is not None:
         if is_qwen4 and ple_table is None:
             ple_table = entry.ple_table
         if (is_qwen4 or is_dense_stream) and dflash2_dir is None:
             dflash2_dir = entry.dflash2_dir
 
-    eff_mode = arguments.mode
-    eff_strategy = getattr(arguments, "multi_gpu_strategy", "auto")
-    if entry is not None and arguments.pack_dir:
-        try:
-            if Path(entry.pack_dir).resolve() != Path(arguments.pack_dir).resolve():
-                eff_mode = "auto"
-                eff_strategy = "auto"
-        except OSError:
-            pass
+    eff_mode = "auto" if is_other_pack else arguments.mode
+    eff_strategy = "auto" if is_other_pack else getattr(arguments, "multi_gpu_strategy", "auto")
 
     raw_kv_quant = getattr(arguments, "kv_quant", None)
     eff_kv_quant: str | None = None

@@ -1374,7 +1374,7 @@ def plan_execution(
                 kv_gb = kv_fp16_gb
         min_req_dn1 = trunk_p2_gb + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
         # Zero-repack 100% VRAM-resident mixed p1+p2 floor: all L layers s0 + lm_head p1 + compact workspace
-        mixed_floor_gb = trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + scratch_low_gb + 0.45
+        mixed_floor_gb = trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + scratch_low_gb + 0.35
         full_resident_no_df_gb = trunk_p2_gb + kv_gb + info.n_layers * per_layer_gb + scratch_gb + 1.15
         full_resident_gb = full_resident_no_df_gb + (dense_df_vram_gb if dense_df_forced else 0.0)
         min_single_gb = min(min_req_dn1, mixed_floor_gb) if (1 in info.available_stages and prefix is None) else min_req_dn1
@@ -1656,7 +1656,7 @@ def plan_execution(
             # 100% VRAM-resident dynamic per-matrix mixed-precision (p1 s0 base + RCO selective s1 refine-1, 0 SSD streaming!)
             low_vram = aggregate_vram_gb <= 10.5
             eff_scratch = scratch_low_gb if low_vram else scratch_gb
-            runtime_margin = 0.42 if low_vram else 0.75
+            runtime_margin = 0.35 if low_vram else 0.75
             avail_above_s0 = max(0.0, aggregate_vram_gb - (trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + eff_scratch + runtime_margin + 0.75 * (n_pipe_devs - 1)))
             # Empirical RCO finding: lm_head s1 (321 MB on 30B) has 9x-749x lower dNLL/MB than layer matrices;
             # keep lm_head at p1 until ALL layer s1 matrices fit, then promote lm_head to p2!

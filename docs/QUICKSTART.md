@@ -198,6 +198,23 @@ harpq serve ./qwen4-35b.hqqw4 --vram 24G --mode resident_p2 --max-seq 524288 \
 harpq serve ./qwen4-35b.hqqw4 --vram 8G --mode paged_p2 --max-seq 4096 --trunk-prefix 2
 ```
 
+### Meta `Muse-Glimmer-1.5-30B` (`30B` Dense Hybrid 3:1 SWA-2048 + Global NoPE, `256K` Context)
+
+```bash
+# 1. Direct single-pass BF16 .safetensors -> HQDN0001 v2 pack (MSE-optimal clipping, skips vision shards):
+harpq pull meta-models/Muse-Glimmer-1.5-30B -o ./muse-glimmer-1.5-30b_pack
+
+# 2. Optional: Sensitivity-aware Dual-Endpoint Empirical Bayes RCO calibration (~58s on RTX 4090, writes sensitivity.json):
+harpq calibrate ./muse-glimmer-1.5-30b_pack
+
+# 3. 24 GB GPU (or 4x 24 GB auto-replicas): Full 4-bit + native DFlash-2 (141-157 tok/s) + 256K Q8_0 KV (~19.0 GB VRAM, 0.43 GB RAM):
+# Place meta-models/Muse-Glimmer-1.5-30B-assistant inside ./muse-glimmer-1.5-30b_pack/dflash2 for automatic discovery.
+harpq serve ./muse-glimmer-1.5-30b_pack --max-seq 262144 --kv-quant q8_0 --api-preset vllm
+
+# 4. Zero-repack 8 GB - 12 GB GPU mode (100% VRAM-resident mixed p1+p2 via sensitivity.json, 0 GB/tok SSD, up to 64K Q8_0 KV):
+harpq serve ./muse-glimmer-1.5-30b_pack --vram 8G --max-seq 65536 --kv-quant q8_0 --api-preset ollama
+```
+
 ### DeepSeek-R1-70B (`70.6B` Dense, `141 GB` BF16)
 
 ```bash
