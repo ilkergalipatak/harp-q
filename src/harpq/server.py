@@ -376,10 +376,16 @@ def _inspect_model_compartments(
             tel = sess.telemetry()
             last = tel.get("last_request") or {}
             kv_gb = float(last.get("kv_committed_gb", 0.0))
+            eargs = list(getattr(getattr(sess, "plan", None), "engine_args", ()) or ())
+            kv_tag = "FP16"
+            if "--kv-quant" in eargs:
+                qi = eargs.index("--kv-quant")
+                if qi + 1 < len(eargs) and str(eargs[qi + 1]).lower() == "q8_0":
+                    kv_tag = "Q8_0"
             kv_name = (
-                f"Hybrid KV ({n_local} SWA + {n_global} NoPE)"
+                f"Hybrid KV {kv_tag} ({n_local} SWA + {n_global} NoPE)"
                 if (n_local > 0 and n_global > 0)
-                else f"Dense KV Cache ({n_layers}L)"
+                else f"Dense KV {kv_tag} ({n_layers}L)"
             )
             comps.append(
                 {

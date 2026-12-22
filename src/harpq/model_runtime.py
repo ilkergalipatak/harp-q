@@ -646,14 +646,30 @@ def _qwen4_kv_bytes_per_token(manifest: dict[str, Any], kv_quant: str = "q8_0") 
     return n_full_layers * (n_kv_heads * n_blocks * (kb + vb) + 33)
 
 
-def _dense_kv_bytes(manifest: dict[str, Any], max_seq: int, max_batch: int = 128) -> int:
-    """Exact FP16 K+V cache bytes for HQDN0001 (accounting for hybrid sliding-window + global NoPE layers)."""
+def _dense_kv_bytes(
+    manifest: dict[str, Any],
+    max_seq: int,
+    max_batch: int = 128,
+    kv_quant: str = "fp16",
+) -> int:
+    """Exact K+V cache bytes for HQDN0001 (FP16 or Q8_0, accounting for hybrid SWA + global NoPE layers)."""
+    qkey = (kv_quant or "fp16").strip().lower()
+    if qkey not in ("fp16", "q8_0"):
+        raise PreflightError(
+            f"Unsupported HQDN0001 --kv-quant {kv_quant!r}; choose from ['fp16', 'q8_0']"
+        )
     n_layers = int(manifest["n_layers"])
     kv_dim = int(manifest["kv_dim"])
+    head_dim = int(manifest.get("head_dim") or 128)
+    n_kv_heads = int(manifest.get("n_kv_heads") or max(1, kv_dim // max(1, head_dim)))
     sw = int(manifest.get("sliding_window") or 0)
     n_global = int(manifest.get("n_global_layers") or n_layers)
     n_local = int(manifest.get("n_local_layers") or max(0, n_layers - n_global))
-    per_layer_tok_b = 2 * kv_dim * 2  # FP16 K + FP16 V
+    if qkey == "q8_0":
+        # Per KV head per token: head_dim int8 + (head_dim // 32) FP16 scales for K and V (1.882x smaller)
+        per_layer_tok_b = 2 * n_kv_heads * (head_dim + (head_dim // 32) * 2)
+    else:
+        per_layer_tok_b = 2 * kv_dim * 2  # FP16 K + FP16 V
     if sw > 0 and n_local > 0:
         local_cap = min(max_seq, sw + max_batch)
         return (n_global * max_seq + n_local * local_cap) * per_layer_tok_b
@@ -1257,11 +1273,16 @@ def plan_execution(
         )
 
     eff_kv_quant = (kv_quant.strip().lower() if kv_quant else "q8_0")
+    dense_kv_quant = "fp16"
     if info.format == "HQQW4001":
         kv_bpt = _qwen4_kv_bytes_per_token(info.manifest, eff_kv_quant)
         kv_gb = (kv_bpt * max_seq) / 1e9
     elif info.format == "HQDN0001":
-        kv_gb = _dense_kv_bytes(info.manifest, max_seq) / 1e9
+        if kv_quant is not None:
+            dense_kv_quant = kv_quant.strip().lower()
+            kv_gb = _dense_kv_bytes(info.manifest, max_seq, kv_quant=dense_kv_quant) / 1e9
+        else:
+            kv_gb = _dense_kv_bytes(info.manifest, max_seq, kv_quant="fp16") / 1e9
     else:
         kv_bpt = info.kv_bytes_per_token
         kv_gb = (kv_bpt * max_seq) / 1e9
@@ -1333,6 +1354,24 @@ def plan_execution(
                 st_sz = 0
             # Q8_128 linear projections + FP16 codebooks + 42 MB KV ring ~= 0.56 * BF16 safetensors size
             dense_df_vram_gb = max(0.35, (st_sz * 0.56) / 1e9 + 0.10) if st_sz > 0 else 3.10
+        if kv_quant is None:
+            kv_fp16_gb = _dense_kv_bytes(info.manifest, max_seq, kv_quant="fp16") / 1e9
+            kv_q8_gb = _dense_kv_bytes(info.manifest, max_seq, kv_quant="q8_0") / 1e9
+            if candidates:
+                primary_budget_est = _gpu_usable_vram_gb(candidates[0], requested_vram, info.recommended_vram_gb)
+            elif requested_vram is not None:
+                primary_budget_est = requested_vram
+            elif res.gpu_free_vram_gb is not None and res.gpu_free_vram_gb > 1.0:
+                primary_budget_est = max(2.0, res.gpu_free_vram_gb - 0.6)
+            else:
+                primary_budget_est = info.recommended_vram_gb
+            full_with_df_fp16_gb = trunk_p2_gb + kv_fp16_gb + info.n_layers * per_layer_gb + scratch_gb + 1.15 + dense_df_vram_gb
+            if kv_fp16_gb >= 0.25 and (primary_budget_est <= 12.5 or primary_budget_est < full_with_df_fp16_gb + 1.50):
+                dense_kv_quant = "q8_0"
+                kv_gb = kv_q8_gb
+            else:
+                dense_kv_quant = "fp16"
+                kv_gb = kv_fp16_gb
         min_req_dn1 = trunk_p2_gb + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
         # Zero-repack 100% VRAM-resident mixed p1+p2 floor: all L layers s0 + lm_head p1 + compact workspace
         mixed_floor_gb = trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + scratch_low_gb + 0.45
@@ -1640,6 +1679,8 @@ def plan_execution(
             ])
             if low_vram:
                 args.extend(["--prefill-batch", "32"])
+            if dense_kv_quant == "q8_0":
+                args.extend(["--kv-quant", "q8_0"])
             if spec_mode and spec_mode != "none":
                 args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
             est_vram_gb = (
@@ -1683,6 +1724,8 @@ def plan_execution(
                 "--resident-layers", str(resident_layers),
                 "--io-mode", "pipelined",
             ])
+            if dense_kv_quant == "q8_0":
+                args.extend(["--kv-quant", "q8_0"])
             if enable_dense_df and dense_df_cand is not None:
                 args.extend(["--dflash2-dir", str(dense_df_cand)])
             elif spec_mode and spec_mode != "none":
