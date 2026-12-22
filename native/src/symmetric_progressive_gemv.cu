@@ -2997,6 +2997,92 @@ __global__ __launch_bounds__(256, 2) void SymmetricFusedQkvMmaSm89I8Kernel(
 // ---------------------------------------------------------------------------
 constexpr int kMmaB16BN = 16;
 
+// Coalesced 32-byte sector loader (uint2 = 8B/thread x 4 threads/row = 1 full 32B HBM sector, BK=128!).
+// Cuts HBM traffic in HALF vs 16-byte uint32 loads while keeping SMEM at 10.6 KB (4-8 CTAs/SM)!
+template <int kPrefix>
+struct MmaI8WeightLoader128 {
+  const uint2* c0_u64;
+  const uint2* c1_u64;
+  const uint2* c2_u64;
+  const std::uint16_t* scales;
+  std::uint64_t u64_base;
+  std::uint64_t scale_row_base;
+  int m_local;
+  int qcol;
+  int phys_col;
+  bool valid;
+
+  uint2 pw0, pw1, pw2;
+
+  __device__ __forceinline__ void Init(const SymmetricGemvDeviceView& mat,
+                                       std::uint64_t row_base,
+                                       int tid) noexcept {
+    m_local = tid >> 2;
+    qcol = tid & 3;
+    phys_col = SwizzleChunk16B(m_local, qcol) << 4;
+    const std::uint64_t row = row_base + static_cast<std::uint64_t>(m_local);
+    valid = (row < mat.original_rows);
+    c0_u64 = reinterpret_cast<const uint2*>(mat.stages[0].packed_codes);
+    c1_u64 = (kPrefix >= 2) ? reinterpret_cast<const uint2*>(mat.stages[1].packed_codes) : nullptr;
+    c2_u64 = (kPrefix >= 3) ? reinterpret_cast<const uint2*>(mat.stages[2].packed_codes) : nullptr;
+    scales = mat.stages[0].scale_fp16_bits;
+    // padded_columns is a multiple of 128 -> padded_columns / 32 uint2s per row (4 uint2s per 128-col group)
+    u64_base = row * (mat.padded_columns >> 5) + static_cast<std::uint64_t>(qcol);
+    const std::uint64_t col_blocks = mat.padded_columns >> 7;
+    const std::uint64_t tile_row = row >> 7;
+    const std::uint64_t row_in_tile = row & 127ULL;
+    scale_row_base = ((tile_row * col_blocks) << 7) + row_in_tile;
+    pw0 = pw1 = pw2 = make_uint2(0U, 0U);
+  }
+
+  // Prefetch full 128 weights (32 contiguous bytes across qcol=0..3) at group bk128 (multiple of 128)!
+  // Thread qcol reads uint2[qcol]: .x = cols [qcol*32 .. qcol*32+15], .y = cols [qcol*32+16 .. qcol*32+31].
+  // To feed bk+0..63 (qcol 0..3 -> 0,16,32,48) and bk+64..127 (qcol 0..3 -> 64,80,96,112) in two 64-col halves:
+  //   qcol=0 holds [0..31], qcol=1 holds [32..63], qcol=2 holds [64..95], qcol=3 holds [96..127]!
+  //   So thread qcol writes 2 contiguous 16B chunks into smem_W for its OWN half (half = qcol >> 1)!
+  __device__ __forceinline__ void PrefetchGlobal128(std::uint64_t bk128) noexcept {
+    if (!valid) return;
+    const std::uint64_t off = u64_base + (bk128 >> 5);
+    pw0 = __ldg(c0_u64 + off);
+    if constexpr (kPrefix >= 2) pw1 = __ldg(c1_u64 + off);
+    if constexpr (kPrefix >= 3) pw2 = __ldg(c2_u64 + off);
+  }
+
+  __device__ __forceinline__ void LoadScaleToSmem(std::uint64_t bk128, float* smem_ws) const noexcept {
+    if (qcol != 0) return;
+    if (!valid) {
+      smem_ws[m_local] = 0.0F;
+      return;
+    }
+    constexpr float kIntScale = (kPrefix == 1) ? 1.0F : (kPrefix == 2) ? 0.25F : 0.0625F;
+    const std::uint64_t blk = bk128 >> 7;
+    const std::uint16_t s0_bits = __ldg(scales + scale_row_base + (blk << 7));
+    smem_ws[m_local] = __half2float(__ushort_as_half(s0_bits)) * kIntScale;
+  }
+
+  // Unpack all 128 weights from registers into BOTH 64-col shared buffers (lo: cols 0..63, hi: cols 64..127)!
+  template <int kRows>
+  __device__ __forceinline__ void UnpackBothHalvesToSmem(
+      std::int8_t (&smem_W_lo)[kRows][kMmaI8BK],
+      std::int8_t (&smem_W_hi)[kRows][kMmaI8BK]) const noexcept {
+    const int half = qcol >> 1;           // 0 -> lo (cols 0..63), 1 -> hi (cols 64..127)
+    const int sub_chunk0 = (qcol & 1) << 1;  // 0 or 2
+    const int sub_chunk1 = sub_chunk0 + 1;   // 1 or 3
+    const int p0 = SwizzleChunk16B(m_local, sub_chunk0) << 4;
+    const int p1 = SwizzleChunk16B(m_local, sub_chunk1) << 4;
+    auto& dst_buf = (half == 0) ? smem_W_lo : smem_W_hi;
+    uint4* d0 = reinterpret_cast<uint4*>(&dst_buf[m_local][p0]);
+    uint4* d1 = reinterpret_cast<uint4*>(&dst_buf[m_local][p1]);
+    if (!valid) {
+      *d0 = make_uint4(0U, 0U, 0U, 0U);
+      *d1 = make_uint4(0U, 0U, 0U, 0U);
+      return;
+    }
+    *d0 = DecodeNestedU32ToInt8x16<kPrefix>(pw0.x, pw1.x, pw2.x);
+    *d1 = DecodeNestedU32ToInt8x16<kPrefix>(pw0.y, pw1.y, pw2.y);
+  }
+};
+
 __device__ __forceinline__ void IssueCpAsyncXTileI8B16(
     std::int8_t (&smem_X)[kMmaB16BN][kMmaI8BK],
     const std::int8_t* __restrict__ x_q8,
@@ -3048,18 +3134,20 @@ __device__ __forceinline__ void RunMmaSm89I8B16Body(
   const int warp_id = tid >> 5;  // 0..7 (8 unique rows per warp!)
   const int lane = tid & 31;
 
-  MmaI8WeightLoader<kPrefix> w_ld;
+  MmaI8WeightLoader128<kPrefix> w_ld;
   w_ld.Init(mat, row_base, tid);
 
   float acc[4] = {0.0F, 0.0F, 0.0F, 0.0F};
   int iacc[4] = {0, 0, 0, 0};
 
+  // Prologue: load first full 128-col quantization block (X[0..63] + X[64..127] + coalesced 32B W[0..127])!
   IssueCpAsyncXTileI8B16(smem_X[0], x_q8, batch_size, mat.padded_columns, 0ULL, tid);
+  IssueCpAsyncXTileI8B16(smem_X[1], x_q8, batch_size, mat.padded_columns, 64ULL, tid);
   CpAsyncCommitGroup();
   LoadXScalesToSmemB16(smem_xs[0], x_scales, batch_size, 0ULL, tid);
   w_ld.LoadScaleToSmem(0ULL, smem_ws[0]);
-  w_ld.PrefetchGlobal(0ULL);
-  w_ld.UnpackToSmem(smem_W[0]);
+  w_ld.PrefetchGlobal128(0ULL);
+  w_ld.UnpackBothHalvesToSmem(smem_W[0], smem_W[1]);
   CpAsyncWaitGroup<0>();
   __syncthreads();
 
@@ -3071,60 +3159,56 @@ __device__ __forceinline__ void RunMmaSm89I8B16Body(
   const int tcol = (lane & 3) << 1;  // 0,2,4,6
   const int mc = warp_id * 8 + tcol;
 
-  int stage = 0;
-  for (std::uint64_t bk = 0ULL; bk < mat.padded_columns; bk += kMmaI8BK) {
-    const std::uint64_t bk_next = bk + kMmaI8BK;
+  for (std::uint64_t bk = 0ULL; bk < mat.padded_columns; bk += 128ULL) {
+    const std::uint64_t bk_next = bk + 128ULL;
     const bool has_next = (bk_next < mat.padded_columns);
-    const int next_stage = stage ^ 1;
     const int g_stage = static_cast<int>((bk >> 7) & 1ULL);
 
+    // Prefetch next 128-col weights into registers & next scales into alternate scale buffer while computing!
     if (has_next) {
-      IssueCpAsyncXTileI8B16(smem_X[next_stage], x_q8, batch_size, mat.padded_columns, bk_next, tid);
-      CpAsyncCommitGroup();
-      w_ld.PrefetchGlobal(bk_next);
-      if ((bk_next & 127ULL) == 0ULL) {
-        const int next_g = g_stage ^ 1;
-        LoadXScalesToSmemB16(smem_xs[next_g], x_scales, batch_size, bk_next, tid);
-        w_ld.LoadScaleToSmem(bk_next, smem_ws[next_g]);
-      }
+      w_ld.PrefetchGlobal128(bk_next);
+      const int next_g = g_stage ^ 1;
+      LoadXScalesToSmemB16(smem_xs[next_g], x_scales, batch_size, bk_next, tid);
+      w_ld.LoadScaleToSmem(bk_next, smem_ws[next_g]);
     }
 
 #pragma unroll
-    for (int ks = 0; ks < 2; ++ks) {
-      const int base_c = ks << 1;
-      std::uint32_t a0, a1, a2, a3;
-      const int ac = SwizzleChunk16B(a_row_off, base_c + a_c_hi) << 4;
-      LdMatrixX4(a0, a1, a2, a3, &smem_X[stage][a_row_off][ac]);
+    for (int half = 0; half < 2; ++half) {
+#pragma unroll
+      for (int ks = 0; ks < 2; ++ks) {
+        const int base_c = ks << 1;
+        std::uint32_t a0, a1, a2, a3;
+        const int ac = SwizzleChunk16B(a_row_off, base_c + a_c_hi) << 4;
+        LdMatrixX4(a0, a1, a2, a3, &smem_X[half][a_row_off][ac]);
 
-      std::uint32_t b0, b1;
-      const int br = warp_id * 8 + b_row_off;
-      const int bc = SwizzleChunk16B(br, base_c + b_c_hi) << 4;
-      LdMatrixX2(b0, b1, &smem_W[stage][br][bc]);
+        std::uint32_t b0, b1;
+        const int br = warp_id * 8 + b_row_off;
+        const int bc = SwizzleChunk16B(br, base_c + b_c_hi) << 4;
+        LdMatrixX2(b0, b1, &smem_W[half][br][bc]);
 
-      MmaM16N8K32S8Acc(iacc[0], iacc[1], iacc[2], iacc[3], a0, a1, a2, a3, b0, b1);
-
-      if (ks == 0 && has_next) {
-        w_ld.UnpackToSmem(smem_W[next_stage]);
+        MmaM16N8K32S8Acc(iacc[0], iacc[1], iacc[2], iacc[3], a0, a1, a2, a3, b0, b1);
       }
     }
 
-    if ((bk & 64ULL) == 64ULL) {
-      const float xs0 = smem_xs[g_stage][gid];
-      const float xs1 = smem_xs[g_stage][gid + 8];
-      const float ws0 = smem_ws[g_stage][mc];
-      const float ws1 = smem_ws[g_stage][mc + 1];
-      acc[0] = fmaf(static_cast<float>(iacc[0]), xs0 * ws0, acc[0]);
-      acc[1] = fmaf(static_cast<float>(iacc[1]), xs0 * ws1, acc[1]);
-      acc[2] = fmaf(static_cast<float>(iacc[2]), xs1 * ws0, acc[2]);
-      acc[3] = fmaf(static_cast<float>(iacc[3]), xs1 * ws1, acc[3]);
-      iacc[0] = iacc[1] = iacc[2] = iacc[3] = 0;
-    }
+    const float xs0 = smem_xs[g_stage][gid];
+    const float xs1 = smem_xs[g_stage][gid + 8];
+    const float ws0 = smem_ws[g_stage][mc];
+    const float ws1 = smem_ws[g_stage][mc + 1];
+    acc[0] = fmaf(static_cast<float>(iacc[0]), xs0 * ws0, acc[0]);
+    acc[1] = fmaf(static_cast<float>(iacc[1]), xs0 * ws1, acc[1]);
+    acc[2] = fmaf(static_cast<float>(iacc[2]), xs1 * ws0, acc[2]);
+    acc[3] = fmaf(static_cast<float>(iacc[3]), xs1 * ws1, acc[3]);
+    iacc[0] = iacc[1] = iacc[2] = iacc[3] = 0;
 
     if (has_next) {
+      __syncthreads();
+      IssueCpAsyncXTileI8B16(smem_X[0], x_q8, batch_size, mat.padded_columns, bk_next, tid);
+      IssueCpAsyncXTileI8B16(smem_X[1], x_q8, batch_size, mat.padded_columns, bk_next + 64ULL, tid);
+      CpAsyncCommitGroup();
+      w_ld.UnpackBothHalvesToSmem(smem_W[0], smem_W[1]);
       CpAsyncWaitGroup<0>();
       __syncthreads();
     }
-    stage = next_stage;
   }
 
   const std::uint64_t m_col = row_base + static_cast<std::uint64_t>(mc);
@@ -3220,83 +3304,79 @@ __global__ __launch_bounds__(256, 4) void SymmetricFusedGateUpSiluMmaSm89I8B16Ke
 
   auto run_loop = [&](auto& w_ld, auto& smem_W_ref, auto& smem_ws_ref) {
     IssueCpAsyncXTileI8B16(smem.pipe.X[0], x_q8, batch_size, gate_mat.padded_columns, 0ULL, tid);
+    IssueCpAsyncXTileI8B16(smem.pipe.X[1], x_q8, batch_size, gate_mat.padded_columns, 64ULL, tid);
     CpAsyncCommitGroup();
     LoadXScalesToSmemB16(smem.pipe.xs[0], x_scales, batch_size, 0ULL, tid);
     w_ld.LoadScaleToSmem(0ULL, smem_ws_ref[0]);
-    w_ld.PrefetchGlobal(0ULL);
-    w_ld.UnpackToSmem(smem_W_ref[0]);
+    w_ld.PrefetchGlobal128(0ULL);
+    w_ld.UnpackBothHalvesToSmem(smem_W_ref[0], smem_W_ref[1]);
     CpAsyncWaitGroup<0>();
     __syncthreads();
 
-    int stage = 0;
-    for (std::uint64_t bk = 0ULL; bk < gate_mat.padded_columns; bk += kMmaI8BK) {
-      const std::uint64_t bk_next = bk + kMmaI8BK;
+    for (std::uint64_t bk = 0ULL; bk < gate_mat.padded_columns; bk += 128ULL) {
+      const std::uint64_t bk_next = bk + 128ULL;
       const bool has_next = (bk_next < gate_mat.padded_columns);
-      const int next_stage = stage ^ 1;
       const int g_stage = static_cast<int>((bk >> 7) & 1ULL);
 
       if (has_next) {
-        IssueCpAsyncXTileI8B16(smem.pipe.X[next_stage], x_q8, batch_size, gate_mat.padded_columns, bk_next, tid);
-        CpAsyncCommitGroup();
-        w_ld.PrefetchGlobal(bk_next);
-        if ((bk_next & 127ULL) == 0ULL) {
-          const int next_g = g_stage ^ 1;
-          LoadXScalesToSmemB16(smem.pipe.xs[next_g], x_scales, batch_size, bk_next, tid);
-          w_ld.LoadScaleToSmem(bk_next, smem_ws_ref[next_g]);
-        }
+        w_ld.PrefetchGlobal128(bk_next);
+        const int next_g = g_stage ^ 1;
+        LoadXScalesToSmemB16(smem.pipe.xs[next_g], x_scales, batch_size, bk_next, tid);
+        w_ld.LoadScaleToSmem(bk_next, smem_ws_ref[next_g]);
       }
 
 #pragma unroll
-      for (int ks = 0; ks < 2; ++ks) {
-        const int base_c = ks << 1;
-        std::uint32_t a0, a1, a2, a3;
-        const int ac = SwizzleChunk16B(a_row_off, base_c + a_c_hi) << 4;
-        LdMatrixX4(a0, a1, a2, a3, &smem.pipe.X[stage][a_row_off][ac]);
+      for (int half = 0; half < 2; ++half) {
+#pragma unroll
+        for (int ks = 0; ks < 2; ++ks) {
+          const int base_c = ks << 1;
+          std::uint32_t a0, a1, a2, a3;
+          const int ac = SwizzleChunk16B(a_row_off, base_c + a_c_hi) << 4;
+          LdMatrixX4(a0, a1, a2, a3, &smem.pipe.X[half][a_row_off][ac]);
 
-        std::uint32_t b0, b1;
-        const int br = local_warp * 8 + b_row_off;
-        const int bc = SwizzleChunk16B(br, base_c + b_c_hi) << 4;
-        LdMatrixX2(b0, b1, &smem_W_ref[stage][br][bc]);
+          std::uint32_t b0, b1;
+          const int br = local_warp * 8 + b_row_off;
+          const int bc = SwizzleChunk16B(br, base_c + b_c_hi) << 4;
+          LdMatrixX2(b0, b1, &smem_W_ref[half][br][bc]);
 
-        MmaM16N8K32S8Acc(iacc[0], iacc[1], iacc[2], iacc[3], a0, a1, a2, a3, b0, b1);
-
-        if (ks == 0 && has_next) {
-          w_ld.UnpackToSmem(smem_W_ref[next_stage]);
+          MmaM16N8K32S8Acc(iacc[0], iacc[1], iacc[2], iacc[3], a0, a1, a2, a3, b0, b1);
         }
       }
 
-      if ((bk & 64ULL) == 64ULL) {
-        const float xs0 = smem.pipe.xs[g_stage][gid];
-        const float xs1 = smem.pipe.xs[g_stage][gid + 8];
-        const float ws0 = smem_ws_ref[g_stage][mc];
-        const float ws1 = smem_ws_ref[g_stage][mc + 1];
-        acc[0] = fmaf(static_cast<float>(iacc[0]), xs0 * ws0, acc[0]);
-        acc[1] = fmaf(static_cast<float>(iacc[1]), xs0 * ws1, acc[1]);
-        acc[2] = fmaf(static_cast<float>(iacc[2]), xs1 * ws0, acc[2]);
-        acc[3] = fmaf(static_cast<float>(iacc[3]), xs1 * ws1, acc[3]);
-        iacc[0] = iacc[1] = iacc[2] = iacc[3] = 0;
-      }
+      const float xs0 = smem.pipe.xs[g_stage][gid];
+      const float xs1 = smem.pipe.xs[g_stage][gid + 8];
+      const float ws0 = smem_ws_ref[g_stage][mc];
+      const float ws1 = smem_ws_ref[g_stage][mc + 1];
+      acc[0] = fmaf(static_cast<float>(iacc[0]), xs0 * ws0, acc[0]);
+      acc[1] = fmaf(static_cast<float>(iacc[1]), xs0 * ws1, acc[1]);
+      acc[2] = fmaf(static_cast<float>(iacc[2]), xs1 * ws0, acc[2]);
+      acc[3] = fmaf(static_cast<float>(iacc[3]), xs1 * ws1, acc[3]);
+      iacc[0] = iacc[1] = iacc[2] = iacc[3] = 0;
 
       if (has_next) {
+        __syncthreads();
+        IssueCpAsyncXTileI8B16(smem.pipe.X[0], x_q8, batch_size, gate_mat.padded_columns, bk_next, tid);
+        IssueCpAsyncXTileI8B16(smem.pipe.X[1], x_q8, batch_size, gate_mat.padded_columns, bk_next + 64ULL, tid);
+        CpAsyncCommitGroup();
+        w_ld.UnpackBothHalvesToSmem(smem_W_ref[0], smem_W_ref[1]);
         CpAsyncWaitGroup<0>();
         __syncthreads();
       }
-      stage = next_stage;
     }
   };
 
   if constexpr (kGatePrefix == kUpPrefix) {
-    MmaI8WeightLoader<kGatePrefix> w_ld;
+    MmaI8WeightLoader128<kGatePrefix> w_ld;
     w_ld.Init(is_up ? up_mat : gate_mat, row_base, half_tid);
     if (is_up) run_loop(w_ld, smem.pipe.Wu, smem.pipe.wsu);
     else run_loop(w_ld, smem.pipe.Wg, smem.pipe.wsg);
   } else {
     if (is_up) {
-      MmaI8WeightLoader<kUpPrefix> u_ld;
+      MmaI8WeightLoader128<kUpPrefix> u_ld;
       u_ld.Init(up_mat, row_base, half_tid);
       run_loop(u_ld, smem.pipe.Wu, smem.pipe.wsu);
     } else {
-      MmaI8WeightLoader<kGatePrefix> g_ld;
+      MmaI8WeightLoader128<kGatePrefix> g_ld;
       g_ld.Init(gate_mat, row_base, half_tid);
       run_loop(g_ld, smem.pipe.Wg, smem.pipe.wsg);
     }
