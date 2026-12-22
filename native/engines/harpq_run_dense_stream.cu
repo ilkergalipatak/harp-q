@@ -695,19 +695,33 @@ __global__ void ApplyMaskF16Kernel(__half* __restrict__ mlp_mid, const uint8_t* 
   }
 }
 
+constexpr uint8_t kMatBitQ        = 1u << 0;
+constexpr uint8_t kMatBitK        = 1u << 1;
+constexpr uint8_t kMatBitV        = 1u << 2;
+constexpr uint8_t kMatBitO        = 1u << 3;
+constexpr uint8_t kMatBitGate     = 1u << 4;
+constexpr uint8_t kMatBitUp       = 1u << 5;
+constexpr uint8_t kMatBitDown     = 1u << 6;
+constexpr uint8_t kMatBitAttnGate = 1u << 7;
+
 struct LayerDeviceViews {
   SymmetricGemvDeviceView q, k, v, o, gate, up, down, attn_gate;
   int active_prefix = 1;
+  uint8_t p2_mask = 0;
+  int p_q = 1, p_k = 1, p_v = 1, p_o = 1;
+  int p_gate = 1, p_up = 1, p_down = 1, p_attn_gate = 1;
 };
 
 LayerDeviceViews BuildLayerViews(const DenseTrunkHeader& th, const int8_t* d_signs,
                                  const uint8_t* d_s0, const uint8_t* d_s1, int active_prefix,
-                                 bool has_attn_gate = false) {
+                                 bool has_attn_gate = false, uint8_t p2_mask = 0xFF) {
   LayerDeviceViews lv{};
   lv.active_prefix = active_prefix;
+  uint8_t eff_mask = (active_prefix >= 2 && d_s1 != nullptr) ? p2_mask : 0u;
+  lv.p2_mask = eff_mask;
   size_t off0 = 0, off1 = 0;
 
-  auto bind = [&](SymmetricGemvDeviceView& mv, uint64_t R, uint64_t C) {
+  auto bind = [&](SymmetricGemvDeviceView& mv, int& out_p, uint8_t bit, uint64_t R, uint64_t C) {
     mv = {};
     mv.original_rows = R;
     mv.original_columns = C;
@@ -716,7 +730,9 @@ LayerDeviceViews BuildLayerViews(const DenseTrunkHeader& th, const int8_t* d_sig
     mv.group_size = 128;
     mv.rotated = true;
     mv.rht_signs = d_signs;
-    mv.stage_count = static_cast<size_t>(active_prefix);
+    const bool use_p2 = (eff_mask & bit) != 0;
+    out_p = use_p2 ? 2 : 1;
+    mv.stage_count = static_cast<size_t>(out_p);
 
     size_t sc_cnt = R * (C / 128);
     size_t sc_bytes = sc_cnt * 2;
@@ -729,7 +745,7 @@ LayerDeviceViews BuildLayerViews(const DenseTrunkHeader& th, const int8_t* d_sig
     mv.stages[0].packed_code_bytes = st_bytes;
     off0 += st_bytes;
 
-    if (active_prefix >= 2 && d_s1 != nullptr) {
+    if (use_p2) {
       mv.stages[1].packed_codes = d_s1 + off1;
       mv.stages[1].packed_code_bytes = st_bytes;
       mv.stages[1].scale_fp16_bits = nullptr;
@@ -738,17 +754,44 @@ LayerDeviceViews BuildLayerViews(const DenseTrunkHeader& th, const int8_t* d_sig
     }
   };
 
-  bind(lv.q,    th.q_dim,  th.hidden);
-  bind(lv.k,    th.kv_dim, th.hidden);
-  bind(lv.v,    th.kv_dim, th.hidden);
-  bind(lv.o,    th.hidden, th.q_dim);
-  bind(lv.gate, th.inter,  th.hidden);
-  bind(lv.up,   th.inter,  th.hidden);
-  bind(lv.down, th.hidden, th.inter);
+  bind(lv.q,    lv.p_q,    kMatBitQ,    th.q_dim,  th.hidden);
+  bind(lv.k,    lv.p_k,    kMatBitK,    th.kv_dim, th.hidden);
+  bind(lv.v,    lv.p_v,    kMatBitV,    th.kv_dim, th.hidden);
+  bind(lv.o,    lv.p_o,    kMatBitO,    th.hidden, th.q_dim);
+  bind(lv.gate, lv.p_gate, kMatBitGate, th.inter,  th.hidden);
+  bind(lv.up,   lv.p_up,   kMatBitUp,   th.inter,  th.hidden);
+  bind(lv.down, lv.p_down, kMatBitDown, th.hidden, th.inter);
   if (has_attn_gate) {
-    bind(lv.attn_gate, th.q_dim, th.hidden);
+    bind(lv.attn_gate, lv.p_attn_gate, kMatBitAttnGate, th.q_dim, th.hidden);
   }
   return lv;
+}
+
+// Parse optional sensitivity.json (`{"L0.v": 12.4, ...}` or `{"matrices": {"L0.v": 12.4, ...}}`) without external JSON libs.
+std::unordered_map<std::string, double> LoadSensitivityMap(const std::string& path) {
+  std::unordered_map<std::string, double> out;
+  std::ifstream f(path);
+  if (!f.is_open()) return out;
+  std::string txt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  size_t pos = 0;
+  while ((pos = txt.find("\"L", pos)) != std::string::npos) {
+    size_t qend = txt.find('"', pos + 1);
+    if (qend == std::string::npos) break;
+    std::string key = txt.substr(pos + 1, qend - pos - 1);
+    pos = qend + 1;
+    if (key.find('.') == std::string::npos) continue;
+    size_t colon = txt.find(':', pos);
+    if (colon == std::string::npos) break;
+    size_t vs = colon + 1;
+    while (vs < txt.size() && (txt[vs] == ' ' || txt[vs] == '\t' || txt[vs] == '\r' || txt[vs] == '\n')) vs++;
+    if (vs >= txt.size()) break;
+    char* endp = nullptr;
+    double val = std::strtod(txt.c_str() + vs, &endp);
+    if (endp != txt.c_str() + vs && std::isfinite(val) && val > 0.0) {
+      out[key] = val;
+    }
+  }
+  return out;
 }
 
 // Zero-extra-VRAM N-gram Prompt Lookup Drafter (matches G64 lossless spec algorithm)
@@ -815,6 +858,10 @@ int main(int argc, char** argv) {
   std::string out_json;
   std::string peer_gpus_csv;
   size_t peer_vram_mb = 21504;
+  int64_t s1_budget_mb = -1;            // >=0: RCO per-matrix selective s1 VRAM budget (zero-repack 8GB/12GB/16GB!)
+  int lm_head_prefix_arg = 2;           // 1 (2-bit s0, saves 336 MB on 30B) or 2 (4-bit p2)
+  int prefill_batch_arg = 0;            // 0 = auto (128), or explicit (e.g. 32 on 8 GB GPUs)
+  std::string sensitivity_file;         // optional per-matrix sensitivity.json for RCO ordering
   bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -842,6 +889,10 @@ int main(int argc, char** argv) {
     else if (a == "--out-json" && i + 1 < argc) out_json = argv[++i];
     else if (a == "--peer-gpus" && i + 1 < argc) peer_gpus_csv = argv[++i];
     else if (a == "--peer-vram-mb" && i + 1 < argc) peer_vram_mb = std::stoull(argv[++i]);
+    else if (a == "--s1-budget-mb" && i + 1 < argc) s1_budget_mb = std::stoll(argv[++i]);
+    else if (a == "--lm-head-prefix" && i + 1 < argc) lm_head_prefix_arg = std::stoi(argv[++i]);
+    else if (a == "--prefill-batch" && i + 1 < argc) prefill_batch_arg = std::stoi(argv[++i]);
+    else if (a == "--sensitivity-file" && i + 1 < argc) sensitivity_file = argv[++i];
     else if (a == "--test-tamper") test_tamper = true;
     else if (a == "--serve-stdio") serve_stdio = true;
   }
@@ -974,11 +1025,12 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpy(d_signs, h_signs_vec.data(), sz, cudaMemcpyHostToDevice));
   }
 
-  int lm_prefix = 2;
+  int lm_prefix = (lm_head_prefix_arg == 1) ? 1 : 2;
   std::vector<void*> d_secs(th.n_sections, nullptr);
   std::vector<std::vector<uint8_t>> h_small_secs(th.n_sections);  // Keep CPU copies of small norm/rope sections for peer GPUs
   size_t max_sec = 0;
   for (uint32_t s = 0; s < th.n_sections; ++s) {
+    if (s == 6 && lm_prefix < 2) continue;
     if (s == 7 && lm_prefix < 3) continue;
     max_sec = std::max(max_sec, AlignUp(secs[s].nbytes, kAlign));
   }
@@ -986,6 +1038,7 @@ int main(int argc, char** argv) {
   if (!tmp_sec) return 1;
   uint64_t boot_crc_ok = 0;
   for (uint32_t s = 0; s < th.n_sections; ++s) {
+    if (s == 6 && lm_prefix < 2) continue;
     if (s == 7 && lm_prefix < 3) continue;
     size_t rsz = AlignUp(secs[s].nbytes, kAlign);
     PreadAllAligned(fd_trunk, tmp_sec, rsz, static_cast<uint64_t>(secs[s].offset));
@@ -1115,7 +1168,8 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaStreamCreate(&compute_stream));
   CUDA_CHECK(cudaStreamCreateWithFlags(&copy_stream, cudaStreamNonBlocking));
 
-  const int max_batch = std::max<int>(serve_stdio ? 128 : 32, std::max<int>(parallel_batch,
+  const int default_pb = (prefill_batch_arg > 0) ? prefill_batch_arg : (serve_stdio ? 128 : 32);
+  const int max_batch = std::max<int>(default_pb, std::max<int>(parallel_batch,
                                       std::max<int>(static_cast<int>(prompt_ids.size()),
                                       std::max<int>(static_cast<int>(eval_ppl_ids.size()), spec_k + 2))));
   if (!serve_stdio && max_seq < max_batch + gen_tokens + warmup_tokens + 32) {
@@ -1325,10 +1379,102 @@ int main(int argc, char** argv) {
   }
   h_signs_vec.clear();
 
+  // Build per-layer 8-bit p2 bitmask for resident layers (supports zero-repack 8GB/12GB/16GB RCO mixed-precision!)
+  const int n_mats = flag_attn_gate ? 8 : 7;
+  const char* mat_names[8] = {"q", "k", "v", "o", "gate", "up", "down", "attn_gate"};
+  const size_t mat_s1_bytes_arr[8] = {
+      mat_s1_sz(Q, H), mat_s1_sz(KV, H), mat_s1_sz(KV, H), mat_s1_sz(H, Q),
+      mat_s1_sz(I, H), mat_s1_sz(I, H), mat_s1_sz(H, I), flag_attn_gate ? mat_s1_sz(Q, H) : 0,
+  };
+  size_t mat_s1_pkt_off[8] = {0};
+  {
+    size_t acc_o = 0;
+    for (int m = 0; m < n_mats; ++m) {
+      mat_s1_pkt_off[m] = acc_o;
+      acc_o += mat_s1_bytes_arr[m];
+    }
+  }
+
+  std::vector<uint8_t> layer_p2_mask(L, (prefix >= 2) ? static_cast<uint8_t>((1u << n_mats) - 1u) : 0u);
+  const bool use_mixed_s1 = (prefix >= 2 && s1_budget_mb >= 0);
+  if (use_mixed_s1) {
+    std::fill(layer_p2_mask.begin(), layer_p2_mask.end(), 0u);
+    std::string sens_path = sensitivity_file.empty() ? (pack_dir + "/sensitivity.json") : sensitivity_file;
+    auto sens_map = LoadSensitivityMap(sens_path);
+    // Empirical RCO / G71 physics priors (attn_v/k ultra-high impact/byte, attn_o + end layers + global NoPE next!)
+    const double base_prior[8] = {90.0, 600.0, 1000.0, 180.0, 45.0, 50.0, 65.0, 80.0};
+    struct MatCand {
+      int layer;
+      int mat;
+      size_t bytes;
+      double density;
+    };
+    std::vector<MatCand> cands;
+    cands.reserve(static_cast<size_t>(resident_layers) * n_mats);
+    for (int l = 0; l < resident_layers; ++l) {
+      const bool is_end = (l < 2 || l >= L - 2);
+      const bool is_near_end = (l < 4 || l >= L - 4);
+      const bool is_global = !layer_is_local(l);
+      const double layer_mult = is_end ? 2.4 : (is_near_end ? 1.5 : (is_global ? 1.25 : 1.0));
+      for (int m = 0; m < n_mats; ++m) {
+        size_t mb = mat_s1_bytes_arr[m];
+        if (mb == 0) continue;
+        std::string key = "L" + std::to_string(l) + "." + mat_names[m];
+        auto it = sens_map.find(key);
+        double score = (it != sens_map.end()) ? it->second : (base_prior[m] * layer_mult);
+        double dens = score / (static_cast<double>(mb) / (1024.0 * 1024.0));
+        cands.push_back({l, m, mb, dens});
+      }
+    }
+    std::stable_sort(cands.begin(), cands.end(), [](const MatCand& a, const MatCand& b) {
+      return a.density > b.density;
+    });
+    const uint64_t budget_bytes = static_cast<uint64_t>(std::max<int64_t>(0, s1_budget_mb)) * 1024ULL * 1024ULL;
+    uint64_t used_bytes = 0;
+    for (const auto& c : cands) {
+      if (used_bytes + c.bytes <= budget_bytes) {
+        layer_p2_mask[c.layer] |= static_cast<uint8_t>(1u << c.mat);
+        used_bytes += c.bytes;
+      }
+    }
+  }
+
+  const bool use_pipelined = (io_mode == "pipelined");
+  auto load_layer_s1_selective = [&](int l, uint8_t mask, uint8_t* d_dst, cudaStream_t cstream) -> bool {
+    if (mask == 0u || d_dst == nullptr) return true;
+    const uint8_t full_mask = static_cast<uint8_t>((1u << n_mats) - 1u);
+    if (mask == full_mask) {
+      return load_layer_stage(fd_s1, l, 1, th.layer_s1_pkt, s1_pay, h_stage_s1, d_dst, cstream, false, use_pipelined);
+    }
+    auto* raw = static_cast<uint8_t*>(h_stage_s1);
+    const size_t pkt = th.layer_s1_pkt;
+    const uint64_t base_off = static_cast<uint64_t>(l) * static_cast<uint64_t>(pkt);
+    PreadParallelAligned(fd_s1, h_stage_s1, pkt, base_off, 4);
+    odirect_reads.fetch_add(1, std::memory_order_relaxed);
+    odirect_bytes.fetch_add(pkt, std::memory_order_relaxed);
+    LayerPktHeader lh;
+    std::memcpy(&lh, raw, sizeof(lh));
+    if (std::memcmp(lh.magic, "HQL1", 4) != 0 || lh.layer != static_cast<uint32_t>(l) ||
+        lh.payload_bytes != s1_pay) return false;
+    if (ComputeCrc32c(raw + 64, s1_pay) != lh.crc32c) return false;
+    crc_verified.fetch_add(1, std::memory_order_relaxed);
+    size_t dst_off = 0;
+    for (int m = 0; m < n_mats; ++m) {
+      if ((mask & (1u << m)) == 0) continue;
+      size_t mbytes = mat_s1_bytes_arr[m];
+      CUDA_CHECK(cudaMemcpyAsync(d_dst + dst_off, raw + 64 + mat_s1_pkt_off[m], mbytes,
+                                 cudaMemcpyHostToDevice, cstream));
+      dst_off += mbytes;
+    }
+    return true;
+  };
+
   std::vector<uint8_t*> d_res_s0(resident_layers, nullptr);
   std::vector<uint8_t*> d_res_s1(resident_layers, nullptr);
   std::vector<LayerDeviceViews> res_views(resident_layers);
-  const bool use_pipelined = (io_mode == "pipelined");
+  size_t total_s1_vram_bytes = 0;
+  int total_p2_matrices = 0;
+  int total_res_matrices = resident_layers * n_mats;
   for (int l = 0; l < resident_layers; ++l) {
     DenseStageCtx& st = stages[layer_to_stage[l]];
     if (n_devs > 1) CUDA_CHECK(cudaSetDevice(st.device_id));
@@ -1338,17 +1484,31 @@ int main(int argc, char** argv) {
       return 1;
     }
     CUDA_CHECK(cudaStreamSynchronize(st.copy_stream));
-    if (prefix >= 2) {
-      CUDA_CHECK(cudaMalloc(&d_res_s1[l], s1_pay));
-      if (!load_layer_stage(fd_s1, l, 1, th.layer_s1_pkt, s1_pay, h_stage_s1, d_res_s1[l], st.copy_stream, false, use_pipelined)) {
+    uint8_t lmask = (prefix >= 2) ? layer_p2_mask[l] : 0u;
+    size_t compact_s1 = 0;
+    for (int m = 0; m < n_mats; ++m) {
+      if (lmask & (1u << m)) {
+        compact_s1 += mat_s1_bytes_arr[m];
+        total_p2_matrices++;
+      }
+    }
+    if (compact_s1 > 0) {
+      CUDA_CHECK(cudaMalloc(&d_res_s1[l], compact_s1));
+      if (!load_layer_s1_selective(l, lmask, d_res_s1[l], st.copy_stream)) {
         std::fprintf(stderr, "FATAL: s1 CRC32C error at resident layer %d\n", l);
         return 1;
       }
       CUDA_CHECK(cudaStreamSynchronize(st.copy_stream));
+      total_s1_vram_bytes += compact_s1;
     }
-    res_views[l] = BuildLayerViews(th, st.d_signs, d_res_s0[l], d_res_s1[l], prefix, flag_attn_gate);
+    res_views[l] = BuildLayerViews(th, st.d_signs, d_res_s0[l], d_res_s1[l],
+                                   (compact_s1 > 0 ? 2 : 1), flag_attn_gate, lmask);
   }
   if (n_devs > 1) CUDA_CHECK(cudaSetDevice(0));
+  const double effective_bpw =
+      (resident_layers > 0 && s1_pay > 0)
+          ? (2.0 + 2.0 * (static_cast<double>(total_s1_vram_bytes) / (static_cast<double>(resident_layers) * static_cast<double>(s1_pay))))
+          : (prefix >= 2 ? 4.0 : 2.0);
 
   bool has_streaming = (resident_layers < L);
   uint8_t* d_slot_s0[2] = {nullptr, nullptr};
@@ -1383,7 +1543,9 @@ int main(int argc, char** argv) {
   lm_view.stage_count = lm_prefix;
   lm_view.stages[0] = {static_cast<const uint8_t*>(d_secs[5]), static_cast<size_t>(V_pad) * (H / 4),
                        static_cast<const uint16_t*>(d_secs[4]), static_cast<size_t>(V_pad) * (H / 128)};
-  lm_view.stages[1] = {static_cast<const uint8_t*>(d_secs[6]), static_cast<size_t>(V_pad) * (H / 4), nullptr, 0};
+  if (lm_prefix >= 2 && d_secs[6] != nullptr) {
+    lm_view.stages[1] = {static_cast<const uint8_t*>(d_secs[6]), static_cast<size_t>(V_pad) * (H / 4), nullptr, 0};
+  }
 
   auto t_boot1 = std::chrono::steady_clock::now();
   double boot_ms = std::chrono::duration<double, std::milli>(t_boot1 - t_boot0).count();
@@ -1432,15 +1594,15 @@ int main(int argc, char** argv) {
 
   auto run_one_layer_batch = [&](DenseStageCtx& st, int l, int kv_slot, int pos0, int B, int p_streams,
                                  const LayerDeviceViews& lv, bool do_dump) {
-    int p = lv.active_prefix;
     RmsNormBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
         st.d_hidden, st.d_attn_norms + static_cast<size_t>(l) * H, st.d_norm, H, th.rms_eps);
     CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_norm), st.d_signs, u16(st.d_rot), B, H, H, true, st.compute_stream));
     CUDA_CHECK(LaunchSymmetricProgressiveFusedQkvF16(
-        cu16(st.d_rot), u16(st.d_q), u16(st.d_k), u16(st.d_v), B, lv.q, p, lv.k, p, lv.v, p, st.compute_stream));
+        cu16(st.d_rot), u16(st.d_q), u16(st.d_k), u16(st.d_v), B,
+        lv.q, lv.p_q, lv.k, lv.p_k, lv.v, lv.p_v, st.compute_stream));
     if (flag_attn_gate) {
       CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-          cu16(st.d_rot), nullptr, u16(st.d_attn_gate), B, lv.attn_gate, p, st.compute_stream));
+          cu16(st.d_rot), nullptr, u16(st.d_attn_gate), B, lv.attn_gate, lv.p_attn_gate, st.compute_stream));
     }
     if (flag_qk_norm) {
       QkNormNoScaleBatchF16Kernel<<<dim3(th.n_heads + th.n_kv_heads, B), 32, 0, st.compute_stream>>>(
@@ -1489,7 +1651,7 @@ int main(int argc, char** argv) {
 
     CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_attn_out), st.d_signs, u16(st.d_attn_rot), B, Q, Q, true, st.compute_stream));
     CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-        cu16(st.d_attn_rot), nullptr, u16(st.d_o_out), B, lv.o, p, st.compute_stream));
+        cu16(st.d_attn_rot), nullptr, u16(st.d_o_out), B, lv.o, lv.p_o, st.compute_stream));
 
     if (flag_post_norms && st.d_post_attn_norms != nullptr) {
       PostNormResidualAddBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
@@ -1503,12 +1665,13 @@ int main(int argc, char** argv) {
     CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_norm), st.d_signs, u16(st.d_rot), B, H, H, true, st.compute_stream));
 
     bool is_protected = (l < mlp_protect_ends || l >= L - mlp_protect_ends);
-    int gu_p = (mixed_mlp_p1 && !is_protected && p >= 2) ? 1 : p;
+    int p_gate_eff = (mixed_mlp_p1 && !is_protected && lv.p_gate >= 2) ? 1 : lv.p_gate;
+    int p_up_eff   = (mixed_mlp_p1 && !is_protected && lv.p_up >= 2) ? 1 : lv.p_up;
     CUDA_CHECK(LaunchSymmetricProgressiveFusedGateUpSiluF16(
-        cu16(st.d_rot), u16(st.d_mlp_mid), B, lv.gate, gu_p, lv.up, gu_p, st.compute_stream));
+        cu16(st.d_rot), u16(st.d_mlp_mid), B, lv.gate, p_gate_eff, lv.up, p_up_eff, st.compute_stream));
 
     if (need_scout && (!is_protected || do_dump)) {
-      int scout_p = (mlp_scout_mode == "neuron_p2" || mlp_scout_prefix == 2) ? p : 1;
+      int scout_p = (mlp_scout_mode == "neuron_p2" || mlp_scout_prefix == 2) ? lv.p_gate : 1;
       CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
           cu16(st.d_rot), nullptr, u16(st.d_gate_scout), B, lv.gate, scout_p, st.compute_stream));
       int total_i = B * I;
@@ -1561,7 +1724,7 @@ int main(int argc, char** argv) {
 
     CUDA_CHECK(LaunchRht128InputBatchF16(cu16(st.d_mlp_mid), st.d_signs, u16(st.d_mlp_rot), B, I, I, true, st.compute_stream));
     CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-        cu16(st.d_mlp_rot), nullptr, u16(st.d_down_out), B, lv.down, p, st.compute_stream));
+        cu16(st.d_mlp_rot), nullptr, u16(st.d_down_out), B, lv.down, lv.p_down, st.compute_stream));
     if (flag_post_norms && st.d_post_ffn_norms != nullptr) {
       PostNormResidualAddBatchF16Kernel<<<B, 256, 0, st.compute_stream>>>(
           st.d_hidden, st.d_down_out, st.d_post_ffn_norms + static_cast<size_t>(l) * H, H, post_norm_eps);
@@ -1708,9 +1871,13 @@ int main(int argc, char** argv) {
   if (serve_stdio) {
     double ready_vram = query_total_vram_gb();
     std::printf("{\"event\":\"ready\",\"runtime\":\"harpq_run_dense_stream\",\"prefix\":%d,"
+                "\"lm_head_prefix\":%d,\"effective_bpw\":%.3f,\"s1_vram_gb\":%.4f,"
+                "\"p2_matrices\":%d,\"total_matrices\":%d,"
                 "\"resident_layers\":%d,\"n_gpus\":%d,\"cold_boot_ms\":%.3f,\"gpu_vram_used_gb\":%.4f,"
                 "\"host_peak_rss_gb\":%.4f,\"max_seq\":%d}\n",
-                prefix, resident_layers, n_devs, boot_ms, ready_vram, ReadPeakRssGb(), max_seq);
+                prefix, lm_prefix, effective_bpw, static_cast<double>(total_s1_vram_bytes) / 1e9,
+                total_p2_matrices, total_res_matrices,
+                resident_layers, n_devs, boot_ms, ready_vram, ReadPeakRssGb(), max_seq);
     std::fflush(stdout);
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -2199,9 +2366,9 @@ int main(int argc, char** argv) {
   double avg_tok_per_pass = (spec_passes > 0) ? (static_cast<double>(produced_steady) / spec_passes) : 0.0;
 
   std::printf(
-      "[harpq_run_dense_stream L=%2d p%d res=%2d/%2d gpus=%d io=%s spec=%s parB=%d] steady=%6.2f tok/s (%.2f tok/pass, %.2f GB/tok) | "
+      "[harpq_run_dense_stream L=%2d p%d(%.2fbpw lm=p%d) res=%2d/%2d gpus=%d io=%s spec=%s parB=%d] steady=%6.2f tok/s (%.2f tok/pass, %.2f GB/tok) | "
       "VRAM=%.2f GB | HostRSS=%.3f GB (combined=%.2f GB) | O_DIRECT=%.2f GB (%.2f GB/s) | TTFT=%.2fs | boot=%.2fs\n",
-      L, prefix, resident_layers, L, n_devs, io_mode.c_str(), spec_mode.c_str(), parallel_batch, steady_tok_s, avg_tok_per_pass, od_gb_per_tok,
+      L, prefix, effective_bpw, lm_prefix, resident_layers, L, n_devs, io_mode.c_str(), spec_mode.c_str(), parallel_batch, steady_tok_s, avg_tok_per_pass, od_gb_per_tok,
       vram_gb, rss_gb, vram_gb + rss_gb, od_gb, od_gb_s, ttft_ms / 1000.0, boot_ms / 1000.0);
 
   if (!out_json.empty()) {
@@ -2214,6 +2381,12 @@ int main(int argc, char** argv) {
     jf << "  \"hidden\": " << H << ",\n";
     jf << "  \"inter\": " << I << ",\n";
     jf << "  \"prefix\": " << prefix << ",\n";
+    jf << "  \"lm_head_prefix\": " << lm_prefix << ",\n";
+    jf << "  \"s1_budget_mb\": " << s1_budget_mb << ",\n";
+    jf << "  \"s1_vram_gb\": " << (static_cast<double>(total_s1_vram_bytes) / 1e9) << ",\n";
+    jf << "  \"p2_matrices\": " << total_p2_matrices << ",\n";
+    jf << "  \"total_matrices\": " << total_res_matrices << ",\n";
+    jf << "  \"effective_bpw\": " << effective_bpw << ",\n";
     jf << "  \"resident_layers\": " << resident_layers << ",\n";
     jf << "  \"streamed_layers\": " << (L - resident_layers) << ",\n";
     jf << "  \"io_mode\": \"" << io_mode << "\",\n";

@@ -1303,14 +1303,23 @@ def plan_execution(
             raise PreflightError(f"HQDN0001 supports --prefix 1 or 2, got {use_prefix}")
         if use_prefix == 2 and 1 not in info.available_stages:
             raise PreflightError(f"--prefix 2 requires layers_s1.bin in {info.pack_dir}")
-        layer_pkt = int(info.manifest["layer_s0_pkt_bytes"]) + (
-            int(info.manifest["layer_s1_pkt_bytes"]) if use_prefix == 2 else 0
-        )
+        s0_pkt = int(info.manifest["layer_s0_pkt_bytes"])
+        s1_pkt = int(info.manifest.get("layer_s1_pkt_bytes", 0))
+        layer_pkt = s0_pkt + (s1_pkt if use_prefix == 2 else 0)
         per_layer_gb = layer_pkt / 1e9
+        per_layer_s0_gb = s0_pkt / 1e9
+        per_layer_s1_gb = s1_pkt / 1e9
+        v_pad = int(info.manifest.get("vocab_padded") or info.vocab)
+        lm_s1_gb = (v_pad * (info.hidden // 4)) / 1e9
+        trunk_p2_gb = info.trunk_bytes / 1e9
+        trunk_p1_gb = max(0.05, trunk_p2_gb - lm_s1_gb)
         scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
-        min_req_dn1 = (info.trunk_bytes / 1e9) + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
+        scratch_low_gb = (32 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
+        min_req_dn1 = trunk_p2_gb + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
+        # Zero-repack 100% VRAM-resident mixed p1+p2 floor: all L layers s0 + lm_head p1 + compact workspace
+        mixed_floor_gb = trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + scratch_low_gb + 0.45
         full_resident_gb = min_req_dn1 + info.n_layers * per_layer_gb
-        min_single_gb = min_req_dn1
+        min_single_gb = min(min_req_dn1, mixed_floor_gb) if (1 in info.available_stages and prefix is None) else min_req_dn1
     else:  # HQDN0002
         core_pkt = int(info.manifest["core_pkt_bytes"])
         neur_rec = int(info.manifest["neuron_rec_bytes"])
@@ -1577,22 +1586,68 @@ def plan_execution(
             est_ssd_gb_tok = (info.n_layers * info.top_k * pkt * miss_est) / 1e9
 
     elif info.format == "HQDN0001":
-        if aggregate_vram_gb < min_req_dn1:
-            raise PreflightError(
-                f"VRAM budget ({aggregate_vram_gb:.2f} GB) is below minimum required ({min_req_dn1:.2f} GB) "
-                f"for {info.model_name} (prefix=p{use_prefix}, max_seq={max_seq})."
+        can_mixed_resident = (
+            (mode in ("auto", "mixed"))
+            and (use_prefix == 2)
+            and (1 in info.available_stages)
+            and (aggregate_vram_gb < full_resident_gb)
+            and (aggregate_vram_gb >= mixed_floor_gb)
+            and (prefix is None or mode == "mixed")
+        )
+        if can_mixed_resident:
+            # 100% VRAM-resident dynamic per-matrix mixed-precision (p1 s0 base + RCO selective s1 refine-1, 0 SSD streaming!)
+            low_vram = aggregate_vram_gb <= 10.5
+            eff_scratch = scratch_low_gb if low_vram else scratch_gb
+            runtime_margin = 0.42 if low_vram else 0.75
+            avail_above_s0 = max(0.0, aggregate_vram_gb - (trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + eff_scratch + runtime_margin + 0.75 * (n_pipe_devs - 1)))
+            # Keep lm_head at p2 (4-bit) once we have >= 1.0 GB beyond s0 + attn_v/k/o; otherwise p1 saves 336 MB for layers!
+            if avail_above_s0 >= lm_s1_gb + 0.60:
+                lm_p = 2
+                s1_budget_gb = min(info.n_layers * per_layer_s1_gb, max(0.0, avail_above_s0 - lm_s1_gb))
+            else:
+                lm_p = 1
+                s1_budget_gb = min(info.n_layers * per_layer_s1_gb, avail_above_s0)
+            s1_budget_mb = max(0, int(s1_budget_gb * 1024))
+            eff_bpw = 2.0 + (2.0 * s1_budget_gb / max(1e-6, info.n_layers * per_layer_s1_gb))
+            engine_mode = f"dense_mixed_{eff_bpw:.2f}bpw_res{info.n_layers}" + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
+            args.extend([
+                "--prefix", "2",
+                "--resident-layers", str(info.n_layers),
+                "--s1-budget-mb", str(s1_budget_mb),
+                "--lm-head-prefix", str(lm_p),
+                "--io-mode", "pipelined",
+            ])
+            if low_vram:
+                args.extend(["--prefill-batch", "32"])
+            if spec_mode and spec_mode != "none":
+                args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
+            est_vram_gb = (
+                (trunk_p2_gb if lm_p == 2 else trunk_p1_gb)
+                + kv_gb
+                + info.n_layers * per_layer_s0_gb
+                + s1_budget_gb
+                + eff_scratch
+                + runtime_margin
+                + 0.75 * (n_pipe_devs - 1)
             )
-        resident_layers = max(0, min(info.n_layers, int((aggregate_vram_gb - min_req_dn1) / max(1e-6, per_layer_gb))))
-        engine_mode = f"dense_p{use_prefix}_res{resident_layers}" + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
-        args.extend([
-            "--prefix", str(use_prefix),
-            "--resident-layers", str(resident_layers),
-            "--io-mode", "pipelined",
-        ])
-        if spec_mode and spec_mode != "none":
-            args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
-        est_vram_gb = min_req_dn1 + resident_layers * per_layer_gb + (0.75 * (n_pipe_devs - 1))
-        est_ssd_gb_tok = (info.n_layers - resident_layers) * per_layer_gb
+            est_ssd_gb_tok = 0.0
+        else:
+            if aggregate_vram_gb < min_req_dn1:
+                raise PreflightError(
+                    f"VRAM budget ({aggregate_vram_gb:.2f} GB) is below minimum required ({min_req_dn1:.2f} GB) "
+                    f"for {info.model_name} (prefix=p{use_prefix}, max_seq={max_seq})."
+                )
+            resident_layers = max(0, min(info.n_layers, int((aggregate_vram_gb - min_req_dn1) / max(1e-6, per_layer_gb))))
+            engine_mode = f"dense_p{use_prefix}_res{resident_layers}" + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
+            args.extend([
+                "--prefix", str(use_prefix),
+                "--resident-layers", str(resident_layers),
+                "--io-mode", "pipelined",
+            ])
+            if spec_mode and spec_mode != "none":
+                args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
+            est_vram_gb = min_req_dn1 + resident_layers * per_layer_gb + (0.75 * (n_pipe_devs - 1))
+            est_ssd_gb_tok = (info.n_layers - resident_layers) * per_layer_gb
 
     else:  # HQDN0002
         if not (0.10 <= active_frac <= 1.0):

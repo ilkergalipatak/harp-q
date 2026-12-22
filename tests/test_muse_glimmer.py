@@ -801,6 +801,37 @@ class MuseGlimmerEndToEndTests(unittest.TestCase):
             self.assertLess(plan.estimated_kv_gb, 3.8)
             self.assertLess(plan.estimated_vram_gb, 21.5)
 
+            # Verify zero-repack 8GB / 10GB / 12GB GPUs automatically select 100% VRAM-resident mixed p1+p2!
+            for vgb, seq, exp_lm in ((8.0, 4096, "1"), (10.0, 8192, "2"), (12.0, 8192, "2")):
+                low_host = HostResources(
+                    platform_name="Linux",
+                    machine="x86_64",
+                    total_ram_gb=16.0,
+                    available_ram_gb=12.0,
+                    free_disk_gb=500.0,
+                    cuda_available=True,
+                    gpu_name=f"RTX-{int(vgb)}GB",
+                    gpu_total_vram_gb=vgb,
+                    gpu_free_vram_gb=vgb - 0.1,
+                    io_uring_available=False,
+                    gpus=(GpuDevice(index=0, name=f"RTX-{int(vgb)}GB", total_vram_gb=vgb, free_vram_gb=vgb - 0.1),),
+                )
+                mplan = plan_execution(
+                    pdir,
+                    vram_budget=vgb,
+                    max_seq=seq,
+                    host=low_host,
+                    require_binary=False,
+                )
+                self.assertTrue(mplan.engine_mode.startswith("dense_mixed_"), mplan.engine_mode)
+                self.assertTrue(mplan.engine_mode.endswith("_res52"), mplan.engine_mode)
+                self.assertEqual(mplan.estimated_ssd_gb_per_tok, 0.0)
+                self.assertIn("--s1-budget-mb", mplan.engine_args)
+                self.assertIn("--lm-head-prefix", mplan.engine_args)
+                lm_idx = mplan.engine_args.index("--lm-head-prefix")
+                self.assertEqual(mplan.engine_args[lm_idx + 1], exp_lm)
+                self.assertLessEqual(mplan.estimated_vram_gb, vgb + 0.05)
+
     def test_muse_glimmer_tokenizer_and_streaming_tool_parser(self) -> None:
         toks = [
             "<|begin_of_text|>",  # 0
