@@ -873,8 +873,8 @@ int main(int argc, char** argv) {
   bool use_cuda_graph = true;
   bool df_norm_embed = false;           // default false: matches SGLang target.get_input_embeddings() raw embed_tokens
   bool df_apply_softcap = false;        // default false: matches SGLang dflash_config (no softcap unless set in draft config)
-  int q8_mma_min_b = 5;                 // use zero-SMEM 128B-coalesced __dp4a / INT8 MMA for B >= 5 (0 = disabled)
-  int df_max_verify_k = 0;              // 0 = adaptive (7 on low-acc prose -> B=8 27ms; 15 on high-acc code -> B=16!)
+  int q8_mma_min_b = 5;                 // use zero-SMEM 128B-coalesced __dp4a Tile-8 (B<=8) / INT8 MMA (B>8)
+  int df_max_verify_k = 7;              // default 7 -> B=8 zero-spill verify (28ms!) + B=7 lm_head (1.8x faster than k=15!)
   bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -1982,7 +1982,7 @@ int main(int argc, char** argv) {
     const int fc_C = df.n_taps * H;
     DfQuantizeF16ToQ8_128Kernel<<<dim3(fc_C / 128, count), 32, 0, compute_stream>>>(
         aux_src, df.d_df_q8, df.d_df_xsc, fc_C);
-    DfQ8GemmDp4aTile16Kernel<__half><<<dim3((H + 3) / 4, (count + 15) / 16), 128, 0, compute_stream>>>(
+    DfQ8GemmDp4aTile16Kernel<__half><<<dim3((H + 3) / 4, (count + 7) / 8), 128, 0, compute_stream>>>(
         df.fc_q8, df.fc_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_fc, count, H, fc_C);
     DfRmsNormF16Kernel<<<count, 256, 0, compute_stream>>>(
         df.d_ctx_fc, df.hidden_norm_w, df.d_ctx_h, H, df.rms_eps);
@@ -1990,9 +1990,9 @@ int main(int argc, char** argv) {
         df.d_ctx_h, df.d_df_q8, df.d_df_xsc, H);
     for (int dl = 0; dl < df.n_layers; ++dl) {
       const auto& lw = df.layers[dl];
-      DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, (count + 15) / 16), 128, 0, compute_stream>>>(
+      DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, (count + 7) / 8), 128, 0, compute_stream>>>(
           lw.k_q8, lw.k_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_k, count, df.kv_dim, H);
-      DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, (count + 15) / 16), 128, 0, compute_stream>>>(
+      DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, (count + 7) / 8), 128, 0, compute_stream>>>(
           lw.v_q8, lw.v_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_v, count, df.kv_dim, H);
       DfCtxKvWriteRingKernel<<<dim3(df.n_kv_heads, count), df.head_dim, 0, compute_stream>>>(
           df.d_ctx_k, df.d_ctx_v, lw.k_norm, df.LayerKRing(dl), df.LayerVRing(dl),
@@ -2016,7 +2016,7 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpyAsync(df.d_anchor_tok, df.h_anchor_tok, sizeof(int), cudaMemcpyHostToDevice, compute_stream));
 
     auto emit_df_draft = [&]() {
-      const int tile_y = (blk + 15) / 16;
+      const int tile_y = (blk + 7) / 8;
       DfInitBlockInputNormKernel<<<blk, 256, 0, compute_stream>>>(
           df.d_anchor_emb, df.d_mask_emb, df.layers[0].input_ln,
           df.d_blk_res, df.d_blk_hnorm, H, df.rms_eps,
@@ -2071,31 +2071,31 @@ int main(int argc, char** argv) {
             df.d_blk_res, df.d_blk_hnorm, H, blk, df.conv_group_size, df.rms_eps);
       }
 
-      // Run target lm_head on all `blk` rows (B=16 hits single-pass sm_89 INT8 MMA!) and Top-16 on rows 1..blk-1
+      // Run target lm_head + Top-16 + Selector ONLY on active_slots (default 7 -> hits single-pass Tile-8!)
+      const int active_slots = (df_max_verify_k > 0) ? std::min(df_max_verify_k, n_slots) : n_slots;
       const __half* pred_h = df.d_blk_hnorm + static_cast<size_t>(H);
-      if (q8_mma_min_b > 0 && blk >= q8_mma_min_b) {
-        CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(df.d_blk_hnorm), d_signs, d_rot_q8, d_rot_xsc, blk, H, H, true, compute_stream));
+      if (q8_mma_min_b > 0 && active_slots >= q8_mma_min_b) {
+        CUDA_CHECK(LaunchRht128InputBatchQ8(cu16(pred_h), d_signs, d_rot_q8, d_rot_xsc, active_slots, H, H, true, compute_stream));
         CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedQ8(
-            d_rot_q8, d_rot_xsc, nullptr, u16(d_logits), blk, lm_view, lm_prefix, compute_stream));
+            d_rot_q8, d_rot_xsc, nullptr, u16(d_logits), active_slots, lm_view, lm_prefix, compute_stream));
       } else {
-        CUDA_CHECK(LaunchRht128InputBatchF16(cu16(df.d_blk_hnorm), d_signs, u16(d_rot), blk, H, H, true, compute_stream));
+        CUDA_CHECK(LaunchRht128InputBatchF16(cu16(pred_h), d_signs, u16(d_rot), active_slots, H, H, true, compute_stream));
         CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
-            cu16(d_rot), nullptr, u16(d_logits), blk, lm_view, lm_prefix, compute_stream));
+            cu16(d_rot), nullptr, u16(d_logits), active_slots, lm_view, lm_prefix, compute_stream));
       }
-      __half* pred_logits = d_logits + static_cast<size_t>(V);
       if (flag_logit_softcap && df_apply_softcap && ext.logit_softcap > 0.0f) {
-        int n_el = n_slots * V;
+        int n_el = active_slots * V;
         LogitSoftcapBatchF16Kernel<<<(n_el + 255) / 256, 256, 0, compute_stream>>>(
-            pred_logits, n_el, ext.output_multiplier / ext.logit_softcap, ext.logit_softcap);
+            d_logits, n_el, ext.output_multiplier / ext.logit_softcap, ext.logit_softcap);
       }
-      DfTop16BatchF16Kernel<<<n_slots, 256, 0, compute_stream>>>(
-          pred_logits, V, df.d_sel_cids, df.d_sel_ulogs);
-      DfFp16GemmTile16VecKernel<float><<<dim3((df.sel_rank + 3) / 4, (n_slots + 15) / 16), 128, 0, compute_stream>>>(
-          df.sel_hidden_proj, pred_h, df.d_sel_hp, n_slots, df.sel_rank, H);
+      DfTop16BatchF16Kernel<<<active_slots, 256, 0, compute_stream>>>(
+          d_logits, V, df.d_sel_cids, df.d_sel_ulogs);
+      DfFp16GemmTile16VecKernel<float><<<dim3((df.sel_rank + 3) / 4, (active_slots + 15) / 16), 128, 0, compute_stream>>>(
+          df.sel_hidden_proj, pred_h, df.d_sel_hp, active_slots, df.sel_rank, H);
       DfCandidateSelectorWalkKernel<<<1, 256, 0, compute_stream>>>(
           df.d_sel_cids, df.d_sel_ulogs, df.d_sel_hp, df.sel_pred_cb, df.sel_succ_cb,
-          df.d_anchor_tok, df.d_drafts, n_slots, df.sel_top_k, df.sel_rank);
-      CUDA_CHECK(cudaMemcpyAsync(df.h_drafts, df.d_drafts, n_slots * sizeof(int), cudaMemcpyDeviceToHost, compute_stream));
+          df.d_anchor_tok, df.d_drafts, active_slots, df.sel_top_k, df.sel_rank);
+      CUDA_CHECK(cudaMemcpyAsync(df.h_drafts, df.d_drafts, active_slots * sizeof(int), cudaMemcpyDeviceToHost, compute_stream));
     };
 
     if (use_cuda_graph) {

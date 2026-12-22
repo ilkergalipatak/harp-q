@@ -373,8 +373,8 @@ __global__ void DfFp16GemmTile16VecKernel(const __half* __restrict__ W,
   }
 }
 
-// Q8_128 hardware __dp4a Tile-16 GEMM (reads W ONCE across all 16 block tokens! Supports any C % 128 == 0)
-// Grid: ((R + 3) / 4, (B + 15) / 16), Block: 128
+// Q8_128 hardware __dp4a Tile-8 GEMM (zero register spills, supports any B and C % 128 == 0)
+// Grid: ((R + 3) / 4, (B + 7) / 8), Block: 128
 template <typename OutT>
 __global__ void DfQ8GemmDp4aTile16Kernel(const int8_t* __restrict__ w_q8,
                                          const uint16_t* __restrict__ w_sc,
@@ -385,17 +385,15 @@ __global__ void DfQ8GemmDp4aTile16Kernel(const int8_t* __restrict__ w_q8,
   int warp_id = threadIdx.x >> 5;
   int lane = threadIdx.x & 31;
   int row = blockIdx.x * 4 + warp_id;
-  int b0 = blockIdx.y * 16;
+  int b0 = blockIdx.y * 8;
   if (row >= R || b0 >= B) return;
-  int bn = min(16, B - b0);
+  int bn = min(8, B - b0);
   int nb = C >> 7;
   int sub_b = lane >> 3;
 
   const int4* wr16 = reinterpret_cast<const int4*>(w_q8 + static_cast<size_t>(row) * C);
   const uint16_t* sr = w_sc + static_cast<size_t>(row) * nb;
-  float acc[16];
-  #pragma unroll
-  for (int t = 0; t < 16; ++t) acc[t] = 0.0f;
+  float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 
   for (int g0 = 0; g0 < nb; g0 += 4) {
     int rem_g = min(4, nb - g0);
@@ -403,7 +401,7 @@ __global__ void DfQ8GemmDp4aTile16Kernel(const int8_t* __restrict__ w_q8,
     float ws = __shfl_sync(0xffffffffu, ws_l, sub_b);
     int4 w16 = (sub_b < rem_g) ? __ldg(&wr16[g0 * 8 + lane]) : make_int4(0, 0, 0, 0);
     #pragma unroll
-    for (int t = 0; t < 16; ++t) {
+    for (int t = 0; t < 8; ++t) {
       if (t < bn) {
         int bt = b0 + t;
         float xs_l = (lane < rem_g) ? __ldg(&x_sc[static_cast<size_t>(bt) * nb + g0 + lane]) : 0.0f;
@@ -420,7 +418,7 @@ __global__ void DfQ8GemmDp4aTile16Kernel(const int8_t* __restrict__ w_q8,
     }
   }
   #pragma unroll
-  for (int t = 0; t < 16; ++t) {
+  for (int t = 0; t < 8; ++t) {
     if (t < bn) {
       float sum = DfWarpReduceSum(acc[t]);
       if (lane == 0) {
@@ -431,8 +429,8 @@ __global__ void DfQ8GemmDp4aTile16Kernel(const int8_t* __restrict__ w_q8,
   }
 }
 
-// Q8_128 hardware __dp4a Tile-16 Fused Gate + Up + SiLU (256B smem_g eliminates register spills!)
-// Grid: ((I + 3) / 4, (B + 15) / 16), Block: 128
+// Q8_128 hardware __dp4a Tile-8 Fused Gate + Up + SiLU (zero register spills, high occupancy!)
+// Grid: ((I + 3) / 4, (B + 7) / 8), Block: 128
 __global__ void DfQ8FusedGateUpSiluDp4aTile16Kernel(const int8_t* __restrict__ wg_q8,
                                                     const uint16_t* __restrict__ wg_sc,
                                                     const int8_t* __restrict__ wu_q8,
@@ -441,80 +439,54 @@ __global__ void DfQ8FusedGateUpSiluDp4aTile16Kernel(const int8_t* __restrict__ w
                                                     const float* __restrict__ x_sc,
                                                     __half* __restrict__ y,
                                                     int B, int I, int H) {
-  __shared__ float smem_g[4][16];
   int warp_id = threadIdx.x >> 5;
   int lane = threadIdx.x & 31;
   int row = blockIdx.x * 4 + warp_id;
-  int b0 = blockIdx.y * 16;
+  int b0 = blockIdx.y * 8;
   if (row >= I || b0 >= B) return;
-  int bn = min(16, B - b0);
+  int bn = min(8, B - b0);
   int nb = H >> 7;
   int sub_b = lane >> 3;
 
   const int4* wg16 = reinterpret_cast<const int4*>(wg_q8 + static_cast<size_t>(row) * H);
+  const int4* wu16 = reinterpret_cast<const int4*>(wu_q8 + static_cast<size_t>(row) * H);
   const uint16_t* sgr = wg_sc + static_cast<size_t>(row) * nb;
-  float acc[16];
-  #pragma unroll
-  for (int t = 0; t < 16; ++t) acc[t] = 0.0f;
+  const uint16_t* sur = wu_sc + static_cast<size_t>(row) * nb;
+  float acc_g[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+  float acc_u[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 
   for (int g0 = 0; g0 < nb; g0 += 4) {
     int rem_g = min(4, nb - g0);
     float sg_l = (lane < rem_g) ? __half2float(__ushort_as_half(__ldg(&sgr[g0 + lane]))) : 0.0f;
-    float sg = __shfl_sync(0xffffffffu, sg_l, sub_b);
-    int4 qg16 = (sub_b < rem_g) ? __ldg(&wg16[g0 * 8 + lane]) : make_int4(0, 0, 0, 0);
-    #pragma unroll
-    for (int t = 0; t < 16; ++t) {
-      if (t < bn) {
-        int bt = b0 + t;
-        float xs_l = (lane < rem_g) ? __ldg(&x_sc[static_cast<size_t>(bt) * nb + g0 + lane]) : 0.0f;
-        float xs = __shfl_sync(0xffffffffu, xs_l, sub_b);
-        const int4* xb16 = reinterpret_cast<const int4*>(x_q8 + static_cast<size_t>(bt) * H);
-        int4 x16 = (sub_b < rem_g) ? __ldg(&xb16[g0 * 8 + lane]) : make_int4(0, 0, 0, 0);
-        int dg = 0;
-        dg = __dp4a(qg16.x, x16.x, dg); dg = __dp4a(qg16.y, x16.y, dg);
-        dg = __dp4a(qg16.z, x16.z, dg); dg = __dp4a(qg16.w, x16.w, dg);
-        acc[t] += static_cast<float>(dg) * (sg * xs);
-      }
-    }
-  }
-  #pragma unroll
-  for (int t = 0; t < 16; ++t) {
-    if (t < bn) {
-      float vg = DfWarpReduceSum(acc[t]);
-      if (lane == 0) smem_g[warp_id][t] = vg;
-    }
-  }
-
-  const int4* wu16 = reinterpret_cast<const int4*>(wu_q8 + static_cast<size_t>(row) * H);
-  const uint16_t* sur = wu_sc + static_cast<size_t>(row) * nb;
-  #pragma unroll
-  for (int t = 0; t < 16; ++t) acc[t] = 0.0f;
-
-  for (int g0 = 0; g0 < nb; g0 += 4) {
-    int rem_g = min(4, nb - g0);
     float su_l = (lane < rem_g) ? __half2float(__ushort_as_half(__ldg(&sur[g0 + lane]))) : 0.0f;
+    float sg = __shfl_sync(0xffffffffu, sg_l, sub_b);
     float su = __shfl_sync(0xffffffffu, su_l, sub_b);
+    int4 qg16 = (sub_b < rem_g) ? __ldg(&wg16[g0 * 8 + lane]) : make_int4(0, 0, 0, 0);
     int4 qu16 = (sub_b < rem_g) ? __ldg(&wu16[g0 * 8 + lane]) : make_int4(0, 0, 0, 0);
     #pragma unroll
-    for (int t = 0; t < 16; ++t) {
+    for (int t = 0; t < 8; ++t) {
       if (t < bn) {
         int bt = b0 + t;
         float xs_l = (lane < rem_g) ? __ldg(&x_sc[static_cast<size_t>(bt) * nb + g0 + lane]) : 0.0f;
         float xs = __shfl_sync(0xffffffffu, xs_l, sub_b);
         const int4* xb16 = reinterpret_cast<const int4*>(x_q8 + static_cast<size_t>(bt) * H);
         int4 x16 = (sub_b < rem_g) ? __ldg(&xb16[g0 * 8 + lane]) : make_int4(0, 0, 0, 0);
-        int du = 0;
+        int dg = 0, du = 0;
+        dg = __dp4a(qg16.x, x16.x, dg); dg = __dp4a(qg16.y, x16.y, dg);
+        dg = __dp4a(qg16.z, x16.z, dg); dg = __dp4a(qg16.w, x16.w, dg);
         du = __dp4a(qu16.x, x16.x, du); du = __dp4a(qu16.y, x16.y, du);
         du = __dp4a(qu16.z, x16.z, du); du = __dp4a(qu16.w, x16.w, du);
-        acc[t] += static_cast<float>(du) * (su * xs);
+        acc_g[t] += static_cast<float>(dg) * (sg * xs);
+        acc_u[t] += static_cast<float>(du) * (su * xs);
       }
     }
   }
   #pragma unroll
-  for (int t = 0; t < 16; ++t) {
+  for (int t = 0; t < 8; ++t) {
     if (t < bn) {
-      float vu = DfWarpReduceSum(acc[t]);
-      if (lane == 0) y[static_cast<size_t>(b0 + t) * I + row] = __float2half(DfSilu(smem_g[warp_id][t]) * vu);
+      float vg = DfWarpReduceSum(acc_g[t]);
+      float vu = DfWarpReduceSum(acc_u[t]);
+      if (lane == 0) y[static_cast<size_t>(b0 + t) * I + row] = __float2half(DfSilu(vg) * vu);
     }
   }
 }

@@ -2981,7 +2981,7 @@ __global__ __launch_bounds__(256, 2) void SymmetricFusedQkvMmaSm89I8Kernel(
 // contiguous per row, zero SMEM, zero __syncthreads()) while amortizing weight
 // reads & bit-plane decode across all B <= 16 speculative tokens via __dp4a!
 // ---------------------------------------------------------------------------
-constexpr int kDp4aB16BN = 16;
+constexpr int kDp4aB16BN = 8;
 
 template <int kPrefix, int kBTile>
 __device__ __forceinline__ void WarpDotRowMultiTokenDp4a(
@@ -4118,13 +4118,8 @@ cudaError_t LaunchSymmetricProgressiveGemvPreRotatedQ8(
         static_cast<std::uint64_t>(kWarpsPerBlock));
     auto launch_dp4a = [&](auto p_tag) -> cudaError_t {
       constexpr int kP = decltype(p_tag)::value;
-      if (batch_size <= 8ULL) {
-        SymmetricProgressiveMultiTokenDp4aKernel<kP, 8><<<rgrid, kThreadsPerBlock, 0, stream>>>(
-            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
-      } else {
-        SymmetricProgressiveMultiTokenDp4aKernel<kP, 16><<<rgrid, kThreadsPerBlock, 0, stream>>>(
-            prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
-      }
+      SymmetricProgressiveMultiTokenDp4aKernel<kP, 8><<<rgrid, kThreadsPerBlock, 0, stream>>>(
+          prepared_input_q8, x_scales, b_h, out_h, batch_size, matrix);
       return cudaGetLastError();
     };
     switch (prefix) {
@@ -4195,13 +4190,8 @@ cudaError_t LaunchSymmetricProgressiveFusedGateUpSiluQ8(
     constexpr int kGP = decltype(g_tag)::value;
     constexpr int kUP = decltype(u_tag)::value;
     if (use_b16) {
-      if (batch_size <= 8ULL) {
-        SymmetricFusedGateUpSiluMultiTokenDp4aKernel<kGP, kUP, 8><<<dp4a_rgrid, kThreadsPerBlock, 0, stream>>>(
-            prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
-      } else {
-        SymmetricFusedGateUpSiluMultiTokenDp4aKernel<kGP, kUP, 16><<<dp4a_rgrid, kThreadsPerBlock, 0, stream>>>(
-            prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
-      }
+      SymmetricFusedGateUpSiluMultiTokenDp4aKernel<kGP, kUP, 8><<<dp4a_rgrid, kThreadsPerBlock, 0, stream>>>(
+          prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
     } else {
       SymmetricFusedGateUpSiluMmaSm89I8Kernel<kGP, kUP><<<mgrid, 256, 0, stream>>>(
           prepared_input_q8, x_scales, out_h, batch_size, gate_mat, up_mat);
@@ -4279,13 +4269,8 @@ cudaError_t LaunchSymmetricProgressiveFusedQkvQ8(
     constexpr int kQ = decltype(qp)::value;
     constexpr int kK = decltype(kp)::value;
     constexpr int kV = decltype(vp)::value;
-    if (batch_size <= 8ULL) {
-      SymmetricFusedQkvMultiTokenDp4aKernel<kQ, kK, kV, 8><<<dp4a_qkv_grid, kThreadsPerBlock, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
-    } else {
-      SymmetricFusedQkvMultiTokenDp4aKernel<kQ, kK, kV, 16><<<dp4a_qkv_grid, kThreadsPerBlock, 0, stream>>>(
-          prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
-    }
+    SymmetricFusedQkvMultiTokenDp4aKernel<kQ, kK, kV, 8><<<dp4a_qkv_grid, kThreadsPerBlock, 0, stream>>>(
+        prepared_input_q8, x_scales, oq, ok, ov, batch_size, q_mat, k_mat, v_mat);
     return cudaGetLastError();
   };
   if (q_prefix == 1 && k_prefix == 1 && v_prefix == 1) {
