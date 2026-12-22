@@ -346,6 +346,17 @@ def _inspect_model_compartments(
                     "tier": "experts",
                 }
             )
+        dflash_b = _fsize(entry.dflash2_dir)
+        if dflash_b > 0:
+            comps.append(
+                {
+                    "name": "DFlash2 5-Layer Drafter (Q8_128)",
+                    "size_gb": round((dflash_b * 0.56) / 1e9, 3),
+                    "size_label": _fmt_size_gb(int(dflash_b * 0.56)),
+                    "location": "GPU VRAM",
+                    "tier": "trunk",
+                }
+            )
         if embd_b > 0:
             comps.append(
                 {

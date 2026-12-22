@@ -1315,10 +1315,29 @@ def plan_execution(
         trunk_p1_gb = max(0.05, trunk_p2_gb - lm_s1_gb)
         scratch_gb = (128 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
         scratch_low_gb = (32 * (info.vocab + 4 * info.hidden + 2 * info.inter) * 2) / 1e9
+        # Auto-discover optional <pack_dir>/dflash2 drafter when not explicitly specified
+        dense_df_forced = (spec_mode == "dflash2")
+        dense_df_cand: Path | None = Path(dflash2_dir) if dflash2_dir is not None else None
+        if dense_df_cand is None:
+            for sub in ("dflash2", "dflash", "assistant"):
+                cand = info.pack_dir / sub
+                if cand.is_dir() and (cand / "config.json").is_file() and (cand / "model.safetensors").is_file():
+                    dense_df_cand = cand
+                    break
+        dense_df_vram_gb = 0.0
+        if dense_df_cand is not None:
+            st_file = dense_df_cand / "model.safetensors"
+            try:
+                st_sz = st_file.stat().st_size if st_file.is_file() else 0
+            except OSError:
+                st_sz = 0
+            # Q8_128 linear projections + FP16 codebooks + 42 MB KV ring ~= 0.56 * BF16 safetensors size
+            dense_df_vram_gb = max(0.35, (st_sz * 0.56) / 1e9 + 0.10) if st_sz > 0 else 3.10
         min_req_dn1 = trunk_p2_gb + kv_gb + 2.0 * per_layer_gb + scratch_gb + 1.15
         # Zero-repack 100% VRAM-resident mixed p1+p2 floor: all L layers s0 + lm_head p1 + compact workspace
         mixed_floor_gb = trunk_p1_gb + kv_gb + info.n_layers * per_layer_s0_gb + scratch_low_gb + 0.45
-        full_resident_gb = min_req_dn1 + info.n_layers * per_layer_gb
+        full_resident_no_df_gb = trunk_p2_gb + kv_gb + info.n_layers * per_layer_gb + scratch_gb + 1.15
+        full_resident_gb = full_resident_no_df_gb + (dense_df_vram_gb if dense_df_forced else 0.0)
         min_single_gb = min(min_req_dn1, mixed_floor_gb) if (1 in info.available_stages and prefix is None) else min_req_dn1
     else:  # HQDN0002
         core_pkt = int(info.manifest["core_pkt_bytes"])
@@ -1632,21 +1651,40 @@ def plan_execution(
             )
             est_ssd_gb_tok = 0.0
         else:
-            if aggregate_vram_gb < min_req_dn1:
-                raise PreflightError(
-                    f"VRAM budget ({aggregate_vram_gb:.2f} GB) is below minimum required ({min_req_dn1:.2f} GB) "
-                    f"for {info.model_name} (prefix=p{use_prefix}, max_seq={max_seq})."
-                )
-            resident_layers = max(0, min(info.n_layers, int((aggregate_vram_gb - min_req_dn1) / max(1e-6, per_layer_gb))))
-            engine_mode = f"dense_p{use_prefix}_res{resident_layers}" + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
+            enable_dense_df = False
+            if dense_df_cand is not None:
+                if dense_df_forced:
+                    enable_dense_df = True
+                elif aggregate_vram_gb >= full_resident_no_df_gb + dense_df_vram_gb - 0.15:
+                    enable_dense_df = True
+            df_overhead_gb = dense_df_vram_gb if enable_dense_df else 0.0
+            full_need_gb = full_resident_no_df_gb + df_overhead_gb + (0.75 * (n_pipe_devs - 1))
+            if aggregate_vram_gb >= full_need_gb - 0.25:
+                resident_layers = info.n_layers
+                est_vram_gb = full_need_gb
+            else:
+                min_req_eff = min_req_dn1 + df_overhead_gb
+                if aggregate_vram_gb < min_req_eff:
+                    raise PreflightError(
+                        f"VRAM budget ({aggregate_vram_gb:.2f} GB) is below minimum required ({min_req_eff:.2f} GB) "
+                        f"for {info.model_name} (prefix=p{use_prefix}, max_seq={max_seq})."
+                    )
+                resident_layers = max(0, min(info.n_layers, int((aggregate_vram_gb - min_req_eff) / max(1e-6, per_layer_gb))))
+                est_vram_gb = min_req_eff + resident_layers * per_layer_gb + (0.75 * (n_pipe_devs - 1))
+            engine_mode = (
+                f"dense_p{use_prefix}_res{resident_layers}"
+                + ("_dflash2" if enable_dense_df else "")
+                + (f"_pipe{n_pipe_devs}g" if is_pipeline else "")
+            )
             args.extend([
                 "--prefix", str(use_prefix),
                 "--resident-layers", str(resident_layers),
                 "--io-mode", "pipelined",
             ])
-            if spec_mode and spec_mode != "none":
+            if enable_dense_df and dense_df_cand is not None:
+                args.extend(["--dflash2-dir", str(dense_df_cand)])
+            elif spec_mode and spec_mode != "none":
                 args.extend(["--spec-mode", spec_mode, "--spec-k", str(spec_k)])
-            est_vram_gb = min_req_dn1 + resident_layers * per_layer_gb + (0.75 * (n_pipe_devs - 1))
             est_ssd_gb_tok = (info.n_layers - resident_layers) * per_layer_gb
 
     else:  # HQDN0002

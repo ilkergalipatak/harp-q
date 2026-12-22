@@ -1360,12 +1360,13 @@ def _build_session_for_pack(
         if isinstance(manifest_ctx, (int, float)) and int(manifest_ctx) >= 64:
             eff_max_seq = min(eff_max_seq, int(manifest_ctx))
 
+    is_dense_stream = info.format == "HQDN0001"
     ple_table = getattr(arguments, "ple_table", None)
     dflash2_dir = getattr(arguments, "dflash2_dir", None)
-    if is_qwen4 and entry is not None:
-        if ple_table is None:
+    if entry is not None:
+        if is_qwen4 and ple_table is None:
             ple_table = entry.ple_table
-        if dflash2_dir is None:
+        if (is_qwen4 or is_dense_stream) and dflash2_dir is None:
             dflash2_dir = entry.dflash2_dir
 
     eff_mode = arguments.mode
@@ -1395,7 +1396,7 @@ def _build_session_for_pack(
         kv_grow=getattr(arguments, "kv_grow", False) if is_qwen4 else False,
         mtp=getattr(arguments, "mtp", 0) if is_qwen4 else 0,
         mtp_tau=getattr(arguments, "mtp_tau", None) if is_qwen4 else None,
-        dflash2_dir=dflash2_dir if is_qwen4 else None,
+        dflash2_dir=dflash2_dir if (is_qwen4 or is_dense_stream) else None,
         ngram_lookup=getattr(arguments, "ngram_lookup", False) if is_qwen4 else False,
         trunk_prefix=getattr(arguments, "trunk_prefix", None) if is_qwen4 else None,
         gpus=getattr(arguments, "gpus", "auto"),
@@ -1877,7 +1878,7 @@ def build_parser() -> argparse.ArgumentParser:
     minspect.add_argument("--max-seq", type=int, default=2048, help="context length for KV cache budget")
     minspect.add_argument("--mode", default="auto", help="engine mode override (e.g. resident_p2, prog_p1_hot_p2, paged_prog_p1_p2)")
     minspect.add_argument("--prefix", type=int, choices=(1, 2), default=None, help="dense prefix override (1 or 2)")
-    minspect.add_argument("--spec-mode", choices=("none", "lookup"), default="none")
+    minspect.add_argument("--spec-mode", choices=("none", "lookup", "dflash2"), default="none")
     minspect.add_argument("--active-frac", type=float, default=0.4, help="HQDN0002 active neuron fraction")
     minspect.add_argument("--kv-quant", choices=("q8_0", "k8v4", "q4_0", "k4v2", "rht2", "seal2"), default=None, help="Qwen4 QSA KV cache quantization (default: q8_0; rht2 fits 1M context)")
     minspect.add_argument("--kv-grow", action="store_true", help="enable CUDA VMM elastic KV slab allocation (Qwen4)")
@@ -1916,7 +1917,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--max-seq", type=int, default=2048, help="maximum sequence context length")
         p.add_argument("--mode", default="auto", help="engine mode override")
         p.add_argument("--prefix", type=int, choices=(1, 2), default=None, help="dense prefix (1 or 2)")
-        p.add_argument("--spec-mode", choices=("none", "lookup"), default="none", help="lossless speculative lookup")
+        p.add_argument("--spec-mode", choices=("none", "lookup", "dflash2"), default="none", help="lossless speculative decoding (lookup | dflash2)")
         p.add_argument("--spec-k", type=int, default=12, help="speculative lookup draft length")
         p.add_argument("--active-frac", type=float, default=0.4, help="HQDN0002 active neuron fraction")
         p.add_argument("--protect-ends", type=int, default=4, help="HQDN0002 dense end layers")

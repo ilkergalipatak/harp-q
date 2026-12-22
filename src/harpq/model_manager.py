@@ -129,6 +129,18 @@ def is_pack_dir(path: Path) -> bool:
         return False
 
 
+def detect_dense_dflash2_asset(pack_dir: Path) -> Path | None:
+    """Auto-discover a DFlash-2 drafter directory inside `<pack_dir>/dflash2` (config.json + model.safetensors)."""
+    for sub in ("dflash2", "dflash", "assistant"):
+        cand = pack_dir / sub
+        try:
+            if cand.is_dir() and (cand / "config.json").is_file() and (cand / "model.safetensors").is_file():
+                return cand.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def detect_qwen4_sibling_assets(pack_dir: Path) -> tuple[Path | None, Path | None]:
     """Auto-discover sibling Qwen4 PLE n-gram GGUF table and DFlash2 drafter directory."""
     ple_path: Path | None = None
@@ -308,6 +320,8 @@ def _make_entry(
     ple_path, dflash_dir = (None, None)
     if pack_info.format == "HQQW4001":
         ple_path, dflash_dir = detect_qwen4_sibling_assets(pack_dir)
+    elif pack_info.format == "HQDN0001":
+        dflash_dir = detect_dense_dflash2_asset(pack_dir)
     aliases = set(extra_aliases or ())
     if cid.startswith("qwen4-35b-a3b"):
         aliases.update({"qwen4:35b-a3b", "qwen4-35b-a3b", "qwen4"})

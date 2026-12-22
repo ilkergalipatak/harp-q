@@ -40,6 +40,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "harpq/dflash2_dense.cuh"
 #include "harpq/symmetric_progressive_gemv.hpp"
 
 using harpq::native_runtime::LaunchRht128InputBatchF16;
@@ -864,6 +865,10 @@ int main(int argc, char** argv) {
   int lm_head_prefix_arg = 2;           // 1 (2-bit s0, saves 336 MB on 30B) or 2 (4-bit p2)
   int prefill_batch_arg = 0;            // 0 = auto (128), or explicit (e.g. 32 on 8 GB GPUs)
   std::string sensitivity_file;         // optional per-matrix sensitivity.json for RCO ordering
+  std::string dflash2_dir;              // optional native DFlash-2 drafter directory (config.json + model.safetensors)
+  bool use_cuda_graph = true;
+  bool df_raw_embed = false;
+  bool df_no_softcap = false;
   bool serve_stdio = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -895,6 +900,10 @@ int main(int argc, char** argv) {
     else if (a == "--lm-head-prefix" && i + 1 < argc) lm_head_prefix_arg = std::stoi(argv[++i]);
     else if (a == "--prefill-batch" && i + 1 < argc) prefill_batch_arg = std::stoi(argv[++i]);
     else if (a == "--sensitivity-file" && i + 1 < argc) sensitivity_file = argv[++i];
+    else if (a == "--dflash2-dir" && i + 1 < argc) dflash2_dir = argv[++i];
+    else if (a == "--no-cuda-graph") use_cuda_graph = false;
+    else if (a == "--dflash2-raw-embed") df_raw_embed = true;
+    else if (a == "--dflash2-no-softcap") df_no_softcap = true;
     else if (a == "--test-tamper") test_tamper = true;
     else if (a == "--serve-stdio") serve_stdio = true;
   }
@@ -1171,7 +1180,8 @@ int main(int argc, char** argv) {
   CUDA_CHECK(cudaStreamCreateWithFlags(&copy_stream, cudaStreamNonBlocking));
 
   const int default_pb = (prefill_batch_arg > 0) ? prefill_batch_arg : (serve_stdio ? 128 : 32);
-  const int max_batch = std::max<int>(default_pb, std::max<int>(parallel_batch,
+  const int df_min_b = dflash2_dir.empty() ? 1 : 16;
+  const int max_batch = std::max<int>(std::max<int>(default_pb, df_min_b), std::max<int>(parallel_batch,
                                       std::max<int>(static_cast<int>(prompt_ids.size()),
                                       std::max<int>(static_cast<int>(eval_ppl_ids.size()), spec_k + 2))));
   if (!serve_stdio && max_seq < max_batch + gen_tokens + warmup_tokens + 32) {
@@ -1549,6 +1559,23 @@ int main(int argc, char** argv) {
     lm_view.stages[1] = {static_cast<const uint8_t*>(d_secs[6]), static_cast<size_t>(V_pad) * (H / 4), nullptr, 0};
   }
 
+  const bool use_dflash2 = !dflash2_dir.empty();
+  harpq::dflash2_dense::DFlash2DenseModel df;
+  std::vector<int> df_tap_idx(L, -1);
+  if (use_dflash2) {
+    df.Load(dflash2_dir, H, V, max_batch, fd_emb, emb_row_bytes, emb_row_stride, h_emb_buf,
+            flag_normed_embed && !df_raw_embed, th.rms_eps, compute_stream);
+    for (int ti = 0; ti < df.n_taps; ++ti) {
+      int l_id = df.target_layer_ids[ti];
+      if (l_id < 0 || l_id >= L) {
+        std::fprintf(stderr, "Invalid DFlash2 target_layer_id %d for L=%d\n", l_id, L);
+        return 1;
+      }
+      df_tap_idx[l_id] = ti;
+    }
+    if (spec_mode == "none") spec_mode = "dflash2";
+  }
+
   auto t_boot1 = std::chrono::steady_clock::now();
   double boot_ms = std::chrono::duration<double, std::milli>(t_boot1 - t_boot0).count();
   uint64_t boot_crc_total = boot_crc_ok + crc_verified.load();
@@ -1798,9 +1825,28 @@ int main(int argc, char** argv) {
 
     if (has_streaming) start_prefetch(resident_layers, 0);
 
+    auto capture_df_tap = [&](const DenseStageCtx& st, int l) {
+      if (!use_dflash2 || df_tap_idx[l] < 0) return;
+      if (st.device_id == 0) {
+        harpq::dflash2_dense::DfCopyAuxTapKernel<<<B, 256, 0, compute_stream>>>(
+            st.d_hidden, df.d_aux, df.n_taps, df_tap_idx[l], H);
+      } else {
+        size_t bytes = static_cast<size_t>(B) * H * sizeof(__half);
+        CUDA_CHECK(cudaSetDevice(st.device_id));
+        CUDA_CHECK(cudaMemcpyAsync(h_handoff, st.d_hidden, bytes, cudaMemcpyDeviceToHost, st.compute_stream));
+        CUDA_CHECK(cudaStreamSynchronize(st.compute_stream));
+        CUDA_CHECK(cudaSetDevice(0));
+        CUDA_CHECK(cudaMemcpyAsync(stages[0].d_norm, h_handoff, bytes, cudaMemcpyHostToDevice, compute_stream));
+        harpq::dflash2_dense::DfCopyAuxTapKernel<<<B, 256, 0, compute_stream>>>(
+            stages[0].d_norm, df.d_aux, df.n_taps, df_tap_idx[l], H);
+        CUDA_CHECK(cudaSetDevice(st.device_id));
+      }
+    };
+
     if (n_devs == 1) {
       for (int l = 0; l < resident_layers; ++l) {
         run_one_layer_batch(stages[0], l, l, pos0, B, p_streams, res_views[l], do_dump);
+        capture_df_tap(stages[0], l);
       }
     } else {
       int last_active_stage = 0;
@@ -1810,6 +1856,7 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaSetDevice(stages[s].device_id));
         for (int l = stages[s].layer_start; l < stages[s].layer_end; ++l) {
           run_one_layer_batch(stages[s], l, l - stages[s].layer_start, pos0, B, p_streams, res_views[l], do_dump);
+          capture_df_tap(stages[s], l);
         }
         last_active_stage = s;
       }
@@ -1829,6 +1876,7 @@ int main(int argc, char** argv) {
         LayerDeviceViews lv = BuildLayerViews(th, d_signs, d_slot_s0[cur_slot], d_slot_s1[cur_slot],
                                               prefetched_prefix[cur_slot], flag_attn_gate);
         run_one_layer_batch(stages[0], l, gpu0_res_cnt + (l - resident_layers), pos0, B, p_streams, lv, do_dump);
+        capture_df_tap(stages[0], l);
       }
       if (prefetch_thr.joinable()) prefetch_thr.join();
     }
@@ -1870,15 +1918,156 @@ int main(int argc, char** argv) {
     return out;
   };
 
+  // DFlash2 helper 1: Project committed target aux taps into DFlash2 sliding-window KV ring!
+  auto dflash2_commit_ctx = [&](int pos0, int count, int aux_off) {
+    if (!use_dflash2 || count <= 0) return;
+    using namespace harpq::dflash2_dense;
+    const __half* aux_src = df.d_aux + static_cast<size_t>(aux_off) * df.n_taps * H;
+    const int fc_C = df.n_taps * H;
+    DfQuantizeF16ToQ8_128Kernel<<<dim3(fc_C / 128, count), 32, 0, compute_stream>>>(
+        aux_src, df.d_df_q8, df.d_df_xsc, fc_C);
+    DfQ8GemmDp4aTile16Kernel<__half><<<dim3((H + 3) / 4, (count + 15) / 16), 128, 0, compute_stream>>>(
+        df.fc_q8, df.fc_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_fc, count, H, fc_C);
+    DfRmsNormF16Kernel<<<count, 256, 0, compute_stream>>>(
+        df.d_ctx_fc, df.hidden_norm_w, df.d_ctx_h, H, df.rms_eps);
+    DfQuantizeF16ToQ8_128Kernel<<<dim3(H / 128, count), 32, 0, compute_stream>>>(
+        df.d_ctx_h, df.d_df_q8, df.d_df_xsc, H);
+    for (int dl = 0; dl < df.n_layers; ++dl) {
+      const auto& lw = df.layers[dl];
+      DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, (count + 15) / 16), 128, 0, compute_stream>>>(
+          lw.k_q8, lw.k_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_k, count, df.kv_dim, H);
+      DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, (count + 15) / 16), 128, 0, compute_stream>>>(
+          lw.v_q8, lw.v_sc, df.d_df_q8, df.d_df_xsc, df.d_ctx_v, count, df.kv_dim, H);
+      DfCtxKvWriteRingKernel<<<dim3(df.n_kv_heads, count), df.head_dim, 0, compute_stream>>>(
+          df.d_ctx_k, df.d_ctx_v, lw.k_norm, df.LayerKRing(dl), df.LayerVRing(dl),
+          df.n_kv_heads, df.head_dim, df.sliding_window, pos0, df.rms_eps, df.rope_theta);
+    }
+  };
+
+  // DFlash2 helper 2: 1-pass parallel block-diffusion draft (captured in ONE single CUDA Graph!)
+  auto dflash2_draft = [&](int cur_tok, int pos, int want_k) -> std::vector<int> {
+    using namespace harpq::dflash2_dense;
+    const int blk = df.block_size;
+    const int n_slots = blk - 1;
+    PreadAllAligned(fd_emb, h_emb_buf, emb_row_stride,
+                    static_cast<uint64_t>(cur_tok) * static_cast<uint64_t>(emb_row_stride));
+    emb_odirect_reads.fetch_add(1, std::memory_order_relaxed);
+    emb_odirect_bytes.fetch_add(emb_row_stride, std::memory_order_relaxed);
+    CUDA_CHECK(cudaMemcpyAsync(df.d_anchor_emb, h_emb_buf, emb_row_bytes, cudaMemcpyHostToDevice, compute_stream));
+    *df.h_pos0 = pos;
+    *df.h_anchor_tok = cur_tok;
+    CUDA_CHECK(cudaMemcpyAsync(df.d_pos0, df.h_pos0, sizeof(int), cudaMemcpyHostToDevice, compute_stream));
+    CUDA_CHECK(cudaMemcpyAsync(df.d_anchor_tok, df.h_anchor_tok, sizeof(int), cudaMemcpyHostToDevice, compute_stream));
+
+    auto emit_df_draft = [&]() {
+      const int tile_y = (blk + 15) / 16;
+      DfInitBlockInputNormKernel<<<blk, 256, 0, compute_stream>>>(
+          df.d_anchor_emb, df.d_mask_emb, df.layers[0].input_ln,
+          df.d_blk_res, df.d_blk_hnorm, H, df.rms_eps,
+          (flag_normed_embed && !df_raw_embed) ? 1 : 0, th.rms_eps);
+      for (int dl = 0; dl < df.n_layers; ++dl) {
+        const auto& lw = df.layers[dl];
+        DfQuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, compute_stream>>>(
+            df.d_blk_hnorm, df.d_df_q8, df.d_df_xsc, H);
+        DfQ8GemmDp4aTile16Kernel<float><<<dim3((4 * df.num_groups + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.attn_conv_q8, lw.attn_conv_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_coeff, blk, 4 * df.num_groups, H);
+        DfGroupedConvPrepareKernel<<<blk, 256, 0, compute_stream>>>(
+            df.d_blk_hnorm, lw.attn_conv_base, df.d_blk_coeff, df.d_blk_hin, H, blk, df.conv_group_size);
+        DfQuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, compute_stream>>>(
+            df.d_blk_hin, df.d_df_q8, df.d_df_xsc, H);
+        DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.q_dim + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.q_q8, lw.q_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_q, blk, df.q_dim, H);
+        DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.k_q8, lw.k_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_k, blk, df.kv_dim, H);
+        DfQ8GemmDp4aTile16Kernel<__half><<<dim3((df.kv_dim + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.v_q8, lw.v_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_v, blk, df.kv_dim, H);
+        DfQkNormRopeBlockKernel<<<dim3(df.n_heads + df.n_kv_heads, blk), df.head_dim, 0, compute_stream>>>(
+            df.d_blk_q, df.d_blk_k, lw.q_norm, lw.k_norm,
+            df.n_heads, df.n_kv_heads, df.head_dim, df.d_pos0, df.rms_eps, df.rope_theta);
+        DfBlockNonCausalAttnKernel<<<dim3(df.n_heads, blk), 128, 0, compute_stream>>>(
+            df.d_blk_q, df.d_blk_k, df.d_blk_v, df.LayerKRing(dl), df.LayerVRing(dl),
+            df.d_blk_aout, df.n_heads, df.n_kv_heads, blk, df.sliding_window, df.d_pos0, df.attn_scale);
+        DfQuantizeF16ToQ8_128Kernel<<<dim3(df.q_dim / 128, blk), 32, 0, compute_stream>>>(
+            df.d_blk_aout, df.d_df_q8, df.d_df_xsc, df.q_dim);
+        DfQ8GemmDp4aTile16Kernel<__half><<<dim3((H + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.o_q8, lw.o_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_sub, blk, H, df.q_dim);
+        DfConvFinishAddRmsNormKernel<<<blk, 256, 0, compute_stream>>>(
+            df.d_blk_sub, lw.attn_conv_base, df.d_blk_coeff, lw.post_ln,
+            df.d_blk_res, df.d_blk_hnorm, H, blk, df.conv_group_size, df.rms_eps);
+
+        DfQuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, compute_stream>>>(
+            df.d_blk_hnorm, df.d_df_q8, df.d_df_xsc, H);
+        DfQ8GemmDp4aTile16Kernel<float><<<dim3((4 * df.num_groups + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.mlp_conv_q8, lw.mlp_conv_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_coeff, blk, 4 * df.num_groups, H);
+        DfGroupedConvPrepareKernel<<<blk, 256, 0, compute_stream>>>(
+            df.d_blk_hnorm, lw.mlp_conv_base, df.d_blk_coeff, df.d_blk_hin, H, blk, df.conv_group_size);
+        DfQuantizeF16ToQ8_128Kernel<<<dim3(H / 128, blk), 32, 0, compute_stream>>>(
+            df.d_blk_hin, df.d_df_q8, df.d_df_xsc, H);
+        DfQ8FusedGateUpSiluDp4aTile16Kernel<<<dim3((df.inter + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.gate_q8, lw.gate_sc, lw.up_q8, lw.up_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_mlp_mid, blk, df.inter, H);
+        DfQuantizeF16ToQ8_128Kernel<<<dim3(df.inter / 128, blk), 32, 0, compute_stream>>>(
+            df.d_blk_mlp_mid, df.d_df_q8, df.d_df_xsc, df.inter);
+        DfQ8GemmDp4aTile16Kernel<__half><<<dim3((H + 3) / 4, tile_y), 128, 0, compute_stream>>>(
+            lw.down_q8, lw.down_sc, df.d_df_q8, df.d_df_xsc, df.d_blk_sub, blk, H, df.inter);
+        const float* next_ln = (dl + 1 < df.n_layers) ? df.layers[dl + 1].input_ln : df.final_norm_w;
+        DfConvFinishAddRmsNormKernel<<<blk, 256, 0, compute_stream>>>(
+            df.d_blk_sub, lw.mlp_conv_base, df.d_blk_coeff, next_ln,
+            df.d_blk_res, df.d_blk_hnorm, H, blk, df.conv_group_size, df.rms_eps);
+      }
+
+      // Run target lm_head on all `blk` rows (B=16 hits single-pass sm_89 MMA!) and Top-16 on rows 1..blk-1
+      const __half* pred_h = df.d_blk_hnorm + static_cast<size_t>(H);
+      CUDA_CHECK(LaunchRht128InputBatchF16(cu16(df.d_blk_hnorm), d_signs, u16(d_rot), blk, H, H, true, compute_stream));
+      CUDA_CHECK(LaunchSymmetricProgressiveGemvPreRotatedF16(
+          cu16(d_rot), nullptr, u16(d_logits), blk, lm_view, lm_prefix, compute_stream));
+      __half* pred_logits = d_logits + static_cast<size_t>(V);
+      if (flag_logit_softcap && !df_no_softcap && ext.logit_softcap > 0.0f) {
+        int n_el = n_slots * V;
+        LogitSoftcapBatchF16Kernel<<<(n_el + 255) / 256, 256, 0, compute_stream>>>(
+            pred_logits, n_el, ext.output_multiplier / ext.logit_softcap, ext.logit_softcap);
+      }
+      DfTop16BatchF16Kernel<<<n_slots, 256, 0, compute_stream>>>(
+          pred_logits, V, df.d_sel_cids, df.d_sel_ulogs);
+      DfFp16GemmTile16VecKernel<float><<<dim3((df.sel_rank + 3) / 4, (n_slots + 15) / 16), 128, 0, compute_stream>>>(
+          df.sel_hidden_proj, pred_h, df.d_sel_hp, n_slots, df.sel_rank, H);
+      DfCandidateSelectorWalkKernel<<<1, 256, 0, compute_stream>>>(
+          df.d_sel_cids, df.d_sel_ulogs, df.d_sel_hp, df.sel_pred_cb, df.sel_succ_cb,
+          df.d_anchor_tok, df.d_drafts, n_slots, df.sel_top_k, df.sel_rank);
+      CUDA_CHECK(cudaMemcpyAsync(df.h_drafts, df.d_drafts, n_slots * sizeof(int), cudaMemcpyDeviceToHost, compute_stream));
+    };
+
+    if (use_cuda_graph) {
+      if (df.draft_graph == nullptr) {
+        CUDA_CHECK(cudaStreamBeginCapture(compute_stream, cudaStreamCaptureModeThreadLocal));
+        emit_df_draft();
+        cudaGraph_t dg = nullptr;
+        CUDA_CHECK(cudaStreamEndCapture(compute_stream, &dg));
+        CUDA_CHECK(cudaGraphInstantiate(&df.draft_graph, dg, nullptr, nullptr, 0));
+        CUDA_CHECK(cudaGraphDestroy(dg));
+      }
+      CUDA_CHECK(cudaGraphLaunch(df.draft_graph, compute_stream));
+    } else {
+      emit_df_draft();
+    }
+    CUDA_CHECK(cudaStreamSynchronize(compute_stream));
+    int out_k = std::min(want_k, n_slots);
+    std::vector<int> drafts(out_k);
+    for (int k = 0; k < out_k; ++k) drafts[k] = df.h_drafts[k];
+    return drafts;
+  };
+
   if (serve_stdio) {
     double ready_vram = query_total_vram_gb();
     std::printf("{\"event\":\"ready\",\"runtime\":\"harpq_run_dense_stream\",\"prefix\":%d,"
                 "\"lm_head_prefix\":%d,\"effective_bpw\":%.3f,\"s1_vram_gb\":%.4f,"
                 "\"p2_matrices\":%d,\"total_matrices\":%d,"
+                "\"dflash2_loaded\":%s,\"dflash2_vram_gb\":%.4f,\"dflash2_block_size\":%d,"
                 "\"resident_layers\":%d,\"n_gpus\":%d,\"cold_boot_ms\":%.3f,\"gpu_vram_used_gb\":%.4f,"
                 "\"host_peak_rss_gb\":%.4f,\"max_seq\":%d}\n",
                 prefix, lm_prefix, effective_bpw, static_cast<double>(total_s1_vram_bytes) / 1e9,
                 total_p2_matrices, total_res_matrices,
+                use_dflash2 ? "true" : "false", static_cast<double>(df.vram_bytes) / 1e9,
+                use_dflash2 ? df.block_size : 0,
                 resident_layers, n_devs, boot_ms, ready_vram, ReadPeakRssGb(), max_seq);
     std::fflush(stdout);
     std::string line;
@@ -2042,11 +2231,19 @@ int main(int argc, char** argv) {
       auto rt0 = std::chrono::steady_clock::now();
       int cur_tok = 0;
       int pos = 0;
+      const int df_keep_start = use_dflash2
+                                    ? std::max(0, static_cast<int>(req_prompt.size()) - df.sliding_window)
+                                    : 0;
       for (size_t off = 0; off < req_prompt.size(); off += static_cast<size_t>(max_batch)) {
         size_t len = std::min<size_t>(static_cast<size_t>(max_batch), req_prompt.size() - off);
         bool is_last_chunk = (off + len == req_prompt.size());
         std::vector<int> chunk(req_prompt.begin() + off, req_prompt.begin() + off + len);
         auto p_out = step_batch(chunk, pos, 1, false, is_last_chunk, false);
+        if (use_dflash2 && pos + static_cast<int>(len) > df_keep_start) {
+          int sub_off = std::max(0, df_keep_start - pos);
+          int sub_cnt = static_cast<int>(len) - sub_off;
+          dflash2_commit_ctx(pos + sub_off, sub_cnt, sub_off);
+        }
         pos += static_cast<int>(len);
         emit_dense_trace("prefill", pos, chunk.back(), "prefill", 0, 0);
         if (is_last_chunk) cur_tok = p_out[0];
@@ -2058,6 +2255,7 @@ int main(int argc, char** argv) {
       auto rd0 = std::chrono::steady_clock::now();
       std::string finish_reason = "length";
       int emitted = 0;
+      const bool req_use_dflash2 = use_dflash2 && (use_spec == "dflash2");
       if (req_max_tokens > 0) {
         if (stop_set.count(cur_tok)) {
           finish_reason = "stop";
@@ -2066,10 +2264,46 @@ int main(int argc, char** argv) {
           std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
                       req_id.c_str(), cur_tok, emitted);
           std::fflush(stdout);
-          emit_dense_trace("decode", pos, cur_tok, (use_spec == "lookup" ? "lookup" : "base"), 0, 0);
+          emit_dense_trace("decode", pos, cur_tok,
+                           req_use_dflash2 ? "dflash2" : (use_spec == "lookup" ? "lookup" : "base"), 0, 0);
           emitted++;
           while (emitted < req_max_tokens && pos < max_seq - 1) {
-            if (use_spec == "lookup" && use_spec_k > 0) {
+            if (req_use_dflash2) {
+              int rem = std::min(req_max_tokens - emitted, (max_seq - 1) - pos);
+              int k_lim = std::min(df.block_size - 1, rem - 1);
+              std::vector<int> draft = (k_lim > 0) ? dflash2_draft(cur_tok, pos, k_lim) : std::vector<int>{};
+              std::vector<int> batch_in;
+              batch_in.reserve(1 + draft.size());
+              batch_in.push_back(cur_tok);
+              for (int dt : draft) batch_in.push_back(dt);
+              auto pred = step_batch(batch_in, pos, 1, true, false, false);
+              int acc = 0;
+              for (size_t j = 0; j < draft.size(); ++j) {
+                if (pred[j] == draft[j]) acc++;
+                else break;
+              }
+              bool hit_stop = false;
+              for (int j = 0; j <= acc; ++j) {
+                int tok = pred[j];
+                if (stop_set.count(tok)) {
+                  finish_reason = "stop";
+                  hit_stop = true;
+                  break;
+                }
+                hist.push_back(tok);
+                std::printf("{\"event\":\"token\",\"id\":\"%s\",\"token_id\":%d,\"step\":%d}\n",
+                            req_id.c_str(), tok, emitted);
+                std::fflush(stdout);
+                emitted++;
+                cur_tok = tok;
+              }
+              if (!hit_stop && emitted < req_max_tokens && pos + acc + 1 < max_seq - 1) {
+                dflash2_commit_ctx(pos, acc + 1, 0);
+              }
+              pos += (acc + 1);
+              emit_dense_trace("decode", pos, cur_tok, "dflash2", static_cast<int>(draft.size()), acc);
+              if (hit_stop) break;
+            } else if (use_spec == "lookup" && use_spec_k > 0) {
               int rem = std::min(req_max_tokens - emitted, (max_seq - 1) - pos);
               int k_lim = std::min(use_spec_k, rem - 1);
               std::vector<int> draft = (k_lim > 0) ? LookupDraft(hist, k_lim) : std::vector<int>{};
@@ -2205,6 +2439,7 @@ int main(int argc, char** argv) {
     if (d_abs_silu) cudaFree(d_abs_silu);
     if (d_mlp_mask) cudaFree(d_mlp_mask);
     cudaStreamDestroy(compute_stream); cudaStreamDestroy(copy_stream);
+    df.Destroy();
     harpq::platform::CloseDirectFile(fd_emb);
     harpq::platform::CloseDirectFile(fd_s0);
     harpq::platform::CloseDirectFile(fd_s1);
@@ -2253,6 +2488,11 @@ int main(int argc, char** argv) {
       }
     } else {
       auto p_out = step_batch(prompt_ids, 0, 1, false, /*need_last_logit_only=*/true, false);
+      if (use_dflash2) {
+        int P = static_cast<int>(prompt_ids.size());
+        int keep_s = std::max(0, P - df.sliding_window);
+        dflash2_commit_ctx(keep_s, P - keep_s, keep_s);
+      }
       cur_tok = p_out[0];
       pos = static_cast<int>(prompt_ids.size());
     }
@@ -2270,7 +2510,9 @@ int main(int argc, char** argv) {
       par_cur_toks = step_batch(par_cur_toks, pos++, parallel_batch, true, false, false);
       cur_tok = par_cur_toks[0];
     } else {
-      auto o = step_batch({cur_tok}, pos++, 1, false, true, false);
+      auto o = step_batch({cur_tok}, pos, 1, false, true, false);
+      if (use_dflash2) dflash2_commit_ctx(pos, 1, 0);
+      pos++;
       cur_tok = o[0];
     }
     generated.push_back(cur_tok);
@@ -2304,7 +2546,45 @@ int main(int argc, char** argv) {
   } else {
     while (produced_steady < gen_tokens) {
       auto ts0 = std::chrono::steady_clock::now();
-      if (spec_mode == "lookup") {
+      if (spec_mode == "dflash2" && use_dflash2) {
+        int rem = gen_tokens - produced_steady;
+        int k_lim = std::min(df.block_size - 1, rem - 1);
+        std::vector<int> draft = (k_lim > 0) ? dflash2_draft(cur_tok, pos, k_lim) : std::vector<int>{};
+        std::vector<int> batch_in;
+        batch_in.reserve(1 + draft.size());
+        batch_in.push_back(cur_tok);
+        for (int dt : draft) batch_in.push_back(dt);
+
+        auto pred = step_batch(batch_in, pos, 1, /*need_logits_all=*/true, false, false);
+        spec_passes++;
+        spec_drafted_total += static_cast<int>(draft.size());
+
+        int accepted = 0;
+        for (size_t j = 0; j < draft.size(); ++j) {
+          if (pred[j] == draft[j]) {
+            accepted++;
+          } else {
+            break;
+          }
+        }
+        spec_accepted_total += accepted;
+
+        for (int j = 0; j < accepted; ++j) {
+          int tok = pred[j];
+          generated.push_back(tok);
+          history.push_back(tok);
+          produced_steady++;
+        }
+        int bonus_tok = pred[accepted];
+        generated.push_back(bonus_tok);
+        history.push_back(bonus_tok);
+        produced_steady++;
+        if (produced_steady < gen_tokens) {
+          dflash2_commit_ctx(pos, accepted + 1, 0);
+        }
+        cur_tok = bonus_tok;
+        pos += (accepted + 1);
+      } else if (spec_mode == "lookup") {
         int rem = gen_tokens - produced_steady;
         int k_lim = std::min(spec_k, rem - 1);
         std::vector<int> draft = (k_lim > 0) ? LookupDraft(history, k_lim) : std::vector<int>{};
@@ -2398,6 +2678,9 @@ int main(int argc, char** argv) {
     jf << "  \"spec_passes\": " << spec_passes << ",\n";
     jf << "  \"spec_drafted_total\": " << spec_drafted_total << ",\n";
     jf << "  \"spec_accepted_total\": " << spec_accepted_total << ",\n";
+    jf << "  \"dflash2_loaded\": " << (use_dflash2 ? "true" : "false") << ",\n";
+    jf << "  \"dflash2_vram_gb\": " << (static_cast<double>(df.vram_bytes) / 1e9) << ",\n";
+    jf << "  \"dflash2_block_size\": " << (use_dflash2 ? df.block_size : 0) << ",\n";
     jf << "  \"avg_tokens_per_pass\": " << avg_tok_per_pass << ",\n";
     jf << "  \"mlp_scout_mode\": \"" << mlp_scout_mode << "\",\n";
     jf << "  \"mlp_keep_frac\": " << mlp_keep_frac << ",\n";
@@ -2487,6 +2770,7 @@ int main(int argc, char** argv) {
   if (d_mlp_mask) cudaFree(d_mlp_mask);
   cudaStreamDestroy(compute_stream);
   cudaStreamDestroy(copy_stream);
+  df.Destroy();
   harpq::platform::CloseDirectFile(fd_emb);
   harpq::platform::CloseDirectFile(fd_s0);
   harpq::platform::CloseDirectFile(fd_s1);
